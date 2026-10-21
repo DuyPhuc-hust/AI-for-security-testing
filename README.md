@@ -46,7 +46,7 @@ samples/vuln_shop/          app Flask có 10 lỗi gài sẵn — CHỈ để ki
 samples/vuln_shop_fixed/    cùng app đã vá hết lỗi
 samples/design/             tài liệu thiết kế mẫu có điểm yếu
 eval/                       ground truth, test tham chiếu do người viết, script đánh giá
-tests/                      139 test (LLM giả lập, không tốn API)
+tests/                      141 test (LLM giả lập, không tốn API)
 docs/de_cuong.md            đề cương báo cáo + kế hoạch
 ```
 
@@ -173,7 +173,7 @@ Tùy chọn chung: `--model` (mặc định `claude-opus-5-5`), `--effort low|me
 | **Dynamic scan — thiếu chống brute-force (CWE-307)** | 6 lần đăng nhập sai liên tiếp trên `/login`: `vuln_shop` không khóa lần nào (401×6, bị gắn finding); `vuln_shop_fixed` khóa đúng ở lần thứ 6 (429), được xếp vào "an toàn" |
 | **Scenario engine (mini-DSL), chạy thật bằng Docker** | IDOR chứng minh bằng send→extract→assert nhiều bước trên endpoint thật `/orders/<id>` của `vuln_shop` (trích owner id từ JSON response thật, so sánh với ID người đăng nhập) — việc Probe một bước không làm được; `vuln_shop_fixed` không còn phát hiện (ownership check trả 404); finding viện dẫn id bước không có thật bị loại đúng như cơ chế chống bịa bằng chứng của probe |
 | **Vulnerability chain xuyên route, chạy thật bằng Docker** | một scenario dùng `user_id` của bob rò rỉ qua IDOR ở `/orders/2` để xóa tài khoản bob qua `/admin/users/2/delete` (ẩn danh) — PoC impact đầy đủ qua 2 route thật, không chỉ chứng minh từng lỗ hổng riêng lẻ; thất bại trên `vuln_shop_fixed` vì bước rò rỉ đã bị chặn |
-| Web app (139 test, chạy thật trên server) | tạo project → upload zip → code review nền → 15 finding + SARIF; thiếu API key báo lỗi rõ ràng |
+| Web app (141 test, chạy thật trên server) | tạo project → upload zip → code review nền → 15 finding + SARIF; thiếu API key báo lỗi rõ ràng |
 | Các module dùng AI (2, 3, 4, 5 do AI sinh), sinh/đề xuất chính sách | chờ chạy với API key |
 
 ## An toàn

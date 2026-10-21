@@ -238,3 +238,12 @@ dựa trên kiến thức OWASP Testing Guide công khai, không copy từ Strix
 Mỗi kỹ thuật này vẫn chỉ là dữ liệu request cụ thể (method/path/header/body) nằm trong field sẵn có của `Probe`,
 không có field hay cơ chế thực thi mới nào được thêm — việc "mạnh hơn" đến từ việc baked kiến thức tấn công vào
 prompt lập kế hoạch, không phải từ việc nới ranh giới thực thi.
+
+**Không hardcode — thư viện dữ liệu, giống hệt policy catalog:** `CATEGORY_HINTS` ban đầu là một dict Python
+cứng trong `secai/dynamic_scan.py`. Theo đúng kiến trúc đã chọn từ đầu dự án cho module 1 ("chính sách là một
+thư viện lớn các template, không gắn cứng, được chọn khi kiểm thử" — xem `policies/catalog.yaml` +
+`secai/library.py`), nhóm/kỹ thuật tấn công cho module 5b được chuyển ra `policies/scan_categories.yaml` và nạp
+bằng `load_category_hints()` — thêm, sửa, xóa một nhóm kỹ thuật chỉ cần sửa file YAML, không đụng code Python.
+Đây là cách duy nhất secai "học theo Strix" ở điểm tổ chức kiến thức theo file thay vì hardcode trong source
+(Strix có `skills/vulnerabilities/*.md`, nạp động bằng `load_skill`); phần còn lại của cơ chế đó — agent tự
+quyết định tải skill nào, tự gọi shell/exploit tool — vẫn không được mang sang, đúng ranh giới đã chốt ở mục 7.

@@ -24,6 +24,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import yaml
+
 from ._http_client import read_log as _read_request_log
 from ._scenario_runner import MAX_REPEAT, MAX_STEPS, validate_scenario
 from .http_target import TargetManifest, load_manifest, running_target
@@ -200,29 +202,18 @@ def plan_probes(entry_points: list[dict], manifest: TargetManifest, llm: Structu
 # pattern of several focused workers over one generalist. Each pass is still just a second PLAN_SYSTEM call
 # that proposes DATA (Probe objects) - no tool execution, no code, no agent that decides its own next step;
 # it is prompt specialisation, not an execution capability.
-CATEGORY_HINTS = {
-    "access_control": "broken access control: missing authorisation, IDOR via another identity's id, "
-                      "privilege checks that trust a client-supplied value instead of the server session",
-    "auth_session": "authentication and session weaknesses: brute-force/throttling, session fixation, "
-                    "predictable or reusable tokens, login/logout state handling",
-    "injection": "injection signals observable in the HTTP response: SQL/command/path-traversal-looking "
-                "input, reflected values, error messages that leak internals",
-    "request_tampering": "weaknesses found by tampering with a request's shape rather than its values: "
-                        "mass assignment (add fields the API never advertised, e.g. role/is_admin/price, "
-                        "to the JSON body and see if the server accepts them), parameter pollution "
-                        "(duplicate query/body keys), HTTP verb tampering (same path, a different method "
-                        "than the UI normally uses), and - only if the app's own JWT is visible in a "
-                        "cookie/header from a prior login - resending it with alg set to none or stripped "
-                        "of its signature to see if the server still accepts it. Every payload is still "
-                        "plain request data; never fabricate a valid signature, only test whether removing "
-                        "or weakening one is still accepted.",
-    "business_logic_and_race": "abuse of the application's own workflow rather than a technical bug: "
-                              "reusing a one-time code/coupon, skipping a step a multi-step flow assumes "
-                              "happens in order, sending a negative or zero quantity/price where the server "
-                              "might trust the client's number, or firing the same state-changing request "
-                              "several times via a bounded `repeat` scenario to see if the server "
-                              "serialises it correctly (double-spend/race condition signals).",
-}
+SCAN_CATEGORIES_FILE = Path(__file__).resolve().parent.parent / "policies" / "scan_categories.yaml"
+
+
+def load_category_hints(path: Path = SCAN_CATEGORIES_FILE) -> dict[str, str]:
+    """The library of vulnerability-category hints for specialized planning (plan_probes_multi), as a data
+    file (see policies/scan_categories.yaml) rather than a list fixed in source - add, edit or remove a
+    category there without touching this module, the same way the policy catalog works."""
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    return {c["name"]: " ".join(c["hint"].split()) for c in data["categories"]}
+
+
+CATEGORY_HINTS = load_category_hints()
 
 
 def plan_probes_multi(entry_points: list[dict], manifest: TargetManifest, llm: StructuredLLM,

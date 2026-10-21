@@ -72,6 +72,29 @@ def test_plan_probes_refusal_returns_empty_plan():
     assert plan.probes == []
 
 
+# ---------------- category hints: a data file, not a dict hardcoded in source ----------------
+
+def test_category_hints_load_from_the_policies_yaml_file():
+    from secai.dynamic_scan import SCAN_CATEGORIES_FILE, load_category_hints
+
+    assert SCAN_CATEGORIES_FILE.name == "scan_categories.yaml" and SCAN_CATEGORIES_FILE.parent.name == "policies"
+    hints = load_category_hints()
+    assert hints == CATEGORY_HINTS  # the module-level constant is exactly what the loader returns
+    assert set(hints) >= {"access_control", "auth_session", "injection", "request_tampering",
+                         "business_logic_and_race"}
+    assert all(isinstance(h, str) and h.strip() for h in hints.values())
+
+
+def test_category_hints_can_be_edited_without_touching_python(tmp_path):
+    """Editing/adding a category only means editing the YAML file - the loader takes any path."""
+    import yaml
+    from secai.dynamic_scan import load_category_hints
+
+    custom = tmp_path / "scan_categories.yaml"
+    custom.write_text(yaml.dump({"categories": [{"name": "custom_one", "hint": "a brand new focus"}]}))
+    assert load_category_hints(custom) == {"custom_one": "a brand new focus"}
+
+
 # ---------------- plan_probes_multi: one specialised call per category, merged and re-capped ----------------
 
 def test_plan_probes_multi_runs_one_call_per_category_and_tags_focus():
