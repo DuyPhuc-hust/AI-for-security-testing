@@ -1,0 +1,124 @@
+"""Lifecycle of an HTTP-mode target: the user's own app, built into a container and started on an
+`--internal` Docker network (no route to the internet, nothing published to the host). The test-runner
+container joins the SAME network and can reach only that one target - nothing else.
+
+This is still confirmation testing, not open-ended discovery: generated tests are grounded in findings
+from the code review (secai/security_test.py), the request count is capped, and every request is logged.
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+import time
+import uuid
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import yaml
+
+TARGET_MANIFEST = "secai_target.yaml"
+TARGET_DOCKERFILE_TEMPLATE = Path(__file__).resolve().parent.parent / "docker" / "target.Dockerfile.tmpl"
+START_TIMEOUT = 60
+HEALTH_POLL_SECONDS = 1.0
+
+
+class TargetError(RuntimeError):
+    pass
+
+
+@dataclass
+class TargetManifest:
+    start: list[str]
+    port: int
+    health_path: str = "/"
+    description: str = ""
+    requirements_file: str = "requirements.txt"
+    env: dict[str, str] = field(default_factory=dict)
+    seed: dict = field(default_factory=dict)  # plain data (accounts, ids) exposed to tests as the `env` fixture
+
+
+def load_manifest(target: Path) -> TargetManifest:
+    path = target / TARGET_MANIFEST
+    if not path.exists():
+        raise TargetError(
+            f"{path} not found - HTTP-mode testing needs a {TARGET_MANIFEST} at the root of the target "
+            "(start command, port, health check path; see samples/vuln_shop/secai_target.yaml)")
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    try:
+        manifest = TargetManifest(**{k: v for k, v in data.items() if k in TargetManifest.__dataclass_fields__})
+    except TypeError as e:
+        raise TargetError(f"{path} is malformed: {e}") from e
+    if not manifest.start or not isinstance(manifest.start, list):
+        raise TargetError(f"{path}: 'start' must be a non-empty list, e.g. [python, secai_target_start.py]")
+    if not isinstance(manifest.port, int) or not (0 < manifest.port < 65536):
+        raise TargetError(f"{path}: 'port' must be a valid TCP port number")
+    if not isinstance(manifest.env, dict) or not all(isinstance(v, str) for v in manifest.env.values()):
+        raise TargetError(f"{path}: 'env' must be a flat mapping of string to string")
+    return manifest
+
+
+def _run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, capture_output=True, text=True, **kw)
+
+
+def build_image(target: Path, manifest: TargetManifest, tag: str) -> None:
+    req = target / manifest.requirements_file
+    dockerfile = TARGET_DOCKERFILE_TEMPLATE.read_text(encoding="utf-8").format(
+        requirements_file=manifest.requirements_file if req.exists() else "",
+        pip_install=f"RUN pip install --no-cache-dir -r {manifest.requirements_file}" if req.exists() else "RUN true",
+        start_cmd=repr(manifest.start).replace("'", '"'))
+    tmp = target / f".secai_target.Dockerfile.{uuid.uuid4().hex[:8]}"
+    tmp.write_text(dockerfile, encoding="utf-8")
+    try:
+        proc = _run(["docker", "build", "-q", "-t", tag, "-f", str(tmp), str(target)])
+        if proc.returncode != 0:
+            raise TargetError(f"failed to build the target image:\n{proc.stderr[-1500:]}")
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _wait_healthy(container: str, manifest: TargetManifest, deadline: float) -> None:
+    probe = ("import urllib.request,sys\n"
+             f"urllib.request.urlopen('http://127.0.0.1:{manifest.port}{manifest.health_path}', timeout=2)")
+    last_err = ""
+    while time.time() < deadline:
+        proc = _run(["docker", "exec", container, "python3", "-c", probe])
+        if proc.returncode == 0:
+            return
+        last_err = (proc.stderr or proc.stdout).strip().splitlines()[-1:] or [""]
+        last_err = last_err[0]
+        if _run(["docker", "inspect", "-f", "{{.State.Running}}", container]).stdout.strip() != "true":
+            raise TargetError(f"target container exited before becoming healthy. Logs:\n{_run(['docker', 'logs', container]).stdout[-1500:]}")
+        time.sleep(HEALTH_POLL_SECONDS)
+    raise TargetError(f"target did not become healthy within {START_TIMEOUT}s on {manifest.health_path!r}: {last_err}")
+
+
+@contextmanager
+def running_target(target: Path, manifest: TargetManifest, run_id: str):
+    """Build (if needed), start the target on an isolated internal network, yield the network name, and
+    always tear both down. The network has `--internal` set: no gateway, no route to the internet."""
+    target = target.resolve()
+    tag = f"secai-target-{run_id}"
+    net = f"secai-net-{run_id}"
+    container = f"secai-target-{run_id}"
+    build_image(target, manifest, tag)
+    _run(["docker", "network", "create", "--internal", net], check=False)
+    env_args = [a for k, v in manifest.env.items() for a in ("-e", f"{k}={v}")]
+    create = _run(["docker", "run", "-d", "--name", container, "--network", net, "--network-alias", "target",
+                  "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp",
+                  "--memory", "512m", "--cpus", "1", "--pids-limit", "256", *env_args, tag])
+    if create.returncode != 0:
+        _run(["docker", "network", "rm", net])
+        raise TargetError(f"failed to start the target container:\n{create.stderr[-1000:]}")
+    try:
+        _wait_healthy(container, manifest, time.time() + START_TIMEOUT)
+        yield net, manifest.port
+    finally:
+        _run(["docker", "rm", "-f", container])
+        _run(["docker", "network", "rm", net])
+
+
+def print_progress(message: str) -> None:
+    print(f"[test] {message}", file=sys.stderr)

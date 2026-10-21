@@ -1,0 +1,260 @@
+"""Command line entry point - five modules that can run alone or chained:
+
+    secai requirements [--draft standard.md]     1. security requirements (policy)
+    secai design  design.md                      2. design review against the requirements
+    secai threats design.md                      3. STRIDE threat model
+    secai review  src/ [--no-llm]                4a. code review of a code base
+    secai pr      repo --base main --head fix    4b. code review of a pull request
+    secai test    src/ [--fixed fixed_src/]      5a. security tests: reproduce and confirm known findings
+    secai scan    src/ --review code_review.json 5b. dynamic scan: probe the attack surface, report findings
+    secai all     src/ --design design.md
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from dataclasses import asdict
+from pathlib import Path
+
+from . import report
+from .code_scan import scan_code
+from .design_review import review_design, threat_model
+from .dynamic_scan import dynamic_scan
+from .llm import DEFAULT_EFFORT, LLMError, LLMRefusal
+from .library import CATALOG, select_by_preset
+from .models import Finding, ThreatModel
+from .policy import check_policies, load_policies
+from .pr_review import review_pr
+from .requirements import draft_requirements, save, validate
+from .security_test import security_test
+from .settings import PROVIDERS, Settings, SettingsError
+
+DEFAULT_REQUIREMENTS = CATALOG
+
+
+def _policies(args) -> list:
+    """Requirements for this run: the --preset subset of the file (default: the baseline preset of the catalog)."""
+    policies = load_policies(args.requirements)
+    preset = args.preset or ("baseline" if args.requirements == CATALOG else None)
+    return select_by_preset(preset, policies) if preset else policies
+
+
+def _requirements(args, llm):
+    if args.draft:
+        existing = load_policies(args.requirements) if args.requirements.exists() else []
+        drafted = draft_requirements(args.draft, llm, start=len(existing) + 1)
+        target = args.out / "drafted_requirements.yaml"
+        args.out.mkdir(parents=True, exist_ok=True)
+        save(drafted, target)
+        print(f"[requirements] drafted {len(drafted)} requirements -> {target} (review, then merge into your policy file)")
+        return
+    policies = _policies(args)
+    problems = validate(policies)
+    paths = report.write(args.out, "requirements", report.requirements_markdown(policies, problems),
+                         [p.model_dump() for p in policies])
+    print(f"[requirements] {len(policies)} requirements, {len(problems)} problems -> {paths[0]}")
+    if problems:
+        raise SystemExit("\n".join(problems))
+
+
+def _design(args, llm):
+    policies = _policies(args)
+    dr = review_design(args.design, llm, policies)
+    paths = report.write(args.out, "design_review", report.design_markdown(dr, args.design.name, policies),
+                         dr.model_dump())
+    fails = sum(1 for r in dr.checklist if r.status == "fail")
+    print(f"[design] {len(dr.flaws)} flaws, {fails}/{len(dr.checklist)} requirements failed -> {paths[0]}")
+
+
+def _threats(args, llm) -> ThreatModel:
+    tm = threat_model(args.design, llm)
+    paths = report.write(args.out, "threat_model", report.threats_markdown(tm, args.design.name), tm.model_dump())
+    print(f"[threats] {len(tm.threats)} STRIDE threats -> {paths[0]}")
+    return tm
+
+
+def _review(args, llm) -> list[Finding]:
+    scan = scan_code(args.target, llm=llm, semgrep_config=args.semgrep_config,
+                     use_semgrep=not args.no_semgrep, use_bandit=not args.no_bandit, second_pass=args.second_pass)
+    policies = _policies(args)
+    if llm is not None:
+        try:
+            scan.checklist, _ = check_policies(policies, llm, code_root=args.target, findings=scan.findings)
+        except LLMRefusal as e:
+            scan.tool_errors.append(f"policy checklist skipped: {e}")
+    data = asdict(scan) | {"findings": [f.model_dump() for f in scan.findings],
+                           "checklist": [r.model_dump() for r in scan.checklist],
+                           "usage": llm.usage if llm is not None else None, "second_pass": args.second_pass}
+    paths = report.write(args.out, "code_review", report.code_markdown(scan, policies), data, report.code_sarif(scan))
+    active = sum(1 for f in scan.findings if f.reported)
+    print(f"[review] {len(scan.entry_points)} entry points, {active} issues "
+          f"({len(scan.findings)} total incl. filtered) -> {paths[0]}")
+    for e in scan.tool_errors:
+        print(f"[review] warning: {e}", file=sys.stderr)
+    return scan.findings
+
+
+def _pr(args, llm):
+    known = []
+    if args.known and args.known.exists():
+        known = [Finding.model_validate(f) for f in json.loads(args.known.read_text())["findings"]]
+    pr, change = review_pr(args.repo, args.base, args.head, llm, _policies(args), known)
+    md = report.pr_markdown(pr, change, {f.id: f for f in known})
+    paths = report.write(args.out, "pr_review", md, pr.model_dump())
+    print(f"[pr] verdict {pr.verdict}: {len(pr.comments)} comments, {len(pr.fixed_finding_ids)} known findings fixed -> {paths[0]}")
+    return 1 if (pr.verdict == "request_changes" and args.fail_on_request_changes) else 0
+
+
+def _test(args, llm, findings: list[Finding], threats: ThreatModel | None):
+    tests_dir = args.out / "security_tests"
+    results, not_testable = security_test(args.target, findings, llm, tests_dir, threats=threats,
+                                          sandbox=args.sandbox, fixed=args.fixed, mode=args.mode,
+                                          max_requests=args.max_requests)
+    data = {"results": [r.model_dump() | {"valid": r.valid} for r in results],
+            "not_testable": [n.model_dump() for n in not_testable]}
+    paths = report.write(args.out, "security_tests", report.tests_markdown(results, not_testable, tests_dir), data)
+    vuln = sum(1 for r in results if r.status == "vulnerable")
+    print(f"[test] {vuln}/{len(results)} tests reproduced a vulnerability -> {paths[0]}")
+
+
+def _scan(args, llm):
+    entry_points = json.loads(args.review.read_text()).get("entry_points", [])
+    if not entry_points:
+        raise SystemExit(f"error: {args.review} has no entry points - run 'secai review' on this target first")
+    work_dir = args.out / "dynamic_scan"
+    scan_report, _runs = dynamic_scan(args.target, llm, entry_points, work_dir, sandbox=args.sandbox,
+                                      max_requests=args.max_requests, max_probes=args.max_probes,
+                                      max_per_entry=args.max_probes_per_entry, rounds=args.rounds,
+                                      specialize_by_category=args.specialize)
+    paths = report.write(args.out, "dynamic_scan", report.scan_markdown(scan_report, work_dir), scan_report.model_dump())
+    print(f"[scan] {len(scan_report.findings)} findings, {len(scan_report.secure_entry_points)} entry points clean -> {paths[0]}")
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="secai", description="AI security agent: requirements, design review, "
+                                 "threat model, code review, security tests")
+    ap.add_argument("--out", type=Path, default=Path("reports"), help="output directory")
+    ap.add_argument("--provider", choices=list(PROVIDERS), help="LLM provider (default: $SECAI_PROVIDER or anthropic)")
+    ap.add_argument("--model", help="model name (default: claude-opus-5-5 for anthropic; required for openai)")
+    ap.add_argument("--base-url", help="endpoint for OpenAI-compatible servers, e.g. http://localhost:11434/v1 (Ollama)")
+    ap.add_argument("--effort", default=DEFAULT_EFFORT, choices=["low", "medium", "high", "xhigh", "max"])
+    ap.add_argument("--requirements", type=Path, default=DEFAULT_REQUIREMENTS,
+                    help="policy library or custom requirements (YAML); default: policies/catalog.yaml")
+    ap.add_argument("--preset", help="policy preset from policies/presets.yaml (default: baseline for the catalog)")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    q = sub.add_parser("requirements", help="1. validate requirements, or --draft them from a standard")
+    q.add_argument("--draft", type=Path, help="prose security standard to turn into requirements (uses the LLM)")
+    for name, helptext in (("design", "2. design review against the requirements"),
+                           ("threats", "3. STRIDE threat model")):
+        d = sub.add_parser(name, help=helptext)
+        d.add_argument("design", type=Path)
+
+    sv = sub.add_parser("serve", help="start the web app")
+    sv.add_argument("--host", default="127.0.0.1", help="bind address (there is no login: keep it local)")
+    sv.add_argument("--port", type=int, default=8000)
+    sv.add_argument("--data-dir", type=Path, default=Path("data"), help="database and uploaded projects")
+
+    r = sub.add_parser("review", help="4a. AI review of a code base (SAST + LLM)")
+    pr = sub.add_parser("pr", help="4b. AI security review of a pull request / diff")
+    t = sub.add_parser("test", help="5a. generate and run security tests to confirm known findings")
+    sc = sub.add_parser("scan", help="5b. dynamic scan: probe the whole attack surface and report findings "
+                        "(discovers new issues, not just known ones)")
+    a = sub.add_parser("all", help="run threats -> design -> review -> test")
+    for p in (r, t, sc, a):
+        p.add_argument("target", type=Path, help="source code directory")
+    for p in (r, a):
+        p.add_argument("--no-semgrep", action="store_true")
+        p.add_argument("--no-bandit", action="store_true")
+        p.add_argument("--semgrep-config", help="semgrep --config value (default: local rules/)")
+        p.add_argument("--second-pass", action="store_true",
+                       help="extra sceptical LLM pass that tries to drop false positives (more tokens, fewer false alarms)")
+    r.add_argument("--no-llm", action="store_true", help="SAST tools only (baseline)")
+    a.add_argument("--design", type=Path, required=True)
+
+    pr.add_argument("repo", type=Path, help="git repository")
+    pr.add_argument("--base", required=True, help="base ref (e.g. main)")
+    pr.add_argument("--head", required=True, help="head ref (e.g. the PR branch)")
+    pr.add_argument("--known", type=Path, help="code_review.json of the base branch, to track which findings the PR fixes")
+    pr.add_argument("--fail-on-request-changes", action="store_true", help="exit 1 on request_changes (for CI)")
+
+    sc.add_argument("--review", type=Path, default=Path("reports/code_review.json"),
+                    help="code_review.json from module 4 (its attack-surface map drives the scan)")
+    sc.add_argument("--max-requests", type=int, default=400, help="hard cap on requests the scan may send")
+    sc.add_argument("--max-probes", type=int, default=60, help="hard cap on total probes planned")
+    sc.add_argument("--max-probes-per-entry", type=int, default=3, help="hard cap on probes per entry point")
+    sc.add_argument("--rounds", type=int, default=2, choices=range(1, 6),
+                    help="1: single pass. 2 (default) and above: a ceiling on how many bounded follow-up "
+                    "rounds may re-examine entry points still suspicious or inconclusive, each within "
+                    "whatever budget earlier rounds did not use - the scan stops deepening on its own as "
+                    "soon as a round finds nothing further to try, even if --rounds allows more")
+    sc.add_argument("--sandbox", choices=["docker", "none"], default="docker")
+    sc.add_argument("--specialize", action="store_true",
+                    help="plan round-1 probes with several category-focused LLM calls (access control, "
+                    "auth/session, injection) instead of one generalist call, merged under the same caps")
+
+    t.add_argument("--review", type=Path, default=Path("reports/code_review.json"), help="code_review.json from module 4")
+    t.add_argument("--threat-model", type=Path, help="threat_model.json from module 3 (optional)")
+    for p in (t, a):
+        p.add_argument("--fixed", type=Path, help="fixed build of the target, to validate the generated tests")
+        p.add_argument("--sandbox", choices=["docker", "none"], default="docker",
+                       help="where tests run; 'none' runs attack payloads on this machine")
+        p.add_argument("--mode", choices=["inprocess", "http"], default="inprocess",
+                       help="inprocess: Flask test client via secai_harness.py (default). "
+                       "http: start the target in its own container on an isolated, internet-less network "
+                       "and send it real HTTP requests (needs secai_target.yaml - see samples/vuln_shop)")
+        p.add_argument("--max-requests", type=int, default=200,
+                       help="http mode only: hard cap on requests a test run may send to the target")
+
+    args = ap.parse_args(argv)
+    if args.cmd == "serve":
+        import uvicorn
+
+        from .web import create_app
+        if args.host not in ("127.0.0.1", "localhost", "::1"):
+            print(f"warning: binding to {args.host} - the app has no authentication", file=sys.stderr)
+        uvicorn.run(create_app(args.data_dir), host=args.host, port=args.port)
+        return 0
+    if getattr(args, "sandbox", "docker") == "none":
+        print("[test] warning: running generated attack tests WITHOUT a sandbox", file=sys.stderr)
+    llm, code = None, 0
+    try:
+        needs_llm = not getattr(args, "no_llm", False) and not (args.cmd == "requirements" and not args.draft)
+        if needs_llm:
+            settings = Settings(env_key_on_custom_endpoint=True)
+            settings.update(provider=args.provider, model=args.model, base_url=args.base_url, effort=args.effort)
+            llm = settings.make_llm()
+        if args.cmd == "requirements":
+            _requirements(args, llm)
+        elif args.cmd == "design":
+            _design(args, llm)
+        elif args.cmd == "threats":
+            _threats(args, llm)
+        elif args.cmd == "review":
+            _review(args, llm)
+        elif args.cmd == "pr":
+            code = _pr(args, llm)
+        elif args.cmd == "test":
+            findings = [Finding.model_validate(f) for f in json.loads(args.review.read_text())["findings"]]
+            threats = (ThreatModel.model_validate_json(args.threat_model.read_text()) if args.threat_model else None)
+            _test(args, llm, findings, threats)
+        elif args.cmd == "scan":
+            _scan(args, llm)
+        else:
+            threats = _threats(args, llm)
+            _design(args, llm)
+            findings = _review(args, llm)
+            _test(args, llm, findings, threats)
+    except (LLMError, SettingsError, FileNotFoundError, ValueError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    if llm is not None:
+        u = llm.usage
+        print(f"[llm] {u['calls']} calls, {u['input_tokens']} in / {u['output_tokens']} out tokens ({llm.provider}: {llm.model})")
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,270 @@
+"""Web API tests: real SQLite + real file handling, LLM replaced by a fake."""
+
+import io
+import zipfile
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from secai.models import (DesignFlaw, DesignReview, PolicyDraft, PolicyResult, PolicySelection, SelectedPolicy,
+                          ThreatModel, Component, Threat, TriageBatch, TriageVerdict, EntryPoint, NewIssue, PolicyBatch,
+                          Policy)
+from secai.web import create_app
+
+ROOT = Path(__file__).resolve().parent.parent
+H = {"X-SecAI": "1"}
+
+
+class FakeLLM:
+    def __init__(self, handler):
+        self.handler, self.usage = handler, {"calls": 0}
+
+    def structured(self, system, user, schema):
+        self.usage["calls"] += 1
+        return self.handler(user, schema)
+
+
+def zip_dir(path: Path, prefix: str = "") -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for f in sorted(path.rglob("*")):
+            if f.is_file() and "__pycache__" not in f.parts:
+                zf.write(f, prefix + str(f.relative_to(path)))
+    return buf.getvalue()
+
+
+@pytest.fixture
+def make_client(tmp_path):
+    def make(handler=lambda user, schema: None):
+        return TestClient(create_app(tmp_path / "data", llm_factory=lambda: FakeLLM(handler), inline=True))
+    return make
+
+
+@pytest.fixture
+def client(make_client):
+    return make_client()
+
+
+def new_project(client, name="shop"):
+    r = client.post("/api/projects", data={"name": name}, headers=H)
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+# ---------------- guards ----------------
+
+def test_write_requires_custom_header_and_host_is_checked(client):
+    assert client.post("/api/projects", data={"name": "x"}).status_code == 403
+    assert client.get("/api/health", headers={"Host": "evil.example"}).status_code == 403
+    r = client.get("/api/health")
+    assert r.status_code == 200 and "nosniff" in r.headers["x-content-type-options"]
+    assert client.get("/").status_code == 200  # static UI is served
+
+
+# ---------------- policy library ----------------
+
+def test_library_is_seeded_and_filterable(client):
+    r = client.get("/api/policies").json()
+    assert r["total"] >= 49 and "authentication" in r["facets"]["categories"]
+    jwt = client.get("/api/policies", params={"tag": "jwt"}).json()["policies"]
+    assert {p["id"] for p in jwt} == {"POL-11", "POL-14"}
+    assert all(p["category"] == "files" for p in client.get("/api/policies", params={"category": "files"}).json()["policies"])
+    assert client.get("/api/policies", params={"q": "csrf"}).json()["policies"][0]["id"] == "POL-17"
+    sets = {s["id"]: s for s in client.get("/api/policy-sets").json()["sets"]}
+    assert len(sets["preset:baseline"]["policy_ids"]) == 15 and sets["preset:full"]["builtin"]
+
+
+def test_custom_policy_crud_and_builtin_protection(client):
+    body = dict(title="Tokens expire", requirement="API tokens must expire within one hour of issue.",
+                applies_to=["code"], severity="high", category="session", tags=["tokens"], cwe=["CWE-613"])
+    created = client.post("/api/policies", json=body, headers=H).json()
+    assert created["id"] == "CUS-001" and created["source"] == "custom"
+    assert client.put(f"/api/policies/{created['id']}", json=body | {"severity": "low"}, headers=H).json()["severity"] == "low"
+    assert client.put("/api/policies/POL-01", json=body, headers=H).status_code == 403
+    assert client.delete("/api/policies/POL-01", headers=H).status_code == 403
+    assert client.delete(f"/api/policies/{created['id']}", headers=H).status_code == 200
+    assert client.post("/api/policies", json=body | {"requirement": "too short"}, headers=H).status_code == 422
+    assert client.post("/api/policies", json=body | {"applies_to": ["network"]}, headers=H).status_code == 422
+
+
+def test_generate_creates_drafts_that_cannot_be_used_until_approved(make_client):
+    def handler(user, schema):
+        assert schema is PolicyDraft and "Passwords stored with an adaptive hash" in user  # existing titles passed
+        mk = lambda t: Policy(id="x", title=t, requirement="Webhooks must verify signatures on every call.",
+                              applies_to=["code"], category="api", tags=["webhook"])
+        return PolicyDraft(policies=[mk("Passwords stored with an adaptive hash"), mk("Stripe webhook signatures"),
+                                     mk("stripe webhook signatures")])
+
+    client = make_client(handler)
+    created = client.post("/api/policies/generate", json={"brief": "Flask app taking Stripe webhooks"}, headers=H).json()["created"]
+    assert [p["title"] for p in created] == ["Stripe webhook signatures"]  # duplicates dropped
+    assert created[0]["status"] == "draft" and created[0]["id"] == "GEN-001"
+    pid = new_project(client)
+    assert client.put(f"/api/projects/{pid}/selection", json={"policy_ids": ["GEN-001"]}, headers=H).status_code == 422
+    client.post("/api/policies/GEN-001/status", params={"status": "active"}, headers=H)
+    assert client.put(f"/api/projects/{pid}/selection", json={"policy_ids": ["GEN-001"]}, headers=H).status_code == 200
+
+
+def test_generate_reports_llm_failure(make_client):
+    def broken():
+        raise RuntimeError("no credentials")
+    from secai.web import create_app as make
+    import tempfile
+    c = TestClient(make(Path(tempfile.mkdtemp()), llm_factory=broken, inline=True))
+    r = c.post("/api/policies/generate", json={"brief": "anything at all"}, headers=H)
+    assert r.status_code == 502 and "no credentials" in r.json()["detail"]
+
+
+# ---------------- uploads ----------------
+
+def test_upload_rejects_unsafe_archives(client):
+    pid = new_project(client)
+    def post(data):
+        return client.post(f"/api/projects/{pid}/source", files={"file": ("a.zip", data)}, headers=H)
+    assert post(b"not a zip").status_code == 422
+    for name in ("../evil.py", "/abs.py", "a/../../evil.py"):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr(name, "x")
+        r = post(buf.getvalue())
+        assert r.status_code == 422 and "unsafe path" in r.json()["detail"], name
+    assert client.post(f"/api/projects/{pid}/source", params={"kind": "other"},
+                       files={"file": ("a.zip", b"x")}, headers=H).status_code == 422
+
+
+def test_upload_flattens_wrapper_dir_and_skips_git(client):
+    pid = new_project(client)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("repo-main/app.py", "x = 1\n")
+        zf.writestr("repo-main/repo-main/inner.py", "y = 2\n")
+        zf.writestr("repo-main/.git/config", "secret")
+    r = client.post(f"/api/projects/{pid}/source", files={"file": ("a.zip", buf.getvalue())}, headers=H).json()
+    assert r["source"] and r["source_files"] == 2 and r["extracted"] == 2
+    assert client.post(f"/api/projects/{pid}/design", data={"text": "# Design\nAPI over HTTP"}, headers=H).json()["design"]
+
+
+# ---------------- runs ----------------
+
+def test_run_requires_policy_selection_and_inputs(client):
+    pid = new_project(client)
+    r = client.post(f"/api/projects/{pid}/runs", json={"module": "design"}, headers=H)
+    assert r.status_code == 422 and "select at least one policy" in r.json()["detail"]
+    client.put(f"/api/projects/{pid}/selection", json={"policy_ids": ["POL-08"]}, headers=H)
+    run = client.post(f"/api/projects/{pid}/runs", json={"module": "design"}, headers=H).json()
+    done = client.get(f"/api/runs/{run['id']}").json()
+    assert done["status"] == "error" and "design document" in done["error"]
+    assert client.post(f"/api/projects/{pid}/runs", json={"module": "hack"}, headers=H).status_code == 422
+
+
+def test_design_run_uses_snapshot_of_selected_policies(make_client):
+    def handler(user, schema):
+        assert schema is DesignReview and "POL-08" in user and "POL-01" not in user  # only the selection
+        return DesignReview(summary="s", flaws=[DesignFlaw(id="D01", title="HTTP", severity="high", description="d",
+                            design_evidence="e", recommendation="TLS", policy_ids=["POL-08"])],
+                            checklist=[PolicyResult(policy_id="POL-08", status="fail", rationale="r", evidence=[], remediation="x")])
+
+    client = make_client(handler)
+    pid = new_project(client)
+    client.post(f"/api/projects/{pid}/design", data={"text": (ROOT / "samples/design/shop_design.md").read_text()}, headers=H)
+    client.put(f"/api/projects/{pid}/selection", json={"policy_ids": ["POL-08"]}, headers=H)
+    run = client.post(f"/api/projects/{pid}/runs", json={"module": "design"}, headers=H).json()
+    done = client.get(f"/api/runs/{run['id']}").json()
+    assert done["status"] == "done" and done["policy_ids"] == ["POL-08"] and done["usage"]["calls"] == 1
+    assert "Design flaws" in done["markdown"] and "D01" in done["markdown"]
+    assert [p["id"] for p in done["policies"]] == ["POL-08"]
+    md = client.get(f"/api/runs/{run['id']}/download", params={"format": "md"})
+    assert md.status_code == 200 and "attachment" in md.headers["content-disposition"]
+    assert client.get(f"/api/runs/{run['id']}/download", params={"format": "sarif"}).status_code == 404
+
+
+def test_recommend_filters_unknown_ids(make_client):
+    def handler(user, schema):
+        assert schema is PolicySelection and "POL-14" in user and "design.md" not in user.split("<artifact")[0]
+        return PolicySelection(selected=[SelectedPolicy(policy_id="POL-14", reason="uses JWT"),
+                                         SelectedPolicy(policy_id="POL-14", reason="dup"),
+                                         SelectedPolicy(policy_id="POL-999", reason="invented")])
+
+    client = make_client(handler)
+    pid = new_project(client)
+    assert client.post(f"/api/projects/{pid}/runs", json={"module": "recommend"}, headers=H).json()["id"]
+    err = client.get(f"/api/projects/{pid}/runs").json()["runs"][0]
+    assert err["status"] == "error" and "Upload a design" in err["error"]
+    client.post(f"/api/projects/{pid}/design", data={"text": "Tokens are JWTs signed with HS256."}, headers=H)
+    run = client.post(f"/api/projects/{pid}/runs", json={"module": "recommend"}, headers=H).json()
+    done = client.get(f"/api/runs/{run['id']}").json()
+    assert [s["policy_id"] for s in done["data"]["selected"]] == ["POL-14"]
+
+
+def test_review_without_llm_then_policy_filtered_tests_need_matching_findings(make_client):
+    client = make_client()
+    pid = new_project(client)
+    client.post(f"/api/projects/{pid}/source", files={"file": ("s.zip", zip_dir(ROOT / "samples/vuln_shop"))}, headers=H)
+    run = client.post(f"/api/projects/{pid}/runs", json={"module": "review", "options": {"no_llm": True}}, headers=H).json()
+    done = client.get(f"/api/runs/{run['id']}").json()
+    assert done["status"] == "done" and done["has_sarif"]
+    ids = {f["cwe"] for f in done["data"]["findings"]}
+    assert {"CWE-89", "CWE-78", "CWE-502"} <= ids
+    assert client.get(f"/api/runs/{run['id']}/download", params={"format": "sarif"}).status_code == 200
+
+    # policy-driven testing: selecting only a policy whose CWEs match nothing leaves nothing to test
+    client.put(f"/api/projects/{pid}/selection", json={"policy_ids": ["POL-36"]}, headers=H)
+    t = client.post(f"/api/projects/{pid}/runs", json={"module": "test"}, headers=H).json()
+    err = client.get(f"/api/runs/{t['id']}").json()
+    assert err["status"] == "error" and "matches the selected policies" in err["error"]
+
+
+def test_pr_module_diffs_source_against_patched(make_client):
+    from secai.models import PRReview
+    seen = {}
+
+    def handler(user, schema):
+        assert schema is PRReview
+        seen["diff"] = user
+        return PRReview(summary="ok", verdict="approve", comments=[], fixed_finding_ids=[], remaining_finding_ids=[])
+
+    client = make_client(handler)
+    pid = new_project(client)
+    client.post(f"/api/projects/{pid}/source", files={"file": ("s.zip", zip_dir(ROOT / "samples/vuln_shop"))}, headers=H)
+    client.put(f"/api/projects/{pid}/selection", json={"policy_ids": ["POL-03"]}, headers=H)
+    run = client.post(f"/api/projects/{pid}/runs", json={"module": "pr"}, headers=H).json()
+    assert "patched" in client.get(f"/api/runs/{run['id']}").json()["error"]
+    client.post(f"/api/projects/{pid}/source", params={"kind": "patched"},
+                files={"file": ("p.zip", zip_dir(ROOT / "samples/vuln_shop_fixed"))}, headers=H)
+    run = client.post(f"/api/projects/{pid}/runs", json={"module": "pr"}, headers=H).json()
+    done = client.get(f"/api/runs/{run['id']}").json()
+    assert done["status"] == "done", done["error"]
+    assert "+++ b/app.py" in seen["diff"] and "pbkdf2_hmac" in seen["diff"]
+
+
+def test_delete_project_removes_files_and_runs(client, tmp_path):
+    pid = new_project(client)
+    client.post(f"/api/projects/{pid}/design", data={"text": "hello design"}, headers=H)
+    assert (tmp_path / "data" / "projects" / pid / "design.md").exists()
+    assert client.delete(f"/api/projects/{pid}", headers=H).status_code == 200
+    assert not (tmp_path / "data" / "projects" / pid).exists()
+    assert client.get(f"/api/projects/{pid}").status_code == 404
+
+
+def test_missing_credentials_become_a_readable_run_error(tmp_path):
+    from secai.llm import LLM
+    import anthropic
+
+    def no_key_llm():  # a real LLM wrapper whose SDK has no credentials
+        return LLM(client=anthropic.Anthropic(api_key=None, auth_token=None))
+
+    import os
+    saved = {k: os.environ.pop(k, None) for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
+    try:
+        c = TestClient(create_app(tmp_path / "d", llm_factory=no_key_llm, inline=True))
+        pid = c.post("/api/projects", data={"name": "x"}, headers=H).json()["id"]
+        c.post(f"/api/projects/{pid}/design", data={"text": "some design text"}, headers=H)
+        c.put(f"/api/projects/{pid}/selection", json={"policy_ids": ["POL-08"]}, headers=H)
+        run = c.post(f"/api/projects/{pid}/runs", json={"module": "threats"}, headers=H).json()
+        err = c.get(f"/api/runs/{run['id']}").json()
+        assert err["status"] == "error" and "credentials" in err["error"] and "TypeError" not in err["error"]
+    finally:
+        for k, v in saved.items():
+            if v is not None:
+                os.environ[k] = v

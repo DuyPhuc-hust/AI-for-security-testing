@@ -1,0 +1,58 @@
+# Local Semgrep rules so the scanner works offline.
+# Pass --semgrep-config p/python (registry) for the much larger community rule set.
+rules:
+  - id: sql-string-formatting
+    languages: [python]
+    severity: ERROR
+    message: SQL query built with string formatting or concatenation - possible SQL injection.
+    metadata: {cwe: ["CWE-89"]}
+    pattern-either:
+      - pattern: $DB.execute("..." % $X, ...)
+      - pattern: $DB.execute("..." + $X, ...)
+      - pattern: $DB.execute(f"...", ...)
+      - pattern: $DB.execute("...".format(...), ...)
+
+  - id: subprocess-shell-true
+    languages: [python]
+    severity: ERROR
+    message: subprocess call with shell=True - possible command injection.
+    metadata: {cwe: ["CWE-78"]}
+    pattern: subprocess.$F(..., shell=True, ...)
+
+  - id: pickle-loads
+    languages: [python]
+    severity: ERROR
+    message: pickle deserialisation of data - arbitrary code execution if the data is untrusted.
+    metadata: {cwe: ["CWE-502"]}
+    pattern-either:
+      - pattern: pickle.loads(...)
+      - pattern: pickle.load(...)
+
+  - id: hardcoded-flask-secret
+    languages: [python]
+    severity: ERROR
+    message: Flask secret key hard-coded in source.
+    metadata: {cwe: ["CWE-798"]}
+    pattern: $APP.secret_key = "..."
+
+  - id: weak-hash-md5
+    languages: [python]
+    severity: WARNING
+    message: MD5 is a broken hash; do not use it for passwords or integrity.
+    metadata: {cwe: ["CWE-327"]}
+    pattern: hashlib.md5(...)
+
+  - id: flask-debug-true
+    languages: [python]
+    severity: WARNING
+    message: Flask app run with debug=True exposes the interactive debugger.
+    metadata: {cwe: ["CWE-489"]}
+    pattern: $APP.run(..., debug=True, ...)
+
+  - id: flask-send-file-user-path
+    languages: [python]
+    severity: WARNING
+    message: send_file with a path built from request data - possible path traversal.
+    metadata: {cwe: ["CWE-22"]}
+    patterns:
+      - pattern: send_file(os.path.join(..., $NAME, ...))

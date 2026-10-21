@@ -1,0 +1,335 @@
+"""Report writers: Markdown (humans), JSON (tooling), SARIF (CI / GitHub code scanning)."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+from .code_scan import ScanResult
+from ._http_client import read_log as _read_request_log
+from .models import (SEVERITY_ORDER, DesignReview, Finding, NotTestable, Policy, PolicyResult, PRReview,
+                     SecurityTestResult, ThreatModel)
+
+_SARIF_LEVEL = {"critical": "error", "high": "error", "medium": "warning", "low": "note", "info": "note"}
+
+
+def _cell(text: str | None) -> str:
+    return (text or "").replace("|", "\\|").replace("\n", " ")
+
+
+def checklist_markdown(policies: list[Policy], results: list[PolicyResult]) -> list[str]:
+    if not results:
+        return []
+    by_id = {p.id: p for p in policies}
+    counts = {s: sum(1 for r in results if r.status == s) for s in ("fail", "pass", "needs_review", "not_applicable")}
+    out = ["", "## Security checklist (OWASP ASVS)", "",
+           " · ".join(f"**{k}:** {v}" for k, v in counts.items()), "",
+           "| Policy | Title | Severity | Status | Evidence / rationale |", "|---|---|---|---|---|"]
+    for r in results:
+        p = by_id[r.policy_id]
+        ev = "; ".join(f"`{e.location}` {e.detail}" for e in r.evidence) or r.rationale
+        out.append(f"| {p.id} | {_cell(p.title)} | {p.severity} | **{r.status}** | {_cell(ev)[:200]} |")
+    fails = [r for r in results if r.status == "fail" and r.remediation]
+    if fails:
+        out += ["", "**Remediation for failed policies:**"]
+        out += [f"- **{r.policy_id}**: {r.remediation}" for r in fails]
+    return out
+
+
+# --------------------------------------------------------------------------
+# Modules 2 and 3 - design review and threat model
+# --------------------------------------------------------------------------
+
+def design_markdown(dr: DesignReview, source: str, policies: list[Policy]) -> str:
+    out = [f"# Design review - {source}", "", dr.summary, "",
+           "## Design flaws", "| ID | Severity | Title | Violates |", "|---|---|---|---|"]
+    out += [f"| {f.id} | {f.severity} | {_cell(f.title)} | {', '.join(f.policy_ids) or '-'} |" for f in dr.flaws]
+    out += checklist_markdown(policies, dr.checklist)
+    out += ["", "## Flaw details"]
+    for f in dr.flaws:
+        out += ["", f"### {f.id} - {f.title}", f"**Severity:** {f.severity}", "", f.description, "",
+                f"> Design evidence: {f.design_evidence}", "", f"**Recommendation:** {f.recommendation}"]
+    return "\n".join(out) + "\n"
+
+
+_LEVEL = {"low": 1, "medium": 2, "high": 3}
+_STRIDE_LETTER = {"Spoofing": "S", "Tampering": "T", "Repudiation": "R", "Information Disclosure": "I",
+                  "Denial of Service": "D", "Elevation of Privilege": "E"}
+
+
+def risk_score(t) -> int:
+    """Likelihood x impact on a 1-9 scale, computed here so it is consistent and reproducible."""
+    return _LEVEL[t.likelihood] * _LEVEL[t.impact]
+
+
+def _label(text: str) -> str:
+    return re.sub(r"[^\w .,/:+-]", "", text)[:60] or "?"
+
+
+def dfd_mermaid(tm: ThreatModel) -> str:
+    """Data-flow diagram built from the structured threat model (no model call, so it cannot drift from it).
+    Dashed arrows are flows that are not known to be encrypted."""
+    ids = {c.name: f"n{i}" for i, c in enumerate(tm.components)}
+    zones: dict[str, list] = {}
+    for c in tm.components:
+        zones.setdefault(c.trust_zone, []).append(c)
+    lines = ["flowchart LR"]
+    for zi, (zone, comps) in enumerate(zones.items()):
+        lines.append(f'  subgraph z{zi}["{_label(zone)}"]')
+        lines += [f'    {ids[c.name]}["{_label(c.name)}"]' for c in comps]
+        lines.append("  end")
+    for flow in tm.data_flows:
+        for name in (flow.source, flow.destination):
+            if name not in ids:  # a flow endpoint the model did not list as a component
+                ids[name] = f"n{len(ids)}"
+                lines.append(f'  {ids[name]}["{_label(name)}"]')
+        arrow = "-->" if flow.encrypted == "yes" else "-.->"
+        lines.append(f'  {ids[flow.source]} {arrow}|"{_label(flow.data)} ({_label(flow.protocol)})"| {ids[flow.destination]}')
+    return "\n".join(lines)
+
+
+def stride_coverage(tm: ThreatModel) -> list[str]:
+    """Components x STRIDE categories: where the model found no threat at all (a prompt to look harder)."""
+    rows = ["| Component | S | T | R | I | D | E | Threats |", "|---|---|---|---|---|---|---|---|"]
+    for c in tm.components:
+        mine = [t for t in tm.threats if c.name.lower() in t.component.lower()]
+        cells = [str(sum(1 for t in mine if _STRIDE_LETTER[t.stride] == letter) or "·") for letter in "STRIDE"]
+        rows.append(f"| {_cell(c.name)} | " + " | ".join(cells) + f" | {len(mine) or '**none**'} |")
+    return rows
+
+
+def threats_markdown(tm: ThreatModel, source: str) -> str:
+    out = [f"# Threat model (STRIDE) - {source}", "", "## System summary", tm.system_summary, "",
+           "## Components", "| Component | Kind | Trust zone |", "|---|---|---|"]
+    out += [f"| {_cell(c.name)} | {_cell(c.kind)} | {_cell(c.trust_zone)} |" for c in tm.components]
+    if tm.data_flows:
+        out += ["", "## Data flows", "| From | To | Data | Protocol | Crosses boundary | Encrypted |", "|---|---|---|---|---|---|"]
+        out += [f"| {_cell(f.source)} | {_cell(f.destination)} | {_cell(f.data)} | {_cell(f.protocol)} | "
+                f"{'yes' if f.crosses_trust_boundary else 'no'} | {f.encrypted} |" for f in tm.data_flows]
+        out += ["", "```mermaid", dfd_mermaid(tm), "```"]
+    if tm.trust_boundaries:
+        out += ["", "**Trust boundaries:** " + "; ".join(tm.trust_boundaries)]
+    out += ["", "## Assumptions"] + [f"- {a}" for a in tm.assumptions]
+    if tm.components:
+        out += ["", "## STRIDE coverage", "Threats found per component and category (· = none). "
+                "A row with no threats is not proof of safety: ask whether the analysis missed it."] + stride_coverage(tm)
+    out += ["", "## Threats", "| ID | Risk (1-9) | Severity | STRIDE | Component | Title |", "|---|---|---|---|---|---|"]
+    out += [f"| {t.id} | {risk_score(t)} | {t.severity} | {t.stride} | {_cell(t.component)} | {_cell(t.title)} |"
+            for t in tm.threats]
+    for t in tm.threats:
+        out += ["", f"### {t.id} - {t.title}",
+                f"**STRIDE:** {t.stride} · **Likelihood:** {t.likelihood} · **Impact:** {t.impact} · **Severity:** {t.severity}",
+                "", t.description, "", f"> Design evidence: {t.design_evidence}", "",
+                f"**Mitigation:** {t.mitigation}", "",
+                f"**References:** {', '.join(t.references) or '-'}"]
+    return "\n".join(out) + "\n"
+
+
+def requirements_markdown(policies: list[Policy], problems: list[str]) -> str:
+    out = ["# Security requirements", "", f"{len(policies)} requirements", "",
+           "| ID | Title | Applies to | Severity | References |", "|---|---|---|---|---|"]
+    out += [f"| {p.id} | {_cell(p.title)} | {', '.join(p.applies_to)} | {p.severity} | {', '.join(p.references)} |"
+            for p in policies]
+    if problems:
+        out += ["", "**Problems:**"] + [f"- {x}" for x in problems]
+    return "\n".join(out) + "\n"
+
+
+def pr_markdown(review: PRReview, change, known_by_id: dict) -> str:
+    from .pr_review import comment_on_diff
+    badge = {"approve": "APPROVE", "comment": "COMMENT", "request_changes": "REQUEST CHANGES"}[review.verdict]
+    out = [f"# Security review of {change.base}...{change.head}", "", f"**Verdict: {badge}**", "", review.summary]
+    if review.fixed_finding_ids:
+        out += ["", "**Fixed by this change:** " + ", ".join(
+            f"{i} ({known_by_id[i].message[:60]})" if i in known_by_id else i for i in review.fixed_finding_ids)]
+    if review.remaining_finding_ids:
+        out += ["", "**Still open in touched files:** " + ", ".join(review.remaining_finding_ids)]
+    if change.skipped:
+        out += ["", "**Not reviewed (too large):** " + ", ".join(change.skipped)]
+    out += ["", f"## Comments ({len(review.comments)})"]
+    for c in sorted(review.comments, key=lambda c: (SEVERITY_ORDER[c.severity], c.file, c.line)):
+        where = (f"`{c.file}:{c.line}`" + ("" if comment_on_diff(change, c.file, c.line) else " *(not on a changed line)*")
+                 + (" *(quoted code not found)*" if c.evidence_verified is False else ""))
+        meta = " · ".join(x for x in (c.severity, c.cwe or "", ", ".join(c.policy_ids)) if x)
+        out += ["", f"### {where} — {meta}", c.comment, "", f"**Suggestion:** {c.suggestion}"]
+    return "\n".join(out) + "\n"
+
+
+# --------------------------------------------------------------------------
+# Module 4 - code review
+# --------------------------------------------------------------------------
+
+def _active(findings: list[Finding]) -> list[Finding]:
+    return [f for f in findings if f.reported]
+
+
+def code_markdown(scan: ScanResult, policies: list[Policy] | None = None) -> str:
+    fs = sorted(scan.findings, key=lambda f: (SEVERITY_ORDER[f.severity], f.file, f.line))
+    triaged = any(f.verdict for f in fs)
+    fp = [f for f in fs if not f.reported]
+    out = [f"# Source code review - {scan.target}", "",
+           f"- Files reviewed: {len(scan.files_scanned)}",
+           f"- Raw tool findings: {sum(1 for f in fs if f.source != 'llm')}",
+           f"- Reported issues (after triage): {len(_active(fs))}"]
+    if triaged:
+        out += [f"- False positives filtered by LLM: {len(fp)}",
+                f"- Issues found only by LLM: {sum(1 for f in fs if f.source == 'llm')}"]
+        if any(f.filter_keep is not None for f in fs):
+            out.append(f"- Dropped by the second sceptical pass: {sum(1 for f in fs if f.filter_keep is False)}")
+        llm_only = [f for f in fs if f.source == "llm"]
+        if llm_only:
+            out.append(f"- LLM-only issues whose quoted code was found in the file: "
+                       f"{sum(1 for f in llm_only if f.evidence_verified)}/{len(llm_only)}")
+    for label, items in (("Skipped files (too large for LLM review)", scan.skipped_files),
+                         ("Files the model declined to analyse (tool findings left un-triaged)", scan.refused_files),
+                         ("Tool errors", scan.tool_errors)):
+        if items:
+            out += ["", f"**{label}:**"] + [f"- {i}" for i in items]
+
+    if scan.entry_points:
+        out += ["", "## Attack surface", "| Entry point | Handler | Auth | Inputs | Sinks |", "|---|---|---|---|---|"]
+        for ep in scan.entry_points:
+            auth = f"**{ep['auth']}**" if ep["auth"] == "none" else ep["auth"]
+            out.append(f"| `{' '.join(ep['methods'])} {_cell(ep['route'])}` | `{ep['file']}:{ep['line']}` {_cell(ep['handler'])} "
+                       f"| {auth} | {_cell(', '.join(ep['inputs'])) or '-'} | {_cell(', '.join(ep['sinks'])) or '-'} |")
+
+    out += ["", "## Issues", "| ID | Severity | Location | CWE | Source | Issue |", "|---|---|---|---|---|---|"]
+    out += [f"| {f.id} | {f.severity} | `{f.file}:{f.line}` | {f.cwe or '-'} | {f.source} | {_cell(f.message)[:120]}"
+            + (" ⚠ quoted code not found in file" if f.evidence_verified is False else "") + " |"
+            for f in _active(fs)]
+    out += checklist_markdown(policies or [], scan.checklist)
+    out += ["", "## Issue details"]
+    for f in _active(fs):
+        out += ["", f"### {f.id} - {f.message[:100]}",
+                f"`{f.file}:{f.line}` · {f.severity} · {f.cwe or 'no CWE'} · rule `{f.rule_id}`"]
+        if f.snippet:
+            out += ["```", f.snippet, "```"]
+        if f.rationale:
+            out += [f"**Analysis** ({f.verdict}, confidence {f.confidence if f.confidence is not None else '-'}): {f.rationale}"]
+        if f.filter_keep is not None:
+            out += [f"**Second pass:** kept, confidence {f.filter_confidence if f.filter_confidence is not None else '-'} — {f.filter_reason}"]
+        if f.fix:
+            out += ["", f"**Fix:** {f.fix}"]
+    if fp:
+        out += ["", "## Filtered false positives", "| ID | Location | Rule | Why |", "|---|---|---|---|"]
+        out += [f"| {f.id} | `{f.file}:{f.line}` | {_cell(f.rule_id)} | "
+                f"{_cell(f.filter_reason if f.filter_keep is False else f.rationale)} |" for f in fp]
+    return "\n".join(out) + "\n"
+
+
+def code_sarif(scan: ScanResult) -> dict:
+    results, rules = [], {}
+    for f in _active(scan.findings):
+        rules.setdefault(f.rule_id, {"id": f.rule_id, "shortDescription": {"text": f.message[:200]},
+                                     "properties": {"tags": [f.cwe] if f.cwe else []}})
+        results.append({
+            "ruleId": f.rule_id,
+            "level": _SARIF_LEVEL[f.severity],
+            "message": {"text": f.message + (f"\n\nFix: {f.fix}" if f.fix else "")},
+            "locations": [{"physicalLocation": {"artifactLocation": {"uri": f.file},
+                                                "region": {"startLine": max(1, f.line)}}}],
+            "properties": {"source": f.source, "verdict": f.verdict, "confidence": f.confidence},
+        })
+    return {"version": "2.1.0",
+            "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+            "runs": [{"tool": {"driver": {"name": "secai", "rules": list(rules.values())}}, "results": results}]}
+
+
+# --------------------------------------------------------------------------
+# Module 5 - findings: security testing
+# --------------------------------------------------------------------------
+
+_STATUS_LABEL = {"vulnerable": "VULNERABLE (test failed)", "secure": "secure (test passed)",
+                 "error": "error (test broken)", "rejected": "rejected (unsafe/invalid code)"}
+
+
+def tests_markdown(results: list[SecurityTestResult], not_testable: list[NotTestable], tests_dir: Path) -> str:
+    counts = {s: sum(1 for r in results if r.status == s) for s in _STATUS_LABEL}
+    with_fixed = any(r.fixed_status for r in results)
+    out = ["# Security test report", "",
+           "Each generated test asserts the secure behaviour: a **failing** test means the weakness "
+           "was reproduced against the running application.", "",
+           f"- Tests generated: {len(results)}",
+           *[f"- {_STATUS_LABEL[s]}: {n}" for s, n in counts.items()]]
+    if with_fixed:
+        out.append(f"- Valid tests (fail on original, pass on fixed build): {sum(1 for r in results if r.valid)}")
+    out += [f"- Test code: `{tests_dir}/test_security.py`", "",
+            "| Test | Targets | CWE | Result" + (" | On fixed build" if with_fixed else "") + " |",
+            "|---|---|---|---" + ("|---" if with_fixed else "") + "|"]
+    for r in results:
+        row = f"| `{r.name}` | {', '.join(r.targets)} | {r.cwe} | {_STATUS_LABEL[r.status]}"
+        out.append(row + (f" | {r.fixed_status or '-'}" if with_fixed else "") + " |")
+    details = [r for r in results if r.detail and r.status != "secure"]
+    if details:
+        out += ["", "## Details"]
+        out += [f"- `{r.name}` — {_cell(r.detail)[:300]}" for r in details]
+    if not_testable:
+        out += ["", "## Not testable at runtime", "| Target | Reason |", "|---|---|"]
+        out += [f"| {n.target} | {_cell(n.reason)} |" for n in not_testable]
+    log = _read_request_log(Path(tests_dir) / "requests.log")
+    if log:
+        statuses = {}
+        for entry in log:
+            key = f"{entry['method']} -> {entry.get('status', 'error')}"
+            statuses[key] = statuses.get(key, 0) + 1
+        out += ["", "## HTTP requests sent (full reproducible log)",
+               f"{len(log)} requests sent to the isolated target. Breakdown:"]
+        out += [f"- {k}: {n}" for k, n in sorted(statuses.items())]
+        out += ["", f"Full log: `{tests_dir}/requests.log` (one JSON line per request: method, url, status, timing)."]
+        shown = log[:30]
+        out += ["", "| # | Method | URL | Status |", "|---|---|---|---|"]
+        out += [f"| {e['n']} | {e['method']} | {_cell(e['url'])} | {e.get('status', e.get('error', '?'))} |" for e in shown]
+        if len(log) > len(shown):
+            out.append(f"\n*{len(log) - len(shown)} more requests in the full log file.*")
+    return "\n".join(out) + "\n"
+
+
+def write(out_dir: Path, name: str, markdown: str, data, sarif: dict | None = None) -> list[Path]:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    paths = [out_dir / f"{name}.md", out_dir / f"{name}.json"]
+    paths[0].write_text(markdown, encoding="utf-8")
+    paths[1].write_text(json.dumps(data, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
+    if sarif is not None:
+        paths.append(out_dir / f"{name}.sarif")
+        paths[-1].write_text(json.dumps(sarif, indent=2), encoding="utf-8")
+    return paths
+
+
+# --------------------------------------------------------------------------
+# Module 5b - dynamic security scan (data-only probes, judged from real responses)
+# --------------------------------------------------------------------------
+
+def scan_markdown(report, tests_dir: Path) -> str:
+    findings = sorted(report.findings, key=lambda f: SEVERITY_ORDER[f.severity])
+    out = ["# Dynamic security scan report", "",
+          "Probes are plain HTTP requests sent by secai itself inside an isolated, internet-less sandbox "
+          "(not AI-authored code); findings below are judged from the REAL responses, with evidence.", "",
+          f"- Findings: {len(findings)}",
+          f"- Entry points probed with no finding: {len(report.secure_entry_points)}"]
+    if report.not_probed:
+        out.append(f"- Entry points not probed: {len(report.not_probed)}")
+    out += ["", "## Findings", "| ID | Severity | CWE | Entry point | Title | Scale | Confidence |",
+           "|---|---|---|---|---|---|---|"]
+    out += [f"| {f.id} | {f.severity} | {f.cwe} | `{f.entry_point}` | {_cell(f.title)} | {_cell(f.scale) or '-'} | {f.confidence:.2f} |"
+            for f in findings]
+    for f in findings:
+        out += ["", f"### {f.id} - {f.title}",
+               f"`{f.entry_point}` · {f.severity} · {f.cwe} · confidence {f.confidence:.2f} · "
+               f"evidence: {', '.join(f.evidence_probe_ids)}"]
+        if f.scale:
+            out.append(f"**Scale:** {f.scale}")
+        out += ["", f"**Reproduction:** {f.reproduction}", "", f"**Remediation:** {f.remediation}"]
+    if report.secure_entry_points:
+        out += ["", "## Probed, no finding", ", ".join(f"`{e}`" for e in report.secure_entry_points)]
+    if report.not_probed:
+        out += ["", "## Not probed"] + [f"- {e}" for e in report.not_probed]
+    if report.coverage:
+        out += ["", "## Coverage - what was checked and how it closed",
+               "The negative space behind \"no finding\": which risk was actually tested at each entry "
+               "point, and why it didn't become a finding.", "",
+               "| Entry point | Risk area | Outcome | Evidence |", "|---|---|---|---|"]
+        out += [f"| `{c.entry_point}` | {_cell(c.risk_area)} | {c.outcome} | {_cell(c.evidence) or '-'} |"
+                for c in report.coverage]
+    out += ["", f"Full request log: `{tests_dir}/requests.log` (one JSON line per request)."]
+    return "\n".join(out) + "\n"

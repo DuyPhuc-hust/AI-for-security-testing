@@ -1,0 +1,468 @@
+"""Pydantic data models shared by every module.
+
+The *LLM-facing* models (ThreatModel, TriageBatch, PolicyBatch, ...) double as
+JSON schemas for Claude structured outputs, so keep them flat and simple.
+"""
+
+from __future__ import annotations
+
+from typing import Literal, Optional
+
+from pydantic import BaseModel, Field
+
+Severity = Literal["critical", "high", "medium", "low", "info"]
+SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
+
+
+# --------------------------------------------------------------------------
+# Module 1 - Design review (STRIDE threat modeling)
+# --------------------------------------------------------------------------
+
+class Component(BaseModel):
+    name: str
+    kind: str = Field(description="e.g. web app, API, database, queue, external service, user")
+    trust_zone: str = Field(description="e.g. internet, DMZ, internal, third-party")
+
+
+class Threat(BaseModel):
+    id: str = Field(description="Short id such as T01")
+    title: str
+    stride: Literal[
+        "Spoofing",
+        "Tampering",
+        "Repudiation",
+        "Information Disclosure",
+        "Denial of Service",
+        "Elevation of Privilege",
+    ]
+    component: str = Field(description="Affected component or data flow")
+    description: str = Field(description="How the threat arises from the design")
+    design_evidence: str = Field(description="Quote or paraphrase of the design text that causes it")
+    likelihood: Literal["high", "medium", "low"]
+    impact: Literal["high", "medium", "low"]
+    severity: Severity
+    mitigation: str
+    references: list[str] = Field(description="CWE / OWASP ASVS / CAPEC ids, e.g. CWE-319")
+
+
+class DataFlow(BaseModel):
+    source: str = Field(description="Name of a component (use the same names as in components)")
+    destination: str
+    data: str = Field(description="What is transferred, e.g. credentials, card number, order")
+    protocol: str = Field(description="e.g. HTTPS, HTTP, SQL, queue")
+    crosses_trust_boundary: bool
+    encrypted: Literal["yes", "no", "unknown"]
+
+
+class ThreatModel(BaseModel):
+    system_summary: str
+    components: list[Component]
+    data_flows: list[DataFlow] = Field(default_factory=list)
+    trust_boundaries: list[str] = Field(default_factory=list, description="e.g. internet | DMZ, DMZ | internal")
+    assumptions: list[str] = Field(description="Things the design does not state that the analysis assumed")
+    threats: list[Threat]
+
+
+# --------------------------------------------------------------------------
+# Module 3 - Source code security testing (SAST + LLM triage)
+# --------------------------------------------------------------------------
+
+class Finding(BaseModel):
+    """A normalised finding, whatever produced it."""
+
+    id: str
+    source: str = Field(description="semgrep | bandit | llm")
+    rule_id: str
+    file: str
+    line: int
+    severity: Severity
+    message: str
+    cwe: Optional[str] = None
+    snippet: str = ""
+    # Filled in by LLM triage
+    verdict: Optional[Literal["true_positive", "false_positive", "uncertain"]] = None
+    confidence: Optional[float] = None
+    rationale: Optional[str] = None
+    fix: Optional[str] = None
+    # Evidence check (deterministic): did the quoted code really appear where the model said?
+    evidence: str = ""
+    evidence_verified: Optional[bool] = None
+    # Optional second, sceptical pass over findings judged real by the first pass
+    filter_keep: Optional[bool] = None
+    filter_confidence: Optional[float] = None
+    filter_reason: Optional[str] = None
+
+    @property
+    def reported(self) -> bool:
+        """True if the finding survives triage and the optional second pass."""
+        return self.verdict != "false_positive" and self.filter_keep is not False
+
+
+class TriageVerdict(BaseModel):
+    finding_id: str
+    verdict: Literal["true_positive", "false_positive", "uncertain"]
+    confidence: float = Field(description="0.0 - 1.0")
+    severity: Severity = Field(description="Severity re-assessed in context")
+    rationale: str
+    fix: str = Field(description="Concrete code-level fix, empty if false positive")
+
+
+class NewIssue(BaseModel):
+    """A vulnerability the LLM found that no SAST tool reported."""
+
+    title: str
+    file: str
+    line: int
+    cwe: str
+    severity: Severity
+    rationale: str
+    fix: str
+    evidence: str = Field(description="The exact line of code, copied verbatim from the file, that shows the weakness")
+
+
+class FilterDecision(BaseModel):
+    finding_id: str
+    keep: bool = Field(description="True only if you can state concrete conditions under which it is exploitable here")
+    confidence: float = Field(description="Probability 0.0-1.0 that this is a real vulnerability")
+    reason: str
+
+
+class FilterBatch(BaseModel):
+    decisions: list[FilterDecision]
+
+
+class EntryPoint(BaseModel):
+    """One externally reachable entry point (attack surface) found while reading the code."""
+
+    route: str = Field(description="URL path, CLI command, message topic, ...")
+    methods: list[str]
+    handler: str
+    line: int
+    auth: Literal["none", "login", "role", "unknown"] = Field(
+        description="Strongest check the handler enforces before acting")
+    inputs: list[str] = Field(description="User-controlled inputs, e.g. query:host, form:username, body")
+    sinks: list[str] = Field(description="Sensitive operations reached, e.g. SQL, shell, file read, deserialise")
+
+
+class TriageBatch(BaseModel):
+    entry_points: list[EntryPoint]
+    verdicts: list[TriageVerdict]
+    new_issues: list[NewIssue]
+
+
+# --------------------------------------------------------------------------
+# Module 3 - Security testing (generated, executed tests)
+# --------------------------------------------------------------------------
+
+class SecurityTest(BaseModel):
+    name: str = Field(description="pytest function name, test_<target id lowercased>_<slug>")
+    targets: list[str] = Field(description="Finding ids (F001, L001) and/or threat ids (T03) it verifies")
+    cwe: str
+    title: str
+    secure_behaviour: str = Field(description="What a secure implementation does; the test asserts this")
+    code: str = Field(description="Complete pytest function source, imports inside the function body")
+
+
+class NotTestable(BaseModel):
+    target: str
+    reason: str
+
+
+class GeneratedSuite(BaseModel):
+    tests: list[SecurityTest]
+    not_testable: list[NotTestable]
+
+
+class SecurityTestResult(BaseModel):
+    name: str
+    targets: list[str]
+    cwe: str
+    title: str
+    status: Literal["vulnerable", "secure", "error", "rejected"]
+    detail: str = ""
+    # Same test run against a fixed build (optional): a valid test is
+    # "vulnerable" on the original and "secure" on the fixed build.
+    fixed_status: Optional[Literal["vulnerable", "secure", "error", "rejected"]] = None
+
+    @property
+    def valid(self) -> Optional[bool]:
+        if self.fixed_status is None:
+            return None
+        return self.status == "vulnerable" and self.fixed_status == "secure"
+
+
+# --------------------------------------------------------------------------
+# Module 5b - dynamic security scan: data-only probes, executed deterministically
+# (never AI-authored code), then an LLM judges the real responses into a report.
+# --------------------------------------------------------------------------
+
+class Probe(BaseModel):
+    id: str = Field(description="P01, P02, ...")
+    entry_point: str = Field(description="route this probe targets, matching an attack-surface entry point")
+    rationale: str = Field(description="what weakness this checks for and why, e.g. IDOR via id substitution")
+    method: Literal["GET", "POST", "PUT", "PATCH", "DELETE"]
+    path: str = Field(description="path only, e.g. /orders/2 - no scheme or host")
+    identity: str = Field(default="none", description="seed identity to authenticate as first, or 'none'")
+    headers: dict[str, str] = Field(default_factory=dict)
+    query: dict[str, str] = Field(default_factory=dict)
+    body: dict | None = None
+    expected_if_secure: str = Field(description="what a SECURE app should do, e.g. 'status 403 or 404'")
+
+
+class ProbePlan(BaseModel):
+    probes: list[Probe]
+
+
+class ProbeRun(BaseModel):
+    probe: Probe
+    status: int | None
+    headers: dict[str, str] = Field(default_factory=dict)
+    body_snippet: str = ""
+    error: str | None = None
+
+
+class ScanFinding(BaseModel):
+    id: str = Field(description="D01, D02, ...")
+    title: str
+    cwe: str
+    severity: Severity
+    entry_point: str
+    evidence_probe_ids: list[str] = Field(description="ids of the ProbeRuns that demonstrate this")
+    scale: str = Field(default="", description="quantified impact when more than one id/identity was probed, "
+                       "e.g. '3 of 3 other customers' orders were readable' - empty if only one was tested")
+    reproduction: str = Field(description="exact steps to reproduce from the evidence, for a developer")
+    remediation: str
+    confidence: float = Field(description="0.0-1.0")
+
+
+CoverageOutcome = Literal["no_issue_found", "ruled_out", "not_applicable", "needs_follow_up"]
+
+
+class CoverageEntry(BaseModel):
+    """One risk actually checked at one entry point, and how it closed - the negative space a report needs
+    to be trustworthy (inspired by the idea of a coverage ledger, own schema/wording, not copied text):
+    findings say what was found, this says what was looked at and why it did or didn't become a finding."""
+    entry_point: str
+    risk_area: str = Field(description="what was tested for, e.g. 'IDOR via order id', 'SQL injection in category'")
+    outcome: CoverageOutcome
+    evidence: str = Field(default="", description="required in practice for ruled_out/not_applicable/"
+                          "needs_follow_up - the control observed, the reason it doesn't apply, or what's missing")
+
+
+class ScanReport(BaseModel):
+    findings: list[ScanFinding]
+    secure_entry_points: list[str] = Field(description="entry points probed with no finding")
+    not_probed: list[str] = Field(default_factory=list, description="entry points the plan skipped and why (as 'route: reason')")
+    coverage: list[CoverageEntry] = Field(default_factory=list, description="per (entry_point, risk_area) "
+                                          "record of what was actually checked and how it closed, beyond "
+                                          "the pass/fail summary in secure_entry_points")
+
+
+# --------------------------------------------------------------------------
+# Multi-step scenarios: a bounded, data-only DSL for probes that need more than one
+# request - extracting a value from one response to use in a later one, or asserting
+# a relationship between two responses. Still no AI-authored code: `op` picks one of
+# four fixed, engine-implemented operations; a fixed interpreter (secai/dynamic_scan.py)
+# walks the steps and decides what to do, exactly as it already does for single-step Probe.
+# --------------------------------------------------------------------------
+
+ExtractType = Literal["status", "header", "json_path", "regex", "text_contains"]
+AssertOp = Literal["status_in", "status_not_in", "contains", "not_contains", "equals_value",
+                   "not_equals_value", "matches_regex", "equals_step", "differs_from_step",
+                   "greater_than", "less_than"]
+
+
+class Extract(BaseModel):
+    as_: str = Field(alias="as", description="variable name, reusable later as {name}")
+    from_step: str = Field(description="id of an earlier send step")
+    type: ExtractType
+    arg: str = Field(default="", description="header name / json dot-path / regex (first group) / substring")
+
+    model_config = {"populate_by_name": True}
+
+
+class Assert(BaseModel):
+    op: AssertOp
+    target: str = Field(description="a variable name from extract, or '<step_id>.status'/'<step_id>.body'")
+    value: str = Field(default="", description="comparison value; for status_in/status_not_in a comma-separated list")
+    from_step: str = Field(default="", description="required for equals_step/differs_from_step: the other step id")
+
+
+class Step(BaseModel):
+    id: str
+    op: Literal["send", "extract", "assert", "repeat"]
+    # op == "send"
+    method: Optional[Literal["GET", "POST", "PUT", "PATCH", "DELETE"]] = None
+    path: str = Field(default="", description="may reference {var} from an earlier extract")
+    identity: str = "none"
+    headers: dict[str, str] = Field(default_factory=dict)
+    query: dict[str, str] = Field(default_factory=dict)
+    body: dict | None = None
+    # op == "extract"
+    extract: Optional[Extract] = None
+    # op == "assert"
+    assert_: Optional[Assert] = Field(default=None, alias="assert")
+    # op == "repeat"
+    repeat_steps: list[str] = Field(default_factory=list, description="ids of steps to repeat, declared earlier")
+    repeat_count: int = Field(default=1, description="<= the engine's MAX_REPEAT")
+    repeat_var: str = Field(default="", description="counter name, usable as {var} in the repeated steps' path/body")
+
+    model_config = {"populate_by_name": True}
+
+
+class Scenario(BaseModel):
+    id: str = Field(description="SC01, SC02, ...")
+    entry_point: str
+    rationale: str
+    steps: list[Step] = Field(description="<= the engine's MAX_STEPS; each step may reference only EARLIER step ids")
+    expected_if_secure: str
+
+
+class ScenarioPlan(BaseModel):
+    scenarios: list[Scenario]
+
+
+class ScenarioStepResult(BaseModel):
+    step_id: str
+    op: str
+    method: str = ""
+    path: str = ""  # the real, substituted path a "send" step hit - for tracing a chain across routes
+    status: int | None = None
+    headers: dict[str, str] = Field(default_factory=dict)
+    body_snippet: str = ""
+    extracted: str | None = None
+    assert_passed: bool | None = None
+    error: str | None = None
+
+
+class ScenarioRun(BaseModel):
+    scenario: Scenario
+    steps: list[ScenarioStepResult]
+    aborted_reason: str = ""
+
+
+# --------------------------------------------------------------------------
+# Module 5c - exploit development: the AI writes REAL exploit code (not just probe data), executed
+# against the user's own app in the same isolated, internet-less sandbox, through the same budgeted,
+# logged HTTP client. The exploit code itself declares its outcome via finish(ok, evidence), which the
+# runner records - this is real exploitation, not a simulation, but confirmation-grounded and bounded.
+# --------------------------------------------------------------------------
+
+class ExploitTask(BaseModel):
+    id: str = Field(description="X01, X02, ...")
+    targets: list[str] = Field(description="finding/threat/probe ids this exploit is for")
+    title: str
+    cwe: str
+    objective: str = Field(description="the concrete, observable impact this code must demonstrate")
+    code: str = Field(description="python source defining exactly one function: def run(client, env, finish):")
+
+
+class ExploitBatch(BaseModel):
+    exploits: list[ExploitTask]
+    not_exploitable: list[NotTestable] = Field(default_factory=list)
+
+
+class ExploitOutcome(BaseModel):
+    id: str
+    title: str
+    cwe: str
+    targets: list[str]
+    status: Literal["exploited", "not_exploited", "error", "rejected"]
+    evidence: str = ""
+    requests_sent: int = 0
+
+
+# --------------------------------------------------------------------------
+# Security checklist (policies applied inside design and code review)
+# --------------------------------------------------------------------------
+
+class Policy(BaseModel):
+    id: str
+    title: str
+    requirement: str
+    applies_to: list[Literal["code", "design"]]
+    severity: Severity = "medium"
+    references: list[str] = []
+    cwe: list[str] = Field(default_factory=list, description="CWE ids that indicate a violation")
+    category: str = Field(default="general", description="authentication, session, access-control, input-validation, "
+                          "cryptography, secrets, files, api, logging, configuration, data-protection, "
+                          "error-handling, architecture, dependencies, business-logic, ai")
+    tags: list[str] = Field(default_factory=list, description="short lowercase keywords, e.g. jwt, owasp-a01")
+
+
+class Evidence(BaseModel):
+    location: str = Field(description="file:line for code, section name for design")
+    detail: str
+
+
+class PolicyResult(BaseModel):
+    policy_id: str
+    status: Literal["pass", "fail", "not_applicable", "needs_review"]
+    rationale: str
+    evidence: list[Evidence]
+    remediation: str
+
+
+class PolicyBatch(BaseModel):
+    results: list[PolicyResult]
+
+
+# --------------------------------------------------------------------------
+# Module 1 - Security requirements (drafting policies from prose)
+# --------------------------------------------------------------------------
+
+class PolicyDraft(BaseModel):
+    policies: list[Policy]
+
+
+# --------------------------------------------------------------------------
+# Module 2 - Design review (flaws measured against the requirements)
+# --------------------------------------------------------------------------
+
+class DesignFlaw(BaseModel):
+    id: str = Field(description="D01, D02, ...")
+    title: str
+    severity: Severity
+    description: str
+    design_evidence: str = Field(description="Quote or paraphrase of the design text")
+    recommendation: str
+    policy_ids: list[str] = Field(description="Requirement ids this flaw violates, may be empty")
+
+
+class DesignReview(BaseModel):
+    summary: str
+    flaws: list[DesignFlaw]
+    checklist: list[PolicyResult] = Field(description="One result per requirement supplied")
+
+
+# --------------------------------------------------------------------------
+# Module 4 - Code review of a pull request / diff
+# --------------------------------------------------------------------------
+
+class PRComment(BaseModel):
+    file: str
+    line: int = Field(description="Line number in the NEW version of the file, on a changed line")
+    severity: Severity
+    cwe: Optional[str] = None
+    policy_ids: list[str] = Field(description="Requirement ids violated, may be empty")
+    comment: str = Field(description="What is wrong and why it matters")
+    suggestion: str = Field(description="Concrete replacement code or change")
+    evidence: str = Field(description="The exact changed line of code, copied verbatim, that this comment is about")
+    evidence_verified: Optional[bool] = Field(default=None, description="Set by the tool, leave null")
+
+
+class PRReview(BaseModel):
+    summary: str
+    verdict: Literal["approve", "comment", "request_changes"]
+    comments: list[PRComment]
+    fixed_finding_ids: list[str] = Field(description="Known findings (by id) this change fixes")
+    remaining_finding_ids: list[str] = Field(description="Known findings in touched files still unfixed")
+
+
+class SelectedPolicy(BaseModel):
+    policy_id: str
+    reason: str = Field(description="Why this policy matters for the project, citing the design/code")
+
+
+class PolicySelection(BaseModel):
+    selected: list[SelectedPolicy]

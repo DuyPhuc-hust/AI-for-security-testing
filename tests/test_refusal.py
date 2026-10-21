@@ -1,0 +1,144 @@
+"""A model refusal must cost only the affected item, never the whole run."""
+
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+import anthropic
+import pytest
+
+from secai import report
+from secai.code_scan import scan_code
+from secai.llm import DEFENSIVE_CONTEXT, LLM, LLMRefusal
+from secai.models import EntryPoint, Finding, GeneratedSuite, PolicyBatch, SecurityTest, TriageBatch
+from secai.security_test import generate_tests
+
+ROOT = Path(__file__).resolve().parent.parent
+SAMPLE = ROOT / "samples" / "vuln_shop"
+
+
+class FakeLLM:
+    def __init__(self, handler):
+        self.handler, self.calls = handler, []
+
+    def structured(self, system, user, schema):
+        self.calls.append(user)
+        return self.handler(user, schema)
+
+
+@pytest.fixture
+def mock_api():
+    """Local HTTP server standing in for the Claude API; records each request body."""
+    seen, reply = [], {}
+
+    class H(BaseHTTPRequestHandler):
+        def do_POST(self):
+            seen.append(json.loads(self.rfile.read(int(self.headers["content-length"]))))
+            data = json.dumps(reply["body"]).encode()
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *a):
+            pass
+
+    srv = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    client = anthropic.Anthropic(api_key="test", base_url=f"http://127.0.0.1:{srv.server_port}")
+    yield client, seen, reply
+    srv.shutdown()
+
+
+def message(stop_reason, text="{}", **extra):
+    return {"id": "msg_1", "type": "message", "role": "assistant", "model": "claude-opus-5-5",
+            "content": [{"type": "text", "text": text}], "stop_reason": stop_reason, "stop_sequence": None,
+            "usage": {"input_tokens": 1, "output_tokens": 1}, **extra}
+
+
+def test_refusal_raises_typed_error_with_category_and_context_is_sent(mock_api):
+    client, seen, reply = mock_api
+    reply["body"] = message("refusal", stop_details={"type": "refusal", "category": "cyber", "explanation": "x"})
+    with pytest.raises(LLMRefusal) as exc:
+        LLM(client=client).structured("system prompt", "user", PolicyBatch)
+    assert exc.value.category == "cyber" and "cyber" in str(exc.value)
+    assert seen[0]["system"].startswith("system prompt") and DEFENSIVE_CONTEXT in seen[0]["system"]
+
+
+def test_refusal_without_details_still_typed(mock_api):
+    client, _, reply = mock_api
+    reply["body"] = message("refusal")
+    with pytest.raises(LLMRefusal) as exc:
+        LLM(client=client).structured("s", "u", PolicyBatch)
+    assert exc.value.category is None
+
+
+def test_code_review_skips_refused_file_and_continues(tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\n")
+    (tmp_path / "b.py").write_text("y = 2\n")
+
+    def handler(user, schema):
+        assert schema is TriageBatch
+        if 'name="b.py"' in user:
+            raise LLMRefusal("cyber")
+        return TriageBatch(entry_points=[EntryPoint(route="/a", methods=["GET"], handler="a", line=1, auth="none",
+                                                    inputs=[], sinks=[])], verdicts=[], new_issues=[])
+
+    scan = scan_code(tmp_path, llm=FakeLLM(handler), use_semgrep=False, use_bandit=False)
+    assert scan.refused_files == ["b.py (cyber)"]
+    assert [ep["file"] for ep in scan.entry_points] == ["a.py"]  # file a was still analysed
+    assert "declined to analyse" in report.code_markdown(scan) and "b.py (cyber)" in report.code_markdown(scan)
+
+
+def _finding(i):
+    return Finding(id=f"F00{i}", source="semgrep", rule_id="r", file="app.py", line=i, severity="high", message="m", cwe="CWE-89")
+
+
+def _suite(*names):
+    return GeneratedSuite(tests=[SecurityTest(name=n, targets=["F001"], cwe="CWE-89", title=n, secure_behaviour="s",
+                                              code=f"def {n}(client):\n    pass\n") for n in names], not_testable=[])
+
+
+def test_test_generation_retries_per_weakness_after_a_refusal():
+    def handler(user, schema):
+        ids = [i for i in ("F001", "F002", "F003") if f'"id": "{i}"' in user]
+        if len(ids) > 1 or ids == ["F002"]:  # the batch and finding F002 are declined
+            raise LLMRefusal("cyber")
+        return _suite(f"test_{ids[0].lower()}_x")
+
+    llm = FakeLLM(handler)
+    suite = generate_tests(SAMPLE, [_finding(1), _finding(2), _finding(3)], llm)
+    assert [t.name for t in suite.tests] == ["test_f001_x", "test_f003_x"]
+    assert [(n.target, "declined" in n.reason) for n in suite.not_testable] == [("F002", True)]
+    assert len(llm.calls) == 4  # 1 batch + 3 singles
+
+
+def test_single_declined_weakness_is_reported_not_raised():
+    def handler(user, schema):
+        raise LLMRefusal(None)
+
+    suite = generate_tests(SAMPLE, [_finding(1)], FakeLLM(handler))
+    assert suite.tests == [] and suite.not_testable[0].target == "F001"
+
+
+def test_valid_reply_parses_and_request_carries_strict_schema_effort_and_fallback(mock_api):
+    client, seen, reply = mock_api
+    reply["body"] = message("end_turn", text=json.dumps({"results": [
+        {"policy_id": "POL-01", "status": "fail", "rationale": "md5", "evidence": [], "remediation": "bcrypt"}]}))
+    llm = LLM(client=client)
+    out = llm.structured("s", "u", PolicyBatch)
+    assert out.results[0].status == "fail" and llm.usage["calls"] == 1
+    body = seen[0]
+    assert body["output_config"]["effort"] == "high" and body["fallbacks"] == "default"
+    assert body["output_config"]["format"]["schema"]["additionalProperties"] is False  # SDK-normalised schema
+
+
+def test_malformed_reply_is_a_plain_llm_error_not_a_refusal(mock_api):
+    from secai.llm import LLMError
+    client, _, reply = mock_api
+    reply["body"] = message("end_turn", text='{"results": "nope"}')
+    with pytest.raises(LLMError) as exc:
+        LLM(client=client).structured("s", "u", PolicyBatch)
+    assert not isinstance(exc.value, LLMRefusal) and "schema" in str(exc.value)

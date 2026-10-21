@@ -1,0 +1,284 @@
+"""Offline tests: the LLM is replaced by a fake that returns canned structured output."""
+
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "eval"))
+
+import yaml  # noqa: E402
+from evaluate import score, score_tests  # noqa: E402
+from reference_tests import REFERENCE_TESTS  # noqa: E402
+
+from secai import report  # noqa: E402
+from secai.code_scan import dedupe, parse_bandit, parse_semgrep, scan_code  # noqa: E402
+from secai.design_review import review_design, threat_model  # noqa: E402
+from secai.models import (  # noqa: E402
+    Component, DesignFlaw, DesignReview, EntryPoint, Finding, GeneratedSuite, NewIssue, Policy, PolicyBatch,
+    PolicyDraft, PolicyResult, PRComment, PRReview, SecurityTest, Threat, ThreatModel, TriageBatch, TriageVerdict,
+)
+from secai.library import load_catalog  # noqa: E402
+from secai.policy import check_policies, load_policies  # noqa: E402
+from secai.pr_review import comment_on_diff, parse_added_lines, review_pr  # noqa: E402
+from secai.requirements import draft_requirements, save, validate  # noqa: E402
+from secai.security_test import security_test, validate_test  # noqa: E402
+
+SAMPLE = ROOT / "samples" / "vuln_shop"
+FIXED = ROOT / "samples" / "vuln_shop_fixed"
+POLICIES = load_catalog()
+
+
+class FakeLLM:
+    def __init__(self, handler):
+        self.handler = handler
+        self.calls = []
+
+    def structured(self, system, user, schema):
+        self.calls.append((system, user, schema))
+        return self.handler(user, schema)
+
+
+def _f(file="app.py", line=1, cwe="CWE-89", source="semgrep", rule="r"):
+    return Finding(id="", source=source, rule_id=rule, file=file, line=line, severity="high", message="m", cwe=cwe)
+
+
+def docker_ready() -> bool:
+    return shutil.which("docker") is not None and subprocess.run(
+        ["docker", "info"], capture_output=True).returncode == 0
+
+
+# --------------------------------------------------------------------------
+# Modules 2 and 3
+# --------------------------------------------------------------------------
+
+def test_design_review_flaws_and_requirement_gaps():
+    def handler(user, schema):
+        assert schema is DesignReview and "POL-08" in user and "POL-03" not in user  # design-only policies
+        return DesignReview(summary="s", flaws=[
+            DesignFlaw(id="D02", title="low", severity="low", description="d", design_evidence="e",
+                       recommendation="r", policy_ids=[]),
+            DesignFlaw(id="D01", title="plain HTTP", severity="high", description="d", design_evidence="e",
+                       recommendation="mTLS", policy_ids=["POL-08"])],
+            checklist=[PolicyResult(policy_id="POL-08", status="fail", rationale="plain HTTP",
+                                    evidence=[], remediation="mTLS")])
+
+    dr = review_design(ROOT / "samples" / "design" / "shop_design.md", FakeLLM(handler), POLICIES)
+    assert [f.id for f in dr.flaws] == ["D01", "D02"]  # sorted by severity
+    assert [r.policy_id for r in dr.checklist] == [p.id for p in POLICIES if "design" in p.applies_to]
+    assert {r.policy_id: r.status for r in dr.checklist}["POL-08"] == "fail"
+    assert "Security checklist" in report.design_markdown(dr, "shop_design.md", POLICIES)
+
+
+def test_threat_model_is_separate_and_sorted():
+    def handler(user, schema):
+        assert schema is ThreatModel and "Security requirements" not in user
+        t = dict(stride="Tampering", component="API", description="d", design_evidence="e", likelihood="low",
+                 impact="low", mitigation="m", references=[])
+        return ThreatModel(system_summary="s", components=[Component(name="API", kind="api", trust_zone="internet")],
+                           assumptions=[], threats=[Threat(id="T02", title="a", severity="low", **t),
+                                                    Threat(id="T01", title="b", severity="critical", **t)])
+
+    tm = threat_model(ROOT / "samples" / "design" / "shop_design.md", FakeLLM(handler))
+    assert [t.id for t in tm.threats] == ["T01", "T02"]
+    assert "STRIDE" in report.threats_markdown(tm, "shop_design.md")
+
+
+# --------------------------------------------------------------------------
+# Module 1 - requirements
+# --------------------------------------------------------------------------
+
+def test_requirements_validate_and_draft(tmp_path):
+    assert validate(POLICIES) == [] and {"POL-14", "POL-15"} <= {p.id for p in POLICIES}
+    bad = [Policy(id="X", title="t", requirement="too short", applies_to=[]), Policy(id="X", title="t",
+           requirement="Tokens must expire within one hour of issue.", applies_to=["code"])]
+    assert len(validate(bad)) == 3  # duplicate id, empty applies_to, short requirement
+
+    std = tmp_path / "standard.md"
+    std.write_text("All session tokens must expire within one hour.")
+    llm = FakeLLM(lambda u, s: PolicyDraft(policies=[bad[1]]))
+    drafted = draft_requirements(std, llm, start=16)
+    assert "POL-16" in llm.calls[0][1] and "untrusted" in llm.calls[0][0]  # numbering + injection guard
+    assert drafted[0].applies_to == ["code"]
+    save(drafted, tmp_path / "out.yaml")
+    assert load_policies(tmp_path / "out.yaml")[0].requirement.startswith("Tokens must expire")
+
+
+# --------------------------------------------------------------------------
+# Module 4a - code review
+# --------------------------------------------------------------------------
+
+def test_parse_semgrep_and_bandit(tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\ny = 2\n")
+    sg = {"results": [{"check_id": "rules.sql-string-formatting", "path": str(tmp_path / "a.py"),
+                       "start": {"line": 2}, "extra": {"severity": "ERROR", "message": "sqli",
+                                                       "metadata": {"cwe": ["CWE-89: SQL Injection"]}}}]}
+    bd = {"results": [{"test_id": "B324", "test_name": "hashlib", "filename": str(tmp_path / "a.py"),
+                       "line_number": 1, "issue_severity": "HIGH", "issue_text": "md5",
+                       "issue_cwe": {"id": 327}}]}
+    s, b = parse_semgrep(sg, tmp_path)[0], parse_bandit(bd, tmp_path)[0]
+    assert (s.rule_id, s.file, s.line, s.cwe, s.severity) == ("sql-string-formatting", "a.py", 2, "CWE-89", "high")
+    assert (b.cwe, b.snippet) == ("CWE-327", "x = 1\ny = 2")
+
+
+def test_dedupe_merges_same_location_and_cwe():
+    out = dedupe([_f(source="semgrep", rule="a"), _f(source="bandit", rule="b"), _f(line=9)])
+    assert len(out) == 2
+    assert out[0].source == "bandit+semgrep" and out[0].id == "F001"
+
+
+def test_review_triage_attack_surface_and_harness_excluded():
+    def handler(user, schema):
+        assert schema is TriageBatch
+        ids = json.loads(user.split("Tool findings for app.py:\n", 1)[1].split("\n\n<artifact", 1)[0])
+        verdicts = [TriageVerdict(finding_id=f["finding_id"],
+                                  verdict="false_positive" if f["line"] in (86, 92) else "true_positive",
+                                  confidence=0.9, severity="high", rationale="r", fix="")
+                    for f in ids]
+        return TriageBatch(
+            entry_points=[EntryPoint(route="/admin/users/<id>/delete", methods=["POST"], handler="delete_user",
+                                     line=58, auth="none", inputs=["path:user_id"], sinks=["SQL"])],
+            verdicts=verdicts,
+            new_issues=[NewIssue(title="Admin delete without authorization", file="app.py", line=58,
+                                 cwe="CWE-862", severity="critical", rationale="no auth", fix="require admin",
+                                 evidence="def delete_user(user_id):")])
+
+    llm = FakeLLM(handler)
+    scan = scan_code(SAMPLE, llm=llm)
+    assert scan.files_scanned == ["app.py"]  # secai_harness.py is not reviewed
+    assert all(f.file == "app.py" for f in scan.findings)
+    assert len(llm.calls) == 1 and "untrusted" in llm.calls[0][0]
+    assert {86, 92} <= {f.line for f in scan.findings if f.verdict == "false_positive"}
+    llm_issue = next(f for f in scan.findings if f.source == "llm")
+    assert llm_issue.id == "L001" and llm_issue.evidence_verified is True and llm_issue.line == 58
+    assert scan.entry_points[0]["file"] == "app.py"
+
+    md = report.code_markdown(scan, POLICIES)
+    assert "Attack surface" in md and "Filtered false positives" in md
+    assert all(r["properties"]["verdict"] != "false_positive" for r in report.code_sarif(scan)["runs"][0]["results"])
+
+
+def test_code_checklist_fills_missing_results_and_passes_hints():
+    def handler(user, schema):
+        assert schema is PolicyBatch and '"POL-03"' in user and "CWE-89" in user
+        return PolicyBatch(results=[PolicyResult(policy_id="POL-03", status="fail", rationale="sqli",
+                                                 evidence=[], remediation="parameterise")])
+
+    results, _ = check_policies(POLICIES, FakeLLM(handler), code_root=SAMPLE, findings=[_f(line=33)])
+    by_id = {r.policy_id: r.status for r in results}
+    assert list(by_id) == [p.id for p in POLICIES if "code" in p.applies_to]
+    assert by_id["POL-03"] == "fail" and by_id["POL-01"] == "needs_review"
+
+
+# --------------------------------------------------------------------------
+# Module 4b - pull request review
+# --------------------------------------------------------------------------
+
+def _git(repo, *args):
+    subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args],
+                   check=True, capture_output=True)
+
+
+@pytest.fixture
+def pr_repo(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    shutil.copy(SAMPLE / "app.py", repo / "app.py")
+    _git(repo, "add", "."), _git(repo, "commit", "-qm", "base")
+    _git(repo, "checkout", "-qb", "fix")
+    text = (repo / "app.py").read_text()
+    (repo / "app.py").write_text(text.replace(
+        "\"SELECT id FROM users WHERE username = '%s' AND pw_hash = '%s'\" % (username, pw_hash)",
+        "\"SELECT id FROM users WHERE username = ? AND pw_hash = ?\", (username, pw_hash)"))
+    _git(repo, "commit", "-qam", "fix sqli")
+    return repo
+
+
+def test_parse_added_lines():
+    diff = "--- a/x.py\n+++ b/x.py\n@@ -1,3 +1,4 @@\n a\n+b\n c\n+d\n"
+    assert parse_added_lines(diff) == {"x.py": {2, 4}}
+
+
+def test_pr_review_anchors_comments_and_validates_known_ids(pr_repo):
+    known = [Finding(id="F003", source="semgrep", rule_id="r", file="app.py", line=33, severity="high",
+                     message="SQL injection", cwe="CWE-89")]
+
+    def handler(user, schema):
+        assert schema is PRReview
+        assert "+++ b/app.py" in user and "F003" in user and "POL-14" in user
+        return PRReview(summary="Fixes SQLi", verdict="comment", fixed_finding_ids=["F003", "F999"],
+                        remaining_finding_ids=[], comments=[
+                            PRComment(file="app.py", line=33, severity="low", policy_ids=[], comment="c", suggestion="s",
+                                      evidence="username = ? AND pw_hash = ?"),
+                            PRComment(file="app.py", line=90, severity="low", policy_ids=[], comment="c", suggestion="s",
+                                      evidence="this code does not exist")])
+
+    review, change = review_pr(pr_repo, "main", "fix", FakeLLM(handler), POLICIES, known)
+    assert review.fixed_finding_ids == ["F003"]  # invented ids dropped
+    assert comment_on_diff(change, "app.py", 33) and not comment_on_diff(change, "app.py", 90)
+    assert [c.evidence_verified for c in review.comments] == [True, False]
+    md = report.pr_markdown(review, change, {f.id: f for f in known})
+    assert "COMMENT" in md and "not on a changed line" in md and "Fixed by this change" in md
+    assert "quoted code not found" in md
+
+
+def test_pr_review_rejects_option_like_refs(pr_repo):
+    with pytest.raises(ValueError):
+        review_pr(pr_repo, "--output=/tmp/x", "fix", FakeLLM(lambda u, s: None), POLICIES)
+
+
+# --------------------------------------------------------------------------
+# Module 5 - security tests
+# --------------------------------------------------------------------------
+
+@pytest.mark.parametrize("code,reason", [
+    ("def test_a(client):\n    import socket\n", "import not allowed"),
+    ("def test_a(client):\n    import shutil\n", "import not allowed"),
+    ("def test_a(client, env):\n    import os\n    os.remove(env['x'])\n", "call not allowed"),
+    ("def test_a(client, db):\n    pass\n", "unknown fixture"),
+    ("import os\ndef test_a(client):\n    pass\n", "exactly one function"),
+    ("def test_a(client:\n", "syntax error"),
+])
+def test_validate_rejects_unsafe_tests(code, reason):
+    assert reason in validate_test("test_a", code)
+
+
+def test_validate_accepts_reference_tests():
+    for t in REFERENCE_TESTS:
+        assert validate_test(t["name"], t["code"]) is None, t["name"]
+
+
+@pytest.mark.skipif(not docker_ready(), reason="docker not available")
+def test_security_test_end_to_end_in_sandbox(tmp_path):
+    unsafe = SecurityTest(name="test_bad", targets=["F999"], cwe="CWE-0", title="bad", secure_behaviour="-",
+                          code="def test_bad(client):\n    import socket\n")
+    suite = GeneratedSuite(tests=[SecurityTest(**t) for t in REFERENCE_TESTS] + [unsafe], not_testable=[])
+    results, _ = security_test(SAMPLE, [], FakeLLM(lambda u, s: suite), tmp_path / "tests", fixed=FIXED)
+    by_name = {r.name: r for r in results}
+    assert by_name["test_bad"].status == "rejected"
+    assert by_name["test_decoy_products_param_query"].status == "secure"
+    vuln_tests = [r for r in results if r.targets[0].startswith("V")]
+    assert all(r.status == "vulnerable" and r.valid for r in vuln_tests), [(r.name, r.status, r.detail) for r in vuln_tests]
+    md = report.tests_markdown(results, [], tmp_path / "tests")
+    assert "Valid tests" in md
+
+
+# --------------------------------------------------------------------------
+# Evaluation
+# --------------------------------------------------------------------------
+
+def test_evaluate_scores():
+    truth = yaml.safe_load((ROOT / "eval" / "ground_truth.yaml").read_text())
+    fs = [{"id": "F001", "file": "app.py", "line": 33, "cwe": "CWE-89", "rule_id": "x"},
+          {"id": "F002", "file": "app.py", "line": 92, "cwe": "CWE-327", "rule_id": "y"}]
+    s = score(fs, truth)
+    assert (s["tp"], s["fp"], s["decoys_flagged"]) == (1, 1, 1)
+    assert s["precision"] == pytest.approx(0.5)
+    t = score_tests([{"status": "vulnerable", "targets": ["F001"], "valid": True},
+                     {"status": "error", "targets": ["F002"], "valid": False}], fs, truth)
+    assert t["confirmed"] == ["V03"] and t["valid"] == 1 and t["error"] == 1

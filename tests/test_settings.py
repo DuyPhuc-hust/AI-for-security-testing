@@ -1,0 +1,220 @@
+"""Provider settings: key handling rules, OpenAI-compatible adapter, no key ever leaves the server."""
+
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from secai.llm import DEFENSIVE_CONTEXT, LLMError, LLMRefusal
+from secai.models import PolicyBatch
+from secai.settings import Settings, SettingsError, check_base_url
+from secai.web import create_app
+
+H = {"X-SecAI": "1"}
+KEY = "sk-test-0123456789abcdefWXYZ"
+
+
+# ---------------- URL validation ----------------
+
+@pytest.mark.parametrize("url", ["http://localhost:11434/v1", "http://127.0.0.1:8000/v1", "http://192.168.1.5:8080/v1",
+                                 "https://api.example.com/v1/", "http://[::1]:11434/v1"])
+def test_good_base_urls(url):
+    assert check_base_url(url) == url.rstrip("/")
+
+
+@pytest.mark.parametrize("url", ["ftp://x/v1", "http://api.example.com/v1", "http://user:pw@localhost/v1",
+                                 "https://x.com/v1?key=1", "http://169.254.169.254/latest", "file:///etc/passwd", "localhost:11434"])
+def test_bad_base_urls(url):
+    with pytest.raises(SettingsError):
+        check_base_url(url)
+
+
+# ---------------- key rules ----------------
+
+def test_public_view_never_contains_the_key():
+    s = Settings(env={})
+    s.update(provider="openai", model="m", base_url="http://localhost:11434/v1", api_key=KEY)
+    view = s.public()
+    assert KEY not in json.dumps(view) and view["key_source"] == "session" and view["key_hint"] == "…WXYZ" and view["ready"]
+
+
+def test_changing_endpoint_or_provider_drops_session_key_unless_new_key_given():
+    s = Settings(env={})
+    s.update(provider="openai", model="m", base_url="https://a.example.com/v1", api_key=KEY)
+    s.update(model="other")  # same endpoint: key kept
+    assert s.public()["key_source"] == "session"
+    s.update(base_url="https://evil.example.com/v1")  # redirect attempt without a key
+    assert s.public()["key_source"] == "none"
+    s.update(base_url="https://a.example.com/v1", api_key=KEY)
+    s.update(provider="anthropic")
+    assert s.public()["key_source"] == "none" and s.public()["model"] == "claude-opus-5-5"
+    s.update(provider="openai", model="m", api_key=KEY, base_url="https://a.example.com/v1")
+    s.update(clear_key=True)
+    assert s.public()["key_source"] == "none"
+
+
+def test_env_key_is_not_used_for_a_custom_endpoint_unless_cli_opts_in():
+    env = {"OPENAI_API_KEY": "sk-env-0123456789", "ANTHROPIC_API_KEY": "sk-ant-env-0123456789"}
+    web = Settings(env=env)
+    web.update(provider="openai", model="m")
+    assert web.public()["key_source"] == "env"  # default endpoint: fine
+    web.update(base_url="https://other.example.com/v1")
+    assert web.public()["key_source"] == "none"  # custom endpoint: env key must not follow
+    cli = Settings(env=env, env_key_on_custom_endpoint=True)
+    cli.update(provider="openai", model="m", base_url="https://other.example.com/v1")
+    assert cli.public()["key_source"] == "env"
+
+
+@pytest.mark.parametrize("kwargs", [dict(provider="gemini"), dict(model="bad model!"), dict(effort="ultra"),
+                                    dict(api_key="has space"), dict(api_key="x" * 501),
+                                    dict(provider="anthropic", base_url="https://x.example.com")])
+def test_invalid_updates_are_rejected_and_change_nothing(kwargs):
+    s = Settings(env={})
+    before = s.public()
+    with pytest.raises(SettingsError):
+        s.update(**kwargs)
+    assert s.public() == before
+
+
+def test_redact_removes_keys():
+    s = Settings(env={"ANTHROPIC_API_KEY": "sk-ant-env-0123456789"})
+    s.update(provider="openai", model="m", base_url="http://localhost:1/v1", api_key=KEY)
+    assert s.redact(f"401 for {KEY} and sk-ant-env-0123456789") == "401 for *** and ***"
+
+
+def test_make_llm_requires_a_model_for_openai():
+    s = Settings(env={})
+    s.update(provider="openai")
+    with pytest.raises(LLMError, match="model"):
+        s.make_llm()
+
+
+# ---------------- OpenAI-compatible adapter (local mock server) ----------------
+
+@pytest.fixture
+def mock_openai():
+    seen, reply = [], {"status": 200}
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            seen.append({"path": self.path, "auth": self.headers.get("authorization"),
+                         "body": json.loads(self.rfile.read(int(self.headers["content-length"])))})
+            data = json.dumps(reply["body"]).encode()
+            self.send_response(reply["status"])
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *a):
+            pass
+
+    srv = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_port}/v1", seen, reply
+    srv.shutdown()
+
+
+def completion(content=None, finish="stop", refusal=None):
+    return {"id": "c1", "object": "chat.completion", "created": 0, "model": "m",
+            "choices": [{"index": 0, "finish_reason": finish,
+                         "message": {"role": "assistant", "content": content, "refusal": refusal}}],
+            "usage": {"prompt_tokens": 7, "completion_tokens": 3, "total_tokens": 10}}
+
+
+def llm_for(url):
+    s = Settings(env={})
+    s.update(provider="openai", model="local-model", base_url=url, api_key=KEY)
+    return s.make_llm()
+
+
+def test_openai_adapter_parses_and_sends_strict_schema_and_context(mock_openai):
+    url, seen, reply = mock_openai
+    reply["body"] = completion(json.dumps({"results": [
+        {"policy_id": "POL-01", "status": "fail", "rationale": "r", "evidence": [], "remediation": "x"}]}))
+    llm = llm_for(url)
+    out = llm.structured("my system", "my user", PolicyBatch)
+    assert out.results[0].policy_id == "POL-01" and llm.usage == {"input_tokens": 7, "output_tokens": 3, "calls": 1}
+    req = seen[0]
+    assert req["path"].endswith("/chat/completions") and req["auth"] == f"Bearer {KEY}"
+    assert req["body"]["model"] == "local-model"
+    assert req["body"]["messages"][0]["content"].startswith("my system") and DEFENSIVE_CONTEXT in req["body"]["messages"][0]["content"]
+    assert req["body"]["response_format"]["type"] == "json_schema" and req["body"]["response_format"]["json_schema"]["strict"]
+
+
+def test_openai_adapter_maps_refusals_and_errors(mock_openai):
+    url, _, reply = mock_openai
+    llm = llm_for(url)
+    reply["body"] = completion(refusal="I can't help with that")
+    with pytest.raises(LLMRefusal):
+        llm.structured("s", "u", PolicyBatch)
+    reply["body"] = completion(finish="content_filter")
+    with pytest.raises(LLMRefusal) as exc:
+        llm.structured("s", "u", PolicyBatch)
+    assert exc.value.category == "content_filter"
+    reply["body"] = completion('{"results": "nope"}')
+    with pytest.raises(LLMError) as exc:
+        llm.structured("s", "u", PolicyBatch)
+    assert not isinstance(exc.value, LLMRefusal) and "schema" in str(exc.value)
+    reply.update(status=401, body={"error": {"message": "bad key", "type": "invalid_request_error"}})
+    with pytest.raises(LLMError, match="authentication"):
+        llm.structured("s", "u", PolicyBatch)
+
+
+# ---------------- web endpoints ----------------
+
+@pytest.fixture
+def web(tmp_path):
+    settings = Settings(env={})
+    return TestClient(create_app(tmp_path / "d", settings=settings, inline=True)), settings
+
+
+def test_settings_endpoints_are_guarded_and_write_only(web):
+    c, _ = web
+    body = {"provider": "openai", "model": "m", "base_url": "http://localhost:11434/v1", "api_key": KEY}
+    assert c.put("/api/settings", json=body).status_code == 403  # no X-SecAI header
+    r = c.put("/api/settings", json=body, headers=H)
+    assert r.status_code == 200 and KEY not in r.text
+    assert KEY not in c.get("/api/settings").text and KEY not in c.get("/api/health").text
+    assert c.get("/api/health").json()["llm_configured"] is True
+    assert c.put("/api/settings", json={"base_url": "http://evil.example.com"}, headers=H).status_code == 422
+    # redirecting the endpoint without a key discards the stored key
+    assert c.put("/api/settings", json={"base_url": "https://evil.example.com/v1"}, headers=H).json()["key_source"] == "none"
+
+
+def test_settings_test_endpoint_and_error_redaction(web, mock_openai):
+    c, settings = web
+    url, _, reply = mock_openai
+    c.put("/api/settings", json={"provider": "openai", "model": "m", "base_url": url, "api_key": KEY}, headers=H)
+    good = {"ok": True, "items": [{"name": "alpha", "level": "low", "note": None}, {"name": "beta", "level": "high", "note": None}]}
+    reply["body"] = completion(json.dumps(good))
+    ok = c.post("/api/settings/test", headers=H).json()
+    assert ok["ok"] is True and ok["provider"] == "openai" and "nested" in ok["detail"]
+    # a model that answers but ignores the instructions is reported as too weak, not as working
+    reply["body"] = completion(json.dumps(good | {"items": [{"name": "x", "level": "low", "note": None}]}))
+    weak = c.post("/api/settings/test", headers=H).json()
+    assert weak["ok"] is False and "too weak" in weak["error"]
+    reply.update(status=500, body={"error": {"message": f"upstream failed for {KEY}"}})
+    bad = c.post("/api/settings/test", headers=H).json()
+    assert bad["ok"] is False and KEY not in json.dumps(bad)
+
+
+def test_run_records_provider_and_model_and_redacts_errors(tmp_path, mock_openai):
+    url, _, reply = mock_openai
+    settings = Settings(env={})
+    settings.update(provider="openai", model="local-model", base_url=url, api_key=KEY)
+    c = TestClient(create_app(tmp_path / "d", settings=settings, inline=True))
+    pid = c.post("/api/projects", data={"name": "p"}, headers=H).json()["id"]
+    c.post(f"/api/projects/{pid}/design", data={"text": "a design"}, headers=H)
+    tm = {"system_summary": "s", "components": [], "assumptions": [], "threats": []}
+    reply["body"] = completion(json.dumps(tm))
+    run = c.post(f"/api/projects/{pid}/runs", json={"module": "threats"}, headers=H).json()
+    done = c.get(f"/api/runs/{run['id']}").json()
+    assert done["status"] == "done" and done["usage"]["provider"] == "openai" and done["usage"]["model"] == "local-model"
+    reply.update(status=400, body={"error": {"message": f"invalid key {KEY}"}})
+    run = c.post(f"/api/projects/{pid}/runs", json={"module": "threats"}, headers=H).json()
+    err = c.get(f"/api/runs/{run['id']}").json()
+    assert err["status"] == "error" and KEY not in json.dumps(err)

@@ -1,0 +1,32 @@
+# Security review of every pull request: comments a verdict and line-anchored findings.
+# Requires the repository secret ANTHROPIC_API_KEY. The review runs on the PR diff only.
+name: secai PR security review
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install anthropic pydantic pyyaml
+      - name: Review pull request
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          BASE_REF: origin/${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python -m secai --out reports pr . --base "$BASE_REF" --head "$HEAD_SHA"
+      - name: Post review as PR comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh pr comment "${{ github.event.pull_request.number }}" --body-file reports/pr_review.md

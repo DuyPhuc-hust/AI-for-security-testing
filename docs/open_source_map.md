@@ -1,0 +1,74 @@
+# Bản đồ dự án mã nguồn mở theo module
+
+Kết quả vòng nghiên cứu thứ hai: với mỗi module, dự án mở nào đáng tham khảo, giấy phép ra sao, và lấy gì. Giấy phép
+đều được **đọc từ file LICENSE của bản clone** (trừ chỗ ghi "chưa xác minh"). Code clone chỉ được đọc, không chạy.
+Nguyên tắc: tự viết lại, chỉ ghi công ý tưởng; chỉ chép code/dữ liệu khi giấy phép cho phép và có ghi công.
+
+## 1. Theo module
+
+| Module | Dự án | Giấy phép | Kết luận | Lấy gì |
+|---|---|---|---|---|
+| 1. Requirements | OWASP ASVS 5.0 | CC BY-SA 4.0 | dữ liệu + ghi công | 345 yêu cầu (L1 70 · L2 183 · L3 92), thêm trường `level`. **Không có cột CWE** ở bản 5.0; CWE phải đi qua ASVS 4.0.3 và file chuyển đổi 4.0.3→5.0. Phần chép nguyên văn phải tách riêng file |
+| | OSPS Baseline (OpenSSF) | Apache-2.0 | ý tưởng | Schema: nhóm → control → yêu cầu có mức áp dụng và khuyến nghị; bản ánh xạ đang ở trạng thái draft |
+| | NIST OSCAL content | phạm vi công cộng | dữ liệu | SSDF dạng máy đọc; mô hình catalog → profile → resolved catalog tương ứng preset của secai |
+| | Compliance Trestle · OpenSSF Scorecard | Apache-2.0 | ý tưởng | Bộ kiểm tra catalog (id trùng, tham chiếu treo); ma trận truy vết COVERED/PARTIAL/GAP |
+| | Semgrep rules registry | Semgrep Rules License v1.0 (**không phải OSI**: dùng nội bộ, cấm phân phối lại) | không đóng gói | Chỉ gọi lúc chạy; người dùng tự tải |
+| 2. Design review | OWASP Threat Model Library | MIT | ý tưởng/dữ liệu | Schema trích xuất có cấu trúc (actors, data stores, flows, assumptions); mẫu mô hình để làm ví dụ |
+| | OWASP CheatSheetSeries | CC BY-SA 4.0 | chỉ liên kết | Ánh xạ "nhóm lỗi → cheat sheet URL"; không chép văn bản |
+| | ACSE-Eval (code MIT, **dữ liệu giấy phép mâu thuẫn**: CC BY-SA vs CC BY-NC-SA) | | ý tưởng | Cách chấm threat sinh ra so với danh sách chuẩn; không đóng gói dữ liệu |
+| 3. Threat model | Threagile | MIT | ý tưởng | Quy tắc rủi ro có sẵn STRIDE + CWE |
+| | OWASP pytm | MIT | dữ liệu + ghi công | 114 mẫu threat (điều kiện, mức độ, tham chiếu CAPEC/CWE) làm danh mục kiểm tra độ đầy đủ |
+| | OWASP Threat Dragon | Apache-2.0 | định dạng đích | JSON v2 để xuất kết quả mở được trong công cụ thật; bảng loại thành phần → nhóm STRIDE |
+| | Open Threat Model (OTM) | CC BY-SA 4.0 | chỉ tham chiếu | Không chép spec/ví dụ vào repo MIT |
+| 4. Code / PR review | Gitleaks | MIT | dữ liệu + ghi công | ~130 luật phát hiện secret (regex + entropy) để port sang Python |
+| | PR-Agent (Qodo) | MIT | ý tưởng/code | Đăng review theo dòng, dự phòng khi neo dòng sai, chống trùng comment, nén diff |
+| | Opengrep | LGPL-2.1 | công cụ ngoài | Gọi như tiến trình ngoài, đọc luật Semgrep, xuất SARIF |
+| | IRIS, claude-code-security-review | MIT | đã áp dụng ý tưởng | Xem related_work.md |
+| | vulnhuntr, Kodus | AGPL-3.0 | chỉ ý tưởng | Không dùng code/prompt |
+| 5. Security tests | Schemathesis | MIT | thư viện/ý tưởng | Test theo đặc tả OpenAPI (không cần harness viết tay); mẫu kiểm tra BOLA/IDOR |
+| | RESTler | MIT | ý tưởng | Danh mục "checker" bảo mật REST (truy cập chéo, rò rỉ, use-after-free) làm mẫu test |
+| | nsjail | Apache-2.0 | ý tưởng | Danh sách giới hạn tài nguyên và seccomp để siết sandbox |
+| Đánh giá | OWASP Benchmark for Python | **GPL-3.0** | dữ liệu chấm điểm, không đóng gói | 1230 test (452 lỗi + 778 bản an toàn), 14 CWE, có đáp án CSV |
+| | vulpy | MIT | đích đánh giá | Cặp `bad/` và `good/` cho sẵn mẫu an toàn; cần gán nhãn tay (~20 lỗi) |
+| | OWASP Juice Shop | MIT | đích mở rộng JS | 22 dòng có chú thích lỗi + 116 challenge; cần ánh xạ CWE tay |
+| | CASTLE | (C, ngoài phạm vi) | chỉ trích dẫn | |
+
+Loại khỏi phạm vi: công cụ tấn công tự động, benchmark tái hiện CVE bằng agent (CyberGym, SEC-bench, CVE-Bench), template exploit của Nuclei.
+
+## 2. Đã làm (đánh giá trên dữ liệu bên ngoài)
+- `scripts/fetch_targets.sh`: tải đích đánh giá ở **commit đã ghim** vào `targets/` (git-ignored, không commit code GPL).
+- `eval/make_benchmark_truth.py`: lấy mẫu phân tầng, có seed (mặc định 8 lỗi + 8 bản an toàn mỗi CWE) → `eval/ground_truth_benchmarkpython.yaml`
+  chỉ chứa sự kiện (tên file, CWE, nhãn), không có code.
+- `eval/evaluate.py`: chế độ chấm theo file kiểu OWASP Benchmark; khoảng tin cậy Wilson 95%; bảng theo từng CWE;
+  `--strict-cwe` để tắt danh sách CWE tương đương (do tác giả tự chọn, xem `cwe_equivalents`).
+
+**Baseline SAST (chưa có AI)** trên mẫu 109 lỗi + 111 file an toàn (Benchmark for Python commit `f129148`, seed 42):
+
+| Cấu hình | Recall (95% CI) | FPR file an toàn (95% CI) | Youden |
+|---|---|---|---|
+| Bandit + 7 luật Semgrep cục bộ, CWE chính xác | 0.25 (0.18–0.34) | 0.15 (0.10–0.23) | 0.09 |
+| Bandit + 7 luật Semgrep cục bộ, CWE tương đương | 0.32 (0.24–0.41) | 0.15 (0.10–0.23) | 0.17 |
+| Bandit + Semgrep `p/python`, CWE tương đương (Semgrep 1.177.0) | 0.33 (0.25–0.42) | 0.17 (0.11–0.25) | 0.16 |
+
+Nhận xét (một lần chạy, một mẫu): bộ luật lớn gần như không cải thiện. SAST báo nhầm **100%** file an toàn ở CWE-78 và CWE-89
+(không phân biệt được bản an toàn) và bắt **0%** ở CWE-22, 79, 94, 601, 611, 643, 614, 501, 90. Hai nhóm này là chỗ module AI
+(lọc false positive; tìm thêm lỗi) cần chứng minh giá trị. Đáp án Benchmark do dự án gán, chưa được tự kiểm tra từng ca.
+
+Tái hiện:
+```bash
+scripts/fetch_targets.sh benchmarkpython
+python eval/make_benchmark_truth.py --per-cwe 8 --copy-to targets/benchmark_sample
+python -m secai --out reports/bench review targets/benchmark_sample --no-llm [--semgrep-config p/python]
+python eval/evaluate.py reports/bench/code_review.json --truth eval/ground_truth_benchmarkpython.yaml
+```
+
+## 3. Lộ trình cải thiện đề xuất (xếp theo giá trị / công sức)
+1. **Siết sandbox** (S): `--cap-drop ALL`, `no-new-privileges`, hệ thống tệp chỉ đọc + tmpfs, tùy chọn gVisor. Hiện mới có `--network none`, giới hạn RAM/CPU/process, user `nobody`.
+2. **Chạy AI trên mẫu Benchmark** (khi có API key): SAST → + AI → + lượt lọc → + kiểm tra bằng chứng, ≥ 3 lần mỗi cấu hình. Đây là số liệu chính của chương thực nghiệm.
+3. **Bộ kiểm tra catalog** (M): id trùng, CWE/ASVS không tồn tại, thiếu "must"; chạy trên cả mẫu AI sinh.
+4. **Nhập ASVS 5.0** vào file dữ liệu riêng có ghi công, thêm `level` và bộ lọc theo mức (M).
+5. **Xuất threat model sang Threat Dragon JSON** + kiểm tra đầy đủ bằng bảng STRIDE theo loại thành phần (M).
+6. **Port luật Gitleaks** sang Python để phát hiện secret (S); đăng review PR qua GitHub API có dự phòng neo dòng (M).
+7. **Mẫu test từ RESTler**, đo độ hợp lệ test chặt hơn (chạy lặp phát hiện flaky, bản đột biến) (M); test theo OpenAPI bằng Schemathesis (M).
+8. **Đích thứ hai**: gán nhãn vulpy `bad/good` (~20 lỗi, 2–3 giờ); Juice Shop nếu mở rộng sang JS.
+9. Lấy ngữ cảnh theo vòng cho file > 60k ký tự (L).

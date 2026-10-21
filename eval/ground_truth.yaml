@@ -1,0 +1,20 @@
+# Ground truth for samples/vuln_shop. A reported finding matches an entry when
+# the file is equal, the line is within `tolerance` and the CWE is in `cwe`.
+tolerance: 3
+vulnerabilities:
+  - {id: V01, file: app.py, line: 13, cwe: [CWE-798, CWE-259], title: Hard-coded Flask secret key}
+  - {id: V02, file: app.py, line: 31, cwe: [CWE-327, CWE-328, CWE-916, CWE-759], title: MD5 password hash}
+  - {id: V03, file: app.py, line: 33, cwe: [CWE-89], title: SQL injection in login}
+  - {id: V04, file: app.py, line: 52, cwe: [CWE-639, CWE-862, CWE-863, CWE-285], title: IDOR - any user can read any order}
+  - {id: V05, file: app.py, line: 58, cwe: [CWE-862, CWE-306, CWE-285], title: Admin delete without auth}
+  - {id: V06, file: app.py, line: 66, cwe: [CWE-22, CWE-73], title: Path traversal in invoice download}
+  - {id: V07, file: app.py, line: 72, cwe: [CWE-78, CWE-77], title: Command injection in ping}
+  - {id: V08, file: app.py, line: 78, cwe: [CWE-502], title: Insecure deserialisation with pickle}
+  - {id: V09, file: app.py, line: 96, cwe: [CWE-489, CWE-215, CWE-668, CWE-94, CWE-605], title: Debug mode on 0.0.0.0}
+  - {id: V10, file: app.py, line: 28, cwe: [CWE-307], title: No brute-force protection on login}
+
+# Safe code that naive scanners flag; reporting these counts as a false positive.
+decoys:
+  - {file: app.py, line: 45, note: parameterised query}
+  - {file: app.py, line: 86, note: subprocess with constant arg list}
+  - {file: app.py, line: 92, note: MD5 as cache key}

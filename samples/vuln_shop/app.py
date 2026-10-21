@@ -1,0 +1,96 @@
+# INTENTIONALLY VULNERABLE TEST FIXTURE - DO NOT DEPLOY.
+# Seeded weaknesses are listed in eval/ground_truth.yaml; it also contains
+# safe-but-suspicious code to measure false positives of the scanners.
+import hashlib
+import os
+import pickle
+import sqlite3
+import subprocess
+
+from flask import Flask, abort, request, send_file, session
+
+app = Flask(__name__)
+app.secret_key = "s3cr3t-dev-key-2024"
+
+DB_PATH = "shop.db"
+UPLOAD_DIR = "/srv/shop/uploads"
+
+
+def db():
+    return sqlite3.connect(DB_PATH)
+
+
+def current_user():
+    return session.get("user_id")
+
+
+@app.route("/login", methods=["POST"])
+def login():
+    username = request.form["username"]
+    password = request.form["password"]
+    pw_hash = hashlib.md5(password.encode()).hexdigest()
+    row = db().execute(
+        "SELECT id FROM users WHERE username = '%s' AND pw_hash = '%s'" % (username, pw_hash)
+    ).fetchone()
+    if row:
+        session["user_id"] = row[0]
+        return "ok"
+    return "invalid", 401
+
+
+@app.route("/products")
+def products():
+    # Parameterised - safe despite string building of the static part.
+    query = "SELECT id, name, price FROM products WHERE category = ?"
+    rows = db().execute(query, (request.args.get("category", ""),)).fetchall()
+    return {"products": rows}
+
+
+@app.route("/orders/<int:order_id>")
+def get_order(order_id):
+    if current_user() is None:
+        abort(401)
+    row = db().execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
+    return {"order": row}
+
+
+@app.route("/admin/users/<int:user_id>/delete", methods=["POST"])
+def delete_user(user_id):
+    db().execute("DELETE FROM users WHERE id = ?", (user_id,))
+    return "deleted"
+
+
+@app.route("/invoice")
+def invoice():
+    name = request.args["file"]
+    return send_file(os.path.join(UPLOAD_DIR, name))
+
+
+@app.route("/tools/ping")
+def ping():
+    host = request.args.get("host", "127.0.0.1")
+    out = subprocess.check_output("ping -c 1 " + host, shell=True)
+    return out
+
+
+@app.route("/cart/restore", methods=["POST"])
+def restore_cart():
+    cart = pickle.loads(request.get_data())
+    session["cart"] = cart
+    return "restored"
+
+
+@app.route("/health")
+def health():
+    # Constant argument list, no shell - safe.
+    version = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"])
+    return {"status": "up", "version": version.decode().strip()}
+
+
+def cache_key(product_id: int) -> str:
+    # MD5 used only as a non-security cache key - not a vulnerability.
+    return hashlib.md5(str(product_id).encode()).hexdigest()
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", debug=True)

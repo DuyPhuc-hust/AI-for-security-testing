@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>secai — AI Security Agent</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">secai <span>AI security agent</span></div>
+    <div class="project-bar">
+      <select id="project-select" aria-label="Project"></select>
+      <button id="new-project" class="btn">New project</button>
+      <button id="delete-project" class="btn ghost" title="Delete this project">Delete</button>
+    </div>
+    <div id="health" class="health"></div>
+  </header>
+
+  <nav class="tabs" id="tabs">
+    <button data-tab="policies" class="active">1 · Policies</button>
+    <button data-tab="inputs">2 · Inputs</button>
+    <button data-tab="run">3 · Run modules</button>
+    <button data-tab="results">4 · Results</button>
+    <button data-tab="settings" style="margin-left:auto">Settings</button>
+  </nav>
+
+  <main>
+    <div id="banner" class="banner" hidden></div>
+    <section id="tab-policies"></section>
+    <section id="tab-inputs" hidden></section>
+    <section id="tab-run" hidden></section>
+    <section id="tab-results" hidden></section>
+    <section id="tab-settings" hidden></section>
+  </main>
+
+  <dialog id="dialog"><form method="dialog" id="dialog-form"></form></dialog>
+  <script src="app.js"></script>
+</body>
+</html>

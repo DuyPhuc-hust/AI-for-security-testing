@@ -1,0 +1,9 @@
+# Generated per target by secai/http_target.py. Builds the USER's OWN application (read from their
+# uploaded source) into an image that is only ever started on an isolated, --internal Docker network.
+FROM python:3.12-slim
+WORKDIR /app
+COPY . /app
+{pip_install}
+RUN useradd -m -u 65532 secai
+USER secai
+CMD {start_cmd}

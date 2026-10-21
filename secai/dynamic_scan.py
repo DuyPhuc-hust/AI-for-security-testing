@@ -1,0 +1,556 @@
+"""Module 5b - dynamic security scan: discovers and reports vulnerabilities across the WHOLE
+attack surface (module 4's entry-point map), not only findings already flagged elsewhere.
+
+Architecture, and why it stays safe:
+1. PLAN (LLM): given the attack-surface map and the manifest's seed identities, propose a bounded list of
+   PROBES - plain data (method, path, query/body/headers, which identity to act as). The model never writes
+   or runs code here.
+2. RUN (deterministic, no LLM): secai itself sends exactly those requests, inside the same isolated,
+   internet-less Docker network used by HTTP-mode testing (secai/http_target.py), through the same
+   request-budgeted, logged client (secai/_http_client.py). Nothing the model "decides" at this point; it
+   already committed to the probe list in step 1.
+3. JUDGE (LLM): a second pass reads only the REAL responses (status, headers, a body snippet) and reports
+   findings with evidence, a reproduction, remediation and a confidence score - or marks an entry point
+   secure.
+
+This is vulnerability discovery and reporting, not exploitation: probes are capped in number, must be
+non-destructive (no deletes, no state corruption, no real data exfiltration), and the model is never given
+a way to run arbitrary code or open its own network connections - see validate_test's AST allow-list for the
+(separate) confirmation-test path; this path has no AI-authored code at all.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from ._http_client import read_log as _read_request_log
+from ._scenario_runner import MAX_REPEAT, MAX_STEPS, validate_scenario
+from .http_target import TargetManifest, load_manifest, running_target
+from .llm import UNTRUSTED_NOTE, LLMRefusal, StructuredLLM, wrap_artifact
+from .models import NotTestable, Probe, ProbePlan, ProbeRun, ScanFinding, ScanReport, Scenario, ScenarioPlan
+from .security_test import RUNNER_IMAGE, RUN_TIMEOUT, HTTP_CLIENT_MODULE, _ensure_image, _run_in_container
+
+DEFAULT_MAX_PROBES_PER_ENTRY = 3
+DEFAULT_MAX_TOTAL_PROBES = 60
+DEFAULT_MAX_REQUESTS = 400  # each probe may cost 2 requests (login + probe)
+DEFAULT_MAX_SCENARIOS = 5
+
+SCENARIO_RUNNER_MODULE = Path(__file__).resolve().parent / "_scenario_runner.py"
+
+PLAN_SYSTEM = f"""You are a security tester planning a DYNAMIC SCAN of a web application running in the
+user's own isolated test sandbox (no internet access, no real users, no real data). You propose PROBES -
+plain HTTP request specifications - that will be sent exactly as you write them; you do not write or run
+any code.
+
+Cover the whole attack surface, with at most {{max_per_entry}} probes per entry point (prioritise entry
+points with auth "none" or "unknown", and any that take user-controlled ids in the path/query):
+- Broken access control: call the entry point as identity "none" or as a non-privileged identity when its
+  auth level suggests it should be blocked; call it with a path/query id belonging to a DIFFERENT identity's
+  own resource (IDOR) when one is available in the seed data. When more than one other identity's id is
+  available (within the per-entry probe cap), test a SMALL number of them (not just one) so the scan can
+  report how many records are exposed, not only that one is.
+- Injection signals observable in the HTTP response only: a single quote or path-traversal-looking value in
+  an input, checking for a reflected value, a database/stack error message, or an unexpected success. Use
+  harmless probe values - never attempt to actually delete, corrupt or exfiltrate data.
+- Brute-force / rate-limiting: for a login or other credential-checking entry point, propose a SMALL series
+  (3-5, within the per-entry cap) of probes with a deliberately wrong credential, to see whether a later
+  attempt in the series is throttled (429/423) rather than given the same answer as the first. Do not use
+  this to guess a real credential - the password value itself does not matter, only whether throttling ever
+  kicks in.
+- Only probe entry points and identities given below; invent nothing. expected_if_secure states, in your own
+  words, what a secure response to THIS probe looks like (e.g. "403 or 404", "input rejected with 400",
+  "attempt 5 of a wrong-password series returns 429").
+
+{UNTRUSTED_NOTE}"""
+
+FOLLOWUP_SYSTEM = f"""You are a security tester doing a DEEPER round of a dynamic scan. You are given
+earlier probes and their REAL results, for entry points that showed a finding or an inconclusive signal
+(clearly secure entry points are not repeated). Propose up to {{max_per_entry}} FURTHER probes per entry
+point, as plain HTTP request data, to confirm or add evidence. For an access-control finding, PREFER
+probing a few MORE ids/identities than already covered, to quantify scale (how many other users' records are
+exposed) rather than only re-confirming the same one; for other findings, try a different identity, target
+id, method, or boundary value than already used. If the evidence so far already fully confirms or clears
+every listed entry point, return an empty probe list rather than repeating it - the scan stops deepening an
+entry point as soon as you report nothing further to try there.
+
+Rules: same as before - only propose data, never code; only target entry points and identities given below;
+harmless, non-destructive probes only.
+
+{UNTRUSTED_NOTE}"""
+
+JUDGE_SYSTEM = f"""You are a senior application security analyst reviewing the REAL results of a dynamic
+scan against the user's own application in an isolated sandbox. For each entry point, decide from the
+request/response evidence alone whether a probe demonstrates a real weakness.
+
+- Report a finding only when the evidence contradicts what a secure app would do (e.g. a request that
+  should have been rejected returned another user's data, or an error message leaked internals). A
+  reasonable-looking secure response (403/404/400, no leak) is NOT a finding, even if the probe's rationale
+  expected one.
+- evidence_probe_ids must reference probe ids actually given to you. When several probes tested different
+  ids/identities against the same weakness, cite ALL of them as evidence and fill `scale` with the count,
+  e.g. "3 of 3 other customers' orders were readable" - leave `scale` empty if only one id was tested.
+- reproduction must be concrete enough for a developer to redo it by hand (method, path, identity, what to
+  expect). When a scenario's send steps touch more than one distinct path, reproduction must walk through
+  the full chain in order (what was obtained at each earlier step and how it was used at the next) so the
+  real end-to-end impact is clear, not just the final request.
+- List entry points that were probed and showed nothing wrong in secure_entry_points.
+- Do not speculate beyond the evidence; a probe that errored or timed out is inconclusive, not a finding.
+- Prefer a small number of high-confidence findings over many low-confidence ones: a probe that merely looks
+  unusual, without a clear contradiction of secure behaviour, belongs in secure_entry_points or not_probed,
+  not in findings with a low confidence score.
+- Fill `coverage`: for every distinct (entry_point, risk area) you actually examined in the evidence, add one
+  entry recording what it was and how it closed - `outcome` one of no_issue_found (checked, nothing wrong),
+  ruled_out (looked risky but a specific control defeats it), not_applicable (the risk doesn't apply here),
+  needs_follow_up (evidence inconclusive, worth another look). A risk area already covered by a finding does
+  not need its own coverage entry. For ruled_out/not_applicable/needs_follow_up, `evidence` must name the
+  specific control observed, why it doesn't apply, or what's missing - never leave it empty for those. This
+  is the negative space a report needs to be trustworthy: not just "nothing found", but what was actually
+  checked and why it didn't become a finding.
+
+{UNTRUSTED_NOTE}"""
+
+PROBE_RUNNER = '''"""Runs probes.json against SECAI_BASE_URL and writes probe_results.json. Plain data in, plain
+data out - no test code, nothing the model wrote is executed here."""
+import json
+import os
+import sys
+
+sys.path.insert(0, "/tests")
+from _secai_http_client import BudgetedClient
+
+probes = json.load(open("/tests/probes.json"))
+seed = json.load(open("/tests/seed.json"))
+client = BudgetedClient(os.environ["SECAI_BASE_URL"], int(os.environ.get("SECAI_MAX_REQUESTS", "400")),
+                        "/tests/requests.log")
+login = seed.get("login", {})
+users = seed.get("users", {})
+results = []
+
+for p in probes:
+    entry = {"probe_id": p["id"]}
+    try:
+        identity = p.get("identity", "none")
+        if identity != "none" and identity in users:
+            lm = getattr(client, login.get("method", "POST").lower())
+            lm(login.get("path", "/login"), **({"json": users[identity]} if not login.get("form", True)
+                                               else {"data": users[identity]}))
+        kwargs = {}
+        if p.get("headers"):
+            kwargs["headers"] = p["headers"]
+        if p.get("query"):
+            kwargs["params"] = p["query"]
+        if p.get("body") is not None:
+            # a probe aimed at the manifest's own login endpoint must use the SAME encoding the app expects
+            # for it (declared in seed["login"]); a generic probe body is sent as JSON by default.
+            as_form = p["path"] == login.get("path") and login.get("form", True)
+            kwargs["data" if as_form else "json"] = p["body"]
+        r = getattr(client, p["method"].lower())(p["path"], **kwargs)
+        entry |= {"status": r.status_code, "headers": dict(r.headers), "body_snippet": r.text[:800]}
+    except Exception as e:
+        entry |= {"status": None, "error": str(e)[:300]}
+    results.append(entry)
+
+with open("/tests/probe_results.json", "w") as fh:
+    json.dump(results, fh)
+'''
+
+
+def _cap_probes(probes: list[Probe], max_per_entry: int, max_total: int) -> list[Probe]:
+    per_entry: dict[str, int] = {}
+    kept = []
+    for p in probes:
+        if len(kept) >= max_total:
+            break
+        if per_entry.get(p.entry_point, 0) >= max_per_entry:
+            continue
+        per_entry[p.entry_point] = per_entry.get(p.entry_point, 0) + 1
+        kept.append(p)
+    return kept
+
+
+def _plan_probes_raw(entry_points: list[dict], manifest: TargetManifest, llm: StructuredLLM,
+                     max_per_entry: int, category_hint: str = "") -> list[Probe]:
+    surface = [{"route": e["route"], "methods": e["methods"], "auth": e["auth"], "inputs": e["inputs"],
+               "sinks": e["sinks"]} for e in entry_points]
+    identities = sorted((manifest.seed or {}).get("users", {}))
+    user = (f"# Attack surface ({len(surface)} entry points)\n{json.dumps(surface, indent=2)}\n\n"
+            f"# Available identities\n{json.dumps(identities)}\n\n"
+            + wrap_artifact("application description", manifest.description))
+    system = PLAN_SYSTEM.format(max_per_entry=max_per_entry)
+    if category_hint:
+        system += f"\n\nFOCUS: for this pass, concentrate on {category_hint}; skip other categories entirely " \
+                 "so another specialised pass can cover them."
+    try:
+        plan = llm.structured(system, user, ProbePlan)
+    except LLMRefusal:
+        return []
+    return plan.probes
+
+
+def plan_probes(entry_points: list[dict], manifest: TargetManifest, llm: StructuredLLM,
+                max_per_entry: int = DEFAULT_MAX_PROBES_PER_ENTRY,
+                max_total: int = DEFAULT_MAX_TOTAL_PROBES, category_hint: str = "") -> ProbePlan:
+    raw = _plan_probes_raw(entry_points, manifest, llm, max_per_entry, category_hint)
+    return ProbePlan(probes=_cap_probes(raw, max_per_entry, max_total))
+
+
+# Specialised planning passes, inspired by the idea of per-vulnerability-class expertise seen in Strix's
+# skills/vulnerabilities/*.md (read for this project, not copied: own wording below) and in its delegation
+# pattern of several focused workers over one generalist. Each pass is still just a second PLAN_SYSTEM call
+# that proposes DATA (Probe objects) - no tool execution, no code, no agent that decides its own next step;
+# it is prompt specialisation, not an execution capability.
+CATEGORY_HINTS = {
+    "access_control": "broken access control: missing authorisation, IDOR via another identity's id, "
+                      "privilege checks that trust a client-supplied value instead of the server session",
+    "auth_session": "authentication and session weaknesses: brute-force/throttling, session fixation, "
+                    "predictable or reusable tokens, login/logout state handling",
+    "injection": "injection signals observable in the HTTP response: SQL/command/path-traversal-looking "
+                "input, reflected values, error messages that leak internals",
+}
+
+
+def plan_probes_multi(entry_points: list[dict], manifest: TargetManifest, llm: StructuredLLM,
+                      max_per_entry: int = DEFAULT_MAX_PROBES_PER_ENTRY,
+                      max_total: int = DEFAULT_MAX_TOTAL_PROBES,
+                      categories: tuple[str, ...] = tuple(CATEGORY_HINTS)) -> ProbePlan:
+    """One specialised planning call per category instead of one generalist call; results are merged and
+    re-capped together, so the combined output still respects max_per_entry/max_total exactly as a single
+    call would - specialisation only changes prompt focus and call count, never the safety bounds."""
+    pooled: list[Probe] = []
+    for category in categories:
+        pooled.extend(_plan_probes_raw(entry_points, manifest, llm, max_per_entry, CATEGORY_HINTS[category]))
+    return ProbePlan(probes=_cap_probes(pooled, max_per_entry, max_total))
+
+
+def run_probes(probes: list[Probe], target: Path, manifest: TargetManifest, seed: dict, work_dir: Path,
+              sandbox: str = "docker", max_requests: int = DEFAULT_MAX_REQUESTS,
+              run_id: str = "scan") -> list[ProbeRun]:
+    """Execute probes deterministically inside the isolated network; returns one ProbeRun per probe
+    (in the order requested, matched by id - never by position, since execution can skip entries on error).
+    `work_dir` is the caller's own scratch directory (e.g. reports/.../dynamic_scan), never inside `target`."""
+    if not probes:
+        return []
+    work = Path(work_dir).resolve()
+    if work.exists():
+        import shutil
+        shutil.rmtree(work)
+    work.mkdir(parents=True)
+    (work / "probes.json").write_text(json.dumps([p.model_dump() for p in probes]), encoding="utf-8")
+    (work / "seed.json").write_text(json.dumps(seed or {}), encoding="utf-8")
+    (work / "run_probes.py").write_text(PROBE_RUNNER, encoding="utf-8")
+    (work / "_secai_http_client.py").write_text(HTTP_CLIENT_MODULE.read_text(encoding="utf-8"), encoding="utf-8")
+    (work / "requests.log").unlink(missing_ok=True)
+
+    if sandbox == "docker":
+        _ensure_image()
+        with running_target(target, manifest, run_id) as (net, port):
+            create_cmd = ["docker", "create", "--network", net, "--cap-drop", "ALL",
+                         "--security-opt", "no-new-privileges", "--memory", "512m", "--cpus", "1",
+                         "--pids-limit", "256", "-e", f"SECAI_BASE_URL=http://target:{port}",
+                         "-e", f"SECAI_MAX_REQUESTS={max_requests}", "-e", "PYTHONDONTWRITEBYTECODE=1",
+                         "-w", "/tests", RUNNER_IMAGE, "python", "/tests/run_probes.py"]
+            _run_in_container(create_cmd, work, None, work / "_unused_junit.xml",
+                             extra_copy_back=("probe_results.json",))
+    else:  # local, for environments without Docker - still goes through the same budgeted/logged client
+        import os
+        import subprocess
+        import sys
+        with running_target(target, manifest, run_id) as (_net, port):
+            env = os.environ | {"SECAI_BASE_URL": f"http://127.0.0.1:{port}", "SECAI_MAX_REQUESTS": str(max_requests)}
+            subprocess.run([sys.executable, "run_probes.py"], cwd=work, env=env, timeout=RUN_TIMEOUT)
+
+    out = json.loads((work / "probe_results.json").read_text()) if (work / "probe_results.json").exists() else []
+    by_id = {r["probe_id"]: r for r in out}
+    runs = []
+    for p in probes:
+        r = by_id.get(p.id, {})
+        runs.append(ProbeRun(probe=p, status=r.get("status"), headers=r.get("headers", {}),
+                             body_snippet=r.get("body_snippet", ""), error=r.get("error")))
+    return runs
+
+
+def plan_followup(entry_points: list[dict], manifest: TargetManifest, prior_runs: list[ProbeRun],
+                  interim: ScanReport, llm: StructuredLLM, max_per_entry: int, max_total: int,
+                  round_num: int = 2) -> ProbePlan:
+    """A bounded, deeper round: only re-examines entry points prior rounds found suspicious or inconclusive -
+    never expands to entry points already judged clearly secure, and never exceeds the given caps."""
+    cleared = set(interim.secure_entry_points)
+    interesting = {r.probe.entry_point for r in prior_runs
+                  if r.probe.entry_point not in cleared and r.error is None} | {f.entry_point for f in interim.findings}
+    if not interesting or max_total <= 0:
+        return ProbePlan(probes=[])
+    surface = [e for e in entry_points if e["route"] in interesting]
+    evidence = [{"probe_id": r.probe.id, "entry_point": r.probe.entry_point, "method": r.probe.method,
+                "path": r.probe.path, "identity": r.probe.identity, "actual_status": r.status,
+                "actual_body_snippet": r.body_snippet[:300]} for r in prior_runs
+               if r.probe.entry_point in interesting]
+    identities = sorted((manifest.seed or {}).get("users", {}))
+    user = (f"# Entry points needing a deeper look\n{json.dumps(surface, indent=2)}\n\n"
+            f"# Evidence so far for them\n{json.dumps(evidence, indent=2)}\n\n"
+            f"# Available identities\n{json.dumps(identities)}")
+    try:
+        plan = llm.structured(FOLLOWUP_SYSTEM.format(max_per_entry=max_per_entry), user, ProbePlan)
+    except LLMRefusal:
+        return ProbePlan(probes=[])
+    per_entry: dict[str, int] = {}
+    kept = []
+    for i, p in enumerate(plan.probes):
+        if len(kept) >= max_total or p.entry_point not in interesting:
+            continue
+        if per_entry.get(p.entry_point, 0) >= max_per_entry:
+            continue
+        per_entry[p.entry_point] = per_entry.get(p.entry_point, 0) + 1
+        kept.append(p.model_copy(update={"id": f"R{round_num}-{i:02d}"}))  # re-id: never trust the model's id
+    return ProbePlan(probes=kept)
+
+
+def _merge_round_log(main_dir: Path, extra_dir: Path) -> None:
+    """Appends a follow-up round's request log onto the main one, so the report cites a single, complete log."""
+    extra = _read_request_log(extra_dir / "requests.log")
+    if not extra:
+        return
+    main_log = Path(main_dir) / "requests.log"
+    main_log.parent.mkdir(parents=True, exist_ok=True)  # round 1 may have had zero probes and never created this
+    start = len(_read_request_log(main_log))
+    with open(main_log, "a", encoding="utf-8") as fh:
+        for i, entry in enumerate(extra, start=start + 1):
+            fh.write(json.dumps(entry | {"n": i}) + "\n")
+
+
+# --------------------------------------------------------------------------
+# Multi-step scenarios: for cases a single-shot Probe cannot express - chaining a value
+# extracted from one response into a later request (e.g. a dynamically created id, a CSRF
+# token), or a bounded repeat series (e.g. brute-force). Still no AI-authored code: `send`,
+# `extract`, `assert` and `repeat` are the only operations, interpreted deterministically by
+# secai/_scenario_runner.py - see that module's docstring. The model only ever proposes DATA.
+# --------------------------------------------------------------------------
+
+SCENARIO_PLAN_SYSTEM = """You are a security tester planning a FEW multi-step test scenarios where a
+single request cannot show the weakness - because a later request needs a value from an earlier
+response (an id the app just created, a token embedded in a page), or because the weakness only shows
+up as a bounded repeated series (e.g. several login attempts to check for throttling). Everything you
+write is DATA - step specifications - executed by a fixed interpreter; you never write or run code.
+
+Use a scenario ONLY when a single request genuinely cannot show the weakness; most weaknesses are better
+tested as plain probes (use the single-request probe planner for those instead).
+
+A scenario's steps are NOT limited to one route: when a value exposed at one entry point (a leaked id,
+token, password-reset code, elevated cookie) would let you demonstrate IMPACT at a DIFFERENT entry point,
+chain them in one scenario - e.g. extract a value from entry point A's response, then send it to entry
+point B and assert the response shows the access that should have been denied. This is how a scenario
+shows the full, concrete impact of a weakness (what an attacker could actually reach) rather than just its
+existence, while staying entirely within the given entry points and real request/response evidence - never
+proof by narration. Set `entry_point` to describe the chain, e.g. "/login -> /admin/users/<id>".
+
+Each scenario is a list of steps, in order, at most {max_steps} steps total (a `repeat` step's inner
+steps count `repeat_count` times each towards this limit):
+- send: {{"op": "send", "id", "method", "path", "identity", "headers", "query", "body"}} - path/body may
+  reference a value extracted earlier as "{{var}}". identity logs in first, as in single-step probes.
+- extract: {{"op": "extract", "id", "extract": {{"as", "from_step", "type", "arg"}}}} - from_step MUST be
+  an earlier step's id. type is one of status, header, json_path, regex, text_contains; arg is the header
+  name / dot-path / regex (first capture group) / substring to look for.
+- assert: {{"op": "assert", "id", "assert": {{"op", "target", "value", "from_step"}}}} - target is either
+  an extracted variable name or "<step_id>.status"/"<step_id>.body"; op is one of status_in,
+  status_not_in, contains, not_contains, equals_value, not_equals_value, matches_regex, equals_step,
+  differs_from_step (from_step required for the last two), greater_than, less_than. This is a soft
+  signal passed on as evidence - it does not by itself end the scenario.
+- repeat: {{"op": "repeat", "id", "repeat_steps": [ids of earlier `send` steps], "repeat_count": <=
+  {max_repeat}, "repeat_var": "name usable as {{name}} in those steps' path/body"}}. A step listed in
+  repeat_steps runs ONLY via the repeat, not again on its own.
+
+Only reference entry points and identities given below; invent nothing. expected_if_secure states what a
+secure app does across the whole scenario.
+
+{untrusted}"""
+
+SCENARIO_RUNNER_DRIVER = '''"""Runs scenarios.json deterministically via _secai_scenario_runner.run_scenario. Plain
+data in, plain data out - the imported module is secai's own code, never anything the model wrote."""
+import json
+import os
+import sys
+
+sys.path.insert(0, "/tests")
+from _secai_http_client import BudgetedClient
+from _secai_scenario_runner import run_scenario
+
+scenarios = json.load(open("/tests/scenarios.json"))
+seed = json.load(open("/tests/seed.json"))
+base_url = os.environ["SECAI_BASE_URL"]
+total_budget = int(os.environ.get("SECAI_MAX_REQUESTS", "400"))
+log_path = "/tests/requests.log"
+results = []
+
+login_spec = seed.get("login", {})
+users = seed.get("users", {})
+
+for sc in scenarios:
+    used = sum(1 for _ in open(log_path)) if os.path.exists(log_path) else 0
+    client = BudgetedClient(base_url, max(1, total_budget - used), log_path)
+    logged_in = set()
+
+    def login(identity, client=client, logged_in=logged_in):
+        if identity in logged_in or identity not in users:
+            return
+        lm = getattr(client, login_spec.get("method", "POST").lower())
+        lm(login_spec.get("path", "/login"), **({"json": users[identity]} if not login_spec.get("form", True)
+                                                else {"data": users[identity]}))
+        logged_in.add(identity)
+
+    results.append(run_scenario(sc, client, login=login))
+
+with open("/tests/scenario_results.json", "w") as fh:
+    json.dump(results, fh)
+'''
+
+
+def plan_scenarios(entry_points: list[dict], manifest: TargetManifest, llm: StructuredLLM,
+                   max_scenarios: int = DEFAULT_MAX_SCENARIOS) -> tuple[ScenarioPlan, list[NotTestable]]:
+    surface = [{"route": e["route"], "methods": e["methods"], "auth": e["auth"], "inputs": e["inputs"],
+               "sinks": e["sinks"]} for e in entry_points]
+    identities = sorted((manifest.seed or {}).get("users", {}))
+    user = (f"# Attack surface ({len(surface)} entry points)\n{json.dumps(surface, indent=2)}\n\n"
+            f"# Available identities\n{json.dumps(identities)}\n\n"
+            + wrap_artifact("application description", manifest.description))
+    system = SCENARIO_PLAN_SYSTEM.format(max_steps=MAX_STEPS, max_repeat=MAX_REPEAT, untrusted=UNTRUSTED_NOTE)
+    try:
+        plan = llm.structured(system, user, ScenarioPlan)
+    except LLMRefusal:
+        return ScenarioPlan(scenarios=[]), []
+    accepted, skipped = [], []
+    for sc in plan.scenarios[: max_scenarios * 2]:  # tolerate some rejects without starving the cap
+        if len(accepted) >= max_scenarios:
+            break
+        reason = validate_scenario(sc.model_dump(by_alias=True))
+        if reason is None:
+            accepted.append(sc)
+        else:
+            skipped.append(NotTestable(target=sc.id, reason=reason))
+    return ScenarioPlan(scenarios=accepted), skipped
+
+
+def run_scenarios(scenarios: list[Scenario], target: Path, manifest: TargetManifest, work_dir: Path,
+                  sandbox: str = "docker", max_requests: int = DEFAULT_MAX_REQUESTS,
+                  run_id: str = "scenario") -> list[dict]:
+    if not scenarios:
+        return []
+    work = Path(work_dir).resolve()
+    work.mkdir(parents=True, exist_ok=True)
+    (work / "scenarios.json").write_text(json.dumps([s.model_dump(by_alias=True) for s in scenarios]), encoding="utf-8")
+    (work / "seed.json").write_text(json.dumps(manifest.seed or {}), encoding="utf-8")
+    (work / "run_scenarios.py").write_text(SCENARIO_RUNNER_DRIVER, encoding="utf-8")
+    (work / "_secai_http_client.py").write_text(HTTP_CLIENT_MODULE.read_text(encoding="utf-8"), encoding="utf-8")
+    (work / "_secai_scenario_runner.py").write_text(SCENARIO_RUNNER_MODULE.read_text(encoding="utf-8"), encoding="utf-8")
+    (work / "requests.log").unlink(missing_ok=True)
+
+    if sandbox == "docker":
+        _ensure_image()
+        with running_target(target, manifest, run_id) as (net, port):
+            create_cmd = ["docker", "create", "--network", net, "--cap-drop", "ALL",
+                         "--security-opt", "no-new-privileges", "--memory", "512m", "--cpus", "1",
+                         "--pids-limit", "256", "-e", f"SECAI_BASE_URL=http://target:{port}",
+                         "-e", f"SECAI_MAX_REQUESTS={max_requests}", "-e", "PYTHONDONTWRITEBYTECODE=1",
+                         "-w", "/tests", RUNNER_IMAGE, "python", "/tests/run_scenarios.py"]
+            _run_in_container(create_cmd, work, None, work / "_unused_junit.xml",
+                             extra_copy_back=("scenario_results.json",))
+    else:
+        import os
+        import subprocess
+        import sys
+        with running_target(target, manifest, run_id) as (_net, port):
+            env = os.environ | {"SECAI_BASE_URL": f"http://127.0.0.1:{port}", "SECAI_MAX_REQUESTS": str(max_requests)}
+            subprocess.run([sys.executable, "run_scenarios.py"], cwd=work, env=env, timeout=RUN_TIMEOUT)
+
+    results_path = work / "scenario_results.json"
+    return json.loads(results_path.read_text()) if results_path.exists() else []
+
+
+def interpret(probes: list[Probe], runs: list[ProbeRun], llm: StructuredLLM,
+             scenario_runs: list[dict] | None = None) -> ScanReport:
+    if not runs and not scenario_runs:
+        return ScanReport(findings=[], secure_entry_points=[], not_probed=["no probes were planned or run"])
+    evidence = [{"probe_id": r.probe.id, "entry_point": r.probe.entry_point, "method": r.probe.method,
+                "path": r.probe.path, "identity": r.probe.identity, "rationale": r.probe.rationale,
+                "expected_if_secure": r.probe.expected_if_secure, "actual_status": r.status,
+                "actual_body_snippet": r.body_snippet[:500], "error": r.error} for r in runs]
+    scenario_evidence = [{"scenario_id": sr["scenario"]["id"], "entry_point": sr["scenario"]["entry_point"],
+                         "rationale": sr["scenario"]["rationale"],
+                         "expected_if_secure": sr["scenario"]["expected_if_secure"],
+                         "aborted_reason": sr.get("aborted_reason", ""),
+                         "steps": sr["steps"]} for sr in (scenario_runs or [])]
+    user = f"# Probe results ({len(evidence)})\n{json.dumps(evidence, indent=2)}"
+    if scenario_evidence:
+        user += (f"\n\n# Multi-step scenario results ({len(scenario_evidence)}) - each 'steps' entry is what "
+                f"REALLY happened (send/extract/assert); evidence_probe_ids for a scenario finding should be "
+                f"'<scenario_id>.<step_id>' for the send steps that demonstrate it\n{json.dumps(scenario_evidence, indent=2)}")
+    try:
+        return llm.structured(JUDGE_SYSTEM, user, ScanReport)
+    except LLMRefusal as e:
+        return ScanReport(findings=[], secure_entry_points=[],
+                          not_probed=[f"the model declined to interpret the results: {e}"])
+
+
+def dynamic_scan(target: Path, llm: StructuredLLM, entry_points: list[dict], work_dir: Path,
+                 sandbox: str = "docker", max_requests: int = DEFAULT_MAX_REQUESTS,
+                 max_probes: int = DEFAULT_MAX_TOTAL_PROBES, max_per_entry: int = DEFAULT_MAX_PROBES_PER_ENTRY,
+                 run_id: str = "scan", rounds: int = 2, use_scenarios: bool = True,
+                 max_scenarios: int = DEFAULT_MAX_SCENARIOS,
+                 specialize_by_category: bool = False) -> tuple[ScanReport, list[ProbeRun]]:
+    """`rounds=2` (default): each round beyond the first is a bounded follow-up that re-examines only entry
+    points EARLIER rounds found suspicious or inconclusive - never a new entry point, never a cleared one,
+    within whatever request/probe budget is left. The loop also stops itself early, before `rounds` is
+    reached, the moment a round proposes nothing further to try (everything interesting is either confirmed
+    or cleared) or the budget runs out - so `rounds` is a ceiling on how deep it may go, not a quota it must
+    spend. `rounds=1` disables follow-up rounds entirely.
+
+    `use_scenarios=True` (default): also plans and runs a SMALL number of multi-step Scenarios (extract/
+    assert/repeat - see plan_scenarios), for weaknesses a single-request Probe cannot show (a response
+    value needed in a later request, or a bounded repeat series). Still data-only, still fully grounded:
+    a finding citing a step that didn't really happen is dropped exactly like an invented probe id.
+
+    `specialize_by_category=False` (default): when True, round 1 planning runs as several focused passes
+    (see plan_probes_multi/CATEGORY_HINTS) instead of one generalist call - more LLM calls, same caps,
+    same data-only Probe output."""
+    manifest = load_manifest(target)
+    plan = (plan_probes_multi(entry_points, manifest, llm, max_per_entry, max_probes) if specialize_by_category
+           else plan_probes(entry_points, manifest, llm, max_per_entry, max_probes))
+    runs = run_probes(plan.probes, target, manifest, manifest.seed, work_dir, sandbox, max_requests, run_id)
+
+    round_num = 2
+    while rounds >= round_num and plan.probes:
+        interim = interpret(plan.probes, runs, llm)
+        used = len(_read_request_log(Path(work_dir) / "requests.log"))
+        remaining_requests, remaining_probes = max_requests - used, max_probes - len(plan.probes)
+        if remaining_requests <= 0 or remaining_probes <= 0:
+            break
+        followup = plan_followup(entry_points, manifest, runs, interim, llm, max_per_entry,
+                                 min(remaining_probes, max_probes), round_num)
+        if not followup.probes:
+            break  # nothing further to try - stop deepening even if `rounds` allows more
+        round_dir = Path(work_dir).parent / f"{Path(work_dir).name}_round{round_num}"
+        round_runs = run_probes(followup.probes, target, manifest, manifest.seed, round_dir,
+                                sandbox, remaining_requests, f"{run_id}-r{round_num}")
+        _merge_round_log(work_dir, round_dir)
+        plan, runs = ProbePlan(probes=plan.probes + followup.probes), runs + round_runs
+        round_num += 1
+
+    scenario_runs: list[dict] = []
+    if use_scenarios:
+        used = len(_read_request_log(Path(work_dir) / "requests.log"))
+        remaining_requests = max_requests - used
+        if remaining_requests > 0:
+            scenario_plan, _skipped = plan_scenarios(entry_points, manifest, llm, max_scenarios)
+            if scenario_plan.scenarios:
+                scenario_dir = Path(work_dir).parent / f"{Path(work_dir).name}_scenarios"
+                scenario_runs = run_scenarios(scenario_plan.scenarios, target, manifest, scenario_dir,
+                                             sandbox, remaining_requests, f"{run_id}-sc")
+                _merge_round_log(work_dir, scenario_dir)
+
+    report = interpret(plan.probes, runs, llm, scenario_runs)
+    known = {p.id for p in plan.probes}
+    known |= {f"{sr['scenario']['id']}.{s['step_id']}" for sr in scenario_runs for s in sr["steps"]
+             if s["op"] == "send" and not s.get("error")}
+    for f in report.findings:  # an id the model invented cannot be traced to real evidence - drop the finding
+        f.evidence_probe_ids = [i for i in f.evidence_probe_ids if i in known]
+    report.findings = [f for f in report.findings if f.evidence_probe_ids]
+    return report, runs

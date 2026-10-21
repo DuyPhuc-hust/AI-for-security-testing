@@ -1,0 +1,321 @@
+"""Stage 2 - AI source code review.
+
+Pipeline:
+  1. Run classic SAST tools (Semgrep, Bandit) and normalise their findings.
+  2. Per source file, Claude reads the full file plus the tool findings and
+     (a) maps the attack surface: entry points, their auth checks, inputs, sinks,
+     (b) triages each finding as true/false positive with a fix, and
+     (c) reports vulnerabilities the tools missed (e.g. broken access control).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+from collections import defaultdict
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .evidence import verify_evidence
+from .hints import hints_block
+from .llm import UNTRUSTED_NOTE, LLMRefusal, StructuredLLM, wrap_artifact
+from .models import Finding, FilterBatch, PolicyResult, TriageBatch
+
+SOURCE_SUFFIXES = {".py", ".js", ".ts", ".java", ".php", ".go", ".rb", ".cs"}
+SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", "dist", "build"}
+MAX_FILE_CHARS = 60_000  # larger files are reported as skipped, never truncated
+HARNESS_FILE = "secai_harness.py"  # test harness shipped with a target, not part of the review
+INFRA_FILES = {HARNESS_FILE, "secai_target_start.py"}  # secai's own test-infra files, never reviewed
+
+LOCAL_RULES = Path(__file__).resolve().parent.parent / "rules"
+
+_SEMGREP_SEV = {"ERROR": "high", "WARNING": "medium", "INFO": "low"}
+_BANDIT_SEV = {"HIGH": "high", "MEDIUM": "medium", "LOW": "low"}
+
+
+@dataclass
+class ScanResult:
+    target: str
+    findings: list[Finding]
+    files_scanned: list[str]
+    skipped_files: list[str] = field(default_factory=list)
+    tool_errors: list[str] = field(default_factory=list)
+    refused_files: list[str] = field(default_factory=list)  # files the model declined to analyse
+    entry_points: list[dict] = field(default_factory=list)
+    checklist: list[PolicyResult] = field(default_factory=list)
+
+
+# --------------------------------------------------------------------------
+# SAST runners
+# --------------------------------------------------------------------------
+
+def iter_source_files(root: Path) -> list[Path]:
+    files = []
+    for p in sorted(root.rglob("*")):
+        if (p.is_file() and p.suffix in SOURCE_SUFFIXES and p.name not in INFRA_FILES
+                and not (SKIP_DIRS & set(p.parts))):
+            files.append(p)
+    return files
+
+
+def _snippet(root: Path, rel: str, line: int, context: int = 1) -> str:
+    try:
+        lines = (root / rel).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return ""
+    lo, hi = max(0, line - 1 - context), min(len(lines), line + context)
+    return "\n".join(lines[lo:hi])
+
+
+def _norm_cwe(value) -> str | None:
+    if value is None:
+        return None
+    m = re.search(r"CWE-?(\d+)", str(value))
+    if m:
+        return f"CWE-{m.group(1)}"
+    return f"CWE-{value}" if str(value).isdigit() else None
+
+
+def parse_semgrep(data: dict, root: Path) -> list[Finding]:
+    out = []
+    for r in data.get("results", []):
+        rel = str(Path(r["path"]).resolve().relative_to(root))
+        line = r["start"]["line"]
+        cwe = r.get("extra", {}).get("metadata", {}).get("cwe")
+        if isinstance(cwe, list):
+            cwe = cwe[0] if cwe else None
+        out.append(Finding(
+            id="",
+            source="semgrep",
+            rule_id=r["check_id"].split(".")[-1],
+            file=rel,
+            line=line,
+            severity=_SEMGREP_SEV.get(r.get("extra", {}).get("severity", ""), "medium"),
+            message=r.get("extra", {}).get("message", "").strip(),
+            cwe=_norm_cwe(cwe),
+            snippet=_snippet(root, rel, line),
+        ))
+    return out
+
+
+def parse_bandit(data: dict, root: Path) -> list[Finding]:
+    out = []
+    for r in data.get("results", []):
+        rel = str(Path(r["filename"]).resolve().relative_to(root))
+        out.append(Finding(
+            id="",
+            source="bandit",
+            rule_id=f'{r["test_id"]}:{r["test_name"]}',
+            file=rel,
+            line=r["line_number"],
+            severity=_BANDIT_SEV.get(r.get("issue_severity", ""), "medium"),
+            message=r.get("issue_text", ""),
+            cwe=_norm_cwe((r.get("issue_cwe") or {}).get("id")),
+            snippet=_snippet(root, rel, r["line_number"]),
+        ))
+    return out
+
+
+def run_semgrep(root: Path, config: str | None) -> tuple[list[Finding], str | None]:
+    cfg = config or str(LOCAL_RULES)
+    cmd = ["semgrep", "scan", "--config", cfg, "--json", "--quiet", "--metrics=off", str(root)]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    except FileNotFoundError:
+        return [], "semgrep not installed"
+    except subprocess.TimeoutExpired:
+        return [], "semgrep timed out"
+    try:
+        return parse_semgrep(json.loads(proc.stdout), root), None
+    except (json.JSONDecodeError, KeyError) as e:
+        return [], f"semgrep output unreadable ({e}): {proc.stderr[:300]}"
+
+
+def run_bandit(root: Path) -> tuple[list[Finding], str | None]:
+    cmd = [sys.executable, "-m", "bandit", "-r", str(root), "-f", "json", "-q",
+           "-x", ",".join(str(root / d) for d in SKIP_DIRS)]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    except subprocess.TimeoutExpired:
+        return [], "bandit timed out"
+    try:
+        return parse_bandit(json.loads(proc.stdout), root), None
+    except (json.JSONDecodeError, KeyError) as e:
+        return [], f"bandit output unreadable ({e}): {proc.stderr[:300]}"
+
+
+def dedupe(findings: list[Finding]) -> list[Finding]:
+    """Merge findings that different tools report for the same file/line/CWE."""
+    merged: dict[tuple, Finding] = {}
+    for f in findings:
+        key = (f.file, f.line, f.cwe or f.rule_id)
+        if key in merged:
+            prev = merged[key]
+            prev.source = "+".join(sorted(set(prev.source.split("+")) | {f.source}))
+            prev.rule_id = f"{prev.rule_id}, {f.rule_id}"
+        else:
+            merged[key] = f.model_copy()
+    out = sorted(merged.values(), key=lambda f: (f.file, f.line))
+    for i, f in enumerate(out, 1):
+        f.id = f"F{i:03d}"
+    return out
+
+
+# --------------------------------------------------------------------------
+# LLM triage
+# --------------------------------------------------------------------------
+
+TRIAGE_SYSTEM = f"""You are an expert application security engineer reviewing source
+code. You receive one source file (with line numbers) and the findings that static
+analysis tools reported in it.
+
+0. Read the whole file first and list its entry points (routes, CLI commands,
+   message handlers): the auth check each enforces, the user-controlled inputs,
+   and the sensitive sinks they reach. Use this map for the steps below.
+1. For EVERY tool finding return a verdict:
+   - true_positive: exploitable or a real weakness given how the code is used.
+   - false_positive: not a vulnerability in this context (explain why, e.g. the
+     value is constant, the hash is not used for security, input is validated).
+   - uncertain: depends on code you cannot see.
+   Re-assess severity in context and give a concrete fix for true positives.
+2. In new_issues, report real vulnerabilities in this file that the tools did NOT
+   report - especially logic flaws SAST misses: missing authentication or
+   authorization, IDOR, business-logic abuse, insecure defaults. Use the exact
+   line number and copy verbatim, into evidence, the single line of code that
+   shows the weakness. Do not repeat tool findings and do not report style issues.
+
+{UNTRUSTED_NOTE}"""
+
+FILTER_SYSTEM = f"""You are a sceptical senior security reviewer giving candidate findings
+a second look before they reach a developer. A false alarm costs developer time and
+trust, so be conservative, but do not dismiss a real weakness.
+
+For EVERY candidate decide keep or drop:
+- Keep only if you can state concrete conditions under which an attacker exploits it
+  in THIS code: attacker-controlled input reaches the dangerous operation, and nothing
+  on the path (framework protection, validation, authorisation, constant values) stops it.
+- Drop if it is unreachable, test or example code, protected elsewhere, or a theoretical
+  best-practice issue with no realistic exploitation path.
+- A missing control (no authentication, authorisation or throttling) counts as exploitable
+  when the sensitive action is reachable without it.
+- confidence is the probability (0.0-1.0) that the finding is a real vulnerability.
+  Give one short, specific reason.
+
+{UNTRUSTED_NOTE}"""
+
+
+def _numbered(text: str) -> str:
+    return "\n".join(f"{i:4d} | {line}" for i, line in enumerate(text.splitlines(), 1))
+
+
+def triage_file(rel: str, source: str, findings: list[Finding], llm: StructuredLLM) -> TriageBatch:
+    tool_findings = [
+        {"finding_id": f.id, "tool": f.source, "rule": f.rule_id, "line": f.line,
+         "cwe": f.cwe, "message": f.message}
+        for f in findings
+    ]
+    user = (
+        hints_block(f.cwe for f in findings)
+        + f"Tool findings for {rel}:\n{json.dumps(tool_findings, indent=2)}\n\n"
+        + wrap_artifact(rel, _numbered(source))
+    )
+    return llm.structured(TRIAGE_SYSTEM, user, TriageBatch)
+
+
+def filter_file(rel: str, source: str, candidates: list[Finding], llm: StructuredLLM) -> FilterBatch:
+    """Second pass: a separate call that tries to knock down findings the first pass judged real."""
+    items = [{"finding_id": f.id, "line": f.line, "cwe": f.cwe, "issue": f.message,
+              "first_pass_analysis": f.rationale} for f in candidates]
+    user = (hints_block(f.cwe for f in candidates)
+            + f"Candidate findings for {rel}:\n{json.dumps(items, indent=2)}\n\n"
+            + wrap_artifact(rel, _numbered(source)))
+    return llm.structured(FILTER_SYSTEM, user, FilterBatch)
+
+
+def scan_code(
+    root: Path,
+    llm: StructuredLLM | None = None,
+    semgrep_config: str | None = None,
+    use_semgrep: bool = True,
+    use_bandit: bool = True,
+    second_pass: bool = False,
+) -> ScanResult:
+    root = root.resolve()
+    files = iter_source_files(root)
+    raw: list[Finding] = []
+    errors: list[str] = []
+    if use_semgrep:
+        found, err = run_semgrep(root, semgrep_config)
+        raw += found
+        errors += [err] if err else []
+    if use_bandit:
+        found, err = run_bandit(root)
+        raw += found
+        errors += [err] if err else []
+    findings = dedupe([f for f in raw if Path(f.file).name not in INFRA_FILES])
+    result = ScanResult(str(root), findings, [str(p.relative_to(root)) for p in files], tool_errors=errors)
+    if llm is None:
+        return result
+
+    by_file: dict[str, list[Finding]] = defaultdict(list)
+    for f in findings:
+        by_file[f.file].append(f)
+    by_id = {f.id: f for f in findings}
+    new_count = 0
+
+    for path in files:
+        rel = str(path.relative_to(root))
+        source = path.read_text(encoding="utf-8", errors="replace")
+        if len(source) > MAX_FILE_CHARS:
+            result.skipped_files.append(f"{rel} ({len(source)} chars > {MAX_FILE_CHARS})")
+            continue
+        try:
+            batch = triage_file(rel, source, by_file.get(rel, []), llm)
+        except LLMRefusal as e:
+            result.refused_files.append(f"{rel}{f' ({e.category})' if e.category else ''}")
+            continue  # tool findings for this file stay un-triaged; the rest of the review goes on
+        result.entry_points += [ep.model_dump() | {"file": rel} for ep in batch.entry_points]
+        for v in batch.verdicts:
+            f = by_id.get(v.finding_id)
+            if f is None or f.file != rel:
+                continue  # ignore verdicts for ids that were not in this file
+            f.verdict, f.confidence, f.severity = v.verdict, v.confidence, v.severity
+            f.rationale, f.fix = v.rationale, v.fix
+        lines = source.splitlines()
+        for issue in batch.new_issues:
+            new_count += 1
+            verified, line = verify_evidence(lines, issue.line, issue.evidence)
+            rationale = issue.rationale + (f" (line corrected from {issue.line} by evidence check)"
+                                           if verified and line != issue.line else "")
+            findings.append(Finding(
+                id=f"L{new_count:03d}",
+                source="llm",
+                rule_id=issue.title,
+                file=rel,
+                line=line,
+                severity=issue.severity,
+                message=issue.title,
+                cwe=_norm_cwe(issue.cwe),
+                snippet=_snippet(root, rel, line),
+                verdict="true_positive",
+                rationale=rationale,
+                fix=issue.fix,
+                evidence=issue.evidence,
+                evidence_verified=verified,
+            ))
+        if second_pass:
+            candidates = [f for f in findings if f.file == rel and f.verdict in ("true_positive", "uncertain")]
+            if candidates:
+                try:
+                    decisions = filter_file(rel, source, candidates, llm).decisions
+                except LLMRefusal:
+                    result.tool_errors.append(f"second pass skipped for {rel}: the model declined")
+                    continue
+                allowed = {f.id: f for f in candidates}
+                for d in decisions:
+                    f = allowed.get(d.finding_id)
+                    if f is not None:
+                        f.filter_keep, f.filter_confidence, f.filter_reason = d.keep, d.confidence, d.reason
+    return result

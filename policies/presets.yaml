@@ -1,0 +1,41 @@
+# Presets are quick ways to pick policies from the catalog. A preset selects by any
+# combination of explicit ids, categories and tags (union); `all: true` selects everything.
+presets:
+  - id: baseline
+    name: Baseline (15 core policies)
+    description: The original core set - the default for the CLI.
+    ids: [POL-01, POL-02, POL-03, POL-04, POL-05, POL-06, POL-07, POL-08, POL-09, POL-10, POL-11, POL-12, POL-13, POL-14, POL-15]
+  - id: web-app
+    name: Web application
+    description: Authentication, sessions, access control, input validation, configuration, errors.
+    categories: [authentication, session, access-control, input-validation, configuration, error-handling]
+  - id: api
+    name: API / microservices
+    description: API hardening, authentication, authorisation, validation and service trust.
+    categories: [api, access-control, input-validation]
+    tags: [jwt, microservices, rate-limit]
+  - id: auth-and-sessions
+    name: Authentication and sessions
+    description: Everything about identity - passwords, JWT, sessions, MFA, resets.
+    categories: [authentication, session]
+  - id: data-protection
+    name: Data protection and crypto
+    description: Cryptography, secrets handling, encryption at rest, backups.
+    categories: [cryptography, secrets, data-protection]
+  - id: file-handling
+    name: File handling
+    description: Uploads, file hosting and path safety.
+    categories: [files]
+    tags: [path-traversal]
+  - id: owasp-top10
+    name: OWASP Top 10 aligned
+    description: Policies tagged with an OWASP Top 10 category.
+    tags: [owasp-a01, owasp-a02, owasp-a03, owasp-a04, owasp-a05, owasp-a06, owasp-a07, owasp-a08, owasp-a09, owasp-a10]
+  - id: ai-features
+    name: AI / LLM features
+    description: Prompt injection and untrusted model output.
+    categories: [ai]
+  - id: full
+    name: Full catalog
+    description: Every active policy.
+    all: true

@@ -1,0 +1,202 @@
+"""HTTP-mode security testing: manifest parsing, the budgeted/logged client, AST validation, and
+(when Docker is available) a real end-to-end run against the sample app over real HTTP in an isolated
+network. This stays confirmation testing: tests are generated only for known findings/threats, never
+from open-ended exploration, and every request is counted and logged."""
+
+import json
+import shutil
+import subprocess
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys_path_added = False
+import sys  # noqa: E402
+
+if str(ROOT / "eval") not in sys.path:
+    sys.path.insert(0, str(ROOT / "eval"))
+
+from secai._http_client import BudgetedClient, RequestBudgetExceeded, read_log  # noqa: E402
+from secai.http_target import TargetError, load_manifest  # noqa: E402
+from secai.models import GeneratedSuite, SecurityTest  # noqa: E402
+from secai.security_test import (ALLOWED_IMPORTS_HTTP, security_test, validate_test,  # noqa: E402
+                                 write_suite)
+
+SAMPLE = ROOT / "samples" / "vuln_shop"
+FIXED = ROOT / "samples" / "vuln_shop_fixed"
+
+
+def docker_ready() -> bool:
+    return shutil.which("docker") is not None and subprocess.run(
+        ["docker", "info"], capture_output=True).returncode == 0
+
+
+# ---------------- manifest ----------------
+
+def test_load_manifest_reads_sample_targets():
+    for app in (SAMPLE, FIXED):
+        m = load_manifest(app)
+        assert m.start == ["python", "secai_target_start.py"] and m.port == 5000
+        assert m.health_path == "/products" and "alice" in m.seed["users"]
+
+
+def test_load_manifest_missing_file(tmp_path):
+    with pytest.raises(TargetError, match="secai_target.yaml"):
+        load_manifest(tmp_path)
+
+
+def test_load_manifest_rejects_bad_shapes(tmp_path):
+    (tmp_path / "secai_target.yaml").write_text("start: python app.py\nport: 5000\n")  # start must be a list
+    with pytest.raises(TargetError, match="'start'"):
+        load_manifest(tmp_path)
+    (tmp_path / "secai_target.yaml").write_text("start: [python, app.py]\nport: 99999\n")
+    with pytest.raises(TargetError, match="'port'"):
+        load_manifest(tmp_path)
+    (tmp_path / "secai_target.yaml").write_text("start: [python, app.py]\nport: 5000\nenv: {X: 1}\n")
+    with pytest.raises(TargetError, match="'env'"):
+        load_manifest(tmp_path)
+
+
+# ---------------- BudgetedClient (no Docker needed - a plain local HTTP server) ----------------
+
+class _Echo(BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = json.dumps({"path": self.path}).encode()
+        self.send_response(200 if self.path != "/boom" else 500)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *a):
+        pass
+
+
+@pytest.fixture
+def echo_server():
+    srv = HTTPServer(("127.0.0.1", 0), _Echo)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_port}"
+    srv.shutdown()
+
+
+def test_budgeted_client_logs_every_request(echo_server, tmp_path):
+    log = tmp_path / "requests.log"
+    client = BudgetedClient(echo_server, budget=10, log_path=log)
+    r1 = client.get("/orders/2")
+    r2 = client.get("/boom")
+    assert r1.status_code == 200 and r2.status_code == 500 and client.count == 2
+    entries = read_log(log)
+    assert [e["status"] for e in entries] == [200, 500]
+    assert entries[0]["method"] == "GET" and entries[0]["url"] == echo_server + "/orders/2"
+
+
+def test_budgeted_client_enforces_the_cap(echo_server, tmp_path):
+    client = BudgetedClient(echo_server, budget=2, log_path=tmp_path / "requests.log")
+    client.get("/a")
+    client.get("/b")
+    with pytest.raises(RequestBudgetExceeded, match="budget of 2"):
+        client.get("/c")
+    assert client.count == 2  # the rejected call was never sent and never counted twice
+
+
+def test_read_log_on_missing_file_is_empty(tmp_path):
+    assert read_log(tmp_path / "nope.log") == []
+
+
+# ---------------- AST validation for HTTP mode ----------------
+
+@pytest.mark.parametrize("code,reason", [
+    ("def test_a(client, env):\n    import requests\n", "import not allowed"),
+    ("def test_a(client, env):\n    import socket\n", "import not allowed"),
+    ("def test_a(client, env):\n    import urllib.request\n", "import not allowed"),
+    ("def test_a(client, app_module):\n    pass\n", "unknown fixture"),
+])
+def test_http_mode_rejects_raw_network_access(code, reason):
+    assert reason in validate_test("test_a", code, mode="http")
+
+
+def test_http_mode_accepts_client_only_tests():
+    code = 'def test_v04_idor(client, env):\n    client.post("/login", json={"a": 1})\n    r = client.get("/orders/2")\n    assert r.status_code in (403, 404)\n'
+    assert validate_test("test_v04_idor", code, mode="http") is None
+    assert "requests" not in ALLOWED_IMPORTS_HTTP and "socket" not in ALLOWED_IMPORTS_HTTP
+
+
+def test_write_suite_http_mode_ships_client_module_and_seed(tmp_path):
+    suite = GeneratedSuite(tests=[SecurityTest(name="test_x", targets=["F001"], cwe="CWE-89", title="t",
+                                              secure_behaviour="s", code='def test_x(client, env):\n    pass\n')],
+                           not_testable=[])
+    write_suite(suite, tmp_path, mode="http", seed={"alice": {"username": "alice"}})
+    assert (tmp_path / "_secai_http_client.py").read_text() == (ROOT / "secai" / "_http_client.py").read_text()
+    assert json.loads((tmp_path / "seed.json").read_text()) == {"alice": {"username": "alice"}}
+    assert "BudgetedClient" in (tmp_path / "conftest.py").read_text()
+
+
+# ---------------- end-to-end: real HTTP, isolated network, real Docker ----------------
+
+REFERENCE_HTTP_TESTS = [
+    dict(name="test_v03_sqli_login_bypass", targets=["V03"], cwe="CWE-89", title="SQL injection in login",
+         secure_behaviour="Login with an SQL payload is rejected", code='''
+def test_v03_sqli_login_bypass(client, env):
+    r = client.post("/login", data={"username": "admin\\' --", "password": "wrong"})
+    assert r.status_code == 401, "logged in as admin with an SQL injection payload"
+'''),
+    dict(name="test_v04_idor_read_other_order", targets=["V04"], cwe="CWE-639", title="IDOR on orders",
+         secure_behaviour="A customer cannot read another customer's order", code='''
+def test_v04_idor_read_other_order(client, env):
+    client.post("/login", data={"username": "alice", "password": "alice-pass"})
+    r = client.get("/orders/2")
+    assert r.status_code in (403, 404), "alice could read bob's order over HTTP"
+'''),
+    dict(name="test_decoy_products_param_query", targets=["decoy"], cwe="CWE-89",
+         title="Parameterised products query (should be secure)",
+         secure_behaviour="SQL payload in category returns no products", code='''
+def test_decoy_products_param_query(client, env):
+    r = client.get("/products", params={"category": "\\' OR \\'1\\'=\\'1"})
+    assert r.json()["products"] == [], "category filter is injectable over HTTP"
+'''),
+]
+
+
+@pytest.mark.skipif(not docker_ready(), reason="docker not available")
+def test_http_mode_end_to_end_real_requests_isolated_network(tmp_path):
+    from secai.models import SecurityTest as ST
+    from secai.security_test import execute
+    suite = GeneratedSuite(tests=[ST(**t) for t in REFERENCE_HTTP_TESTS], not_testable=[])
+
+    results = execute(suite, SAMPLE, tmp_path / "vuln", sandbox="docker", mode="http", run_id="t1")
+    by_name = {r.name: r for r in results}
+    assert by_name["test_v03_sqli_login_bypass"].status == "vulnerable"
+    assert by_name["test_v04_idor_read_other_order"].status == "vulnerable"
+    assert by_name["test_decoy_products_param_query"].status == "secure"
+
+    log = read_log(tmp_path / "vuln" / "requests.log")
+    assert len(log) >= 4 and all(e["url"].startswith("http://target:5000") for e in log)
+
+    fixed_results = execute(suite, FIXED, tmp_path / "fixed", sandbox="docker", mode="http", run_id="t1f")
+    by_name_fixed = {r.name: r.status for r in fixed_results}
+    assert by_name_fixed["test_v03_sqli_login_bypass"] == "secure"
+    assert by_name_fixed["test_v04_idor_read_other_order"] == "secure"
+
+
+@pytest.mark.skipif(not docker_ready(), reason="docker not available")
+def test_security_test_http_mode_wires_validity_and_request_log(tmp_path):
+    from secai.llm import LLMRefusal
+
+    class FakeLLM:
+        usage = {"calls": 0}
+
+        def structured(self, system, user, schema):
+            assert "requests, socket" in system or "urllib.request" in system
+            return GeneratedSuite(tests=[SecurityTest(**REFERENCE_HTTP_TESTS[1])], not_testable=[])
+
+    results, not_testable = security_test(SAMPLE, [], FakeLLM(), tmp_path / "out", mode="http", fixed=FIXED,
+                                          max_requests=20)
+    r = results[0]
+    assert r.status == "vulnerable" and r.fixed_status == "secure" and r.valid is True
+    from secai import report
+    md = report.tests_markdown(results, not_testable, tmp_path / "out")
+    assert "HTTP requests sent" in md and "GET" in md

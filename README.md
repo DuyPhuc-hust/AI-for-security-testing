@@ -1,0 +1,197 @@
+# secai — AI Security Agent
+
+Agent hỗ trợ bảo mật xuyên suốt vòng đời phát triển, theo mô hình của AWS Security Agent
+(requirements → design review → threat model → code review → xác nhận lỗ hổng), dùng Claude.
+
+| # | Module | Lệnh | AI làm gì |
+|---|---|---|---|
+| 1 | **Security requirements** | `secai requirements [--draft chuan.md]` | Kiểm tra bộ chính sách của tổ chức; nhờ AI soạn chính sách từ văn bản chuẩn bảo mật |
+| 2 | **Design review** | `secai design design.md` | Tìm lỗi thiết kế trước khi viết code, đối chiếu từng chính sách |
+| 3 | **Threat model** | `secai threats design.md` | Mô hình hóa mối đe dọa theo STRIDE |
+| 4 | **Code review** | `secai review src/` · `secai pr repo --base main --head fix` | Đọc code (SAST + LLM), hoặc review riêng một PR/diff, comment theo dòng, theo dõi lỗi đã được vá |
+| 5a | **Confirmation tests** | `secai test src/ --fixed fixed_src/ [--mode http]` | Sinh test khai thác từng lỗi *đã biết* (từ module 4); **chế độ `inprocess`** (mặc định) dùng Flask test client qua `secai_harness.py`; **chế độ `http`** khởi động app trong container riêng, mạng Docker `--internal` (không có đường ra internet), rồi test gửi HTTP thật qua client có giới hạn số request và ghi log (cần `secai_target.yaml`); chạy lại trên bản vá để kiểm tra test hợp lệ |
+| 5b | **Dynamic scan** | `secai scan src/ --review reports/code_review.json [--rounds 2]` | Dò và **báo cáo lỗ hổng trên toàn bộ attack surface**, không chỉ lỗi đã biết: AI lập danh sách probe (dữ liệu HTTP thuần, không phải code) có giới hạn số lượng cứng; secai tự gửi các request đó trong mạng Docker cô lập; AI đọc response thật rồi phán đoán lỗ hổng, kèm bằng chứng, cách tái hiện, cách khắc phục. **`--rounds 2`** (mặc định, tối đa `5`): một vòng lặp đào sâu thật sự — mỗi vòng sau vòng 1 **chỉ nhắm vào entry point đã khả nghi** (không mở rộng sang entry point đã sạch), trong phần ngân sách request/probe còn lại, và tự dừng sớm ngay khi không còn gì để thử dù `--rounds` cho phép nhiều hơn — đây là đòn bẩy chính để tăng độ sâu phát hiện mà vẫn giữ giới hạn cứng. Ngoài probe một bước, có thêm **Scenario nhiều bước** (`send`/`extract`/`assert`/`repeat`) cho trường hợp một request không đủ — ví dụ cần giá trị từ response trước (ID vừa tạo, token CSRF) để dùng ở request sau, hay cần một chuỗi lặp có giới hạn (dò brute-force). Vẫn chỉ là dữ liệu: AI không viết code, `secai/_scenario_runner.py` là trình thông dịch cố định của chính secai, diễn giải 4 thao tác này và tự gửi request. Tùy chọn **`--specialize`** (tắt mặc định) chia lượt lập kế hoạch probe đầu tiên thành vài lượt gọi LLM chuyên biệt theo nhóm lỗ hổng (access control, auth/session, injection) thay vì một lượt tổng quát, rồi gộp lại và áp đúng một lần giới hạn — vẫn chỉ là nhiều lượt gọi LLM với prompt hẹp hơn, không có agent tự quyết định bước kế tiếp. Báo cáo còn có **coverage ledger**: với mỗi (entry point, loại rủi ro) thực sự đã xét, AI phải ghi rõ outcome (`no_issue_found`/`ruled_out`/`not_applicable`/`needs_follow_up`) kèm bằng chứng — nêu rõ *đã kiểm tra gì, loại trừ bằng cơ chế nào*, không chỉ liệt kê "an toàn" chung chung. Đây là phát hiện và báo cáo, không phải khai thác (xem phần "Phạm vi" dưới) |
+
+Test ở module 5a khẳng định *hành vi an toàn*: **test fail = lỗ hổng tồn tại**; sau khi vá test pass và
+trở thành regression test. Module 5b là một pipeline khác: không sinh code, chỉ sinh và gửi dữ liệu HTTP,
+rồi diễn giải kết quả thật thành báo cáo. Chính sách ở module 1 là đầu vào chung cho module 2 và 4.
+
+### Phạm vi của module 5 (quan trọng)
+
+Module 5 lấy cảm hứng từ hạng mục "penetration testing" của AWS Security Agent/Continuum, nhưng **cố ý thu hẹp
+hơn nhiều**, vì đây là đồ án về công cụ phòng thủ:
+- **Có làm:** dò quét toàn bộ attack surface đã biết (không chỉ lỗi đã gắn cờ), báo cáo có bằng chứng thật,
+  giới hạn số request cứng, ghi log đầy đủ, chạy trong mạng Docker không có đường ra internet, chỉ nhắm vào
+  ứng dụng của chính người dùng.
+- **Không làm:** không tự do khám phá ngoài tập entry point đã biết, không tự tra cứu CVE/exploit, không gọi
+  công cụ tấn công ngoài (sqlmap, nuclei...), không có chuỗi khai thác nhiều bước tự quyết định bởi AI, không
+  nhắm vào URL/hệ thống của người khác. AI không chạy code tự sinh ở bước dò quét (module 5b): nó chỉ đề xuất
+  *dữ liệu* request, secai tự gửi, và AI chỉ đọc kết quả thật để kết luận.
+- Chi tiết lý do và đối chiếu với AWS Security Agent/Continuum, Strix và các dự án tương tự:
+  [docs/related_work.md](docs/related_work.md).
+
+```
+secai/
+  web.py, store.py, service.py, uploads.py, static/   web app (FastAPI + giao diện thuần), SQLite, chạy module nền
+  library.py        thư viện chính sách: catalog, preset, bộ lọc
+  requirements.py   module 1 (soạn / sinh / đề xuất chính sách)   policy.py   chấm chính sách trên code
+  design_review.py  module 2 + 3          pr_review.py   module 4b (diff, comment theo dòng)
+  code_scan.py      module 4a             security_test.py   module 5 (sinh test, kiểm tra AST, sandbox)
+  llm.py            gọi Claude API (structured output, fallback, chống prompt injection)
+  report.py, cli.py
+policies/catalog.yaml       49 mẫu chính sách (16 category, tag OWASP) · policies/presets.yaml: 9 preset
+.github/workflows/secai-pr-review.yml   review mọi PR bằng GitHub Actions
+rules/ · docker/            luật Semgrep cục bộ · image sandbox
+samples/vuln_shop/          app Flask có 10 lỗi gài sẵn — CHỈ để kiểm thử (+ secai_harness.py)
+samples/vuln_shop_fixed/    cùng app đã vá hết lỗi
+samples/design/             tài liệu thiết kế mẫu có điểm yếu
+eval/                       ground truth, test tham chiếu do người viết, script đánh giá
+tests/                      139 test (LLM giả lập, không tốn API)
+docs/de_cuong.md            đề cương báo cáo + kế hoạch
+```
+
+## Web app
+
+```bash
+.venv/bin/python -m secai serve            # http://127.0.0.1:8000  (dữ liệu trong ./data)
+```
+
+Luồng dùng: **1 Policies → 2 Inputs → 3 Run modules → 4 Results**.
+Tab **Settings** chọn nhà cung cấp LLM (xem dưới).
+
+1. **Policies** — thư viện 49 mẫu. Khi kiểm thử mới *chọn*: bằng preset (web-app, api, auth-and-sessions,
+   data-protection, file-handling, owasp-top10, ai-features, full), tick tay theo bộ lọc
+   (category / severity / code-design / tag / tìm kiếm), hoặc **AI recommend** (AI đọc thiết kế + code của
+   dự án rồi chọn mẫu phù hợp, kèm lý do). Có thể **Generate with AI** để sinh thêm hàng chục mẫu từ một chủ đề
+   hoặc đoạn chuẩn bảo mật: mẫu AI sinh là *draft*, phải duyệt (Approve) mới chọn được. Lưu lựa chọn thành *policy set*.
+2. **Inputs** — tài liệu thiết kế (file hoặc dán), zip mã nguồn, zip bản vá/PR (tùy chọn).
+3. **Run modules** — recommend, design review, threat model, code review, PR review, security tests.
+   Chạy nền, mỗi lần chạy lưu **snapshot chính sách đã chọn** nên kết quả không đổi khi thư viện thay đổi.
+4. **Results** — báo cáo hiển thị trực tiếp, tải về MD / JSON / SARIF.
+
+### Nhà cung cấp LLM và API key
+
+Hỗ trợ **Anthropic (Claude)** và **OpenAI-compatible** (OpenAI, Ollama, vLLM...), dùng SDK chính thức của từng bên
+(không dùng thư viện gom nhiều nhà cung cấp, vì đó là mục tiêu tấn công chuỗi cung ứng lớn hơn).
+
+- Trên web: tab **Settings** (provider, model, base URL, effort, API key, nút Test connection). CLI: `--provider`,
+  `--model`, `--base-url`; ví dụ Ollama: `--provider openai --model llama3.1 --base-url http://localhost:11434/v1`.
+- Key lấy từ biến môi trường (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) hoặc nhập ở Settings. Key nhập ở Settings
+  **chỉ ở bộ nhớ server**, chỉ ghi, không bao giờ trả lại trình duyệt, không ghi đĩa; tắt app là quên.
+- Đổi provider/endpoint thì key bị hủy trừ khi nhập key mới cùng lúc; key môi trường không bao giờ gửi tới endpoint
+  tùy chỉnh (chặn request giả mạo chuyển hướng key sang máy chủ khác). Base URL: http chỉ cho localhost/mạng riêng,
+  chặn dải link-local/metadata. Lỗi hiển thị cho người dùng đều được lọc key.
+- **Gemini:** dùng endpoint tương thích OpenAI của Google, nên chọn provider *OpenAI-compatible*, base URL
+  `https://generativelanguage.googleapis.com/v1beta/openai` (có nút sẵn), model là mã model Gemini trong
+  [danh sách model của Google](https://ai.google.dev/gemini-api/docs/models), và dán Gemini API key vào Settings
+  (trên web, key biến môi trường không được gửi tới endpoint tùy chỉnh). CLI:
+  `OPENAI_API_KEY=<gemini key> python -m secai --provider openai --model <id> --base-url https://generativelanguage.googleapis.com/v1beta/openai review src/`.
+  Tài liệu Google ghi hỗ trợ này còn ở mức beta; nút **Test connection** thử một schema lồng nhau giống schema thật để phát hiện sớm.
+- Mỗi lần chạy lưu provider + model (không lưu key) để so sánh mô hình bằng `eval/evaluate.py`.
+- Dùng dịch vụ đám mây = mã nguồn và tài liệu được gửi đi; mô hình cục bộ thì không, nhưng thường kém chính xác hơn.
+
+### Đánh giá trên dữ liệu bên ngoài
+
+Ngoài `vuln_shop`, có chế độ chấm theo file với **OWASP Benchmark for Python** (1230 test, mỗi lỗi có bản an toàn tương ứng).
+Code Benchmark là GPL-3.0 nên **không** nằm trong repo: `scripts/fetch_targets.sh` tải về ở commit đã ghim.
+Baseline SAST trên mẫu 109 lỗi + 111 file an toàn: recall ≈ 0.32, báo nhầm ≈ 0.15 (Youden ≈ 0.17). Chi tiết, lệnh tái hiện và
+bản đồ dự án mã nguồn mở theo module: [docs/open_source_map.md](docs/open_source_map.md).
+
+### Giảm báo nhầm và kiểm chứng kết quả AI
+
+Rút ra từ các dự án tương tự (xem [docs/related_work.md](docs/related_work.md); không sao chép code):
+- **Kiểm tra bằng chứng xác định:** với lỗi do AI tự tìm và comment PR, AI phải trích nguyên văn dòng code; công cụ kiểm tra
+  dòng đó có thật trong file, tự sửa số dòng lệch, và đánh dấu "quoted code not found" nếu AI bịa. Không tốn token.
+- **Lượt lọc thứ hai** (`--second-pass` hoặc ô chọn trên web): một lần gọi riêng, tư duy hoài nghi, trả về giữ/bỏ + độ tin cậy
+  + lý do. Phán quyết lượt đầu được giữ nguyên nên so sánh được có/không có lượt lọc.
+- **Gợi ý theo CWE** ([policies/cwe_hints.yaml](policies/cwe_hints.yaml)) được chèn vào prompt cho đúng các CWE có mặt.
+- **Threat model có cấu trúc:** luồng dữ liệu, ranh giới tin cậy, điểm rủi ro 1–9, sơ đồ DFD (Mermaid, sinh bằng code từ dữ liệu
+  có cấu trúc) và ma trận bao phủ STRIDE chỉ ra thành phần chưa có threat nào.
+- **Đánh giá:** thêm FPR trên mẫu code an toàn, chỉ số Youden (recall − FPR, cách chấm của OWASP Benchmark), bảng từng lỗi theo từng
+  chế độ, độ chính xác neo dòng, và trung bình ± độ lệch chuẩn khi đưa nhiều lần chạy:
+  `python eval/evaluate.py reports/run1/code_review.json reports/run2/code_review.json`.
+
+Kiểm thử theo chính sách: module Security tests chỉ sinh test cho những finding của code review có CWE
+thuộc các chính sách đã chọn.
+
+Bảo mật của chính web app: chỉ nghe `127.0.0.1` và **không có đăng nhập** (không mở ra mạng); từ chối Host lạ
+và mọi request ghi thiếu header `X-SecAI` (chống DNS rebinding / CSRF từ trang khác); upload zip bị chặn
+path traversal, symlink, zip bomb, `.git`; giao diện escape toàn bộ nội dung báo cáo trước khi hiển thị;
+security tests luôn chạy trong Docker, web không cho tắt sandbox.
+
+## Cài đặt
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+export ANTHROPIC_API_KEY=sk-ant-...      # console.anthropic.com
+```
+Image Docker cho module 5 tự build ở lần chạy `test` đầu tiên.
+
+## Chạy
+
+```bash
+S=".venv/bin/python -m secai"
+$S requirements                                    # module 1: kiểm tra bộ chính sách (preset baseline)
+$S --preset full requirements                      #   hoặc chọn preset khác (xem policies/presets.yaml)
+$S requirements --draft docs/chuan_bao_mat.md      # soạn chính sách từ văn bản -> reports/drafted_requirements.yaml
+$S design  samples/design/shop_design.md           # module 2
+$S threats samples/design/shop_design.md           # module 3
+$S review  samples/vuln_shop                       # module 4a
+$S pr /duong/dan/repo --base main --head fix-branch --known reports/code_review.json   # module 4b
+$S test    samples/vuln_shop --threat-model reports/threat_model.json \
+           --fixed samples/vuln_shop_fixed         # module 5
+$S all     samples/vuln_shop --design samples/design/shop_design.md --fixed samples/vuln_shop_fixed
+
+$S --out reports/baseline review samples/vuln_shop --no-llm      # baseline chỉ SAST
+.venv/bin/python eval/evaluate.py reports/code_review.json --tests reports/security_tests.json
+.venv/bin/python -m pytest -q
+```
+
+Tùy chọn chung: `--model` (mặc định `claude-opus-5-5`), `--effort low|medium|high|xhigh|max`,
+`--requirements <file.yaml>`, `--preset <id>`. Module 4b có `--fail-on-request-changes` cho CI.
+
+Để kiểm thử ứng dụng khác ở module 5:
+- **Chế độ `inprocess`** (mặc định): đặt `secai_harness.py` vào thư mục ứng dụng (chuỗi `DESCRIPTION` và hàm
+  `setup(tmp_path) -> (client, env)`); xem [samples/vuln_shop/secai_harness.py](samples/vuln_shop/secai_harness.py).
+- **Chế độ `http`** (`--mode http`, có trên cả CLI và web): đặt `secai_target.yaml` vào thư mục ứng dụng
+  (`start`, `port`, `health_path`, `description`, `seed`) và một `requirements.txt`; app được build thành image
+  riêng và khởi động trong container trên mạng Docker `--internal` (không có đường ra internet), test gửi HTTP
+  thật tới app qua client bị giới hạn số request (`--max-requests`, mặc định 200) và ghi log toàn bộ request vào
+  báo cáo. Xem [samples/vuln_shop/secai_target.yaml](samples/vuln_shop/secai_target.yaml) và
+  [secai_target_start.py](samples/vuln_shop/secai_target_start.py) (seed DB rồi chạy app). Test vẫn chỉ sinh từ
+  lỗi mà module 4 đã tìm ra — đây là xác nhận lỗi đã biết qua HTTP thật, không phải agent tự dò tấn công mới.
+
+## Kết quả hiện có
+
+| Thực nghiệm | Kết quả |
+|---|---|
+| SAST only (Semgrep + Bandit) | TP 7, FP 4, FN 3 — P 0.64, R 0.70, F1 0.67; báo nhầm 2/3 mẫu code an toàn nên **Youden = 0.03** (gần mức đoán mò); bỏ sót IDOR, admin không phân quyền, brute-force |
+| Test tham chiếu (người viết, chế độ inprocess) | 7/7 lỗ hổng xác nhận trên `vuln_shop`; 8/8 pass trên `vuln_shop_fixed` |
+| Test tham chiếu, **chế độ http** (HTTP thật, container cô lập, chạy thật bằng Docker) | 2/2 lỗ hổng (SQLi, IDOR) xác nhận trên `vuln_shop`; cả 2 pass trên `vuln_shop_fixed`; mẫu an toàn không bị báo nhầm |
+| **Dynamic scan (module 5b), chạy thật bằng Docker, `rounds=2`** | dò 3 entry point (orders, admin delete, products) trên `vuln_shop`: phát hiện đúng IDOR và thiếu phân quyền admin từ response thật, vòng 2 xác nhận thêm qua định danh khác nên cả hai finding có **`scale`** (ví dụ "2/2 lần thử thành công"); không báo nhầm trên `/products` (an toàn); chạy lại trên `vuln_shop_fixed` không còn phát hiện nào |
+| **Dynamic scan — `rounds=3`, vòng lặp đào sâu thật tự dừng sớm** | vòng 2 vẫn còn gì để thử nên tiếp tục đào, vòng 3 LLM trả về rỗng nên dừng ngay — không gửi thêm request thật nào ở vòng 3 dù `--rounds 3` cho phép |
+| **Dynamic scan — thiếu chống brute-force (CWE-307)** | 6 lần đăng nhập sai liên tiếp trên `/login`: `vuln_shop` không khóa lần nào (401×6, bị gắn finding); `vuln_shop_fixed` khóa đúng ở lần thứ 6 (429), được xếp vào "an toàn" |
+| **Scenario engine (mini-DSL), chạy thật bằng Docker** | IDOR chứng minh bằng send→extract→assert nhiều bước trên endpoint thật `/orders/<id>` của `vuln_shop` (trích owner id từ JSON response thật, so sánh với ID người đăng nhập) — việc Probe một bước không làm được; `vuln_shop_fixed` không còn phát hiện (ownership check trả 404); finding viện dẫn id bước không có thật bị loại đúng như cơ chế chống bịa bằng chứng của probe |
+| **Vulnerability chain xuyên route, chạy thật bằng Docker** | một scenario dùng `user_id` của bob rò rỉ qua IDOR ở `/orders/2` để xóa tài khoản bob qua `/admin/users/2/delete` (ẩn danh) — PoC impact đầy đủ qua 2 route thật, không chỉ chứng minh từng lỗ hổng riêng lẻ; thất bại trên `vuln_shop_fixed` vì bước rò rỉ đã bị chặn |
+| Web app (139 test, chạy thật trên server) | tạo project → upload zip → code review nền → 15 finding + SARIF; thiếu API key báo lỗi rõ ràng |
+| Các module dùng AI (2, 3, 4, 5 do AI sinh), sinh/đề xuất chính sách | chờ chạy với API key |
+
+## An toàn
+
+- Module 5 chỉ chạy trên ứng dụng của chính người dùng, chạy thật bằng Docker: test do AI sinh luôn bị kiểm tra AST
+  (allow-list import, cấm xóa file/exec) trước khi chạy, và test chỉ sinh từ lỗi module 4 đã tìm ra, không phải agent
+  tự do dò tìm kỹ thuật tấn công mới.
+  - Chế độ `inprocess`: không mạng, không mount thư mục máy (code copy vào container), user không phải root, giới hạn RAM/CPU/process.
+  - Chế độ `http`: app chạy trong container riêng trên mạng Docker `--internal` (không có đường ra internet, không
+    publish port ra máy host); container chạy test chỉ reach được đúng container đó. Toàn bộ traffic đi qua một
+    client Python bị giới hạn cứng số request (`--max-requests`) và ghi log từng request (method, URL, status,
+    thời gian) vào báo cáo; import `requests`/`socket`/`urllib.request` trong code AI sinh bị cấm nên không thể
+    lách qua client để tự mở kết nối khác.
+- `samples/vuln_shop` cố ý chứa lỗ hổng — không triển khai.
+- Code, tài liệu, mô tả PR là dữ liệu không tin cậy: bọc trong `<artifact>`, prompt cấm làm theo chỉ dẫn bên trong.
+- **Khi mô hình từ chối** (bộ phân loại an toàn): API tự chạy lại trên mô hình dự phòng; nếu vẫn bị từ chối thì chỉ
+  phần bị ảnh hưởng bị bỏ qua và ghi vào báo cáo (file không được phân tích ở code review, finding không sinh được test
+  ở security tests), phần còn lại vẫn chạy tiếp. Mọi lời gọi đều kèm bối cảnh trung thực: công cụ phòng thủ, test chỉ chạy
+  trên ứng dụng của chính người dùng trong sandbox không mạng, payload vô hại.
+- Web app: xem mục Web app ở trên.
+- Mã nguồn được gửi tới Claude API — chỉ quét mã bạn có quyền chia sẻ.

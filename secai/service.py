@@ -1,0 +1,228 @@
+"""Runs one module of the pipeline for a web project and returns its report.
+
+This is the web counterpart of the CLI glue in cli.py: same module functions,
+same report writers, but inputs come from a project directory and the policy
+selection comes from the run (a snapshot), never from a global file.
+"""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+from . import report
+from .code_scan import iter_source_files, scan_code
+from .design_review import review_design, threat_model
+from .llm import LLMRefusal, StructuredLLM
+from .models import Finding, Policy, ThreatModel
+from .policy import check_policies
+from .pr_review import review_pr
+from .requirements import recommend_policies
+from .dynamic_scan import dynamic_scan
+from .security_test import security_test
+
+MODULES = ("recommend", "design", "threats", "review", "pr", "test", "scan")
+LLM_FREE = {"review"}  # review can run as a SAST-only baseline when options.no_llm is set
+
+
+class RunError(RuntimeError):
+    """A problem the user can fix (missing input, missing prerequisite)."""
+
+
+@dataclass
+class ProjectFiles:
+    root: Path
+
+    @property
+    def design(self) -> Path:
+        return self.root / "design.md"
+
+    @property
+    def source(self) -> Path:
+        return self.root / "source"
+
+    @property
+    def patched(self) -> Path:
+        return self.root / "patched"
+
+    def summary(self) -> dict:
+        return {"design": self.design.exists(), "source": self.source.exists(), "patched": self.patched.exists(),
+                "source_files": len(iter_source_files(self.source)) if self.source.exists() else 0}
+
+
+@dataclass
+class Result:
+    markdown: str
+    data: dict
+    sarif: dict | None = None
+
+
+def needs_llm(module: str, options: dict) -> bool:
+    return not (module in LLM_FREE and options.get("no_llm"))
+
+
+def _require(path: Path, what: str) -> Path:
+    if not path.exists():
+        raise RunError(f"This module needs {what}; upload it on the project's Inputs tab first.")
+    return path
+
+
+def project_summary(files: ProjectFiles, max_design: int = 8000) -> str:
+    """Compact description of a project for policy recommendation."""
+    parts = []
+    if files.design.exists():
+        parts.append("## Design document\n" + files.design.read_text(encoding="utf-8", errors="replace")[:max_design])
+    if files.source.exists():
+        names = [str(p.relative_to(files.source)) for p in sorted(files.source.rglob("*")) if p.is_file()][:200]
+        parts.append("## Source files\n" + "\n".join(names))
+        for dep in ("requirements.txt", "package.json", "pom.xml", "go.mod", "Gemfile", "composer.json"):
+            f = files.source / dep
+            if f.exists():
+                parts.append(f"## {dep}\n" + f.read_text(encoding="utf-8", errors="replace")[:3000])
+        for p in iter_source_files(files.source)[:6]:
+            parts.append(f"## {p.relative_to(files.source)} (excerpt)\n" + p.read_text(encoding="utf-8", errors="replace")[:2500])
+    if not parts:
+        raise RunError("Upload a design document and/or source code so policies can be matched to the project.")
+    return "\n\n".join(parts)
+
+
+def filter_findings_by_policies(findings: list[Finding], policies: list[Policy]) -> list[Finding]:
+    """Policy-driven testing: keep findings whose CWE is covered by a selected policy."""
+    wanted = {c for p in policies for c in p.cwe}
+    return [f for f in findings if f.cwe in wanted]
+
+
+def _make_pr_repo(files: ProjectFiles, workdir: Path) -> Path:
+    """Build a throw-away git repo: `main` = source, `pr` = patched, so the PR module can diff them."""
+    repo = workdir / "pr_repo"
+    if repo.exists():
+        shutil.rmtree(repo)
+
+    def git(*args):
+        subprocess.run(["git", "-C", str(repo), "-c", "user.name=secai", "-c", "user.email=secai@localhost",
+                        "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", *args],
+                       check=True, capture_output=True)
+
+    shutil.copytree(files.source, repo)
+    git("init", "-q", "-b", "main")
+    git("add", "-A")
+    git("commit", "-q", "-m", "base", "--allow-empty")
+    git("checkout", "-q", "-b", "pr")
+    for child in repo.iterdir():
+        if child.name != ".git":
+            shutil.rmtree(child) if child.is_dir() else child.unlink()
+    for child in files.patched.iterdir():
+        dest = repo / child.name
+        shutil.copytree(child, dest) if child.is_dir() else shutil.copy2(child, dest)
+    git("add", "-A")
+    git("commit", "-q", "-m", "patched", "--allow-empty")
+    return repo
+
+
+def _known_findings(latest_review: dict | None) -> list[Finding]:
+    if not latest_review or not latest_review.get("data"):
+        return []
+    return [Finding.model_validate(f) for f in latest_review["data"]["findings"]]
+
+
+def run_module(module: str, files: ProjectFiles, policies: list[Policy], options: dict, llm: StructuredLLM | None,
+               workdir: Path, latest: dict[str, dict | None]) -> Result:
+    """`latest` maps module name -> latest finished run (used by pr and test for prior findings/threats)."""
+    workdir.mkdir(parents=True, exist_ok=True)
+
+    if module == "recommend":
+        selected = recommend_policies(project_summary(files), policies, llm)
+        by_id = {p.id: p for p in policies}
+        md = ["# Recommended policies", "", f"{len(selected)} of {len(policies)} policies apply to this project.", "",
+              "| Policy | Title | Why |", "|---|---|---|"]
+        md += [f"| {s.policy_id} | {by_id[s.policy_id].title} | {s.reason.replace('|', '/')} |" for s in selected]
+        return Result("\n".join(md) + "\n", {"selected": [s.model_dump() for s in selected]})
+
+    if module == "design":
+        design = _require(files.design, "a design document")
+        dr = review_design(design, llm, policies)
+        return Result(report.design_markdown(dr, design.name, policies), dr.model_dump())
+
+    if module == "threats":
+        design = _require(files.design, "a design document")
+        tm = threat_model(design, llm)
+        return Result(report.threats_markdown(tm, design.name), tm.model_dump())
+
+    if module == "review":
+        source = _require(files.source, "source code (zip)")
+        scan = scan_code(source, llm=llm if not options.get("no_llm") else None,
+                         use_semgrep=not options.get("no_semgrep"), use_bandit=not options.get("no_bandit"),
+                         second_pass=bool(options.get("second_pass")))
+        if llm is not None and not options.get("no_llm"):
+            try:
+                scan.checklist, _ = check_policies(policies, llm, code_root=source, findings=scan.findings)
+            except LLMRefusal as e:
+                scan.tool_errors.append(f"policy checklist skipped: {e}")
+        scan.target = "uploaded source"  # do not leak server paths into the report
+        data = asdict(scan) | {"findings": [f.model_dump() for f in scan.findings],
+                               "checklist": [r.model_dump() for r in scan.checklist],
+                               "usage": getattr(llm, "usage", None), "second_pass": bool(options.get("second_pass"))}
+        return Result(report.code_markdown(scan, policies), data, report.code_sarif(scan))
+
+    if module == "pr":
+        _require(files.source, "source code (the base version)")
+        _require(files.patched, "a patched/PR version of the source code (zip)")
+        repo = _make_pr_repo(files, workdir)
+        known = _known_findings(latest.get("review"))
+        review, change = review_pr(repo, "main", "pr", llm, policies, known)
+        md = report.pr_markdown(review, change, {f.id: f for f in known})
+        return Result(md, review.model_dump())
+
+    if module == "test":
+        mode = options.get("mode", "inprocess")
+        source = _require(files.source, "source code (zip)")
+        if mode == "http":
+            if not (source / "secai_target.yaml").exists():
+                raise RunError("HTTP-mode tests need a secai_target.yaml at the root of the uploaded source "
+                               "(start command, port, health check; see samples/vuln_shop/secai_target.yaml).")
+        elif not (source / "secai_harness.py").exists():
+            raise RunError("Dynamic tests need a secai_harness.py at the root of the uploaded source "
+                           "(it sets up the app and seed data; see samples/vuln_shop/secai_harness.py), "
+                           "or switch to HTTP mode with a secai_target.yaml.")
+        review = latest.get("review")
+        if not review:
+            raise RunError("Run the code review first: security tests are generated from its findings.")
+        findings = _known_findings(review)
+        if policies:
+            findings = filter_findings_by_policies(findings, policies)
+        if not findings:
+            raise RunError("No finding from the latest code review matches the selected policies "
+                           "(matching is by CWE). Select more policies or run the code review with the LLM.")
+        if shutil.which("docker") is None:
+            raise RunError("Docker is required to run generated tests safely in a sandbox.")
+        threats = ThreatModel.model_validate(latest["threats"]["data"]) if latest.get("threats") else None
+        tests_dir = workdir / "security_tests"
+        results, not_testable = security_test(source, findings, llm, tests_dir, threats=threats, sandbox="docker",
+                                              fixed=files.patched if files.patched.exists() else None, mode=mode,
+                                              max_requests=int(options.get("max_requests", 200)))
+        data = {"results": [r.model_dump() | {"valid": r.valid} for r in results],
+                "not_testable": [n.model_dump() for n in not_testable], "tested_findings": [f.id for f in findings]}
+        return Result(report.tests_markdown(results, not_testable, tests_dir), data)
+
+    if module == "scan":
+        source = _require(files.source, "source code (zip) containing secai_target.yaml")
+        if not (source / "secai_target.yaml").exists():
+            raise RunError("Dynamic scan needs a secai_target.yaml at the root of the uploaded source "
+                           "(start command, port, health check, seed logins; see samples/vuln_shop/secai_target.yaml).")
+        review = latest.get("review")
+        if not review or not (review.get("data") or {}).get("entry_points"):
+            raise RunError("Run the code review first: the dynamic scan plans probes from its attack-surface map.")
+        if shutil.which("docker") is None:
+            raise RunError("Docker is required to run the scan safely in a sandbox.")
+        entry_points = review["data"]["entry_points"]
+        scan_dir = workdir / "dynamic_scan"
+        scan_report, _runs = dynamic_scan(source, llm, entry_points, scan_dir, sandbox="docker",
+                                          max_requests=int(options.get("max_requests", 400)),
+                                          max_probes=int(options.get("max_probes", 60)),
+                                          max_per_entry=int(options.get("max_probes_per_entry", 3)),
+                                          rounds=int(options.get("rounds", 2)))
+        return Result(report.scan_markdown(scan_report, scan_dir), scan_report.model_dump())
+
+    raise RunError(f"unknown module {module!r}")

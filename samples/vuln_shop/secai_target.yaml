@@ -1,0 +1,20 @@
+# HTTP-mode manifest: starts THIS app in its own container on an isolated network with no route to the
+# internet, then generated tests send real HTTP requests to it through a budgeted, logged client.
+start: [python, secai_target_start.py]
+port: 5000
+health_path: /products
+env:
+  SECAI_DB_PATH: /tmp/shop.db   # the container's root filesystem is read-only; the db lives on tmpfs
+description: |
+  Flask app, base URL is the target's root. Seed users (POST /login with username/password):
+    alice / alice-pass   (customer, user id 1)
+    bob   / bob-pass     (customer, user id 2)
+    admin / admin-pass   (admin)
+  Seed orders: order 1 belongs to alice, order 2 belongs to bob.
+  Login sets a session cookie on the client automatically (the client keeps cookies across calls).
+seed:
+  login: {path: /login, method: POST, form: true}
+  users:
+    alice: {username: alice, password: alice-pass, role: customer, order_id: 1}
+    bob: {username: bob, password: bob-pass, role: customer, order_id: 2}
+    admin: {username: admin, password: admin-pass, role: admin}
