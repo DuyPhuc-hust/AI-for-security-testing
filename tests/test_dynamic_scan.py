@@ -86,10 +86,10 @@ def test_plan_probes_multi_runs_one_call_per_category_and_tags_focus():
     fake.structured = structured
     manifest = load_manifest(SAMPLE)
     plan = plan_probes_multi(ENTRY_POINTS, manifest, fake, max_per_entry=5, max_total=10)
-    assert len(fake.calls) == len(CATEGORY_HINTS) == 3
+    assert len(fake.calls) == len(CATEGORY_HINTS)
     for system, _user, _schema in fake.calls:
         assert any(hint in system for hint in CATEGORY_HINTS.values())
-    assert len(plan.probes) == 3  # one probe per category pass, none dropped (within caps)
+    assert len(plan.probes) == len(CATEGORY_HINTS)  # one probe per category pass, none dropped (within caps)
 
 
 def test_plan_probes_multi_merges_and_still_respects_caps():

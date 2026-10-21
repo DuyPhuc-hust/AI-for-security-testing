@@ -210,18 +210,31 @@ hoạch probe (`secai/dynamic_scan.py`), không vay mượn source code hay kh�
 
 - `plan_probes()` nhận thêm tham số `category_hint` — nối thêm một đoạn hướng dẫn tập trung vào một nhóm lỗ hổng
   vào `PLAN_SYSTEM`, thay vì đổi cơ chế gọi LLM.
-- `plan_probes_multi()` gọi `plan_probes` (qua `_plan_probes_raw`, phần chưa áp giới hạn) ba lần với ba hướng
-  khác nhau — `access_control` (IDOR, thiếu kiểm tra quyền), `auth_session` (brute-force, phiên đăng nhập),
-  `injection` (SQL/command/path-traversal quan sát được qua HTTP) — rồi gộp tất cả probe lại và áp đúng một lần
-  giới hạn `max_per_entry`/`max_total` trên tập đã gộp, giống hệt giới hạn một lần gọi `plan_probes()` thông
-  thường sẽ áp dụng.
+- `plan_probes_multi()` gọi `plan_probes` (qua `_plan_probes_raw`, phần chưa áp giới hạn) một lần cho mỗi nhóm
+  trong `CATEGORY_HINTS`, rồi gộp tất cả probe lại và áp đúng một lần giới hạn `max_per_entry`/`max_total` trên
+  tập đã gộp, giống hệt giới hạn một lần gọi `plan_probes()` thông thường sẽ áp dụng.
 - `dynamic_scan(..., specialize_by_category=True)` (mặc định `False`, không phá test cũ) dùng
   `plan_probes_multi` thay cho `plan_probes` ở vòng lập kế hoạch đầu tiên; mọi phần còn lại của pipeline (thực
   thi, judge, lọc theo bằng chứng thật) giữ nguyên.
 
 Vẫn không có agent nào tự quyết định bước tiếp theo của chính nó, không có tool-use, không có vòng lặp điều
 khiển bởi AI — đây đơn thuần là nhiều lượt gọi LLM có prompt hẹp hơn, hợp nhất kết quả bằng cùng một hàm giới
-hạn (`_cap_probes`) đã dùng cho lập kế hoạch một lượt. Kiểm chứng bằng unit test (FakeLLM): 3 lượt gọi chuyên
+hạn (`_cap_probes`) đã dùng cho lập kế hoạch một lượt. Kiểm chứng bằng unit test (FakeLLM): số lượt gọi chuyên
 môn hóa đúng số nhóm, mỗi lượt mang đúng hint vào prompt, kết quả gộp từ nhiều lượt vẫn bị giới hạn đúng như một
 lượt gọi `plan_probes()` duy nhất; và một test nối dây xác nhận `dynamic_scan(specialize_by_category=True)` gọi
 đúng hàm chuyên môn hóa thay vì hàm lập kế hoạch đơn.
+
+**Mở rộng kiến thức kỹ thuật tấn công (vẫn chỉ là dữ liệu, không phải khả năng mới):** `CATEGORY_HINTS` ban đầu
+chỉ có 3 nhóm (access control, auth/session, injection), mở rộng thêm 2 nhóm kỹ thuật pentest kinh điển, viết
+dựa trên kiến thức OWASP Testing Guide công khai, không copy từ Strix:
+- `request_tampering`: mass assignment (thêm field server không công bố vào JSON body, ví dụ `role`/`is_admin`),
+  parameter pollution (lặp key trong query/body), HTTP verb tampering, và gửi lại JWT đã có từ response trước
+  với `alg` bị đổi thành `none`/chữ ký bị cắt bỏ — chỉ kiểm tra server có chấp nhận chữ ký yếu/thiếu hay không,
+  **không tự tạo chữ ký hợp lệ mới**.
+- `business_logic_and_race`: tái sử dụng mã một lần/coupon, bỏ qua bước trong luồng nhiều bước, số lượng/giá âm
+  hoặc bằng 0, và gửi lặp lại cùng một request thay đổi trạng thái qua `Scenario.repeat` có giới hạn cứng để dò
+  tín hiệu race condition/double-spend.
+
+Mỗi kỹ thuật này vẫn chỉ là dữ liệu request cụ thể (method/path/header/body) nằm trong field sẵn có của `Probe`,
+không có field hay cơ chế thực thi mới nào được thêm — việc "mạnh hơn" đến từ việc baked kiến thức tấn công vào
+prompt lập kế hoạch, không phải từ việc nới ranh giới thực thi.

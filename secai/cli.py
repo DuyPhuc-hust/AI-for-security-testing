@@ -193,7 +193,8 @@ def main(argv: list[str] | None = None) -> int:
     sc.add_argument("--sandbox", choices=["docker", "none"], default="docker")
     sc.add_argument("--specialize", action="store_true",
                     help="plan round-1 probes with several category-focused LLM calls (access control, "
-                    "auth/session, injection) instead of one generalist call, merged under the same caps")
+                    "auth/session, injection, request tampering, business logic & race condition) instead "
+                    "of one generalist call, merged under the same caps")
 
     t.add_argument("--review", type=Path, default=Path("reports/code_review.json"), help="code_review.json from module 4")
     t.add_argument("--threat-model", type=Path, help="threat_model.json from module 3 (optional)")

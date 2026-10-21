@@ -207,6 +207,21 @@ CATEGORY_HINTS = {
                     "predictable or reusable tokens, login/logout state handling",
     "injection": "injection signals observable in the HTTP response: SQL/command/path-traversal-looking "
                 "input, reflected values, error messages that leak internals",
+    "request_tampering": "weaknesses found by tampering with a request's shape rather than its values: "
+                        "mass assignment (add fields the API never advertised, e.g. role/is_admin/price, "
+                        "to the JSON body and see if the server accepts them), parameter pollution "
+                        "(duplicate query/body keys), HTTP verb tampering (same path, a different method "
+                        "than the UI normally uses), and - only if the app's own JWT is visible in a "
+                        "cookie/header from a prior login - resending it with alg set to none or stripped "
+                        "of its signature to see if the server still accepts it. Every payload is still "
+                        "plain request data; never fabricate a valid signature, only test whether removing "
+                        "or weakening one is still accepted.",
+    "business_logic_and_race": "abuse of the application's own workflow rather than a technical bug: "
+                              "reusing a one-time code/coupon, skipping a step a multi-step flow assumes "
+                              "happens in order, sending a negative or zero quantity/price where the server "
+                              "might trust the client's number, or firing the same state-changing request "
+                              "several times via a bounded `repeat` scenario to see if the server "
+                              "serialises it correctly (double-spend/race condition signals).",
 }
 
 
