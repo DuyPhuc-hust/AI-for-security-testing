@@ -6,6 +6,8 @@ provider's key is a larger supply-chain target than two thin adapters).
 
 from __future__ import annotations
 
+import json
+import re
 from typing import TypeVar
 
 import openai
@@ -14,6 +16,13 @@ from pydantic import BaseModel, ValidationError
 from .llm import DEFENSIVE_CONTEXT, LLMError, LLMRefusal
 
 T = TypeVar("T", bound=BaseModel)
+
+_FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$", re.IGNORECASE)
+
+
+def _strip_fences(text: str) -> str:
+    """Some providers wrap JSON in ```json ... ``` even in json_object mode."""
+    return _FENCE.sub("", text).strip()
 
 
 class OpenAICompatLLM:
@@ -26,37 +35,62 @@ class OpenAICompatLLM:
         self.client = client or openai.OpenAI(api_key=api_key or "not-needed", base_url=base_url, max_retries=2)
         self.usage = {"input_tokens": 0, "output_tokens": 0, "calls": 0}
 
+    # Weaker OpenAI-compatible models (e.g. Gemini flash) return schema-breaking JSON now and then; since the
+    # output is non-deterministic, re-asking usually fixes it, so a validation failure is retried a few times
+    # (with the validation error fed back) before giving up.
+    _SCHEMA_ATTEMPTS = 3
+
     def structured(self, system: str, user: str, schema: type[T]) -> T:
-        try:
-            response = self.client.chat.completions.parse(
-                model=self.model,
-                messages=[{"role": "system", "content": f"{system}\n\n{DEFENSIVE_CONTEXT}"},
-                          {"role": "user", "content": user}],
-                response_format=schema,
-            )
-        except openai.ContentFilterFinishReasonError as e:
-            raise LLMRefusal("content_filter") from e
-        except openai.LengthFinishReasonError as e:
-            raise LLMError("Output hit the token limit - split the input into smaller batches") from e
-        except openai.AuthenticationError as e:
-            raise LLMError("Provider authentication failed - check the API key in Settings") from e
-        except openai.RateLimitError as e:
-            raise LLMError("Provider rate limit hit - retry later") from e
-        except openai.APIStatusError as e:
-            raise LLMError(f"Provider error {e.status_code}: {e.message}") from e
-        except openai.APIConnectionError as e:
-            raise LLMError("Cannot reach the provider - check the base URL and that the server is running") from e
-        except ValidationError as e:
-            raise LLMError(f"Model returned output that does not match the expected schema: {e.error_count()} errors") from e
+        # Portable structured output: ask for a JSON object and validate with Pydantic ourselves, instead of
+        # the SDK's .parse() strict-json_schema helper. Real OpenAI handles .parse() fine, but other
+        # OpenAI-compatible endpoints (Gemini, some gateways) answer the strict-schema path with a response
+        # the SDK cannot parse (a null message), crashing the whole run. json_object mode works everywhere.
+        schema_json = json.dumps(schema.model_json_schema(), ensure_ascii=False)
+        system_full = (f"{system}\n\n{DEFENSIVE_CONTEXT}\n\n"
+                       "Reply with ONE JSON object only - no markdown, no code fences, no prose - that "
+                       f"validates against this JSON Schema. Every required field must be present on every "
+                       f"item:\n{schema_json}")
+        messages = [{"role": "system", "content": system_full}, {"role": "user", "content": user}]
+        last_error: ValidationError | None = None
+        for attempt in range(self._SCHEMA_ATTEMPTS):
+            try:
+                response = self.client.chat.completions.create(
+                    model=self.model, messages=messages, response_format={"type": "json_object"},
+                )
+            except openai.AuthenticationError as e:
+                raise LLMError("Provider authentication failed - check the API key in Settings") from e
+            except openai.RateLimitError as e:
+                raise LLMError("Provider rate limit hit - retry later") from e
+            except openai.APIStatusError as e:
+                raise LLMError(f"Provider error {e.status_code}: {e.message}") from e
+            except openai.APIConnectionError as e:
+                raise LLMError("Cannot reach the provider - check the base URL and that the server is running") from e
 
-        self.usage["calls"] += 1
-        if response.usage:  # some local servers omit usage
-            self.usage["input_tokens"] += response.usage.prompt_tokens or 0
-            self.usage["output_tokens"] += response.usage.completion_tokens or 0
+            self.usage["calls"] += 1
+            if response.usage:  # some local servers omit usage
+                self.usage["input_tokens"] += response.usage.prompt_tokens or 0
+                self.usage["output_tokens"] += response.usage.completion_tokens or 0
 
-        choice = response.choices[0]
-        if choice.message.refusal:
-            raise LLMRefusal(None)
-        if choice.message.parsed is None:
-            raise LLMError("Model returned no parseable structured output")
-        return choice.message.parsed
+            choice = response.choices[0]
+            message = choice.message
+            if message is None:  # some providers return an empty choice when they decline
+                raise LLMRefusal("empty response")
+            if getattr(message, "refusal", None):
+                raise LLMRefusal(None)
+            if choice.finish_reason == "content_filter":
+                raise LLMRefusal("content_filter")
+            if choice.finish_reason == "length":
+                raise LLMError("Output hit the token limit - split the input into smaller batches")
+            content = _strip_fences(message.content or "")
+            if not content:
+                raise LLMError("Model returned no content")
+            try:
+                return schema.model_validate_json(content)
+            except ValidationError as e:
+                last_error = e  # re-ask, showing the model exactly what it got wrong
+                messages += [{"role": "assistant", "content": content},
+                             {"role": "user", "content": "That JSON did not match the schema: "
+                              f"{e.error_count()} errors - {'; '.join(str(x) for x in e.errors()[:5])}. "
+                              "Return the corrected JSON object only."}]
+        raise LLMError(f"Model returned output that does not match the expected schema after "
+                       f"{self._SCHEMA_ATTEMPTS} attempts: {last_error.error_count() if last_error else 0} errors")

@@ -131,7 +131,7 @@ def llm_for(url):
     return s.make_llm()
 
 
-def test_openai_adapter_parses_and_sends_strict_schema_and_context(mock_openai):
+def test_openai_adapter_parses_json_object_with_schema_and_context(mock_openai):
     url, seen, reply = mock_openai
     reply["body"] = completion(json.dumps({"results": [
         {"policy_id": "POL-01", "status": "fail", "rationale": "r", "evidence": [], "remediation": "x"}]}))
@@ -141,8 +141,10 @@ def test_openai_adapter_parses_and_sends_strict_schema_and_context(mock_openai):
     req = seen[0]
     assert req["path"].endswith("/chat/completions") and req["auth"] == f"Bearer {KEY}"
     assert req["body"]["model"] == "local-model"
-    assert req["body"]["messages"][0]["content"].startswith("my system") and DEFENSIVE_CONTEXT in req["body"]["messages"][0]["content"]
-    assert req["body"]["response_format"]["type"] == "json_schema" and req["body"]["response_format"]["json_schema"]["strict"]
+    sys_msg = req["body"]["messages"][0]["content"]
+    # json_object mode (portable across OpenAI-compatible providers), schema carried in the system prompt
+    assert req["body"]["response_format"]["type"] == "json_object"
+    assert sys_msg.startswith("my system") and DEFENSIVE_CONTEXT in sys_msg and "JSON Schema" in sys_msg
 
 
 def test_openai_adapter_maps_refusals_and_errors(mock_openai):
