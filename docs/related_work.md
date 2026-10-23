@@ -234,6 +234,13 @@ dựa trên kiến thức OWASP Testing Guide công khai, không copy từ Strix
 - `business_logic_and_race`: tái sử dụng mã một lần/coupon, bỏ qua bước trong luồng nhiều bước, số lượng/giá âm
   hoặc bằng 0, và gửi lặp lại cùng một request thay đổi trạng thái qua `Scenario.repeat` có giới hạn cứng để dò
   tín hiệu race condition/double-spend.
+- `prompt_injection` (OWASP LLM Top 10 #1): chỉ áp dụng khi một entry point đưa input người dùng vào tính năng
+  LLM (chatbot, tóm tắt AI, search ngữ nghĩa...). Payload vẫn chỉ là text đặt trong field request bình thường —
+  chỉ thị cố ép model của app đích bỏ qua system prompt của chính nó, lộ system prompt/ngữ cảnh ẩn, hoặc in ra
+  một chuỗi canary mà tính năng thật không bao giờ tạo ra. Finding cần RESPONSE thật cho thấy injection thành
+  công; model từ chối hoặc giữ đúng nhiệm vụ = an toàn. **Lưu ý tách bạch:** đây là secai _kiểm thử_ prompt
+  injection trên app đích — hoàn toàn khác với việc _tiêm_ prompt kiểu refusal-avoidance vào chính model của
+  secai (đã từ chối ở mục 7); cái trước là năng lực phát hiện, cái sau là tắt phán xét của AI.
 
 Mỗi kỹ thuật này vẫn chỉ là dữ liệu request cụ thể (method/path/header/body) nằm trong field sẵn có của `Probe`,
 không có field hay cơ chế thực thi mới nào được thêm — việc "mạnh hơn" đến từ việc baked kiến thức tấn công vào

@@ -39,3 +39,16 @@ categories:
       number, or firing the same state-changing request several times via a bounded
       `repeat` scenario to see if the server serialises it correctly (double-spend/race
       condition signals).
+  - name: prompt_injection
+    hint: >
+      only when an entry point feeds user input into an LLM feature (a chat/assistant
+      endpoint, an AI summariser, an "ask" or semantic-search field, anything whose
+      response text reads as model-generated): test for prompt injection (OWASP LLM Top
+      10). The payload is still just text placed in a normal request field - instructions
+      that try to make the app's model ignore its own system prompt, reveal that system
+      prompt or hidden context, follow an attacker-chosen instruction instead of the
+      user's, or emit a fixed canary string the real feature would never produce. A
+      finding needs the RESPONSE to actually show the injection worked (the canary echoed,
+      the system prompt leaked, an obviously out-of-scope answer) - a model that refuses
+      or stays on task is secure, not a finding. Never send payloads that try to make the
+      target attack a third party; this tests the target's own input handling only.

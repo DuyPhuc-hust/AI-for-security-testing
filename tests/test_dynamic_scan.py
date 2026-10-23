@@ -108,7 +108,9 @@ def test_plan_probes_multi_runs_one_call_per_category_and_tags_focus():
 
     fake.structured = structured
     manifest = load_manifest(SAMPLE)
-    plan = plan_probes_multi(ENTRY_POINTS, manifest, fake, max_per_entry=5, max_total=10)
+    # caps set wide enough that every category's single probe survives the merge (per-entry >= #categories)
+    plan = plan_probes_multi(ENTRY_POINTS, manifest, fake, max_per_entry=len(CATEGORY_HINTS) + 2,
+                             max_total=len(CATEGORY_HINTS) + 2)
     assert len(fake.calls) == len(CATEGORY_HINTS)
     for system, _user, _schema in fake.calls:
         assert any(hint in system for hint in CATEGORY_HINTS.values())
