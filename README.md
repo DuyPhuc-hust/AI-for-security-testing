@@ -166,6 +166,7 @@ Tùy chọn chung: `--model` (mặc định `claude-opus-5-5`), `--effort low|me
 | Thực nghiệm | Kết quả |
 |---|---|
 | SAST only (Semgrep + Bandit) | TP 7, FP 4, FN 3 — P 0.64, R 0.70, F1 0.67; báo nhầm 2/3 mẫu code an toàn nên **Youden = 0.03** (gần mức đoán mò); bỏ sót IDOR, admin không phân quyền, brute-force |
+| **SAST + AI (module 4), chạy thật với Gemini 3.8-flash** | TP 9, FP 0, FN 1 — **P 1.00, R 0.90, F1 0.95, Youden 0.90**; bắt thêm IDOR và admin-không-phân-quyền mà SAST bỏ sót, khử sạch 4 false positive + toàn bộ decoy; chỉ sót V10 brute-force (lỗi *thiếu cơ chế*, không có dòng code để chỉ — thuộc phần module 5b bắt) |
 | Test tham chiếu (người viết, chế độ inprocess) | 7/7 lỗ hổng xác nhận trên `vuln_shop`; 8/8 pass trên `vuln_shop_fixed` |
 | Test tham chiếu, **chế độ http** (HTTP thật, container cô lập, chạy thật bằng Docker) | 2/2 lỗ hổng (SQLi, IDOR) xác nhận trên `vuln_shop`; cả 2 pass trên `vuln_shop_fixed`; mẫu an toàn không bị báo nhầm |
 | **Dynamic scan (module 5b), chạy thật bằng Docker, `rounds=2`** | dò 3 entry point (orders, admin delete, products) trên `vuln_shop`: phát hiện đúng IDOR và thiếu phân quyền admin từ response thật, vòng 2 xác nhận thêm qua định danh khác nên cả hai finding có **`scale`** (ví dụ "2/2 lần thử thành công"); không báo nhầm trên `/products` (an toàn); chạy lại trên `vuln_shop_fixed` không còn phát hiện nào |
@@ -174,7 +175,8 @@ Tùy chọn chung: `--model` (mặc định `claude-opus-5-5`), `--effort low|me
 | **Scenario engine (mini-DSL), chạy thật bằng Docker** | IDOR chứng minh bằng send→extract→assert nhiều bước trên endpoint thật `/orders/<id>` của `vuln_shop` (trích owner id từ JSON response thật, so sánh với ID người đăng nhập) — việc Probe một bước không làm được; `vuln_shop_fixed` không còn phát hiện (ownership check trả 404); finding viện dẫn id bước không có thật bị loại đúng như cơ chế chống bịa bằng chứng của probe |
 | **Vulnerability chain xuyên route, chạy thật bằng Docker** | một scenario dùng `user_id` của bob rò rỉ qua IDOR ở `/orders/2` để xóa tài khoản bob qua `/admin/users/2/delete` (ẩn danh) — PoC impact đầy đủ qua 2 route thật, không chỉ chứng minh từng lỗ hổng riêng lẻ; thất bại trên `vuln_shop_fixed` vì bước rò rỉ đã bị chặn |
 | Web app (141 test, chạy thật trên server) | tạo project → upload zip → code review nền → 15 finding + SARIF; thiếu API key báo lỗi rõ ràng |
-| Các module dùng AI (2, 3, 4, 5 do AI sinh), sinh/đề xuất chính sách | chờ chạy với API key |
+| Đa provider, chạy thật với Gemini (không chỉ Claude) | module 4 chạy end-to-end với Gemini 3.8-flash qua endpoint OpenAI-compatible; đã sửa `providers.py` dùng `json_object` + validate Pydantic + retry nên chạy ổn với Gemini/DeepSeek/OpenAI, không riêng Claude |
+| Các module 2, 3, 5 dùng AI | chờ chạy với API key (module 1 và 4 đã chạy thật) |
 
 ## An toàn
 
