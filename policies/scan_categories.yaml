@@ -39,6 +39,54 @@ categories:
       number, or firing the same state-changing request several times via a bounded
       `repeat` scenario to see if the server serialises it correctly (double-spend/race
       condition signals).
+  - name: ssrf
+    hint: >
+      server-side request forgery: any input that makes the app itself fetch a URL/hostname
+      on the user's behalf (webhook target, "import from URL", avatar-by-URL, PDF/link
+      preview) - point it at the app's own sandboxed network (e.g. the target's own
+      hostname/port, 127.0.0.1, a cloud metadata-looking address such as
+      169.254.169.254) and see whether the response reflects content that could only come
+      from fetching that address (not just "accepted", but actually fetched). Stays inside
+      the isolated sandbox network only - never an address outside it.
+  - name: security_misconfig
+    hint: >
+      security misconfiguration observable from headers and error pages alone: missing or
+      weak security headers (CSP, X-Frame-Options/frame-ancestors, X-Content-Type-Options,
+      HSTS on an HTTPS deployment), verbose stack traces or debug banners triggered by a
+      malformed request, exposed metadata/config paths an app shouldn't serve (.git/.env/
+      backup files, directory listing), and default/sample credentials or admin endpoints
+      left reachable without auth.
+  - name: csrf_clickjacking
+    hint: >
+      a state-changing endpoint (POST/PUT/DELETE that changes data or account state) that
+      accepts the request with no CSRF token/custom-header check and no SameSite-cookie-only
+      protection visible in the response, inferred from whether the server processes the
+      request when it's sent without whatever anti-CSRF signal the login flow set up; and
+      pages that render user-facing UI without an X-Frame-Options/frame-ancestors header,
+      which a secure app would set to prevent clickjacking.
+  - name: open_redirect
+    hint: >
+      a parameter that controls where the app redirects the browser next (return_to,
+      next, redirect_uri, callback) - send a value pointing to a different host and check
+      whether the Location header (or an in-page redirect) actually points there instead of
+      being normalised/rejected; a secure app allow-lists or ignores an external target.
+  - name: insecure_deserialization_xxe
+    hint: >
+      only where an entry point accepts XML or a serialized-object body (not plain JSON/
+      form data): for XML, a harmless external-entity declaration referencing a bogus local
+      path and checking whether the response echoes file content or a parser error that
+      shows the entity was resolved (not just rejected); for any endpoint documented as
+      accepting a serialized/pickled payload, a syntactically-plausible but harmless
+      malformed object and checking for a deserialization-specific error (vs. a generic
+      400) that shows the server tried to reconstruct it.
+  - name: info_disclosure
+    hint: >
+      sensitive information leaked in a normal response: internal file paths or stack
+      traces in an error body, version banners/comments revealing server or library
+      versions, an id-enumeration response that reveals whether a given identifier exists
+      even when access itself is denied (e.g. "forbidden" vs. "not found" distinguishing
+      valid from invalid ids), or a field in a JSON response that includes more than the
+      UI ever displays (e.g. another user's email/hash returned but not shown).
   - name: prompt_injection
     hint: >
       only when an entry point feeds user input into an LLM feature (a chat/assistant

@@ -295,3 +295,25 @@ bằng `load_category_hints()` — thêm, sửa, xóa một nhóm kỹ thuật c
 `skills/vulnerabilities/*.md`, nạp động bằng `load_skill`) mà vẫn giữ nguyên lõi 5b "chỉ dữ liệu, secai tự thực
 thi" (mục 7) — agent tự quyết định tải skill nào, tự gọi shell/exploit tool, không được mang vào **5b**; phần
 năng lực tự khai thác đó nay có trong đồ án qua backend Strix thật ở mục 7b, tách biệt khỏi 5b.
+
+## 10. Đẩy mạnh lõi 5b thay vì chỉ dựa vào Strix làm backend ngoài
+
+Sau mục 7b (tích hợp Strix làm backend 5c), yêu cầu tiếp theo là làm cho **chính module pentest của đồ án**
+(5b) mạnh gần bằng một agent pentest chuyên biệt, không phải chỉ có một lối đi tắt sang công cụ ngoài. Thực
+hiện đúng khuôn kiến trúc đã có — nới số lượng và phạm vi kiến thức, không nới ranh giới thực thi:
+
+- **Giới hạn cứng được nâng đáng kể**, vẫn là số hữu hạn ghi rõ trong source (không có chế độ "không giới
+  hạn"): `DEFAULT_MAX_PROBES_PER_ENTRY` 3→5, `DEFAULT_MAX_TOTAL_PROBES` 60→120, `DEFAULT_MAX_REQUESTS` 400→800,
+  `DEFAULT_MAX_SCENARIOS` 5→8 (`secai/dynamic_scan.py`); `MAX_STEPS` 12→16, `MAX_REPEAT` 10→15
+  (`secai/_scenario_runner.py`); `--rounds` mặc định 2→3, trần tối đa 5→8 (`secai/cli.py`). Mỗi lần nâng vẫn
+  đi kèm test khóa giá trị (`tests/test_dynamic_scan.py::test_scan_bounds_are_still_hard_caps_but_raised_for_thoroughness`)
+  để một thay đổi vô tình sau này không âm thầm nới hay siết lại các con số đã được cân nhắc.
+- **Mở rộng `policies/scan_categories.yaml` từ 6 lên 12 nhóm kỹ thuật** (vẫn chỉ là văn bản hint nối vào
+  `PLAN_SYSTEM`, viết dựa trên OWASP Testing Guide công khai, không copy Strix): thêm `ssrf` (chỉ trỏ vào
+  địa chỉ trong mạng sandbox cô lập, không bao giờ ra ngoài), `security_misconfig` (header bảo mật thiếu,
+  banner debug, path cấu hình bị lộ), `csrf_clickjacking`, `open_redirect`, `insecure_deserialization_xxe`
+  (chỉ kiểm tra bằng entity/payload vô hại, không khai thác XXE thật để đọc file), `info_disclosure` (lộ
+  stack trace, id-enumeration qua khác biệt 403/404, field JSON thừa so với UI).
+- Không có field hay cơ chế thực thi mới: mọi kỹ thuật trên vẫn nằm gọn trong `Probe`/`Scenario` sẵn có
+  (method/path/header/body, `send`/`extract`/`assert`/`repeat`); "mạnh hơn" đến từ số lượng được phép dò sâu
+  hơn và kiến thức tấn công rộng hơn trong prompt lập kế hoạch, đúng công thức đã áp dụng nhất quán từ mục 9.

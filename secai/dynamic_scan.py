@@ -33,10 +33,10 @@ from .llm import UNTRUSTED_NOTE, LLMRefusal, StructuredLLM, wrap_artifact
 from .models import NotTestable, Probe, ProbePlan, ProbeRun, ScanFinding, ScanReport, Scenario, ScenarioPlan
 from .security_test import RUNNER_IMAGE, RUN_TIMEOUT, HTTP_CLIENT_MODULE, _ensure_image, _run_in_container
 
-DEFAULT_MAX_PROBES_PER_ENTRY = 3
-DEFAULT_MAX_TOTAL_PROBES = 60
-DEFAULT_MAX_REQUESTS = 400  # each probe may cost 2 requests (login + probe)
-DEFAULT_MAX_SCENARIOS = 5
+DEFAULT_MAX_PROBES_PER_ENTRY = 5
+DEFAULT_MAX_TOTAL_PROBES = 120
+DEFAULT_MAX_REQUESTS = 800  # each probe may cost 2 requests (login + probe)
+DEFAULT_MAX_SCENARIOS = 8
 
 SCENARIO_RUNNER_MODULE = Path(__file__).resolve().parent / "_scenario_runner.py"
 
