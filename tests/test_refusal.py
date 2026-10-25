@@ -35,7 +35,8 @@ def mock_api():
     class H(BaseHTTPRequestHandler):
         def do_POST(self):
             seen.append(json.loads(self.rfile.read(int(self.headers["content-length"]))))
-            data = json.dumps(reply["body"]).encode()
+            body = reply["body"]() if callable(reply["body"]) else reply["body"]  # callable: vary per call
+            data = json.dumps(body).encode()
             self.send_response(200)
             self.send_header("content-type", "application/json")
             self.send_header("content-length", str(len(data)))
@@ -142,3 +143,32 @@ def test_malformed_reply_is_a_plain_llm_error_not_a_refusal(mock_api):
     with pytest.raises(LLMError) as exc:
         LLM(client=client).structured("s", "u", PolicyBatch)
     assert not isinstance(exc.value, LLMRefusal) and "schema" in str(exc.value)
+
+
+def test_non_json_reply_is_retried_then_succeeds(mock_api):
+    """Confirmed against a real endpoint that merely speaks the Anthropic wire format (not Claude itself):
+    output_config's json_schema mode is not guaranteed to be enforced - on a complex real prompt it can
+    return a normal end_turn with a prose/Markdown report instead of JSON. Re-asking with the schema error
+    and an explicit "JSON only" instruction is retried like any other schema miss, within the same call."""
+    client, seen, reply = mock_api
+    calls = {"n": 0}
+
+    def body():
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return message("end_turn", text="## Report\n\nNo issues found in this nice Markdown summary.")
+        return message("end_turn", text='{"results": []}')
+
+    reply["body"] = body
+    out = LLM(client=client).structured("s", "u", PolicyBatch)
+    assert out.results == [] and calls["n"] == 2 and len(seen) == 2
+    # the retry carries the schema error and the model's own bad reply forward, not a fresh blank request
+    assert "not a single valid JSON" in seen[1]["messages"][-1]["content"]
+
+
+def test_non_json_reply_raises_after_every_attempt_fails(mock_api):
+    client, _, reply = mock_api
+    reply["body"] = message("end_turn", text="still not JSON, sorry")
+    from secai.llm import LLMError
+    with pytest.raises(LLMError, match="after 3 attempts"):
+        LLM(client=client).structured("s", "u", PolicyBatch)

@@ -68,50 +68,73 @@ class LLM:
         self.client = client or anthropic.Anthropic()
         self.usage = {"input_tokens": 0, "output_tokens": 0, "calls": 0}
 
+    # output_config's json_schema mode is Claude's own, server-enforced structured output - real Claude
+    # models never miss it. It is not guaranteed to be enforced the same way by every endpoint that merely
+    # speaks the Anthropic wire format (e.g. a router forwarding the schema as a hint to a different
+    # underlying model): on a simple request such an endpoint may return valid JSON, then on a complex,
+    # real-world prompt fall back to its own instinct (a prose/Markdown report) despite stop_reason being
+    # a normal "end_turn" - no refusal, no truncation, just non-compliant output. Re-asking with the
+    # validation error and an explicit "JSON only" instruction is the same recovery already used for
+    # schema misses on OpenAI-compatible endpoints (secai/providers.py); it costs nothing extra against
+    # real Claude, which should not need more than the first attempt.
+    _SCHEMA_ATTEMPTS = 3
+
     def structured(self, system: str, user: str, schema: type[T]) -> T:
-        try:
-            # create() instead of parse(): parse() validates the body before we can look at stop_reason,
-            # and a refusal has no valid body - it must surface as LLMRefusal, not a schema error.
-            response = self.client.beta.messages.create(
-                model=self.model,
-                max_tokens=16000,
-                system=f"{system}\n\n{DEFENSIVE_CONTEXT}",
-                messages=[{"role": "user", "content": user}],
-                output_config={"effort": self.effort, "format": {
-                    "type": "json_schema", "schema": transform_schema(schema.model_json_schema())}},
-                # If a safety classifier declines, the API retries the same
-                # request on a fallback model instead of failing outright.
-                betas=["server-side-fallback-2026-07-01"],
-                fallbacks="default",
-            )
-        except anthropic.AuthenticationError as e:
-            raise LLMError("Claude API authentication failed - set ANTHROPIC_API_KEY") from e
-        except anthropic.RateLimitError as e:
-            raise LLMError("Claude API rate limit hit - retry later") from e
-        except anthropic.APIStatusError as e:
-            raise LLMError(f"Claude API error {e.status_code}: {e.message}") from e
-        except anthropic.APIConnectionError as e:
-            raise LLMError("Cannot reach the Claude API") from e
-        except TypeError as e:  # the SDK raises TypeError when no credential source resolves
-            if "authentication method" in str(e):
-                raise LLMError("No Claude API credentials found - set ANTHROPIC_API_KEY (or run `ant auth login`) "
-                               "and restart") from e
-            raise
+        messages = [{"role": "user", "content": user}]
+        last_error: ValidationError | None = None
+        for attempt in range(self._SCHEMA_ATTEMPTS):
+            try:
+                # create() instead of parse(): parse() validates the body before we can look at stop_reason,
+                # and a refusal has no valid body - it must surface as LLMRefusal, not a schema error.
+                response = self.client.beta.messages.create(
+                    model=self.model,
+                    max_tokens=16000,
+                    system=f"{system}\n\n{DEFENSIVE_CONTEXT}",
+                    messages=messages,
+                    output_config={"effort": self.effort, "format": {
+                        "type": "json_schema", "schema": transform_schema(schema.model_json_schema())}},
+                    # If a safety classifier declines, the API retries the same
+                    # request on a fallback model instead of failing outright.
+                    betas=["server-side-fallback-2026-07-01"],
+                    fallbacks="default",
+                )
+            except anthropic.AuthenticationError as e:
+                raise LLMError("Claude API authentication failed - set ANTHROPIC_API_KEY") from e
+            except anthropic.RateLimitError as e:
+                raise LLMError("Claude API rate limit hit - retry later") from e
+            except anthropic.APIStatusError as e:
+                raise LLMError(f"Claude API error {e.status_code}: {e.message}") from e
+            except anthropic.APIConnectionError as e:
+                raise LLMError("Cannot reach the Claude API") from e
+            except TypeError as e:  # the SDK raises TypeError when no credential source resolves
+                if "authentication method" in str(e):
+                    raise LLMError("No Claude API credentials found - set ANTHROPIC_API_KEY (or run "
+                                   "`ant auth login`) and restart") from e
+                raise
 
-        self.usage["calls"] += 1
-        self.usage["input_tokens"] += response.usage.input_tokens
-        self.usage["output_tokens"] += response.usage.output_tokens
+            self.usage["calls"] += 1
+            self.usage["input_tokens"] += response.usage.input_tokens
+            self.usage["output_tokens"] += response.usage.output_tokens
 
-        if response.stop_reason == "refusal":
-            details = getattr(response, "stop_details", None)
-            raise LLMRefusal(getattr(details, "category", None))
-        if response.stop_reason == "max_tokens":
-            raise LLMError("Output hit max_tokens - split the input into smaller batches")
-        text = "".join(block.text for block in response.content if block.type == "text")
-        try:
-            return schema.model_validate_json(text)
-        except ValidationError as e:
-            raise LLMError(f"Model returned output that does not match the expected schema: {e.error_count()} errors") from e
+            if response.stop_reason == "refusal":
+                details = getattr(response, "stop_details", None)
+                raise LLMRefusal(getattr(details, "category", None))
+            if response.stop_reason == "max_tokens":
+                raise LLMError("Output hit max_tokens - split the input into smaller batches")
+            text = "".join(block.text for block in response.content if block.type == "text")
+            try:
+                return schema.model_validate_json(text)
+            except ValidationError as e:
+                last_error = e
+                if attempt < self._SCHEMA_ATTEMPTS - 1:
+                    messages = messages + [
+                        {"role": "assistant", "content": text},
+                        {"role": "user", "content": "That was not a single valid JSON object matching the "
+                         f"schema ({e.error_count()} error(s)). Reply with ONLY the JSON object - no prose, "
+                         "no Markdown, no explanation before or after it."},
+                    ]
+        raise LLMError(f"Model returned output that does not match the expected schema after "
+                       f"{self._SCHEMA_ATTEMPTS} attempts: {last_error.error_count() if last_error else 0} errors")
 
 
 def wrap_artifact(name: str, content: str) -> str:
