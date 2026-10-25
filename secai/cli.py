@@ -215,10 +215,14 @@ def main(argv: list[str] | None = None) -> int:
                     "disclosure, prompt injection) instead of one generalist call, merged under the same caps")
 
     sx.add_argument("--scan-mode", default=DEFAULT_SCAN_MODE, choices=["quick", "standard", "deep"],
-                    help="Strix's own scan depth (default: quick)")
+                    help="Strix's own scan depth (default: deep - thorough, but can run 1-4h; use "
+                    "--scan-mode quick for a fast smoke test instead)")
     sx.add_argument("--max-budget", type=float, default=DEFAULT_MAX_BUDGET,
-                    help="USD cap on Strix's own LLM spend for the run (its --max-budget)")
-    sx.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help="seconds to let the strix process run")
+                    help="USD cap on Strix's own LLM spend for the run (its --max-budget; default 15, raise "
+                    "it if deep mode stops early for budget rather than for lack of findings)")
+    sx.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT,
+                    help="seconds to let the strix process run (default 18000 = 5h, to cover deep mode's "
+                    "documented 1-4h runtime with headroom)")
     sx.add_argument("--instruction", help="extra scope/context for Strix, appended after secai's own "
                     "hard scope line (which always restricts it to this target's sandboxed URL)")
 

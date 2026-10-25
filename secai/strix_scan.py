@@ -31,9 +31,9 @@ from .http_target import load_manifest, running_target
 from .models import ScanFinding, ScanReport
 
 STRIX_BIN = "strix"
-DEFAULT_SCAN_MODE = "quick"
-DEFAULT_MAX_BUDGET = 3.0  # USD, Strix's own --max-budget (its LLM spend, not secai's)
-DEFAULT_TIMEOUT = 3600
+DEFAULT_SCAN_MODE = "deep"
+DEFAULT_MAX_BUDGET = 15.0  # USD, Strix's own --max-budget (its LLM spend, not secai's)
+DEFAULT_TIMEOUT = 18000  # deep mode is documented at 1-4h; leave headroom instead of killing a slow run
 
 SCOPE_INSTRUCTION = (
     "You are authorized to test ONLY the target URL given to you ({base_url}), which is secai's own "
