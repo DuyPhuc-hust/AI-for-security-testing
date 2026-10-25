@@ -5,6 +5,7 @@ Run with:  python -m secai serve   (binds to 127.0.0.1 - there is no login, do n
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import shutil
@@ -388,11 +389,9 @@ def create_app(data_dir: Path, llm_factory: Callable[[], StructuredLLM] | None =
             return Response(run["markdown"], media_type="text/markdown; charset=utf-8",
                             headers={"Content-Disposition": f'attachment; filename="{name}.md"'})
         if format == "json":
-            import json
             return Response(json.dumps(run["data"], indent=2), media_type="application/json",
                             headers={"Content-Disposition": f'attachment; filename="{name}.json"'})
         if format == "sarif":
-            import json
             sarif = store.get_sarif(run_id)
             if sarif is None:
                 raise HTTPException(404, "this run has no SARIF output")

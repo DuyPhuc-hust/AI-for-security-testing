@@ -125,6 +125,18 @@ def test_parse_semgrep_and_bandit(tmp_path):
     assert (b.cwe, b.snippet) == ("CWE-327", "x = 1\ny = 2")
 
 
+def test_parse_semgrep_and_bandit_skip_a_path_the_tool_resolved_outside_root(tmp_path):
+    """A symlink (or similar) could make the tool report an absolute path outside the scanned root; that
+    finding is silently dropped instead of crashing the whole scan with an unhandled ValueError."""
+    outside = tmp_path.parent / "outside.py"
+    sg = {"results": [{"check_id": "r.x", "path": str(outside), "start": {"line": 1},
+                       "extra": {"severity": "ERROR", "message": "m", "metadata": {}}}]}
+    bd = {"results": [{"test_id": "B1", "test_name": "x", "filename": str(outside),
+                       "line_number": 1, "issue_severity": "HIGH", "issue_text": "x", "issue_cwe": {}}]}
+    assert parse_semgrep(sg, tmp_path) == []
+    assert parse_bandit(bd, tmp_path) == []
+
+
 def test_dedupe_merges_same_location_and_cwe():
     out = dedupe([_f(source="semgrep", rule="a"), _f(source="bandit", rule="b"), _f(line=9)])
     assert len(out) == 2
