@@ -133,11 +133,50 @@ kế của nhóm mà còn được một lớp kiểm soát độc lập xác nh
 
 Tóm lại: tự thiết kế lại pipeline "lập kế hoạch dữ liệu → thực thi xác định → diễn giải từ bằng chứng thật" vừa
 an toàn hơn (không có code AI sinh nào được thực thi) vừa là đóng góp kỹ thuật riêng để viết trong báo cáo, thay
-vì chỉ là một bản sao của công cụ đã tồn tại.
+vì chỉ là một bản sao của công cụ đã tồn tại. Các mục 8–9 dưới đây triển khai thiết kế này thêm cho module 5b;
+mục 7b ngay sau đây mới là nơi quyết định "không sao chép kiến trúc Strix" ở trên **được cân nhắc lại** cho một
+backend riêng, module 5c.
+
+## 7b. Quyết định lại: tích hợp Strix làm module 5c (sau khi đánh giá thực tế)
+
+Nhận định ở mục 7 ("secai không sao chép kiến trúc Strix") vẫn đúng cho **lõi** của đồ án — module 5a/5b/8/9:
+probe luôn là dữ liệu, secai tự thực thi, AI không viết hay chạy code. Tuy nhiên, sau khi cài đặt và chạy thử
+Strix thật (không chỉ đọc source) nhắm vào sandbox của chính đồ án, nhóm nhận thấy nó phát hiện được nhiều lớp
+lỗ hổng hơn hẳn phạm vi cố ý thu hẹp của 5b (khai thác thật có PoC thay vì chỉ tín hiệu từ response, trinh sát
+sâu hơn, không giới hạn vào tập entry point trích xuất tĩnh), và hiệu năng/độ ổn định khi chạy thực tế đáp ứng
+được nhu cầu kiểm thử của đồ án. Nhóm quyết định **tích hợp Strix như một backend tùy chọn, tắt mặc định**
+(`secai strix <target>`, [secai/strix_scan.py](../secai/strix_scan.py)) thay vì coi đây là ranh giới tuyệt đối
+không được vượt qua — đây là một lựa chọn phạm vi được xem lại có chủ đích, không phải đảo ngược do áp lực hay
+sơ suất.
+
+**Ranh giới vẫn giữ khi tích hợp** (khác với việc sao chép toàn bộ kiến trúc agent tự do của Strix vào lõi
+secai):
+- Strix chạy như một **tiến trình/công cụ tách biệt**, không phải một nhánh mới trong pipeline "chỉ dữ liệu" của
+  5a/5b — secai không tự viết lại hay nhúng engine tấn công của Strix vào trong, chỉ gọi CLI của nó và đọc kết
+  quả (`vulnerabilities.json`) về đúng schema `ScanReport`/`ScanFinding` sẵn có.
+- **Không có đường dẫn nào nhận URL bên ngoài từ người dùng làm mục tiêu.** `run_strix_scan()` luôn tự khởi
+  động đúng sandbox Docker của secai cho target đó (`secai/http_target.py`, `load_manifest` + `secai_target.yaml`
+  có sẵn) và chỉ đưa URL của sandbox đó cho Strix.
+- Mạng của target container vẫn giữ `--internal` (không route ra internet); điểm khác duy nhất so với 5a/5b là
+  cổng được publish thêm ra `127.0.0.1` (tham số `publish=True` mới của `running_target`), vì tiến trình Strix
+  chạy ngoài mạng nội bộ đó nên cần một đường vào — đây là lỗ hổng một chiều (chỉ cho vào, không cho ra), có chủ
+  đích và tối thiểu.
+- Mọi lần gọi đều chèn một dòng **scope bắt buộc** (`SCOPE_INSTRUCTION` trong `strix_scan.py`) trước bất kỳ
+  `--instruction` nào người dùng cung cấp, buộc Strix chỉ test đúng URL sandbox và không được pivot sang host
+  khác.
+- Strix vẫn là một công cụ **active-exploitation** thật (tự viết/chạy PoC) — tài liệu CLI của chính nó cảnh báo
+  "Authorized use only". Phạm vi dùng trong đồ án giữ nguyên nguyên tắc đã có cho toàn bộ dự án: chỉ nhắm vào
+  sample/sandbox của chính người dùng (`samples/vuln_shop`, `vuln_shop_fixed`, hoặc target tự host có
+  `secai_target.yaml`), không phải một kẽ hở để quét hệ thống của bên thứ ba.
+
+Nói cách khác: mục 7 ghi lại lý do ban đầu không tích hợp; mục 7b ghi lại lý do và cách tích hợp lại sau khi có
+dữ liệu thực tế — cả hai đều là một phần hợp lệ của quá trình ra quyết định kỹ thuật, không mâu thuẫn nếu đọc
+theo đúng thứ tự thời gian.
 
 ## 8. Scenario engine (mini-DSL): mở rộng probe một bước thành nhiều bước
 
-Triển khai đúng thiết kế đã chốt sau khi cân nhắc và quyết định không tích hợp Strix (mục 7). Vẫn giữ nguyên
+Triển khai đúng thiết kế đã chốt cho lõi 5b sau khi cân nhắc ở mục 7 (xem mục 7b về quyết định lại riêng cho
+module 5c). Vẫn giữ nguyên
 nguyên tắc "probe là dữ liệu, secai tự thực thi, AI không viết code": `Scenario` (`secai/models.py`) là danh sách
 `Step` theo đúng 4 thao tác `send`/`extract`/`assert`/`repeat`, được diễn giải bởi một trình thông dịch Python
 xác định (`secai/_scenario_runner.py`) — không có nhánh `eval`/`exec`/import động nào trong toàn bộ module.
@@ -181,7 +220,8 @@ Kết luận cho từng phần:
 
 - `agents_graph` (agent cha tự spawn agent con song song): phần orchestration thuần túy (nhiều lượt LLM chuyên
   biệt, chia sẻ trạng thái) đã lấy ý tưởng ở mục 9 dưới; phần còn lại gắn chặt với việc mỗi agent con có vòng
-  lặp tool-use riêng gồm cả shell/exploit tool — vẫn đúng ranh giới đã từ chối ở mục 7.
+  lặp tool-use riêng gồm cả shell/exploit tool — không mang vào **lõi 5b** (vẫn giữ ranh giới "chỉ dữ liệu" của
+  mục 7); năng lực đó giờ đến từ việc gọi thẳng Strix làm backend riêng ở mục 7b thay vì tái tạo trong 5b.
 - `todo`/`notes`: bộ nhớ/to-do cho một agent chạy vòng lặp mở, tự quyết định nhiều lượt — không áp dụng được vì
   secai không chạy vòng lặp agent mở, pipeline là plan→run→judge có cấu trúc cố định.
 - **`coverage` ledger: áp dụng được trực tiếp.** Mỗi agent của Strix phải ghi lại từng surface + risk area đã
@@ -251,6 +291,7 @@ cứng trong `secai/dynamic_scan.py`. Theo đúng kiến trúc đã chọn từ 
 thư viện lớn các template, không gắn cứng, được chọn khi kiểm thử" — xem `policies/catalog.yaml` +
 `secai/library.py`), nhóm/kỹ thuật tấn công cho module 5b được chuyển ra `policies/scan_categories.yaml` và nạp
 bằng `load_category_hints()` — thêm, sửa, xóa một nhóm kỹ thuật chỉ cần sửa file YAML, không đụng code Python.
-Đây là cách duy nhất secai "học theo Strix" ở điểm tổ chức kiến thức theo file thay vì hardcode trong source
-(Strix có `skills/vulnerabilities/*.md`, nạp động bằng `load_skill`); phần còn lại của cơ chế đó — agent tự
-quyết định tải skill nào, tự gọi shell/exploit tool — vẫn không được mang sang, đúng ranh giới đã chốt ở mục 7.
+Đây là cách "học theo Strix" ở điểm tổ chức kiến thức theo file thay vì hardcode trong source (Strix có
+`skills/vulnerabilities/*.md`, nạp động bằng `load_skill`) mà vẫn giữ nguyên lõi 5b "chỉ dữ liệu, secai tự thực
+thi" (mục 7) — agent tự quyết định tải skill nào, tự gọi shell/exploit tool, không được mang vào **5b**; phần
+năng lực tự khai thác đó nay có trong đồ án qua backend Strix thật ở mục 7b, tách biệt khỏi 5b.

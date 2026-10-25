@@ -7,6 +7,7 @@
     secai pr      repo --base main --head fix    4b. code review of a pull request
     secai test    src/ [--fixed fixed_src/]      5a. security tests: reproduce and confirm known findings
     secai scan    src/ --review code_review.json 5b. dynamic scan: probe the attack surface, report findings
+    secai strix   src/                           5c. optional: stronger scan via the Strix pentest agent
     secai all     src/ --design design.md
 """
 
@@ -30,6 +31,7 @@ from .pr_review import review_pr
 from .requirements import draft_requirements, save, validate
 from .security_test import security_test
 from .settings import PROVIDERS, Settings, SettingsError
+from .strix_scan import DEFAULT_MAX_BUDGET, DEFAULT_SCAN_MODE, DEFAULT_TIMEOUT, StrixError, run_strix_scan
 
 DEFAULT_REQUIREMENTS = CATALOG
 
@@ -132,6 +134,15 @@ def _scan(args, llm):
     print(f"[scan] {len(scan_report.findings)} findings, {len(scan_report.secure_entry_points)} entry points clean -> {paths[0]}")
 
 
+def _strix(args) -> None:
+    work_dir = args.out / "strix_scan"
+    scan_report, run_dir = run_strix_scan(args.target, work_dir, scan_mode=args.scan_mode,
+                                          max_budget=args.max_budget, timeout=args.timeout,
+                                          instruction=args.instruction or "")
+    paths = report.write(args.out, "strix_scan", report.strix_markdown(scan_report, run_dir), scan_report.model_dump())
+    print(f"[strix] {len(scan_report.findings)} findings (raw results under {run_dir}) -> {paths[0]}")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="secai", description="AI security agent: requirements, design review, "
                                  "threat model, code review, security tests")
@@ -162,8 +173,14 @@ def main(argv: list[str] | None = None) -> int:
     t = sub.add_parser("test", help="5a. generate and run security tests to confirm known findings")
     sc = sub.add_parser("scan", help="5b. dynamic scan: probe the whole attack surface and report findings "
                         "(discovers new issues, not just known ones)")
+    sx = sub.add_parser("strix", help="5c. optional: run the Strix pentest agent (github.com/usestrix/strix) "
+                        "against this target's own sandbox instead of secai's own bounded scan - stronger, "
+                        "but a separate tool with its own LLM key and its own (more aggressive) toolkit; "
+                        "needs `strix` on PATH and secai_target.yaml (see samples/vuln_shop). Authorized use "
+                        "only: Strix actively exploits what it finds, so this is for your own sample/sandbox "
+                        "targets, never an arbitrary external URL.")
     a = sub.add_parser("all", help="run threats -> design -> review -> test")
-    for p in (r, t, sc, a):
+    for p in (r, t, sc, sx, a):
         p.add_argument("target", type=Path, help="source code directory")
     for p in (r, a):
         p.add_argument("--no-semgrep", action="store_true")
@@ -196,6 +213,14 @@ def main(argv: list[str] | None = None) -> int:
                     "auth/session, injection, request tampering, business logic & race, prompt injection) instead "
                     "of one generalist call, merged under the same caps")
 
+    sx.add_argument("--scan-mode", default=DEFAULT_SCAN_MODE, choices=["quick", "standard", "deep"],
+                    help="Strix's own scan depth (default: quick)")
+    sx.add_argument("--max-budget", type=float, default=DEFAULT_MAX_BUDGET,
+                    help="USD cap on Strix's own LLM spend for the run (its --max-budget)")
+    sx.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help="seconds to let the strix process run")
+    sx.add_argument("--instruction", help="extra scope/context for Strix, appended after secai's own "
+                    "hard scope line (which always restricts it to this target's sandboxed URL)")
+
     t.add_argument("--review", type=Path, default=Path("reports/code_review.json"), help="code_review.json from module 4")
     t.add_argument("--threat-model", type=Path, help="threat_model.json from module 3 (optional)")
     for p in (t, a):
@@ -222,7 +247,8 @@ def main(argv: list[str] | None = None) -> int:
         print("[test] warning: running generated attack tests WITHOUT a sandbox", file=sys.stderr)
     llm, code = None, 0
     try:
-        needs_llm = not getattr(args, "no_llm", False) and not (args.cmd == "requirements" and not args.draft)
+        needs_llm = (not getattr(args, "no_llm", False) and args.cmd != "strix"
+                    and not (args.cmd == "requirements" and not args.draft))
         if needs_llm:
             settings = Settings(env_key_on_custom_endpoint=True)
             settings.update(provider=args.provider, model=args.model, base_url=args.base_url, effort=args.effort)
@@ -243,12 +269,14 @@ def main(argv: list[str] | None = None) -> int:
             _test(args, llm, findings, threats)
         elif args.cmd == "scan":
             _scan(args, llm)
+        elif args.cmd == "strix":
+            _strix(args)
         else:
             threats = _threats(args, llm)
             _design(args, llm)
             findings = _review(args, llm)
             _test(args, llm, findings, threats)
-    except (LLMError, SettingsError, FileNotFoundError, ValueError) as e:
+    except (LLMError, SettingsError, FileNotFoundError, ValueError, StrixError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
     if llm is not None:

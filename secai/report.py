@@ -333,3 +333,27 @@ def scan_markdown(report, tests_dir: Path) -> str:
                 for c in report.coverage]
     out += ["", f"Full request log: `{tests_dir}/requests.log` (one JSON line per request)."]
     return "\n".join(out) + "\n"
+
+
+# --------------------------------------------------------------------------
+# Module 5c - optional Strix-backed scan (secai/strix_scan.py); same ScanReport schema as 5b, different
+# provenance note and pointer to Strix's own run artefacts instead of secai's request log.
+# --------------------------------------------------------------------------
+
+def strix_markdown(report, run_dir: Path) -> str:
+    findings = sorted(report.findings, key=lambda f: SEVERITY_ORDER[f.severity])
+    out = ["# Strix pentest scan report", "",
+          "Findings below were discovered and reported by Strix (github.com/usestrix/strix), a separate "
+          "open-source AI pentesting agent run against this target's own sandbox - not secai's own bounded "
+          "dynamic scan (module 5b). Strix actively exploits what it finds; review each reproduction before "
+          "acting on it.", "", f"- Findings: {len(findings)}"]
+    out += ["", "## Findings", "| ID | Severity | CWE | Entry point | Title | Confidence |",
+           "|---|---|---|---|---|---|"]
+    out += [f"| {f.id} | {f.severity} | {f.cwe} | `{f.entry_point}` | {_cell(f.title)} | {f.confidence:.2f} |"
+            for f in findings]
+    for f in findings:
+        out += ["", f"### {f.id} - {f.title}",
+               f"`{f.entry_point}` · {f.severity} · {f.cwe} · confidence {f.confidence:.2f}",
+               "", f"**Reproduction:** {f.reproduction}", "", f"**Remediation:** {f.remediation}"]
+    out += ["", f"Full Strix output (vulnerabilities.json, findings.sarif, per-finding reports): `{run_dir}`."]
+    return "\n".join(out) + "\n"
