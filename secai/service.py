@@ -22,6 +22,8 @@ from .pr_review import review_pr
 from .requirements import recommend_policies
 from .dynamic_scan import dynamic_scan
 from .security_test import security_test
+from . import agents
+from .agent import AgentRun, trace_data, trace_markdown
 
 MODULES = ("recommend", "design", "threats", "review", "pr", "test", "scan")
 LLM_FREE = {"review"}  # review can run as a SAST-only baseline when options.no_llm is set
@@ -36,10 +38,12 @@ class RunError(RuntimeError):
 # POST /runs (see web.py's start_run) instead of surfacing as a run that goes straight from "running" to
 # "error" once execute() hits `int(options.get(...))` - same outcome, just visible immediately instead of
 # only after polling the run.
+_AGENT_OPTIONS = {"max_steps": (1, 200), "max_agent_tokens": (10_000, 5_000_000)}
 _NUMERIC_OPTIONS: dict[str, dict[str, tuple[int, int]]] = {
-    "test": {"max_requests": (1, 100_000)},
+    **{m: dict(_AGENT_OPTIONS) for m in ("recommend", "design", "threats", "review", "pr")},
+    "test": {"max_requests": (1, 100_000), **_AGENT_OPTIONS},
     "scan": {"max_requests": (1, 100_000), "max_probes": (1, 10_000), "max_probes_per_entry": (1, 1_000),
-            "rounds": (1, 8)},
+            "rounds": (1, 8), **_AGENT_OPTIONS},
 }
 
 
@@ -156,34 +160,64 @@ def _known_findings(latest_review: dict | None) -> list[Finding]:
     return [Finding.model_validate(f) for f in latest_review["data"]["findings"]]
 
 
+def _agent_limits(options: dict) -> dict:
+    return {"max_steps": int(options.get("max_steps", 30)), "max_tokens": int(options.get("max_agent_tokens", 600_000))}
+
+
+def _with_trace(result: "Result", *runs: AgentRun) -> "Result":
+    """Agent mode: keep what the agent did with the result, so the run page can show it."""
+    result.markdown += "\n" + "\n".join(trace_markdown(r) for r in runs)
+    result.data = {**result.data, "agent": [trace_data(r) for r in runs]} if isinstance(result.data, dict) else result.data
+    return result
+
+
 def run_module(module: str, files: ProjectFiles, policies: list[Policy], options: dict, llm: StructuredLLM | None,
                workdir: Path, latest: dict[str, dict | None]) -> Result:
     """`latest` maps module name -> latest finished run (used by pr and test for prior findings/threats)."""
     workdir.mkdir(parents=True, exist_ok=True)
+    agent = bool(options.get("agent")) and llm is not None
+    lim = _agent_limits(options) if agent else {}
+    runs: list[AgentRun] = []
 
     if module == "recommend":
-        selected = recommend_policies(project_summary(files), policies, llm)
+        if agent:
+            selected, run = agents.agent_recommend(project_summary(files), policies, llm, workdir=workdir, **lim)
+            runs.append(run)
+        else:
+            selected = recommend_policies(project_summary(files), policies, llm)
         by_id = {p.id: p for p in policies}
         md = ["# Recommended policies", "", f"{len(selected)} of {len(policies)} policies apply to this project.", "",
               "| Policy | Title | Why |", "|---|---|---|"]
         md += [f"| {s.policy_id} | {by_id[s.policy_id].title} | {s.reason.replace('|', '/')} |" for s in selected]
-        return Result("\n".join(md) + "\n", {"selected": [s.model_dump() for s in selected]})
+        res = Result("\n".join(md) + "\n", {"selected": [s.model_dump() for s in selected]})
+        return _with_trace(res, *runs) if runs else res
 
     if module == "design":
         design = _require(files.design, "a design document")
+        if agent:
+            dr, run = agents.agent_design(design, llm, policies, **lim)
+            return _with_trace(Result(report.design_markdown(dr, design.name, policies), dr.model_dump()), run)
         dr = review_design(design, llm, policies)
         return Result(report.design_markdown(dr, design.name, policies), dr.model_dump())
 
     if module == "threats":
         design = _require(files.design, "a design document")
+        if agent:
+            tm, run = agents.agent_threats(design, llm, **lim)
+            return _with_trace(Result(report.threats_markdown(tm, design.name), tm.model_dump()), run)
         tm = threat_model(design, llm)
         return Result(report.threats_markdown(tm, design.name), tm.model_dump())
 
     if module == "review":
         source = _require(files.source, "source code (zip)")
-        scan = scan_code(source, llm=llm if not options.get("no_llm") else None,
-                         use_semgrep=not options.get("no_semgrep"), use_bandit=not options.get("no_bandit"),
-                         second_pass=bool(options.get("second_pass")))
+        if agent and not options.get("no_llm"):
+            scan, run = agents.agent_review(source, llm, use_semgrep=not options.get("no_semgrep"),
+                                            use_bandit=not options.get("no_bandit"), **lim)
+            runs.append(run)
+        else:
+            scan = scan_code(source, llm=llm if not options.get("no_llm") else None,
+                             use_semgrep=not options.get("no_semgrep"), use_bandit=not options.get("no_bandit"),
+                             second_pass=bool(options.get("second_pass")))
         if llm is not None and not options.get("no_llm"):
             try:
                 scan.checklist, _ = check_policies(policies, llm, code_root=source, findings=scan.findings)
@@ -193,16 +227,21 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
         data = asdict(scan) | {"findings": [f.model_dump() for f in scan.findings],
                                "checklist": [r.model_dump() for r in scan.checklist],
                                "usage": getattr(llm, "usage", None), "second_pass": bool(options.get("second_pass"))}
-        return Result(report.code_markdown(scan, policies), data, report.code_sarif(scan))
+        res = Result(report.code_markdown(scan, policies), data, report.code_sarif(scan))
+        return _with_trace(res, *runs) if runs else res
 
     if module == "pr":
         _require(files.source, "source code (the base version)")
         _require(files.patched, "a patched/PR version of the source code (zip)")
         repo = _make_pr_repo(files, workdir)
         known = _known_findings(latest.get("review"))
-        review, change = review_pr(repo, "main", "pr", llm, policies, known)
-        md = report.pr_markdown(review, change, {f.id: f for f in known})
-        return Result(md, review.model_dump())
+        if agent:
+            review, change, run = agents.agent_pr(repo, "main", "pr", llm, policies, known, **lim)
+            runs.append(run)
+        else:
+            review, change = review_pr(repo, "main", "pr", llm, policies, known)
+        res = Result(report.pr_markdown(review, change, {f.id: f for f in known}), review.model_dump())
+        return _with_trace(res, *runs) if runs else res
 
     if module == "test":
         mode = options.get("mode", "inprocess")
@@ -228,12 +267,16 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
             raise RunError("Docker is required to run generated tests safely in a sandbox.")
         threats = ThreatModel.model_validate(latest["threats"]["data"]) if latest.get("threats") else None
         tests_dir = workdir / "security_tests"
-        results, not_testable = security_test(source, findings, llm, tests_dir, threats=threats, sandbox="docker",
-                                              fixed=files.patched if files.patched.exists() else None, mode=mode,
-                                              max_requests=int(options.get("max_requests", 200)))
+        kw = dict(threats=threats, sandbox="docker", fixed=files.patched if files.patched.exists() else None,
+                  mode=mode, max_requests=int(options.get("max_requests", 200)))
+        if agent:
+            results, not_testable, runs = agents.agent_tests(source, findings, llm, tests_dir, **kw, **lim)
+        else:
+            results, not_testable = security_test(source, findings, llm, tests_dir, **kw)
         data = {"results": [r.model_dump() | {"valid": r.valid} for r in results],
                 "not_testable": [n.model_dump() for n in not_testable], "tested_findings": [f.id for f in findings]}
-        return Result(report.tests_markdown(results, not_testable, tests_dir), data)
+        res = Result(report.tests_markdown(results, not_testable, tests_dir), data)
+        return _with_trace(res, *runs) if runs else res
 
     if module == "scan":
         source = _require(files.source, "source code (zip) containing secai_target.yaml")
@@ -247,6 +290,10 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
             raise RunError("Docker is required to run the scan safely in a sandbox.")
         entry_points = review["data"]["entry_points"]
         scan_dir = workdir / "dynamic_scan"
+        if agent:
+            scan_report, run = agents.agent_scan(source, llm, entry_points, scan_dir,
+                                                 max_requests=int(options.get("max_requests", 400)), **lim)
+            return _with_trace(Result(report.scan_markdown(scan_report, scan_dir), scan_report.model_dump()), run)
         scan_report, _runs = dynamic_scan(source, llm, entry_points, scan_dir, sandbox="docker",
                                           max_requests=int(options.get("max_requests", 400)),
                                           max_probes=int(options.get("max_probes", 60)),

@@ -137,5 +137,54 @@ class LLM:
                        f"{self._SCHEMA_ATTEMPTS} attempts: {last_error.error_count() if last_error else 0} errors")
 
 
+    def agent_turn(self, system: str, history: list[dict], tools: list) -> "Turn":
+        from .agent import ToolCall, Turn
+        try:
+            response = self.client.beta.messages.create(
+                model=self.model,
+                max_tokens=16000,
+                system=f"{system}\n\n{DEFENSIVE_CONTEXT}",
+                messages=_anthropic_messages(history),
+                tools=[{"name": t.name, "description": t.description, "input_schema": t.schema} for t in tools],
+                output_config={"effort": self.effort},
+                betas=["server-side-fallback-2026-07-01"],
+                fallbacks="default",
+            )
+        except anthropic.AuthenticationError as e:
+            raise LLMError("Claude API authentication failed - set ANTHROPIC_API_KEY") from e
+        except anthropic.RateLimitError as e:
+            raise LLMError("Claude API rate limit hit - retry later") from e
+        except anthropic.APIStatusError as e:
+            raise LLMError(f"Claude API error {e.status_code}: {e.message}") from e
+        except anthropic.APIConnectionError as e:
+            raise LLMError("Cannot reach the Claude API") from e
+        self.usage["calls"] += 1
+        self.usage["input_tokens"] += response.usage.input_tokens
+        self.usage["output_tokens"] += response.usage.output_tokens
+        if response.stop_reason == "refusal":
+            raise LLMRefusal(getattr(getattr(response, "stop_details", None), "category", None))
+        if response.stop_reason == "max_tokens":
+            raise LLMError("Agent turn hit max_tokens")
+        return Turn("".join(b.text for b in response.content if b.type == "text"),
+                    [ToolCall(b.id, b.name, dict(b.input)) for b in response.content if b.type == "tool_use"])
+
+
+def _anthropic_messages(history: list[dict]) -> list[dict]:
+    """Neutral agent history (see secai/agent.py) -> Anthropic messages."""
+    out: list[dict] = []
+    for h in history:
+        if h["role"] == "user":
+            out.append({"role": "user", "content": h["text"]})
+        elif h["role"] == "assistant":
+            blocks = ([{"type": "text", "text": h["text"]}] if h["text"] else []) + [
+                {"type": "tool_use", "id": c["id"], "name": c["name"], "input": c["input"]} for c in h["calls"]]
+            out.append({"role": "assistant", "content": blocks or [{"type": "text", "text": "(no output)"}]})
+        else:
+            out.append({"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": r["id"], "content": r["content"],
+                 "is_error": bool(r.get("is_error"))} for r in h["results"]]})
+    return out
+
+
 def wrap_artifact(name: str, content: str) -> str:
     return f'<artifact name="{name}">\n{content}\n</artifact>'

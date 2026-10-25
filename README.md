@@ -17,6 +17,30 @@ Test ở module 5a khẳng định *hành vi an toàn*: **test fail = lỗ hổn
 trở thành regression test. Module 5b là một pipeline khác: không sinh code, chỉ sinh và gửi dữ liệu HTTP,
 rồi diễn giải kết quả thật thành báo cáo. Chính sách ở module 1 là đầu vào chung cho module 2 và 4.
 
+### Agent mode (`--agent`)
+
+Mọi module (trừ `requirements --draft`) có thêm chế độ agent: `secai --agent design design.md`,
+`secai --agent review src/`, `secai --agent test src/ --mode http`, `secai --agent scan src/ --review ...`
+(web app: ô "Agent mode" trên mỗi thẻ module). Mô hình tự quyết định bước kế tiếp qua vòng lặp công cụ
+([secai/agent.py](secai/agent.py)) thay vì một lượt gọi duy nhất, rồi kết thúc bằng `submit_result` với
+đúng schema Pydantic của module — báo cáo, SARIF, giao diện web giữ nguyên, kèm thêm `*_agent_trace.md/json`
+ghi từng bước agent đã làm.
+
+| Module | Agent làm gì ([secai/agents.py](secai/agents.py)) |
+|---|---|
+| recommend / design / threats | đọc tài liệu theo từng đoạn, tra chính sách (`list_policies`/`get_policy`), tìm kiếm trong tài liệu |
+| review | chạy SAST trước, rồi tự `list_files`/`read_file`/`grep`, lần theo dữ liệu qua nhiều file, triage từng finding và tìm lỗi SAST bỏ sót; bằng chứng vẫn được kiểm tra xác định (`verify_evidence`) |
+| pr | `get_diff`, đọc file ở bản base/head, `git grep`; comment vẫn phải trúng dòng thay đổi |
+| test | viết test (có thể thử endpoint thật trong sandbox để biết dạng response), secai kiểm AST + chạy trong container, rồi agent **sửa test lỗi/bị từ chối/không tái hiện** tối đa 2 vòng |
+| scan | tự chọn request kế tiếp dựa trên response trước (`http_request`), đào sâu entry point khả nghi, nối giá trị giữa các request; mỗi request có id `R01…`, finding trích id không có thật sẽ bị loại |
+
+Ràng buộc cứng giữ nguyên dù mô hình tự lái: công cụ là whitelist; file tool bị giới hạn trong thư mục dự án;
+`http_request` chỉ nhận **path** (không thể đổi host), chạy bằng `docker exec` bên trong container target trên
+mạng `--internal`, có ngân sách request cứng (`--max-requests`) và log đầy đủ; vòng lặp bị chặn bởi
+`--max-steps` (mặc định 30), `--max-agent-tokens` (600k) và `--agent-timeout` (1800s) — khi chạm trần, agent chỉ
+còn được gọi `submit_result`; kết quả công cụ luôn bọc trong `<artifact>` (chống prompt injection). Agent không
+chạy code tự do trên máy chủ: test do agent viết vẫn đi qua danh sách import cho phép (AST) và sandbox Docker.
+
 ### Phạm vi của module 5 (quan trọng)
 
 Module 5 lấy cảm hứng từ hạng mục "penetration testing" của AWS Security Agent/Continuum, nhưng **cố ý thu hẹp
@@ -30,6 +54,7 @@ hơn nhiều**, vì đây là đồ án về công cụ phòng thủ:
   *dữ liệu* request, secai tự gửi, và AI chỉ đọc kết quả thật để kết luận.
 - Chi tiết lý do và đối chiếu với AWS Security Agent/Continuum, Strix và các dự án tương tự:
   [docs/related_work.md](docs/related_work.md).
+- **Agent mode (`--agent`)**: tắt mặc định. Với `scan`/`test`, agent tự chọn request kế tiếp và tự sửa test — nghĩa là các cam kết "AI chỉ đề xuất dữ liệu" ở trên chỉ còn đúng cho chế độ mặc định; chế độ agent thay bằng các ràng buộc cứng ở mục "Agent mode" (whitelist công cụ, chỉ path, sandbox `--internal`, ngân sách request/step/token).
 - **Module 5c (`secai strix`)**: backend tùy chọn, tắt mặc định, gọi thẳng Strix làm pentest agent thật. Lõi
   5a/5b vẫn giữ nguyên nguyên tắc "chỉ dữ liệu, secai tự thực thi".
 - `JUDGE_SYSTEM`/`ScanFinding.counterevidence` của module 5b (kỷ luật phản-chứng-cứ trước khi báo cáo finding,
@@ -52,7 +77,7 @@ samples/vuln_shop/          app Flask có 10 lỗi gài sẵn — CHỈ để ki
 samples/vuln_shop_fixed/    cùng app đã vá hết lỗi
 samples/design/             tài liệu thiết kế mẫu có điểm yếu
 eval/                       ground truth, test tham chiếu do người viết, script đánh giá
-tests/                      167 test (LLM giả lập, không tốn API)
+tests/                      183 test (LLM giả lập, không tốn API)
 docs/de_cuong.md            đề cương báo cáo + kế hoạch
 ```
 
@@ -186,7 +211,7 @@ Tùy chọn chung: `--model` (mặc định `claude-opus-5-5`), `--effort low|me
 | **Dynamic scan — thiếu chống brute-force (CWE-307)** | 6 lần đăng nhập sai liên tiếp trên `/login`: `vuln_shop` không khóa lần nào (401×6, bị gắn finding); `vuln_shop_fixed` khóa đúng ở lần thứ 6 (429), được xếp vào "an toàn" |
 | **Scenario engine (mini-DSL), chạy thật bằng Docker** | IDOR chứng minh bằng send→extract→assert nhiều bước trên endpoint thật `/orders/<id>` của `vuln_shop` (trích owner id từ JSON response thật, so sánh với ID người đăng nhập) — việc Probe một bước không làm được; `vuln_shop_fixed` không còn phát hiện (ownership check trả 404); finding viện dẫn id bước không có thật bị loại đúng như cơ chế chống bịa bằng chứng của probe |
 | **Vulnerability chain xuyên route, chạy thật bằng Docker** | một scenario dùng `user_id` của bob rò rỉ qua IDOR ở `/orders/2` để xóa tài khoản bob qua `/admin/users/2/delete` (ẩn danh) — PoC impact đầy đủ qua 2 route thật, không chỉ chứng minh từng lỗ hổng riêng lẻ; thất bại trên `vuln_shop_fixed` vì bước rò rỉ đã bị chặn |
-| Web app (167 test, chạy thật trên server) | tạo project → upload zip → code review nền → 15 finding + SARIF; thiếu API key báo lỗi rõ ràng |
+| Web app (183 test, chạy thật trên server) | tạo project → upload zip → code review nền → 15 finding + SARIF; thiếu API key báo lỗi rõ ràng |
 | Đa provider, chạy thật với Gemini (không chỉ Claude) | module 4 chạy end-to-end với Gemini 3.8-flash qua endpoint OpenAI-compatible; đã sửa `providers.py` dùng `json_object` + validate Pydantic + retry nên chạy ổn với Gemini/DeepSeek/OpenAI, không riêng Claude |
 | Module 5a (security test generation) dùng AI | chờ chạy với API key đủ quota (module 1, 2, 3, 4 đã chạy thật — xem các dòng RQ1/benchmark) |
 | **RQ1 (design review + threat model), chạy thật với Gemini 3.8-flash** | Ground truth do người viết (không qua AI) cho `samples/design/shop_design.md`: 10 design flaw + 11 STRIDE threat phủ đủ 6 hạng mục STRIDE — [eval/ground_truth_design.yaml](eval/ground_truth_design.yaml), chấm bằng [eval/evaluate_design.py](eval/evaluate_design.py). Kết quả: **design flaw recall 0.80 (8/10)**, bỏ sót "admin panel không tách mạng" và "không mã hoá dữ liệu lúc nghỉ"; **STRIDE threat recall 0.82 (9/11)**, bỏ sót spoofing và tampering trên link Shop API → Payment service (cả 2 hạng mục chỉ bị bỏ sót đúng ở link đó). Đọc tay các mục model báo mà script không khớp từ khóa: phần lớn là phát hiện thật nhưng diễn đạt khác ground truth (ví dụ tách "admin panel lộ công khai" thành một threat Elevation of Privilege riêng, hay "giả mạo role claim" thành một design flaw riêng) — không phải báo nhầm; một trường hợp lộ ra từ khóa của chính ground truth quá hẹp (đã sửa, xem comment trong file) |

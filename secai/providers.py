@@ -103,3 +103,54 @@ class OpenAICompatLLM:
                               "Return the corrected JSON object only."}]
         raise LLMError(f"Model returned output that does not match the expected schema after "
                        f"{self._SCHEMA_ATTEMPTS} attempts: {last_error.error_count() if last_error else 0} errors")
+
+    def agent_turn(self, system: str, history: list[dict], tools: list):
+        from .agent import ToolCall, Turn
+        try:
+            response = self.client.chat.completions.create(
+                model=self.model, messages=_openai_messages(f"{system}\n\n{DEFENSIVE_CONTEXT}", history),
+                tools=[{"type": "function", "function": {"name": t.name, "description": t.description,
+                                                          "parameters": t.schema}} for t in tools])
+        except openai.AuthenticationError as e:
+            raise LLMError("Provider authentication failed - check the API key in Settings") from e
+        except openai.RateLimitError as e:
+            raise LLMError("Provider rate limit hit - retry later") from e
+        except openai.APIStatusError as e:
+            raise LLMError(f"Provider error {e.status_code}: {e.message}") from e
+        except openai.APIConnectionError as e:
+            raise LLMError("Cannot reach the provider - check the base URL and that the server is running") from e
+        self.usage["calls"] += 1
+        if response.usage:
+            self.usage["input_tokens"] += response.usage.prompt_tokens or 0
+            self.usage["output_tokens"] += response.usage.completion_tokens or 0
+        choice = response.choices[0]
+        message = choice.message
+        if message is None or getattr(message, "refusal", None) or choice.finish_reason == "content_filter":
+            raise LLMRefusal(None)
+        if choice.finish_reason == "length":
+            raise LLMError("Agent turn hit the token limit")
+        calls = []
+        for c in message.tool_calls or []:
+            try:
+                args = json.loads(c.function.arguments or "{}")
+            except json.JSONDecodeError:
+                args = {}  # the tool reports the missing arguments back to the model
+            calls.append(ToolCall(c.id, c.function.name, args if isinstance(args, dict) else {}))
+        return Turn(message.content or "", calls)
+
+
+def _openai_messages(system: str, history: list[dict]) -> list[dict]:
+    """Neutral agent history (see secai/agent.py) -> chat-completions messages."""
+    out: list[dict] = [{"role": "system", "content": system}]
+    for h in history:
+        if h["role"] == "user":
+            out.append({"role": "user", "content": h["text"]})
+        elif h["role"] == "assistant":
+            m: dict = {"role": "assistant", "content": h["text"] or None}
+            if h["calls"]:
+                m["tool_calls"] = [{"id": c["id"], "type": "function", "function": {
+                    "name": c["name"], "arguments": json.dumps(c["input"])}} for c in h["calls"]]
+            out.append(m)
+        else:
+            out += [{"role": "tool", "tool_call_id": r["id"], "content": r["content"]} for r in h["results"]]
+    return out

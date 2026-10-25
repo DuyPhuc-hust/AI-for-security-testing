@@ -19,7 +19,8 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
-from . import report
+from . import agents, report
+from .agent import DEFAULT_MAX_STEPS, DEFAULT_MAX_TOKENS, DEFAULT_TIMEOUT, AgentRun, trace_data, trace_markdown
 from .code_scan import scan_code
 from .design_review import review_design, threat_model
 from .dynamic_scan import dynamic_scan
@@ -43,6 +44,18 @@ def _policies(args) -> list:
     return select_by_preset(preset, policies) if preset else policies
 
 
+def _limits(args) -> dict:
+    return {"max_steps": args.max_steps, "max_tokens": args.max_agent_tokens, "timeout": args.agent_timeout}
+
+
+def _save_trace(args, name: str, *runs: AgentRun) -> None:
+    """Agent mode: write what the agent did, step by step, next to the report."""
+    args.out.mkdir(parents=True, exist_ok=True)
+    (args.out / f"{name}_agent_trace.md").write_text("\n".join(trace_markdown(r) for r in runs), encoding="utf-8")
+    (args.out / f"{name}_agent_trace.json").write_text(json.dumps([trace_data(r) for r in runs], indent=2,
+                                                                  ensure_ascii=False, default=str), encoding="utf-8")
+
+
 def _requirements(args, llm):
     if args.draft:
         existing = load_policies(args.requirements) if args.requirements.exists() else []
@@ -63,7 +76,11 @@ def _requirements(args, llm):
 
 def _design(args, llm):
     policies = _policies(args)
-    dr = review_design(args.design, llm, policies)
+    if args.agent:
+        dr, run = agents.agent_design(args.design, llm, policies, **_limits(args))
+        _save_trace(args, "design_review", run)
+    else:
+        dr = review_design(args.design, llm, policies)
     paths = report.write(args.out, "design_review", report.design_markdown(dr, args.design.name, policies),
                          dr.model_dump())
     fails = sum(1 for r in dr.checklist if r.status == "fail")
@@ -71,15 +88,26 @@ def _design(args, llm):
 
 
 def _threats(args, llm) -> ThreatModel:
-    tm = threat_model(args.design, llm)
+    if args.agent:
+        tm, run = agents.agent_threats(args.design, llm, **_limits(args))
+        _save_trace(args, "threat_model", run)
+    else:
+        tm = threat_model(args.design, llm)
     paths = report.write(args.out, "threat_model", report.threats_markdown(tm, args.design.name), tm.model_dump())
     print(f"[threats] {len(tm.threats)} STRIDE threats -> {paths[0]}")
     return tm
 
 
 def _review(args, llm) -> list[Finding]:
-    scan = scan_code(args.target, llm=llm, semgrep_config=args.semgrep_config,
-                     use_semgrep=not args.no_semgrep, use_bandit=not args.no_bandit, second_pass=args.second_pass)
+    if args.agent and llm is not None:
+        scan, run = agents.agent_review(args.target, llm, semgrep_config=args.semgrep_config,
+                                        use_semgrep=not args.no_semgrep, use_bandit=not args.no_bandit,
+                                        **_limits(args))
+        _save_trace(args, "code_review", run)
+    else:
+        scan = scan_code(args.target, llm=llm, semgrep_config=args.semgrep_config,
+                         use_semgrep=not args.no_semgrep, use_bandit=not args.no_bandit,
+                         second_pass=args.second_pass)
     policies = _policies(args)
     if llm is not None:
         try:
@@ -102,7 +130,11 @@ def _pr(args, llm):
     known = []
     if args.known and args.known.exists():
         known = [Finding.model_validate(f) for f in json.loads(args.known.read_text())["findings"]]
-    pr, change = review_pr(args.repo, args.base, args.head, llm, _policies(args), known)
+    if args.agent:
+        pr, change, run = agents.agent_pr(args.repo, args.base, args.head, llm, _policies(args), known, **_limits(args))
+        _save_trace(args, "pr_review", run)
+    else:
+        pr, change = review_pr(args.repo, args.base, args.head, llm, _policies(args), known)
     md = report.pr_markdown(pr, change, {f.id: f for f in known})
     paths = report.write(args.out, "pr_review", md, pr.model_dump())
     print(f"[pr] verdict {pr.verdict}: {len(pr.comments)} comments, {len(pr.fixed_finding_ids)} known findings fixed -> {paths[0]}")
@@ -111,9 +143,15 @@ def _pr(args, llm):
 
 def _test(args, llm, findings: list[Finding], threats: ThreatModel | None):
     tests_dir = args.out / "security_tests"
-    results, not_testable = security_test(args.target, findings, llm, tests_dir, threats=threats,
-                                          sandbox=args.sandbox, fixed=args.fixed, mode=args.mode,
-                                          max_requests=args.max_requests)
+    if args.agent:
+        results, not_testable, runs = agents.agent_tests(
+            args.target, findings, llm, tests_dir, threats=threats, sandbox=args.sandbox, fixed=args.fixed,
+            mode=args.mode, max_requests=args.max_requests, **_limits(args))
+        _save_trace(args, "security_tests", *runs)
+    else:
+        results, not_testable = security_test(args.target, findings, llm, tests_dir, threats=threats,
+                                              sandbox=args.sandbox, fixed=args.fixed, mode=args.mode,
+                                              max_requests=args.max_requests)
     data = {"results": [r.model_dump() | {"valid": r.valid} for r in results],
             "not_testable": [n.model_dump() for n in not_testable]}
     paths = report.write(args.out, "security_tests", report.tests_markdown(results, not_testable, tests_dir), data)
@@ -126,10 +164,17 @@ def _scan(args, llm):
     if not entry_points:
         raise SystemExit(f"error: {args.review} has no entry points - run 'secai review' on this target first")
     work_dir = args.out / "dynamic_scan"
-    scan_report, _runs = dynamic_scan(args.target, llm, entry_points, work_dir, sandbox=args.sandbox,
-                                      max_requests=args.max_requests, max_probes=args.max_probes,
-                                      max_per_entry=args.max_probes_per_entry, rounds=args.rounds,
-                                      specialize_by_category=args.specialize)
+    if args.agent:
+        if args.sandbox != "docker":
+            raise SystemExit("error: --agent scan needs --sandbox docker (the target runs in the isolated network)")
+        scan_report, run = agents.agent_scan(args.target, llm, entry_points, work_dir,
+                                             max_requests=args.max_requests, **_limits(args))
+        _save_trace(args, "dynamic_scan", run)
+    else:
+        scan_report, _runs = dynamic_scan(args.target, llm, entry_points, work_dir, sandbox=args.sandbox,
+                                          max_requests=args.max_requests, max_probes=args.max_probes,
+                                          max_per_entry=args.max_probes_per_entry, rounds=args.rounds,
+                                          specialize_by_category=args.specialize)
     paths = report.write(args.out, "dynamic_scan", report.scan_markdown(scan_report, work_dir), scan_report.model_dump())
     print(f"[scan] {len(scan_report.findings)} findings, {len(scan_report.secure_entry_points)} entry points clean -> {paths[0]}")
 
@@ -154,6 +199,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--requirements", type=Path, default=DEFAULT_REQUIREMENTS,
                     help="policy library or custom requirements (YAML); default: policies/catalog.yaml")
     ap.add_argument("--preset", help="policy preset from policies/presets.yaml (default: baseline for the catalog)")
+    ap.add_argument("--agent", action="store_true",
+                    help="agent mode: the model decides what to read or request next through a bounded tool "
+                    "loop (design, threats, review, pr, test, scan); same typed report, plus a step trace")
+    ap.add_argument("--max-steps", type=int, default=DEFAULT_MAX_STEPS, help="agent mode: ceiling on model turns")
+    ap.add_argument("--max-agent-tokens", type=int, default=DEFAULT_MAX_TOKENS,
+                    help="agent mode: ceiling on input+output tokens for one agent run")
+    ap.add_argument("--agent-timeout", type=int, default=DEFAULT_TIMEOUT, help="agent mode: wall-clock ceiling, seconds")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     q = sub.add_parser("requirements", help="1. validate requirements, or --draft them from a standard")

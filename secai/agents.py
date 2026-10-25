@@ -1,0 +1,346 @@
+"""Agent-mode variant of every module (`--agent`): the same typed result as the single-shot module, produced
+by an AgentLoop (secai/agent.py) that decides for itself what to read, query or request next.
+
+Each function mirrors its single-shot counterpart's signature plus the loop limits, and returns
+(result, AgentRun). The deterministic post-processing the single-shot modules do - evidence checks, id
+filtering, sandboxed test execution - is kept, so an agent cannot make a result less grounded than before.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import uuid
+from pathlib import Path
+
+from pydantic import BaseModel, Field
+
+from .agent import (DEFAULT_MAX_STEPS, DEFAULT_MAX_TOKENS, DEFAULT_TIMEOUT, AgentLoop, AgentRun, Tool, TargetHTTP,
+                    _schema, docker_transport, file_tools, policy_tools)
+from .code_scan import (INFRA_FILES, TRIAGE_SYSTEM, ScanResult, _norm_cwe, _snippet, dedupe, scan_code)
+from .design_review import DESIGN_SYSTEM, THREAT_SYSTEM
+from .dynamic_scan import DEFAULT_MAX_REQUESTS, JUDGE_SYSTEM
+from .evidence import verify_evidence
+from .http_target import load_manifest, running_target
+from .llm import wrap_artifact
+from .models import (SEVERITY_ORDER, DesignReview, EntryPoint, Finding, GeneratedSuite, NewIssue, NotTestable,
+                     Policy, PolicyResult, PolicySelection, PRReview, ScanReport, SecurityTestResult,
+                     ThreatModel, TriageVerdict)
+from .pr_review import SYSTEM as PR_SYSTEM
+from .pr_review import Change, _git, load_change, MAX_DIFF_CHARS
+from .requirements import RECOMMEND_SYSTEM
+from .security_test import SYSTEM_HTTP, SYSTEM_INPROCESS, execute, harness_description
+
+
+def _loop(llm, tools, limits: dict) -> AgentLoop:
+    return AgentLoop(llm, tools, max_steps=limits.get("max_steps", DEFAULT_MAX_STEPS),
+                     max_tokens=limits.get("max_tokens", DEFAULT_MAX_TOKENS),
+                     timeout=limits.get("timeout", DEFAULT_TIMEOUT))
+
+
+def document_tools(path: Path) -> list[Tool]:
+    """read_document / search_document for one text file (design doc, project summary)."""
+    lines = path.read_text(encoding="utf-8").splitlines()
+
+    def read(args: dict) -> str:
+        start = max(int(args.get("start", 1)), 1)
+        end = min(int(args.get("end", start + 299)), start + 299, len(lines))
+        body = "\n".join(f"{i:4d} | {lines[i - 1]}" for i in range(start, end + 1))
+        return wrap_artifact(f"{path.name}:{start}-{end} of {len(lines)}", body)
+
+    def search(args: dict) -> str:
+        rx = re.compile(str(args.get("pattern", "")), re.IGNORECASE)
+        hits = [f"{i}: {l.strip()[:200]}" for i, l in enumerate(lines, 1) if rx.search(l)][:40]
+        return wrap_artifact("search", "\n".join(hits) or "no matches")
+
+    return [Tool("read_document", f"Read {path.name} with line numbers (max 300 lines per call).",
+                 _schema(start={"type": "integer", "optional": True}, end={"type": "integer", "optional": True}), read),
+            Tool("search_document", "Case-insensitive regex search; returns line: text.",
+                 _schema(pattern={"type": "string"}), search)]
+
+
+# --------------------------------------------------------------------------
+# 1. recommend policies
+# --------------------------------------------------------------------------
+
+def agent_recommend(project_summary: str, library: list[Policy], llm, **limits):
+    summary = Path(limits.pop("workdir")) / "project.md"
+    summary.parent.mkdir(parents=True, exist_ok=True)
+    summary.write_text(project_summary, encoding="utf-8")
+    run = _loop(llm, [*document_tools(summary), *policy_tools(library)], limits).run(
+        RECOMMEND_SYSTEM, "Select the library policies that apply to this project. Read the project summary "
+        "(read_document), look policies up with list_policies/get_policy, then submit.", PolicySelection)
+    valid, seen, out = {p.id for p in library}, set(), []
+    for s in run.result.selected:
+        if s.policy_id in valid and s.policy_id not in seen:
+            seen.add(s.policy_id)
+            out.append(s)
+    return out, run
+
+
+# --------------------------------------------------------------------------
+# 2 + 3. design review and threat model
+# --------------------------------------------------------------------------
+
+def agent_design(design_path: Path, llm, requirements: list[Policy], **limits) -> tuple[DesignReview, AgentRun]:
+    policies = [p for p in requirements if "design" in p.applies_to]
+    run = _loop(llm, [*document_tools(design_path), *policy_tools(policies)], limits).run(
+        DESIGN_SYSTEM, f"Review the design document {design_path.name}. Read all of it (read_document), "
+        "check each requirement (list_policies/get_policy), then submit one checklist entry per requirement id.",
+        DesignReview)
+    review = run.result
+    review.flaws.sort(key=lambda f: SEVERITY_ORDER[f.severity])
+    got = {r.policy_id: r for r in review.checklist}
+    review.checklist = [got.get(p.id) or PolicyResult(
+        policy_id=p.id, status="needs_review", evidence=[], remediation="",
+        rationale="The agent returned no result for this requirement.") for p in policies]
+    return review, run
+
+
+def agent_threats(design_path: Path, llm, **limits) -> tuple[ThreatModel, AgentRun]:
+    run = _loop(llm, document_tools(design_path), limits).run(
+        THREAT_SYSTEM, f"Build a STRIDE threat model of {design_path.name}. Read all of it (read_document) "
+        "before you submit; use search_document to find every mention of a component or data flow.", ThreatModel)
+    run.result.threats.sort(key=lambda t: SEVERITY_ORDER[t.severity])
+    return run.result, run
+
+
+# --------------------------------------------------------------------------
+# 4a. code review
+# --------------------------------------------------------------------------
+
+class AgentEntryPoint(EntryPoint):
+    file: str
+
+
+class AgentReview(BaseModel):
+    entry_points: list[AgentEntryPoint] = Field(description="the attack surface: every entry point, with its file")
+    verdicts: list[TriageVerdict] = Field(description="one verdict per SAST finding id given in the task")
+    new_issues: list[NewIssue] = Field(description="real vulnerabilities the SAST tools did not report")
+
+
+def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep: bool = True,
+                 use_bandit: bool = True, **limits) -> tuple[ScanResult, AgentRun]:
+    """SAST baseline first (same as the single-shot review); the agent then reads the code on its own,
+    triages every tool finding and hunts for what SAST misses, following data flow across files."""
+    scan = scan_code(root, llm=None, semgrep_config=semgrep_config, use_semgrep=use_semgrep, use_bandit=use_bandit)
+    candidates = [{"finding_id": f.id, "tool": f.source, "rule": f.rule_id, "file": f.file, "line": f.line,
+                   "cwe": f.cwe, "message": f.message} for f in scan.findings]
+    task = (f"Review the code base. SAST findings to triage (a verdict for EACH id):\n"
+            f"{json.dumps(candidates, indent=2) if candidates else 'none'}\n\n"
+            "Start with list_files, read the entry points and follow user input across files into its sinks "
+            "(read_file, grep). Then submit.")
+    system = TRIAGE_SYSTEM + ("\n\nYou may read ANY file of the project and follow calls across files, which a "
+                              "single-file review cannot: use that to confirm or refute reachability. Report "
+                              "entry_points for the whole project, with the file of each.")
+    run = _loop(llm, file_tools(root), limits).run(system, task, AgentReview)
+    root = root.resolve()
+    by_id = {f.id: f for f in scan.findings}
+    for v in run.result.verdicts:
+        f = by_id.get(v.finding_id)
+        if f is not None:
+            f.verdict, f.confidence, f.severity, f.rationale, f.fix = v.verdict, v.confidence, v.severity, v.rationale, v.fix
+    scan.entry_points = [ep.model_dump() for ep in run.result.entry_points if (root / ep.file).is_file()]
+    for n, issue in enumerate((i for i in run.result.new_issues if (root / i.file).is_file()
+                               and Path(i.file).name not in INFRA_FILES), 1):
+        lines = (root / issue.file).read_text(encoding="utf-8", errors="replace").splitlines()
+        verified, line = verify_evidence(lines, issue.line, issue.evidence)
+        scan.findings.append(Finding(
+            id=f"L{n:03d}", source="llm", rule_id=issue.title, file=issue.file, line=line, severity=issue.severity,
+            message=issue.title, cwe=_norm_cwe(issue.cwe), snippet=_snippet(root, issue.file, line),
+            verdict="true_positive", rationale=issue.rationale, fix=issue.fix, evidence=issue.evidence,
+            evidence_verified=verified))
+    return scan, run
+
+
+# --------------------------------------------------------------------------
+# 4b. PR review
+# --------------------------------------------------------------------------
+
+def _pr_tools(repo: Path, change: Change) -> list[Tool]:
+    repo = repo.resolve()
+    refs = {"base": change.base, "head": change.head}
+
+    def read(args: dict) -> str:
+        ref, path = refs.get(str(args.get("version", "head"))), str(args.get("path", ""))
+        if ref is None or path.startswith(("-", "/")) or ".." in Path(path).parts:
+            raise ValueError("version must be 'base' or 'head'; path must be repository-relative")
+        text = _git(repo, "show", f"{ref}:{path}")
+        lines = text.splitlines()
+        start = max(int(args.get("start", 1)), 1)
+        end = min(int(args.get("end", start + 399)), start + 399, len(lines))
+        return wrap_artifact(f"{path}@{args.get('version', 'head')}:{start}-{end} of {len(lines)}",
+                             "\n".join(f"{i:4d} | {lines[i - 1]}" for i in range(start, end + 1)))
+
+    def grep(args: dict) -> str:
+        ref = refs.get(str(args.get("version", "head")))
+        pattern = str(args.get("pattern", ""))
+        if ref is None or not pattern or len(pattern) > 200:
+            raise ValueError("version must be 'base' or 'head'; pattern 1-200 chars")
+        try:
+            out = _git(repo, "grep", "-n", "-I", "-E", "-e", pattern, ref, "--").splitlines()[:60]
+        except ValueError:  # git grep exits 1 when nothing matches
+            out = []
+        return wrap_artifact("grep", "\n".join(out) or "no matches")
+
+    return [
+        Tool("get_diff", "The unified diff of the change.", _schema(), lambda a: wrap_artifact("diff", change.diff)),
+        Tool("list_changed_files", "Files the change adds or modifies, with the changed line numbers.", _schema(),
+             lambda a: json.dumps({f: sorted(change.added_lines.get(f, ())) for f in change.files})),
+        Tool("read_file", "Read a file as of the base or head version, with line numbers.",
+             _schema(path={"type": "string"}, version={"type": "string", "enum": ["base", "head"], "optional": True},
+                     start={"type": "integer", "optional": True}, end={"type": "integer", "optional": True}), read),
+        Tool("grep", "Regex search (git grep -E) in the base or head version.",
+             _schema(pattern={"type": "string"}, version={"type": "string", "enum": ["base", "head"], "optional": True}),
+             grep),
+    ]
+
+
+def agent_pr(repo: Path, base: str, head: str, llm, requirements: list[Policy],
+             known: list[Finding] | None = None, **limits) -> tuple[PRReview, Change, AgentRun]:
+    change = load_change(repo, base, head)
+    if len(change.diff) > MAX_DIFF_CHARS:
+        raise ValueError(f"diff is {len(change.diff)} chars (> {MAX_DIFF_CHARS}); review a smaller change")
+    policies = [p for p in requirements if "code" in p.applies_to]
+    touched = [{"id": f.id, "file": f.file, "line": f.line, "cwe": f.cwe, "issue": f.message}
+               for f in known or [] if f.file in change.files and f.reported]
+    task = (f"Review the change {base}...{head}. Known findings in touched files: "
+            f"{json.dumps(touched) if touched else 'none'}.\nStart with get_diff and list_changed_files, then read "
+            "the touched code and what it calls (also unchanged files, and the base version, to judge whether a "
+            "fix is complete). Comments must land on changed lines of the NEW file.")
+    run = _loop(llm, [*_pr_tools(repo, change), *policy_tools(policies)], limits).run(PR_SYSTEM, task, PRReview)
+    review = run.result
+    for c in review.comments:
+        text = change.files.get(c.file)
+        if text is None:
+            c.evidence_verified = False
+            continue
+        c.evidence_verified, c.line = verify_evidence(text.splitlines(), c.line, c.evidence)
+    known_ids = {f.id for f in known or []}
+    review.fixed_finding_ids = [i for i in review.fixed_finding_ids if i in known_ids]
+    review.remaining_finding_ids = [i for i in review.remaining_finding_ids if i in known_ids]
+    return review, change, run
+
+
+# --------------------------------------------------------------------------
+# 5a. confirmation tests: the agent explores, secai validates and runs in the sandbox, the agent repairs
+# --------------------------------------------------------------------------
+
+MAX_REPAIR_ROUNDS = 2
+
+
+def agent_tests(target: Path, findings: list[Finding], llm, out_dir: Path, threats: ThreatModel | None = None,
+                sandbox: str = "docker", fixed: Path | None = None, mode: str = "inprocess",
+                max_requests: int = 200, **limits
+                ) -> tuple[list[SecurityTestResult], list[NotTestable], list[AgentRun]]:
+    """Write -> run -> repair loop. The agent may poke the live sandboxed target (http mode) to learn real
+    response shapes before writing a test. Its tests still pass the same AST allow-list and run in the same
+    container as the single-shot module; tests that error, are rejected, or come back 'secure' on a weakness
+    the review reported are handed back with the real outcome, up to MAX_REPAIR_ROUNDS times."""
+    target = target.resolve()
+    manifest = load_manifest(target) if mode == "http" else None
+    active = [f for f in findings if f.reported]
+    items = [{"id": f.id, "file": f.file, "line": f.line, "cwe": f.cwe, "severity": f.severity,
+              "issue": f.message, "analysis": f.rationale} for f in active]
+    if threats:
+        items += [{"id": t.id, "stride": t.stride, "component": t.component, "issue": t.title,
+                   "analysis": t.description} for t in threats.threats]
+    harness = (f"# Target manifest\n{manifest.description}\n\nSeed data (the `env` fixture):\n"
+               f"{json.dumps(manifest.seed, indent=2)}" if manifest
+               else f"# Test harness\n{harness_description(target)}")
+    runs: list[AgentRun] = []
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    def explore(task: str) -> GeneratedSuite:
+        tools = file_tools(target)
+        if manifest is None:
+            run = _loop(llm, tools, limits).run(SYSTEM_INPROCESS, task, GeneratedSuite)
+        else:  # explore a live copy of the target, then discard it; the real run starts its own
+            rid = f"agt{uuid.uuid4().hex[:8]}"
+            with running_target(target, manifest, rid) as (_net, port):
+                http = TargetHTTP(docker_transport(f"secai-target-{rid}", port), manifest.seed,
+                                  min(max_requests, 100), out_dir / "agent_requests.log")
+                run = _loop(llm, [*tools, http.tool()], limits).run(SYSTEM_HTTP, task, GeneratedSuite)
+        runs.append(run)
+        return run.result
+
+    task = (f"{harness}\n\n# Weaknesses to verify\n{json.dumps(items, indent=2)}\n\nRead the code (list_files, "
+            "read_file, grep) and, if http_request is available, try the endpoint once to see the real response "
+            "shape, then submit the suite.")
+    suite = explore(task)
+    run_id = uuid.uuid4().hex[:10]
+    results = execute(suite, target, out_dir, sandbox, mode, manifest, max_requests, run_id)
+    for round_ in range(MAX_REPAIR_ROUNDS):
+        bad = [r for r in results if r.status in ("error", "rejected") or (r.status == "secure" and r.fixed_status is None)]
+        if not bad:
+            break
+        code = {t.name: t for t in suite.tests}
+        report_ = [{"name": r.name, "targets": r.targets, "outcome": r.status, "detail": r.detail[:1500],
+                    "code": code[r.name].code if r.name in code else ""} for r in bad]
+        task = (f"{harness}\n\nThese tests did not give a usable result when run against the target. 'error' / "
+                f"'rejected': fix the test (detail says why). 'secure': the reviewed weakness was NOT reproduced - "
+                f"check the code and the real behaviour again; either correct the test, or move the target to "
+                f"not_testable with the reason if the review finding looks wrong.\n{json.dumps(report_, indent=2)}\n\n"
+                "Submit ONLY the corrected tests (same names) and not_testable entries.")
+        patch = explore(task)
+        if not patch.tests and not patch.not_testable:
+            break
+        by_name = {t.name: t for t in suite.tests}
+        by_name.update({t.name: t for t in patch.tests})
+        dropped = {n.target for n in patch.not_testable}
+        patched = {t.name for t in patch.tests}
+        retired = {r.name for r in bad if r.name not in patched and set(r.targets) <= dropped}
+        suite = GeneratedSuite(tests=[t for n, t in by_name.items() if n not in retired],
+                               not_testable=suite.not_testable + patch.not_testable)
+        results = execute(suite, target, out_dir, sandbox, mode, manifest, max_requests, run_id)
+    if fixed is not None:
+        fixed_manifest = load_manifest(fixed) if mode == "http" else None
+        on_fixed = {r.name: r.status for r in execute(suite, fixed, out_dir.with_name(out_dir.name + "_fixed"),
+                                                      sandbox, mode, fixed_manifest, max_requests, run_id + "f")}
+        for r in results:
+            r.fixed_status = on_fixed.get(r.name)
+    return results, suite.not_testable, runs
+
+
+# --------------------------------------------------------------------------
+# 5b. dynamic scan
+# --------------------------------------------------------------------------
+
+AGENT_SCAN_SYSTEM = f"""You are a security tester running a DYNAMIC SCAN of a web application in the user's own
+isolated sandbox (no internet, no real users, no real data), as an agent: you decide which request to send next
+from what the previous responses showed. You only have the `http_request` tool (path-only, budgeted, logged) and
+read-only file tools for the source.
+
+Method: take each entry point from the attack-surface map (prioritise auth "none"/"unknown" and any that take
+ids), form a hypothesis (IDOR, missing authentication, injection signal, mass assignment, business-logic or
+rate-limit weakness, security misconfiguration, ...), test it with the smallest request that can confirm or
+refute it, and follow up where a response is suspicious - e.g. quantify how many other identities' records are
+exposed, or chain a value from one response into the next request. Stop deepening an entry point once it is
+confirmed or cleared. Harmless proof values only: never delete, corrupt or exfiltrate data, never send a volume
+of requests that could amount to a denial of service, and never guess real credentials.
+
+When done, submit the report. In it, `evidence_probe_ids` are the request ids (R01, R02...) returned by
+http_request - cite only ids you really received. A "probe" below means one of your requests.
+
+{JUDGE_SYSTEM}"""
+
+
+def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_requests: int = DEFAULT_MAX_REQUESTS,
+               run_id: str = "agent-scan", **limits) -> tuple[ScanReport, AgentRun]:
+    target = target.resolve()
+    manifest = load_manifest(target)
+    work_dir = Path(work_dir)
+    work_dir.mkdir(parents=True, exist_ok=True)
+    (work_dir / "requests.log").unlink(missing_ok=True)
+    task = (f"# Target\n{manifest.description}\n\nSeed identities: {json.dumps(manifest.seed.get('users', {}))}\n\n"
+            f"# Attack surface (from code review)\n{json.dumps(entry_points, indent=2)}\n\n"
+            f"Request budget: {max_requests}. Scan it, then submit the report.")
+    with running_target(target, manifest, run_id) as (_net, port):
+        http = TargetHTTP(docker_transport(f"secai-target-{run_id}", port), manifest.seed, max_requests,
+                          work_dir / "requests.log")
+        run = _loop(llm, [*file_tools(target), http.tool()], limits).run(AGENT_SCAN_SYSTEM, task, ScanReport)
+    report = run.result
+    for f in report.findings:  # an id the agent invented cannot be traced to a real response
+        f.evidence_probe_ids = [i for i in f.evidence_probe_ids if i in http.ids]
+    report.findings = [f for f in report.findings if f.evidence_probe_ids]
+    return report, run

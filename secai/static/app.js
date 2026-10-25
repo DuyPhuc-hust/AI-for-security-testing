@@ -335,7 +335,8 @@ function renderInputs() {
 
 // ---------------- run tab ----------------
 
-async function startRun(module, options = {}) {
+async function startRun(module, options = {}, agent = false) {
+  if (agent) options = { ...options, agent: true };
   if (!state.project) return banner("Create or select a project first.");
   const run = await api(`/api/projects/${state.project.id}/runs`, { method: "POST", json: { module, options, policy_ids: [...state.selected] } });
   state.runId = run.id;
@@ -361,6 +362,7 @@ function renderRun() {
     const scanRounds = h("select", { id: `rounds-${key}` },
       h("option", { value: "2", selected: true }, "2 (round 1 + bounded follow-up, recommended)"),
       h("option", { value: "1" }, "1 (single pass only)"));
+    const agentBox = h("input", { type: "checkbox" });
     const busy = state.runs.some((r) => r.module === key && (r.status === "queued" || r.status === "running"));
     return h("div", { class: "card" },
       h("div", { class: "row spread" }, h("h2", {}, m.title), latest[key] ? badge("ran before", "ok") : null),
@@ -376,13 +378,15 @@ function renderRun() {
         h("label", { class: "field" }, "Max requests", scanMaxReq),
         h("label", { class: "field" }, "Max probes total", scanMaxProbes),
         h("label", { class: "field" }, "Max probes / entry point", scanMaxPerEntry)) : null,
+      h("label", { class: "small" }, agentBox,
+        " Agent mode (the AI chooses what to read or request next, within step/token/request limits; uses more tokens)"),
       h("div", { class: "row spread" },
         h("span", { class: "stat" }, ["design", "review", "pr", "test"].includes(key) ? `${state.selected.size} policies selected` : ""),
         h("button", { class: "btn primary", disabled: busy || missing.length > 0, onclick: guard(() => startRun(key, key === "review" ? (noAI.checked ? { no_llm: true } : { second_pass: second.checked })
           : key === "test" ? { mode: httpMode.value, max_requests: Number(maxReq.value) || 200 }
           : key === "scan" ? { max_requests: Number(scanMaxReq.value) || 400, max_probes: Number(scanMaxProbes.value) || 60,
                                max_probes_per_entry: Number(scanMaxPerEntry.value) || 3,
-                               rounds: Number(scanRounds.value) || 2 } : {})) }, busy ? "Running…" : "Run")));
+                               rounds: Number(scanRounds.value) || 2 } : {}, agentBox.checked)) }, busy ? "Running…" : "Run")));
   });
   mount(root, h("div", { class: "grid" }, cards));
 }

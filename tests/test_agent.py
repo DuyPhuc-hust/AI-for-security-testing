@@ -1,0 +1,300 @@
+"""Agent loop and agent-mode modules, offline: the model is a scripted fake that returns canned tool calls."""
+
+import json
+import subprocess
+import threading
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+import pytest
+from pydantic import BaseModel
+
+from secai.agent import AgentError, AgentLoop, TargetHTTP, ToolCall, Turn, file_tools, policy_tools
+from secai.agents import agent_design, agent_pr, agent_review, agent_threats
+from secai.library import load_catalog
+from secai.llm import _anthropic_messages
+from secai.models import DesignReview, ThreatModel
+from secai.providers import _openai_messages
+
+ROOT = Path(__file__).resolve().parent.parent
+SAMPLE = ROOT / "samples" / "vuln_shop"
+
+
+class Answer(BaseModel):
+    verdict: str
+
+
+class ScriptedLLM:
+    """Replays a list of turns; each entry is a list of (tool, input) calls. Records what it was shown."""
+
+    def __init__(self, script):
+        self.script, self.seen, self.usage = list(script), [], {"input_tokens": 0, "output_tokens": 0, "calls": 0}
+
+    def agent_turn(self, system, history, tools):
+        self.seen.append({"tools": [t.name for t in tools], "last": history[-1]})
+        self.usage["calls"] += 1
+        self.usage["input_tokens"] += 10
+        calls = self.script.pop(0) if self.script else [("submit_result", {"verdict": "fallback"})]
+        return Turn("", [ToolCall(f"c{len(self.seen)}_{i}", n, a) for i, (n, a) in enumerate(calls)])
+
+
+def test_loop_runs_tools_then_submits_validated_result():
+    llm = ScriptedLLM([[("list_files", {})], [("read_file", {"path": "app.py", "end": 3})],
+                       [("submit_result", {"verdict": "ok"})]])
+    run = AgentLoop(llm, file_tools(SAMPLE)).run("sys", "go", Answer)
+    assert run.result == Answer(verdict="ok") and run.stopped == "submitted"
+    assert [s.tool for s in run.trace] == ["list_files", "read_file"]
+    assert "app.py" in run.trace[0].output and "<artifact" in run.trace[1].output
+
+
+def test_invalid_submit_is_fed_back_and_retried():
+    llm = ScriptedLLM([[("submit_result", {"wrong": 1})], [("submit_result", {"verdict": "fixed"})]])
+    run = AgentLoop(llm, []).run("sys", "go", Answer)
+    assert run.result.verdict == "fixed"
+    rejected = llm.seen[1]["last"]["results"][0]
+    assert rejected["is_error"] and "rejected" in rejected["content"]
+
+
+def test_step_limit_restricts_to_submit_and_marks_result():
+    llm = ScriptedLLM([[("list_files", {})]] * 2 + [[("submit_result", {"verdict": "partial"})]])
+    run = AgentLoop(llm, file_tools(SAMPLE), max_steps=2).run("sys", "go", Answer)
+    assert run.stopped == "max_steps" and run.result.verdict == "partial"
+    assert llm.seen[-1]["tools"] == ["submit_result"]  # on the last turn nothing else is on offer
+
+
+def test_agent_that_never_submits_is_stopped():
+    llm = ScriptedLLM([[("list_files", {})]] * 20)
+    with pytest.raises(AgentError):
+        AgentLoop(llm, file_tools(SAMPLE), max_steps=2).run("sys", "go", Answer)
+
+
+def test_token_ceiling_stops_the_loop():
+    llm = ScriptedLLM([[("list_files", {})]] * 5 + [[("submit_result", {"verdict": "x"})]])
+    run = AgentLoop(llm, file_tools(SAMPLE), max_tokens=25).run("sys", "go", Answer)
+    assert run.stopped == "max_tokens"
+
+
+def test_unknown_tool_and_no_tool_calls():
+    llm = ScriptedLLM([[("rm_rf", {})], [], [("submit_result", {"verdict": "ok"})]])
+    run = AgentLoop(llm, []).run("sys", "go", Answer)
+    assert run.trace[0].error and "unknown" in run.trace[0].output
+    with pytest.raises(AgentError):
+        AgentLoop(ScriptedLLM([[]] * 5), []).run("sys", "go", Answer)
+
+
+def test_file_tools_are_confined_to_the_root():
+    tools = {t.name: t for t in file_tools(SAMPLE)}
+    for bad in ("../README.md", "/etc/passwd", "../../../etc/hosts"):
+        with pytest.raises(ValueError):
+            tools["read_file"].handler({"path": bad})
+    assert "SELECT" in tools["grep"].handler({"pattern": "SELECT"})
+    with pytest.raises(ValueError):
+        tools["grep"].handler({"pattern": "x" * 201})
+
+
+def test_policy_tools_lookup():
+    policies = load_catalog()
+    tools = {t.name: t for t in policy_tools(policies)}
+    assert policies[0].id in tools["list_policies"].handler({})
+    assert json.loads(tools["get_policy"].handler({"id": policies[0].id}))["id"] == policies[0].id
+    with pytest.raises(KeyError):
+        tools["get_policy"].handler({"id": "NOPE"})
+
+
+def test_provider_message_conversion():
+    history = [{"role": "user", "text": "task"},
+               {"role": "assistant", "text": "", "calls": [{"id": "a", "name": "grep", "input": {"pattern": "x"}}]},
+               {"role": "tool", "results": [{"id": "a", "name": "grep", "content": "hit", "is_error": False}]}]
+    anth = _anthropic_messages(history)
+    assert anth[1]["content"][0]["type"] == "tool_use" and anth[2]["content"][0]["tool_use_id"] == "a"
+    oai = _openai_messages("sys", history)
+    assert oai[0]["role"] == "system" and oai[2]["tool_calls"][0]["function"]["name"] == "grep"
+    assert oai[3] == {"role": "tool", "tool_call_id": "a", "content": "hit"}
+
+
+# ---------------- HTTP tool ----------------
+
+class _App(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        self.send_response(200)
+        self.send_header("Set-Cookie", "sid=1")
+        self.end_headers()
+
+    def do_GET(self):
+        who = "alice" if "sid=1" in (self.headers.get("Cookie") or "") else "anon"
+        self.send_response(302 if self.path == "/go" else 200)
+        self.send_header("Location", "/elsewhere")
+        self.end_headers()
+        self.wfile.write(who.encode())
+
+
+@pytest.fixture
+def server():
+    srv = HTTPServer(("127.0.0.1", 0), _App)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_port}"
+    srv.shutdown()
+
+
+def _local_transport(base_url):
+    """Same contract as docker_transport, but straight to a local test server (no redirects followed)."""
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **kw):
+            return None
+
+    def send(req):
+        r = urllib.request.Request(base_url + req["path"], data=req["body"].encode() if req["body"] else None,
+                                   headers=req["headers"], method=req["method"])
+        try:
+            resp = urllib.request.build_opener(NoRedirect).open(r, timeout=5)
+        except urllib.error.HTTPError as e:
+            resp = e
+        return {"status": getattr(resp, "status", None) or resp.code, "headers": resp.headers.items(),
+                "body": resp.read().decode()}
+    return send
+
+
+def test_target_http_identity_budget_log_and_scope(server, tmp_path):
+    seed = {"login": {"path": "/login", "method": "POST", "form": True}, "users": {"alice": {"username": "a"}}}
+    http = TargetHTTP(_local_transport(server), seed, budget=4, log_path=tmp_path / "r.log")
+    tool = http.tool()
+    anon = tool.handler({"method": "GET", "path": "/me"})
+    assert "anon" in anon and "R01" in anon
+    alice = tool.handler({"method": "GET", "path": "/me", "identity": "alice"})  # login costs one request
+    assert "alice" in alice and "R03" in alice
+    assert '"status": 302' in tool.handler({"method": "GET", "path": "/go"})  # redirects are not followed
+    assert http.ids == {"R01", "R03", "R04"}
+    for bad in ("http://evil.example/", "//evil.example/x", "no-slash", "/a://b"):
+        with pytest.raises(ValueError):
+            tool.handler({"method": "GET", "path": bad})
+    with pytest.raises(RuntimeError, match="budget"):
+        tool.handler({"method": "GET", "path": "/me"})
+    log = [json.loads(l) for l in (tmp_path / "r.log").read_text().splitlines()]
+    assert [(e["n"], e["status"]) for e in log] == [(1, 200), (3, 200), (4, 302)]  # the login (n=2) is not a probe
+    with pytest.raises(ValueError):
+        TargetHTTP(_local_transport(server), seed, 5, tmp_path / "r2.log").tool().handler({"path": "/", "identity": "mallory"})
+
+
+# ---------------- module wrappers ----------------
+
+def test_agent_design_fills_missing_checklist_and_sorts(tmp_path):
+    design = tmp_path / "design.md"
+    design.write_text("# Shop\nPasswords are stored in plain text.\n")
+    policies = [p for p in load_catalog() if "design" in p.applies_to][:2]
+    review = {"summary": "s", "flaws": [
+        {"id": "D01", "title": "low", "severity": "low", "description": "d", "design_evidence": "e",
+         "recommendation": "r", "policy_ids": []},
+        {"id": "D02", "title": "crit", "severity": "critical", "description": "d", "design_evidence": "e",
+         "recommendation": "r", "policy_ids": []}], "checklist": []}
+    llm = ScriptedLLM([[("read_document", {})], [("submit_result", review)]])
+    result, run = agent_design(design, llm, policies)
+    assert [f.severity for f in result.flaws] == ["critical", "low"]
+    assert [r.policy_id for r in result.checklist] == [p.id for p in policies]
+    assert all(r.status == "needs_review" for r in result.checklist)
+    assert "Passwords" in run.trace[0].output
+
+
+def test_agent_threats(tmp_path):
+    design = tmp_path / "d.md"
+    design.write_text("web -> api -> db\n")
+    tm = {"system_summary": "s", "components": [], "assumptions": [], "threats": []}
+    result, run = agent_threats(design, ScriptedLLM([[("search_document", {"pattern": "api"})],
+                                                       [("submit_result", tm)]]))
+    assert isinstance(result, ThreatModel) and run.trace[0].output.count("api") >= 1
+
+
+def test_agent_review_applies_verdicts_and_verifies_new_issue_evidence():
+    scan_line = next(i for i, l in enumerate((SAMPLE / "app.py").read_text().splitlines(), 1) if "SELECT" in l)
+    evidence = (SAMPLE / "app.py").read_text().splitlines()[scan_line - 1].strip()
+    out = {"entry_points": [{"route": "/x", "methods": ["GET"], "handler": "h", "line": 1, "auth": "none",
+                             "inputs": [], "sinks": [], "file": "app.py"},
+                            {"route": "/ghost", "methods": ["GET"], "handler": "h", "line": 1, "auth": "none",
+                             "inputs": [], "sinks": [], "file": "missing.py"}],
+           "verdicts": [],
+           "new_issues": [{"title": "SQLi", "file": "app.py", "line": scan_line + 5, "cwe": "89", "severity": "high",
+                           "rationale": "r", "fix": "f", "evidence": evidence},
+                          {"title": "ghost", "file": "nope.py", "line": 1, "cwe": "CWE-1", "severity": "low",
+                           "rationale": "r", "fix": "f", "evidence": "x"}]}
+    scan, run = agent_review(SAMPLE, ScriptedLLM([[("grep", {"pattern": "SELECT"})], [("submit_result", out)]]),
+                             use_semgrep=False, use_bandit=False)
+    assert [e["route"] for e in scan.entry_points] == ["/x"]  # an entry point in a file that doesn't exist is dropped
+    (issue,) = [f for f in scan.findings if f.source == "llm"]
+    assert issue.evidence_verified and issue.line == scan_line and issue.cwe == "CWE-89"
+
+
+def test_agent_pr_reads_both_versions_and_drops_unknown_ids(tmp_path):
+    def git(*a):
+        subprocess.run(["git", "-C", str(tmp_path), *a], check=True, capture_output=True,
+                       env={"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+                            "GIT_COMMITTER_EMAIL": "t@t", "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"})
+    git("init", "-q", "-b", "main")
+    (tmp_path / "a.py").write_text("x = 1\n")
+    git("add", "."), git("commit", "-qm", "base")
+    git("checkout", "-qb", "pr")
+    (tmp_path / "a.py").write_text("x = 1\nimport os\nos.system(input())\n")
+    git("commit", "-qam", "pr")
+    out = {"summary": "s", "verdict": "request_changes", "fixed_finding_ids": ["F999"], "remaining_finding_ids": [],
+           "comments": [{"file": "a.py", "line": 1, "severity": "high", "cwe": "CWE-78", "policy_ids": [],
+                         "comment": "c", "suggestion": "s", "evidence": "os.system(input())"}]}
+    llm = ScriptedLLM([[("get_diff", {})], [("read_file", {"path": "a.py", "version": "base"})],
+                       [("grep", {"pattern": "nomatch", "version": "head"})], [("submit_result", out)]])
+    review, change, run = agent_pr(tmp_path, "main", "pr", llm, [])
+    assert review.comments[0].evidence_verified and review.comments[0].line == 3  # line corrected by evidence
+    assert review.fixed_finding_ids == []
+    assert "os.system" in run.trace[0].output and "no matches" in run.trace[2].output
+
+
+# ---------------- Docker-backed agents (real sandboxed target, scripted model) ----------------
+
+def _docker_ready() -> bool:
+    import shutil
+    return shutil.which("docker") is not None and subprocess.run(["docker", "info"], capture_output=True).returncode == 0
+
+
+needs_docker = pytest.mark.skipif(not _docker_ready(), reason="Docker is required")
+
+
+@needs_docker
+def test_agent_scan_against_sandboxed_target_drops_invented_evidence(tmp_path):
+    from secai.agents import agent_scan
+    finding = {"id": "D01", "title": "IDOR on /orders/<id>", "cwe": "CWE-639", "severity": "high",
+               "entry_point": "/orders/<id>", "evidence_probe_ids": ["R02", "R99"], "reproduction": "alice GETs /orders/2",
+               "remediation": "check ownership", "confidence": 0.9}
+    out = {"findings": [finding, finding | {"id": "D02", "evidence_probe_ids": ["R99"]}],
+           "secure_entry_points": [], "not_probed": [], "coverage": []}
+    llm = ScriptedLLM([[("http_request", {"method": "GET", "path": "/orders/2", "identity": "alice"})],
+                       [("http_request", {"method": "GET", "path": "http://example.com/"})],
+                       [("submit_result", out)]])
+    report, run = agent_scan(SAMPLE, llm, [{"route": "/orders/<id>"}], tmp_path / "scan", max_requests=10,
+                             run_id="agent-test")
+    first = run.trace[0]
+    assert not first.error and '"status": 200' in first.output and "[2,2," in first.output  # bob's order, read as alice
+    assert run.trace[1].error  # an absolute URL is refused, the target cannot be redirected elsewhere
+    assert [f.id for f in report.findings] == ["D01"] and report.findings[0].evidence_probe_ids == ["R02"]
+    log = [json.loads(l) for l in (tmp_path / "scan" / "requests.log").read_text().splitlines()]
+    assert [e["n"] for e in log] == [2]  # R01 was the (unlogged) login; only the probe is in the log
+
+
+@needs_docker
+def test_agent_tests_repairs_a_rejected_test_then_runs_it(tmp_path):
+    from secai.agents import agent_tests
+    from secai.models import Finding
+    bad = {"name": "test_f001_idor", "targets": ["F001"], "cwe": "CWE-639", "title": "IDOR",
+           "secure_behaviour": "403", "code": "def test_f001_idor(client, env):\n    import requests\n"}
+    good = bad | {"code": "def test_f001_idor(client, env):\n    client.post('/login', data={'username': 'alice', "
+                          "'password': 'alice-pass'})\n    r = client.get('/orders/2')\n"
+                          "    assert r.status_code in (403, 404), 'alice read bob order'\n"}
+    llm = ScriptedLLM([[("submit_result", {"tests": [bad], "not_testable": []})],
+                       [("submit_result", {"tests": [good], "not_testable": []})],
+                       [("submit_result", {"tests": [], "not_testable": []})]])
+    finding = Finding(id="F001", source="llm", rule_id="r", file="app.py", line=1, severity="high", message="idor",
+                      cwe="CWE-639", verdict="true_positive")
+    results, _nt, runs = agent_tests(SAMPLE, [finding], llm, tmp_path / "t", mode="http", max_requests=50)
+    assert len(runs) == 2  # first draft + one repair round
+    assert [(r.name, r.status) for r in results] == [("test_f001_idor", "vulnerable")]
