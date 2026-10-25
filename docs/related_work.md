@@ -66,11 +66,8 @@ giới hạn cứng số request và ghi log từng request (`secai/_http_client
 `urllib.request` trực tiếp trong code AI sinh bị cấm ở bước kiểm tra AST, nên không có đường nào để tự mở kết nối
 ngoài client đó.
 
-**Ranh giới cố ý giữ lại so với các agent pentest tự động mã nguồn mở** (ví dụ Strix — tự động dò, tự chọn kỹ
-thuật tấn công, tự khai thác, tích hợp nhiều công cụ tấn công): secai KHÔNG sao chép kiến trúc đó. Test ở chế độ
-`http` chỉ được sinh ra để xác nhận lỗi mà module 4 (code review) đã tìm thấy — không có bước tự do khám phá,
-không tự tra cứu exploit/CVE, không gọi công cụ tấn công ngoài. Đây là lựa chọn phạm vi có chủ đích cho một đồ án
-về công cụ phòng thủ, không phải hạn chế kỹ thuật.
+Test ở chế độ `http` chỉ được sinh ra để xác nhận lỗi mà module 4 (code review) đã tìm thấy — không có bước tự
+do khám phá, không tự tra cứu exploit/CVE, không gọi công cụ tấn công ngoài.
 
 Đã kiểm chứng bằng Docker thật (`tests/test_http_mode.py`): 2 test tham chiếu (SQL injection, IDOR) xác nhận đúng
 trên `vuln_shop`, cả 2 pass trên `vuln_shop_fixed`, mẫu an toàn không bị báo nhầm; log request được nhúng vào báo
