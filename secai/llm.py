@@ -42,6 +42,10 @@ class LLMError(RuntimeError):
     pass
 
 
+class LLMTransient(LLMError):
+    """Rate limit, 5xx or connection failure: worth retrying later (the agent loop does, with backoff)."""
+
+
 class LLMRefusal(LLMError):
     """The model declined this request. Callers can skip the affected item and continue."""
 
@@ -153,11 +157,12 @@ class LLM:
         except anthropic.AuthenticationError as e:
             raise LLMError("Claude API authentication failed - set ANTHROPIC_API_KEY") from e
         except anthropic.RateLimitError as e:
-            raise LLMError("Claude API rate limit hit - retry later") from e
+            raise LLMTransient("Claude API rate limit hit") from e
         except anthropic.APIStatusError as e:
-            raise LLMError(f"Claude API error {e.status_code}: {e.message}") from e
+            cls = LLMTransient if e.status_code >= 500 else LLMError
+            raise cls(f"Claude API error {e.status_code}: {e.message}") from e
         except anthropic.APIConnectionError as e:
-            raise LLMError("Cannot reach the Claude API") from e
+            raise LLMTransient("Cannot reach the Claude API") from e
         self.usage["calls"] += 1
         self.usage["input_tokens"] += response.usage.input_tokens
         self.usage["output_tokens"] += response.usage.output_tokens

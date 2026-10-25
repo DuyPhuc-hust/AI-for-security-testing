@@ -13,7 +13,7 @@ from typing import TypeVar
 import openai
 from pydantic import BaseModel, ValidationError
 
-from .llm import DEFENSIVE_CONTEXT, LLMError, LLMRefusal
+from .llm import DEFENSIVE_CONTEXT, LLMError, LLMRefusal, LLMTransient
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -114,11 +114,12 @@ class OpenAICompatLLM:
         except openai.AuthenticationError as e:
             raise LLMError("Provider authentication failed - check the API key in Settings") from e
         except openai.RateLimitError as e:
-            raise LLMError("Provider rate limit hit - retry later") from e
+            raise LLMTransient("Provider rate limit hit") from e
         except openai.APIStatusError as e:
-            raise LLMError(f"Provider error {e.status_code}: {e.message}") from e
+            cls = LLMTransient if e.status_code >= 500 else LLMError
+            raise cls(f"Provider error {e.status_code}: {e.message}") from e
         except openai.APIConnectionError as e:
-            raise LLMError("Cannot reach the provider - check the base URL and that the server is running") from e
+            raise LLMTransient("Cannot reach the provider - check the base URL and that the server is running") from e
         self.usage["calls"] += 1
         if response.usage:
             self.usage["input_tokens"] += response.usage.prompt_tokens or 0
@@ -135,7 +136,9 @@ class OpenAICompatLLM:
                 args = json.loads(c.function.arguments or "{}")
             except json.JSONDecodeError:
                 args = {}  # the tool reports the missing arguments back to the model
-            calls.append(ToolCall(c.id, c.function.name, args if isinstance(args, dict) else {}))
+            # Gemini 3 (OpenAI-compatible endpoint) rejects the next request unless this comes back verbatim
+            extra = getattr(c, "extra_content", None) or (getattr(c, "model_extra", None) or {}).get("extra_content")
+            calls.append(ToolCall(c.id, c.function.name, args if isinstance(args, dict) else {}, extra))
         return Turn(message.content or "", calls)
 
 
@@ -149,7 +152,8 @@ def _openai_messages(system: str, history: list[dict]) -> list[dict]:
             m: dict = {"role": "assistant", "content": h["text"] or None}
             if h["calls"]:
                 m["tool_calls"] = [{"id": c["id"], "type": "function", "function": {
-                    "name": c["name"], "arguments": json.dumps(c["input"])}} for c in h["calls"]]
+                    "name": c["name"], "arguments": json.dumps(c["input"])},
+                    **({"extra_content": c["extra"]} if c.get("extra") else {})} for c in h["calls"]]
             out.append(m)
         else:
             out += [{"role": "tool", "tool_call_id": r["id"], "content": r["content"]} for r in h["results"]]

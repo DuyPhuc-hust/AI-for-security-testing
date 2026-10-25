@@ -26,7 +26,7 @@ from typing import Any, Callable, Protocol, TypeVar
 from pydantic import BaseModel, ValidationError
 
 from .code_scan import MAX_FILE_CHARS, SKIP_DIRS, iter_source_files
-from .llm import LLMError, wrap_artifact
+from .llm import LLMError, LLMTransient, wrap_artifact
 from .models import Policy
 
 T = TypeVar("T", bound=BaseModel)
@@ -58,6 +58,7 @@ class ToolCall:
     id: str
     name: str
     input: dict
+    extra: dict | None = None          # provider-specific data that must be echoed back (e.g. Gemini's thought_signature)
 
 
 @dataclass
@@ -135,7 +136,7 @@ class AgentLoop:
             elif run.steps >= self.max_steps + 3:
                 raise AgentError(f"agent did not submit a result after hitting its {limit_hit} limit")
 
-            turn = self.llm.agent_turn(system, history, specs)
+            turn = self._turn(system, history, specs)
             run.steps += 1
             history.append({"role": "assistant", "text": turn.text, "calls": [vars(c) for c in turn.calls]})
 
@@ -164,6 +165,17 @@ class AgentLoop:
             if finished is not None:
                 run.result, run.stopped = finished, limit_hit or "submitted"
                 return run
+
+    # a long agent run must survive a provider hiccup: retry rate limits / 5xx / connection errors with backoff
+    RETRY_DELAYS = (5, 15, 30, 60, 120)
+
+    def _turn(self, system: str, history: list[dict], specs: list[Tool]) -> Turn:
+        for delay in self.RETRY_DELAYS:
+            try:
+                return self.llm.agent_turn(system, history, specs)
+            except LLMTransient:
+                time.sleep(delay)
+        return self.llm.agent_turn(system, history, specs)
 
     def _execute(self, call: ToolCall, specs: list[Tool]) -> tuple[str, bool]:
         tool = self.tools.get(call.name)

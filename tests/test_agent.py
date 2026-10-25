@@ -76,6 +76,26 @@ def test_token_ceiling_stops_the_loop():
     assert run.stopped == "max_tokens"
 
 
+def test_transient_provider_errors_are_retried(monkeypatch):
+    from secai.llm import LLMTransient
+    monkeypatch.setattr("secai.agent.time.sleep", lambda s: None)
+
+    class Flaky(ScriptedLLM):
+        fails = 2
+
+        def agent_turn(self, system, history, tools):
+            if self.fails:
+                self.fails -= 1
+                raise LLMTransient("503")
+            return super().agent_turn(system, history, tools)
+
+    run = AgentLoop(Flaky([[("submit_result", {"verdict": "ok"})]]), []).run("s", "t", Answer)
+    assert run.result.verdict == "ok"
+    always = Flaky([]); always.fails = 99
+    with pytest.raises(LLMTransient):
+        AgentLoop(always, []).run("s", "t", Answer)
+
+
 def test_unknown_tool_and_no_tool_calls():
     llm = ScriptedLLM([[("rm_rf", {})], [], [("submit_result", {"verdict": "ok"})]])
     run = AgentLoop(llm, []).run("sys", "go", Answer)
@@ -112,6 +132,9 @@ def test_provider_message_conversion():
     oai = _openai_messages("sys", history)
     assert oai[0]["role"] == "system" and oai[2]["tool_calls"][0]["function"]["name"] == "grep"
     assert oai[3] == {"role": "tool", "tool_call_id": "a", "content": "hit"}
+    sig = {"google": {"thought_signature": "abc"}}
+    history[1]["calls"][0]["extra"] = sig  # echoed back verbatim, or Gemini 3 answers 400
+    assert _openai_messages("sys", history)[2]["tool_calls"][0]["extra_content"] == sig
 
 
 # ---------------- HTTP tool ----------------
