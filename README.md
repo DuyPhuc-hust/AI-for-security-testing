@@ -194,6 +194,7 @@ Tùy chọn chung: `--model` (mặc định `claude-opus-5-5`), `--effort low|me
 | Web app (152 test, chạy thật trên server) | tạo project → upload zip → code review nền → 15 finding + SARIF; thiếu API key báo lỗi rõ ràng |
 | Đa provider, chạy thật với Gemini (không chỉ Claude) | module 4 chạy end-to-end với Gemini 3.8-flash qua endpoint OpenAI-compatible; đã sửa `providers.py` dùng `json_object` + validate Pydantic + retry nên chạy ổn với Gemini/DeepSeek/OpenAI, không riêng Claude |
 | Các module 2, 3, 5 dùng AI | chờ chạy với API key (module 1 và 4 đã chạy thật) |
+| **RQ1 (design review + threat model) — hạ tầng đo đã sẵn sàng, chưa chạy** | Ground truth do người viết (không qua AI) cho `samples/design/shop_design.md`: 10 design flaw + 11 STRIDE threat phủ đủ 6 hạng mục STRIDE — [eval/ground_truth_design.yaml](eval/ground_truth_design.yaml); chấm bằng [eval/evaluate_design.py](eval/evaluate_design.py) (`python eval/evaluate_design.py --design reports/design_review.json --threats reports/threat_model.json`), đo recall theo khớp từ khóa, phần precision cần đọc tay (tài liệu rõ trong docstring, giống cách `cwe_equivalents` của module 4 cũng là phán đoán ghi lại). Chờ chạy `secai design`/`secai threats` thật với API key để có số liệu RQ1 |
 
 ## An toàn
 
