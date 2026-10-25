@@ -73,7 +73,16 @@ class OpenAICompatLLM:
 
             choice = response.choices[0]
             message = choice.message
-            if message is None:  # some providers return an empty choice when they decline
+            if message is None:
+                # A null message with finish_reason "stop" is NOT a documented refusal signal anywhere in
+                # the OpenAI spec - in practice (confirmed against Gemini's OpenAI-compatible endpoint)
+                # it is sometimes a genuine decline, but sometimes just that one request flaking; the exact
+                # same request immediately retried can come back with a full, valid answer. Since a true
+                # decline is rare and a flake is not, treat it like a re-askable failure (same budget as a
+                # schema-validation miss) instead of giving up on the first empty message; only report it
+                # as a refusal once every attempt comes back empty.
+                if attempt < self._SCHEMA_ATTEMPTS - 1:
+                    continue
                 raise LLMRefusal("empty response")
             if getattr(message, "refusal", None):
                 raise LLMRefusal(None)

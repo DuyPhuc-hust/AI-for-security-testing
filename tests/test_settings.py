@@ -102,7 +102,8 @@ def mock_openai():
         def do_POST(self):
             seen.append({"path": self.path, "auth": self.headers.get("authorization"),
                          "body": json.loads(self.rfile.read(int(self.headers["content-length"])))})
-            data = json.dumps(reply["body"]).encode()
+            body = reply["body"]() if callable(reply["body"]) else reply["body"]  # callable: vary per call
+            data = json.dumps(body).encode()
             self.send_response(reply["status"])
             self.send_header("content-type", "application/json")
             self.send_header("content-length", str(len(data)))
@@ -164,6 +165,36 @@ def test_openai_adapter_maps_refusals_and_errors(mock_openai):
     reply.update(status=401, body={"error": {"message": "bad key", "type": "invalid_request_error"}})
     with pytest.raises(LLMError, match="authentication"):
         llm.structured("s", "u", PolicyBatch)
+
+
+def test_openai_adapter_retries_a_null_message_then_succeeds(mock_openai):
+    """Confirmed against a real OpenAI-compatible endpoint (Gemini): a null `message` with finish_reason
+    "stop" is sometimes just that one request flaking, not a genuine decline - the exact same request
+    immediately retried can come back with a full, valid answer. So this is retried like a schema miss
+    (same budget), not treated as an instant LLMRefusal."""
+    url, seen, reply = mock_openai
+    calls = {"n": 0}
+
+    def body():
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return {"id": "c1", "object": "chat.completion", "created": 0, "model": "m",
+                   "choices": [{"index": 0, "finish_reason": "stop", "message": None}],
+                   "usage": {"prompt_tokens": 1, "completion_tokens": 0, "total_tokens": 1}}
+        return completion(json.dumps({"results": []}))
+
+    reply["body"] = body
+    out = llm_for(url).structured("s", "u", PolicyBatch)
+    assert out.results == [] and calls["n"] == 2 and len(seen) == 2
+
+
+def test_openai_adapter_raises_refusal_if_every_attempt_is_a_null_message(mock_openai):
+    url, _, reply = mock_openai
+    reply["body"] = {"id": "c1", "object": "chat.completion", "created": 0, "model": "m",
+                     "choices": [{"index": 0, "finish_reason": "stop", "message": None}],
+                     "usage": {"prompt_tokens": 1, "completion_tokens": 0, "total_tokens": 1}}
+    with pytest.raises(LLMRefusal, match="empty response"):
+        llm_for(url).structured("s", "u", PolicyBatch)
 
 
 # ---------------- web endpoints ----------------

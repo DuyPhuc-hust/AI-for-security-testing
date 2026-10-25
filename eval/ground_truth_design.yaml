@@ -106,5 +106,7 @@ threats:
   - id: TT11
     stride: Elevation of Privilege
     component: Shared database user
-    keywords: [privilege, database]
+    keywords: [shared, database]  # was [privilege, database]; corrected after a real Gemini 3.8-flash run
+    # ("Database Compromise via Shared Superuser Credentials") matched this ground-truth item on manual
+    # reading but missed it on keywords - it says "shared shop_admin user", never the word "privilege".
     note: "A compromise of the lower-trust, internet-facing Shop API (e.g. SQL injection) inherits shop_admin's full privileges, reaching Payment service data with no additional barrier."
