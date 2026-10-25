@@ -35,6 +35,11 @@ hơn nhiều**, vì đây là đồ án về công cụ phòng thủ:
   nhiều hơn và hiệu năng tốt nên bổ sung làm backend tùy chọn, tắt mặc định. Lõi 5a/5b vẫn giữ nguyên nguyên tắc
   "chỉ dữ liệu, secai tự thực thi". Toàn bộ diễn giải và ranh giới giữ lại khi tích hợp: xem
   [docs/related_work.md](docs/related_work.md) mục 7b.
+- **Đã đọc toàn bộ source thật của Strix** (`strix/tools/*`, `strix/skills/*`), không chỉ README/tài liệu:
+  [docs/related_work.md](docs/related_work.md) mục 11 liệt kê đầy đủ cái gì học được (kỷ luật phán đoán —
+  `counterevidence`, hiệu chỉnh mức độ nghiêm trọng, đưa vào `JUDGE_SYSTEM`/`ScanFinding.counterevidence` của
+  5b) và cái gì không mang sang dù đọc kỹ (shell, điều khiển browser để khai thác, proxy chặn-sửa traffic
+  sống, tự áp patch, tự nạp tool/tự spawn agent con) kèm lý do cho từng tool.
 
 ```
 secai/
