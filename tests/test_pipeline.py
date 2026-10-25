@@ -22,7 +22,7 @@ from secai.models import (  # noqa: E402
     Component, DesignFlaw, DesignReview, EntryPoint, Finding, GeneratedSuite, NewIssue, Policy, PolicyBatch,
     PolicyDraft, PolicyResult, PRComment, PRReview, SecurityTest, Threat, ThreatModel, TriageBatch, TriageVerdict,
 )
-from secai.library import load_catalog  # noqa: E402
+from secai.library import load_catalog, select_by_preset  # noqa: E402
 from secai.policy import check_policies, load_policies  # noqa: E402
 from secai.pr_review import comment_on_diff, parse_added_lines, review_pr  # noqa: E402
 from secai.requirements import draft_requirements, save, validate  # noqa: E402
@@ -91,6 +91,24 @@ def test_threat_model_is_separate_and_sorted():
 # --------------------------------------------------------------------------
 # Module 1 - requirements
 # --------------------------------------------------------------------------
+
+def test_select_by_preset_resolves_explicit_ids():
+    baseline = select_by_preset("baseline", POLICIES)
+    expected = {f"POL-{i:02d}" for i in range(1, 16)}
+    assert {p.id for p in baseline} == expected and all(isinstance(p, Policy) for p in baseline)
+
+
+def test_select_by_preset_resolves_categories():
+    web_app = select_by_preset("web-app", POLICIES)
+    wanted_categories = {"authentication", "session", "access-control", "input-validation",
+                         "configuration", "error-handling"}
+    assert web_app and all(p.category in wanted_categories for p in web_app)
+
+
+def test_select_by_preset_unknown_id_raises():
+    with pytest.raises(ValueError, match="unknown preset"):
+        select_by_preset("not-a-real-preset", POLICIES)
+
 
 def test_requirements_validate_and_draft(tmp_path):
     assert validate(POLICIES) == [] and {"POL-14", "POL-15"} <= {p.id for p in POLICIES}
@@ -207,6 +225,23 @@ def test_code_checklist_fills_missing_results_and_passes_hints():
     by_id = {r.policy_id: r.status for r in results}
     assert list(by_id) == [p.id for p in POLICIES if "code" in p.applies_to]
     assert by_id["POL-03"] == "fail" and by_id["POL-01"] == "needs_review"
+
+
+def test_code_checklist_skips_an_oversized_file(tmp_path):
+    """A file over MAX_FILE_CHARS is reported as skipped and never sent to the LLM, but policy checking
+    still runs on the rest of the code root (mirrors code_scan.py's own skip-path for the same limit)."""
+    from secai.code_scan import MAX_FILE_CHARS
+
+    (tmp_path / "huge.py").write_text("x = 1\n" * (MAX_FILE_CHARS // 6 + 10))
+    (tmp_path / "small.py").write_text("y = 2\n")
+
+    def handler(user, schema):
+        assert "small.py" in user and "huge.py" not in user
+        return PolicyBatch(results=[])
+
+    results, skipped = check_policies(POLICIES, FakeLLM(handler), code_root=tmp_path, findings=[])
+    assert skipped == ["huge.py"]
+    assert len(results) == len([p for p in POLICIES if "code" in p.applies_to])
 
 
 # --------------------------------------------------------------------------

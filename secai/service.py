@@ -31,6 +31,35 @@ class RunError(RuntimeError):
     """A problem the user can fix (missing input, missing prerequisite)."""
 
 
+# Per-module numeric options and their valid range, mirroring the CLI's own argparse bounds
+# (secai/cli.py's --max-requests/--max-probes/--max-probes-per-entry/--rounds). Checked eagerly at
+# POST /runs (see web.py's start_run) instead of surfacing as a run that goes straight from "running" to
+# "error" once execute() hits `int(options.get(...))` - same outcome, just visible immediately instead of
+# only after polling the run.
+_NUMERIC_OPTIONS: dict[str, dict[str, tuple[int, int]]] = {
+    "test": {"max_requests": (1, 100_000)},
+    "scan": {"max_requests": (1, 100_000), "max_probes": (1, 10_000), "max_probes_per_entry": (1, 1_000),
+            "rounds": (1, 8)},
+}
+
+
+def validate_options(module: str, options: dict) -> str | None:
+    """Return an error message, or None if `options` is well-formed enough to run `module`."""
+    if module == "test":
+        mode = options.get("mode", "inprocess")
+        if mode not in ("inprocess", "http"):
+            return f"options.mode must be 'inprocess' or 'http', got {mode!r}"
+    for name, (lo, hi) in _NUMERIC_OPTIONS.get(module, {}).items():
+        if name not in options:
+            continue
+        value = options[name]
+        if isinstance(value, bool) or not isinstance(value, int):
+            return f"options.{name} must be a whole number, got {value!r}"
+        if not (lo <= value <= hi):
+            return f"options.{name} must be between {lo} and {hi}, got {value}"
+    return None
+
+
 @dataclass
 class ProjectFiles:
     root: Path

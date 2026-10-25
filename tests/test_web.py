@@ -75,6 +75,21 @@ def test_library_is_seeded_and_filterable(client):
     assert len(sets["preset:baseline"]["policy_ids"]) == 15 and sets["preset:full"]["builtin"]
 
 
+def test_policy_set_save_and_delete(client):
+    created = client.post("/api/policy-sets", json={"name": "My set", "policy_ids": ["POL-08", "POL-11"],
+                                                     "description": "for this project"}, headers=H).json()
+    sets = {s["id"]: s for s in client.get("/api/policy-sets").json()["sets"]}
+    assert created["id"] in sets and sets[created["id"]]["policy_ids"] == ["POL-08", "POL-11"]
+    assert not sets[created["id"]]["builtin"]
+    # an inactive/unknown policy id in the set is rejected, same check as a run's own selection
+    bad = client.post("/api/policy-sets", json={"name": "Bad set", "policy_ids": ["NOT-A-POLICY"]}, headers=H)
+    assert bad.status_code == 422
+    assert client.delete(f"/api/policy-sets/{created['id']}", headers=H).json() == {"deleted": created["id"]}
+    assert created["id"] not in {s["id"] for s in client.get("/api/policy-sets").json()["sets"]}
+    assert client.delete(f"/api/policy-sets/{created['id']}", headers=H).status_code == 404  # already gone
+    assert client.delete("/api/policy-sets/preset:baseline", headers=H).status_code == 404  # built-in, protected
+
+
 def test_custom_policy_crud_and_builtin_protection(client):
     body = dict(title="Tokens expire", requirement="API tokens must expire within one hour of issue.",
                 applies_to=["code"], severity="high", category="session", tags=["tokens"], cwe=["CWE-613"])
@@ -133,6 +148,18 @@ def test_upload_rejects_unsafe_archives(client):
                        files={"file": ("a.zip", b"x")}, headers=H).status_code == 422
 
 
+def test_delete_file_removes_it_and_is_idempotent(client):
+    pid = new_project(client)
+    client.post(f"/api/projects/{pid}/design", data={"text": "# Design\nsome text"}, headers=H)
+    assert client.get(f"/api/projects/{pid}", headers=H).json()["files"]["design"] is True
+    r = client.delete(f"/api/projects/{pid}/files/design", headers=H)
+    assert r.status_code == 200 and r.json()["design"] is False
+    assert client.get(f"/api/projects/{pid}", headers=H).json()["files"]["design"] is False
+    # deleting again (nothing there) is not an error
+    assert client.delete(f"/api/projects/{pid}/files/design", headers=H).status_code == 200
+    assert client.delete(f"/api/projects/{pid}/files/not-a-kind", headers=H).status_code == 422
+
+
 def test_upload_flattens_wrapper_dir_and_skips_git(client):
     pid = new_project(client)
     buf = io.BytesIO()
@@ -156,6 +183,26 @@ def test_run_requires_policy_selection_and_inputs(client):
     done = client.get(f"/api/runs/{run['id']}").json()
     assert done["status"] == "error" and "design document" in done["error"]
     assert client.post(f"/api/projects/{pid}/runs", json={"module": "hack"}, headers=H).status_code == 422
+
+
+def test_run_rejects_malformed_options_before_queuing(client):
+    """options validation happens at POST time (422, nothing queued) instead of letting the run start and
+    only discover e.g. a non-numeric max_requests once execute() hits int(options[...])."""
+    pid = new_project(client)
+    before = len(client.get(f"/api/projects/{pid}/runs", headers=H).json()["runs"])
+    bad = [
+        {"module": "scan", "options": {"max_requests": "lots"}},
+        {"module": "scan", "options": {"rounds": 0}},
+        {"module": "scan", "options": {"rounds": 9}},
+        {"module": "scan", "options": {"max_probes_per_entry": -1}},
+        {"module": "test", "options": {"mode": "not-a-mode"}},
+        {"module": "test", "options": {"max_requests": True}},  # bool is not a whole number here
+    ]
+    for body in bad:
+        r = client.post(f"/api/projects/{pid}/runs", json=body, headers=H)
+        assert r.status_code == 422, body
+    after = client.get(f"/api/projects/{pid}/runs", headers=H).json()["runs"]
+    assert len(after) == before  # none of the rejected bodies created a run row
 
 
 def test_design_run_uses_snapshot_of_selected_policies(make_client):

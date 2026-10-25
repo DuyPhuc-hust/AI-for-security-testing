@@ -24,7 +24,7 @@ from .llm import LLMError, StructuredLLM
 from .models import Policy
 from .requirements import generate_policies, validate
 from .settings import Settings, SettingsError
-from .service import MODULES, ProjectFiles, RunError, needs_llm, run_module
+from .service import MODULES, ProjectFiles, RunError, needs_llm, run_module, validate_options
 from .store import Store, now
 from .uploads import MAX_ZIP_BYTES, UploadError, extract_zip
 
@@ -354,6 +354,9 @@ def create_app(data_dir: Path, llm_factory: Callable[[], StructuredLLM] | None =
         project_or_404(pid)
         if body.module not in MODULES:
             raise HTTPException(422, f"module must be one of {', '.join(MODULES)}")
+        bad_options = validate_options(body.module, body.options)
+        if bad_options:
+            raise HTTPException(422, bad_options)
         ids = body.policy_ids if body.policy_ids is not None else store.get_project(pid)["selected"]
         policies = active_policies(ids)
         needs_policies = body.module in ("design", "review", "pr") and needs_llm(body.module, body.options)
