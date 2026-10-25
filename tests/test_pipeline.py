@@ -16,7 +16,7 @@ from evaluate import score, score_tests  # noqa: E402
 from reference_tests import REFERENCE_TESTS  # noqa: E402
 
 from secai import report  # noqa: E402
-from secai.code_scan import dedupe, parse_bandit, parse_semgrep, scan_code  # noqa: E402
+from secai.code_scan import dedupe, parse_bandit, parse_semgrep, run_semgrep, scan_code  # noqa: E402
 from secai.design_review import review_design, threat_model  # noqa: E402
 from secai.models import (  # noqa: E402
     Component, DesignFlaw, DesignReview, EntryPoint, Finding, GeneratedSuite, NewIssue, Policy, PolicyBatch,
@@ -123,6 +123,29 @@ def test_parse_semgrep_and_bandit(tmp_path):
     s, b = parse_semgrep(sg, tmp_path)[0], parse_bandit(bd, tmp_path)[0]
     assert (s.rule_id, s.file, s.line, s.cwe, s.severity) == ("sql-string-formatting", "a.py", 2, "CWE-89", "high")
     assert (b.cwe, b.snippet) == ("CWE-327", "x = 1\ny = 2")
+
+
+def test_run_semgrep_passes_no_git_ignore(monkeypatch, tmp_path):
+    """Regression: semgrep's own default is to scan only files git-tracked in whatever repo happens to
+    contain `root`, respecting THAT repo's .gitignore - nothing to do with the project being reviewed. The
+    web app extracts uploaded projects under its data dir, which sits inside secai's own git-ignored data/
+    (see .gitignore), so without --no-git-ignore every web-uploaded project silently semgrep-scanned zero
+    files (bandit-only, no warning - semgrep reports "success, 0 findings", not an error). Confirmed for
+    real against a live semgrep binary before this fix: 8 findings on samples/vuln_shop/app.py copied under
+    this repo's data/, 0 findings on the exact same file without this flag."""
+    captured = {}
+
+    def fake_run(cmd, **kw):
+        captured["cmd"] = cmd
+
+        class Result:
+            stdout = '{"results": [], "errors": []}'
+            stderr = ""
+        return Result()
+
+    monkeypatch.setattr("secai.code_scan.subprocess.run", fake_run)
+    run_semgrep(tmp_path, None)
+    assert "--no-git-ignore" in captured["cmd"]
 
 
 def test_parse_semgrep_and_bandit_skip_a_path_the_tool_resolved_outside_root(tmp_path):
