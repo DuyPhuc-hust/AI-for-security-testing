@@ -320,6 +320,8 @@ def scan_markdown(report, tests_dir: Path) -> str:
         if f.scale:
             out.append(f"**Scale:** {f.scale}")
         out += ["", f"**Reproduction:** {f.reproduction}", "", f"**Remediation:** {f.remediation}"]
+        if f.counterevidence:
+            out += ["", f"**Counterevidence considered:** {f.counterevidence}"]
     if report.secure_entry_points:
         out += ["", "## Probed, no finding", ", ".join(f"`{e}`" for e in report.secure_entry_points)]
     if report.not_probed:
@@ -355,5 +357,7 @@ def strix_markdown(report, run_dir: Path) -> str:
         out += ["", f"### {f.id} - {f.title}",
                f"`{f.entry_point}` · {f.severity} · {f.cwe} · confidence {f.confidence:.2f}",
                "", f"**Reproduction:** {f.reproduction}", "", f"**Remediation:** {f.remediation}"]
+        if f.counterevidence:
+            out += ["", f"**Counterevidence considered:** {f.counterevidence}"]
     out += ["", f"Full Strix output (vulnerabilities.json, findings.sarif, per-finding reports): `{run_dir}`."]
     return "\n".join(out) + "\n"

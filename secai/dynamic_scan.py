@@ -101,6 +101,22 @@ request/response evidence alone whether a probe demonstrates a real weakness.
 - Prefer a small number of high-confidence findings over many low-confidence ones: a probe that merely looks
   unusual, without a clear contradiction of secure behaviour, belongs in secure_entry_points or not_probed,
   not in findings with a low confidence score.
+- Before filing any finding, actively look for the strongest reason it might NOT be real or NOT be as severe
+  as it looks (a check the response shows the app performing, a role/ownership requirement, a narrower scope
+  than first assumed). Record what you checked in `counterevidence` - even "no auth check, no ownership
+  check, and no rate limit were present on this path" counts, stated specifically, not just "none". Finding a
+  real constraint narrows `severity`/`scale`, it does not delete the finding; finding nothing despite looking
+  is also worth recording, not an empty field.
+- Calibrate `severity` against what evidence actually proves, not the worst case you can imagine chaining
+  from it: critical/high need a demonstrated, realistic path to broad impact (another identity's data at
+  scale, full auth bypass, privileged action with no check) with no unauthenticated/role precondition left
+  unproven; a finding whose high-impact version is blocked by a real constraint you confirmed (admin-only
+  reachability, a narrow precondition) goes to medium, not high, with the constraint named in
+  `counterevidence`. Missing headers, verbose errors, or open redirect alone are low/info unless the evidence
+  shows them enabling something worse.
+- One root cause at one entry point is one finding, however many probes or rounds demonstrated it: fold every
+  matching probe id into that finding's `evidence_probe_ids`/`scale` instead of filing near-duplicate entries
+  for the same weakness found again in a later round or by a different identity.
 - Fill `coverage`: for every distinct (entry_point, risk area) you actually examined in the evidence, add one
   entry recording what it was and how it closed - `outcome` one of no_issue_found (checked, nothing wrong),
   ruled_out (looked risky but a specific control defeats it), not_applicable (the risk doesn't apply here),

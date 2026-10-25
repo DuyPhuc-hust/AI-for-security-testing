@@ -233,6 +233,10 @@ class ScanFinding(BaseModel):
     reproduction: str = Field(description="exact steps to reproduce from the evidence, for a developer")
     remediation: str
     confidence: float = Field(description="0.0-1.0")
+    counterevidence: str = Field(default="", description="the strongest case AGAINST this being a real/severe "
+                                 "finding that was actually checked (a specific control, precondition, or "
+                                 "narrowed scope) and why it did not clear the finding - empty only if nothing "
+                                 "limiting it was found despite looking")
 
 
 CoverageOutcome = Literal["no_issue_found", "ruled_out", "not_applicable", "needs_follow_up"]

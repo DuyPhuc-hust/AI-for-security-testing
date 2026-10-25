@@ -74,6 +74,23 @@ def test_plan_probes_refusal_returns_empty_plan():
 
 # ---------------- category hints: a data file, not a dict hardcoded in source ----------------
 
+def test_scan_finding_counterevidence_is_optional_and_rendered():
+    """ScanFinding.counterevidence (own field, inspired by reading Strix's counterevidence-discipline
+    prompting - no code or text copied, just the idea that a finding should record what was checked
+    AGAINST it) defaults to empty so every existing caller/report still works, and renders when set."""
+    from secai import report
+
+    bare = ScanFinding(id="D1", title="t", cwe="CWE-1", severity="low", entry_point="/x",
+                       evidence_probe_ids=["P1"], reproduction="r", remediation="m", confidence=0.5)
+    assert bare.counterevidence == ""
+    assert "Counterevidence" not in report.scan_markdown(
+        ScanReport(findings=[bare], secure_entry_points=[]), Path("work"))
+
+    noted = bare.model_copy(update={"counterevidence": "no ownership check found on this path"})
+    md = report.scan_markdown(ScanReport(findings=[noted], secure_entry_points=[]), Path("work"))
+    assert "Counterevidence considered:** no ownership check found on this path" in md
+
+
 def test_scan_bounds_are_still_hard_caps_but_raised_for_thoroughness():
     """secai scan's default bounds were raised (more probes/requests/scenarios/rounds, deeper scenario
     chains) to push coverage closer to a dedicated pentest agent's, but every bound stays a finite,

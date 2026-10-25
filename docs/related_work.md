@@ -317,3 +317,58 @@ hiện đúng khuôn kiến trúc đã có — nới số lượng và phạm vi
 - Không có field hay cơ chế thực thi mới: mọi kỹ thuật trên vẫn nằm gọn trong `Probe`/`Scenario` sẵn có
   (method/path/header/body, `send`/`extract`/`assert`/`repeat`); "mạnh hơn" đến từ số lượng được phép dò sâu
   hơn và kiến thức tấn công rộng hơn trong prompt lập kế hoạch, đúng công thức đã áp dụng nhất quán từ mục 9.
+
+## 11. Đọc toàn bộ source Strix (không chỉ README) — cái gì học được, cái gì không
+
+Theo yêu cầu đọc kỹ toàn bộ dự án Strix, đã clone thật (`git clone --depth 1`, không chỉ đọc tài liệu) và liệt
+kê hết `strix/tools/*` (17 nhóm tool) và `strix/skills/*` (9 thư mục, ~50 file). Dưới đây là toàn bộ bản đồ và
+quyết định cho từng phần — áp dụng nhất quán nguyên tắc đã giữ xuyên suốt mục 7/7b: ranh giới nằm ở **năng lực**
+(agent tự viết/tự chạy code tấn công, tự điều khiển shell/browser để khai thác), không nằm ở việc có copy văn
+bản/code hay không. Tái tạo lại từ đầu một năng lực đã từ chối vẫn là từ chối, dù không chép một dòng nào.
+
+**Nhóm tool KHÔNG mang sang** (đây chính xác là phần tạo ra "agent pentest tự động" mà mục 7 đã từ chối từ
+đầu, dù đọc bằng source thật thay vì suy đoán):
+- `tools/shell`: cho agent chạy lệnh shell bất kỳ trong sandbox của chính Strix — đúng định nghĩa "AI tự viết
+  và tự chạy code", y hệt thứ đã bị tầng an toàn của Claude Code chặn khi nhóm thử làm `exploit_dev.py` (mục 7).
+- `tools/agent_browser`: trình duyệt thật do agent điều khiển để *thực hiện* XSS/CSRF/clickjacking (không chỉ
+  quan sát response) — là hành vi khai thác thật, không phải quan sát bằng chứng.
+- `tools/proxy` (Caido): chặn và *sửa* lưu lượng HTTP sống theo quyết định của agent tại thời điểm chạy — khác
+  bản chất với secai gửi đúng request đã lập kế hoạch trước và không sửa gì giữa chừng.
+- `tools/apply_patch`: tự sinh diff và áp thẳng vào codebase người dùng — đã ghi nhận là hướng tương lai riêng
+  (mục 4 "chưa làm"), không nằm trong module pentest, và tự áp patch không qua review là rủi ro khác hẳn.
+- `tools/mcp`, `tools/agents_graph`: cho phép agent tự nạp thêm tool từ server ngoài và tự spawn agent con có
+  vòng lặp tool-use riêng (gồm cả các tool ở trên) — đúng mô hình "agent tự quyết định bước kế tiếp của chính
+  nó" mà toàn bộ kiến trúc plan→run→judge của secai được thiết kế để tránh.
+- `tools/load_skill`, `tools/todo`, `tools/notes`, `tools/thinking`, `tools/wait_for_user`, `tools/finish`: bộ
+  nhớ/điều phối cho một agent chạy vòng lặp mở, tự quyết định đọc skill nào và làm gì tiếp — không áp dụng vì
+  secai không chạy vòng lặp agent mở (đã ghi ở mục 8b cho riêng `todo`/`notes`).
+- `tools/web_search`, `tools/view_image`, `tools/threat_model`: tiện ích hỗ trợ TUI/trinh sát ngoài phạm vi một
+  scan nhắm vào sandbox nội bộ không có internet của secai.
+
+**Ý tưởng mang sang được (dữ liệu/kỷ luật phán đoán, không phải năng lực thực thi):**
+- `skills/analysis/counterevidence.md`: kỷ luật "đóng candidate" của Strix — một finding phải qua được việc
+  *chủ động tìm lý do nó KHÔNG đúng/KHÔNG nghiêm trọng* trước khi được báo cáo, và việc không tìm ra lý do đó
+  cũng phải được ghi lại, không được bỏ qua. secai áp dụng bằng field mới `ScanFinding.counterevidence` (own
+  wording, `secai/models.py`) và một đoạn hướng dẫn mới trong `JUDGE_SYSTEM`
+  (`secai/dynamic_scan.py`) yêu cầu AI chủ động tìm phản chứng trước khi file finding, ghi rõ đã kiểm tra gì
+  dù kết quả là "không tìm thấy gì hạn chế nó".
+- `skills/analysis/severity_calibration.md`: nguyên tắc "đã chứng minh được gì thì chấm mức đó, không chấm
+  theo kịch bản tệ nhất tưởng tượng ra" — secai thêm một đoạn hiệu chỉnh mức độ nghiêm trọng ngắn (own
+  wording) vào `JUDGE_SYSTEM`: critical/high cần đường đi thật đã chứng minh, không cần giả định chưa kiểm
+  chứng; một finding bị giới hạn bởi điều kiện xác nhận được (chỉ admin mới gọi được, tiền đề hẹp) hạ xuống
+  medium và nêu rõ điều kiện đó trong `counterevidence`, không phải xóa finding.
+- `skills/analysis/source_aware_discovery.md` (dò lỗi trong code tĩnh — thuộc phạm vi module 4, không phải
+  5b): nguyên tắc "một root cause có nhiều điểm gọi độc lập là nhiều candidate, không phải một" và "safe
+  sibling không chứng minh được gì cho call site khác" là ý tưởng tốt cho `code_scan.py`/`policy.py`, nhưng
+  **chưa áp dụng ở vòng này** — nằm ngoài phạm vi "module pentest" của yêu cầu lần này, ghi lại đây như một
+  hướng mở rộng tiếp theo cho module 4.
+- `report/dedupe.py`: Strix dùng hẳn một lượt gọi LLM riêng chỉ để gộp finding trùng. secai không cần thêm một
+  lượt gọi LLM mới cho việc này vì kiến trúc đã khác: `JUDGE_SYSTEM` của secai luôn nhìn thấy TOÀN BỘ bằng
+  chứng của mọi vòng trong một lần gọi duy nhất (không có nhiều lượt JUDGE rời rạc cần gộp lại sau), nên chỉ
+  cần thêm đúng một câu chỉ dẫn ("một root cause tại một entry point là một finding, dù bao nhiêu probe/vòng
+  xác nhận nó") vào `JUDGE_SYSTEM` thay vì xây cả một bước hậu xử lý mới.
+
+Tóm lại: đọc toàn bộ, học đúng phần là kỷ luật phán đoán/lập luận (không execution), bỏ đúng phần là năng lực
+agent tự viết/tự chạy/tự điều khiển môi trường thật — nhất quán với mọi quyết định trước đó trong tài liệu
+này, chỉ khác là lần này dựa trên việc đã đọc hết source thay vì chỉ các file đã đọc trước (coverage,
+agents_graph, skill loading ở mục 8b/9).
