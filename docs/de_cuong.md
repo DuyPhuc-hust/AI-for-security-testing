@@ -59,11 +59,10 @@ module chạy nền, test sinh ra chạy trong Docker.
   tài liệu thiết kế mẫu có điểm yếu. Mở rộng: **OWASP Benchmark for Python đã chạy thật** (SAST only, 220
   file/14 CWE — xem README "Kết quả hiện có"; hạ tầng `scripts/fetch_targets.sh` + `eval/make_benchmark_truth.py`
   có sẵn từ đầu nhưng tới giờ mới chạy).
-- **RQ1:** recall threat theo STRIDE so với danh sách chuẩn; độ chính xác checklist thiết kế. Danh sách
-  chuẩn (10 design flaw + 11 threat, người viết) và script chấm điểm đã có —
-  [eval/ground_truth_design.yaml](../eval/ground_truth_design.yaml),
-  [eval/evaluate_design.py](../eval/evaluate_design.py) — chỉ còn thiếu chạy `secai design`/`secai threats`
-  thật với API key.
+- **RQ1 — đã chạy thật với Gemini 3.8-flash:** recall threat theo STRIDE so với danh sách chuẩn (10 design
+  flaw + 11 threat, người viết) — [eval/ground_truth_design.yaml](../eval/ground_truth_design.yaml),
+  [eval/evaluate_design.py](../eval/evaluate_design.py). Kết quả: design flaw recall 0.80 (8/10), threat
+  recall 0.82 (9/11) — chi tiết và các trường hợp đã đọc tay xem README "Kết quả hiện có".
 - **RQ2:** Precision / Recall / F1, số decoy bị báo nhầm — so sánh SAST only và SAST + LLM.
 - **RQ3:** số lỗ hổng được xác nhận khi chạy, tỷ lệ test hợp lệ / lỗi / bị chặn,
   so sánh với bộ test tham chiếu do người viết (`eval/reference_tests.py`).
