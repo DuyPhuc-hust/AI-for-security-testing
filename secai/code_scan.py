@@ -126,7 +126,12 @@ def parse_bandit(data: dict, root: Path) -> list[Finding]:
 
 def run_semgrep(root: Path, config: str | None) -> tuple[list[Finding], str | None]:
     cfg = config or str(LOCAL_RULES)
-    cmd = ["semgrep", "scan", "--config", cfg, "--json", "--quiet", "--metrics=off", str(root)]
+    # --no-git-ignore: semgrep otherwise only scans files git-tracked in whatever repo happens to contain
+    # `root` and respects that repo's .gitignore - nothing to do with the TARGET being reviewed. secai's own
+    # web app extracts uploaded projects under a data dir that sits inside secai's own git-ignored data/
+    # (see .gitignore), so without this flag every web-uploaded project was silently semgrep-scanning zero
+    # files (falling back to bandit-only with no warning, since semgrep itself reports "success, 0 findings").
+    cmd = ["semgrep", "scan", "--config", cfg, "--no-git-ignore", "--json", "--quiet", "--metrics=off", str(root)]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
     except FileNotFoundError:
