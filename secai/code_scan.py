@@ -81,7 +81,10 @@ def _norm_cwe(value) -> str | None:
 def parse_semgrep(data: dict, root: Path) -> list[Finding]:
     out = []
     for r in data.get("results", []):
-        rel = str(Path(r["path"]).resolve().relative_to(root))
+        try:
+            rel = str(Path(r["path"]).resolve().relative_to(root))
+        except ValueError:
+            continue  # a symlink or similar let the tool resolve a path outside root - not ours to report
         line = r["start"]["line"]
         cwe = r.get("extra", {}).get("metadata", {}).get("cwe")
         if isinstance(cwe, list):
@@ -103,7 +106,10 @@ def parse_semgrep(data: dict, root: Path) -> list[Finding]:
 def parse_bandit(data: dict, root: Path) -> list[Finding]:
     out = []
     for r in data.get("results", []):
-        rel = str(Path(r["filename"]).resolve().relative_to(root))
+        try:
+            rel = str(Path(r["filename"]).resolve().relative_to(root))
+        except ValueError:
+            continue  # a symlink or similar let the tool resolve a path outside root - not ours to report
         out.append(Finding(
             id="",
             source="bandit",

@@ -50,8 +50,16 @@ def extract_zip(zip_path: Path, dest: Path) -> int:
             if root not in target.parents:
                 raise UploadError(f"unsafe path in archive: {m.filename}")
             target.parent.mkdir(parents=True, exist_ok=True)
-            with zf.open(m) as src, open(target, "wb") as out:
-                shutil.copyfileobj(src, out)
+            try:
+                with zf.open(m) as src, open(target, "wb") as out:
+                    shutil.copyfileobj(src, out)
+            except (zipfile.BadZipFile, EOFError) as e:
+                # zipfile.ZipExtFile.read() caps its own output at the member's declared file_size, so a
+                # lie there can only under-read, never over-read - it cannot be used to smuggle out more
+                # bytes than MAX_UNPACKED_BYTES already checked above. A size/CRC mismatch instead surfaces
+                # here as a raw zipfile exception; without this, that propagates uncaught out of
+                # extract_zip instead of the clean UploadError every other malformed-archive case gets.
+                raise UploadError(f"corrupted or inconsistent entry in archive: {m.filename}") from e
             written += 1
     if written == 0:
         raise UploadError("archive contains no files")
