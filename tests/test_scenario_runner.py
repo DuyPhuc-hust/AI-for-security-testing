@@ -71,7 +71,7 @@ def test_rejects_too_many_effective_steps():
 
 
 def test_repeat_multiplies_effective_step_count():
-    scenario = {"steps": [send("S1"), repeat("S2", ["S1"], MAX_REPEAT)]}  # 1 + 10*1 = 11 <= 12
+    scenario = {"steps": [send("S1"), repeat("S2", ["S1"], MAX_REPEAT)]}  # 1 + 15*1 = 16 <= 16
     assert validate_scenario(scenario) is None
     scenario["steps"][1]["repeat_count"] = MAX_REPEAT + 2
     assert "repeat_count" in validate_scenario(scenario)

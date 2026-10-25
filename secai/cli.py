@@ -199,19 +199,20 @@ def main(argv: list[str] | None = None) -> int:
 
     sc.add_argument("--review", type=Path, default=Path("reports/code_review.json"),
                     help="code_review.json from module 4 (its attack-surface map drives the scan)")
-    sc.add_argument("--max-requests", type=int, default=400, help="hard cap on requests the scan may send")
-    sc.add_argument("--max-probes", type=int, default=60, help="hard cap on total probes planned")
-    sc.add_argument("--max-probes-per-entry", type=int, default=3, help="hard cap on probes per entry point")
-    sc.add_argument("--rounds", type=int, default=2, choices=range(1, 6),
-                    help="1: single pass. 2 (default) and above: a ceiling on how many bounded follow-up "
+    sc.add_argument("--max-requests", type=int, default=800, help="hard cap on requests the scan may send")
+    sc.add_argument("--max-probes", type=int, default=120, help="hard cap on total probes planned")
+    sc.add_argument("--max-probes-per-entry", type=int, default=5, help="hard cap on probes per entry point")
+    sc.add_argument("--rounds", type=int, default=3, choices=range(1, 9),
+                    help="1: single pass. 2+ (default 3, up to 8): a ceiling on how many bounded follow-up "
                     "rounds may re-examine entry points still suspicious or inconclusive, each within "
                     "whatever budget earlier rounds did not use - the scan stops deepening on its own as "
                     "soon as a round finds nothing further to try, even if --rounds allows more")
     sc.add_argument("--sandbox", choices=["docker", "none"], default="docker")
     sc.add_argument("--specialize", action="store_true",
                     help="plan round-1 probes with several category-focused LLM calls (access control, "
-                    "auth/session, injection, request tampering, business logic & race, prompt injection) instead "
-                    "of one generalist call, merged under the same caps")
+                    "auth/session, injection, request tampering, business logic & race, SSRF, security "
+                    "misconfiguration, CSRF, open redirect, insecure deserialization/XXE, information "
+                    "disclosure, prompt injection) instead of one generalist call, merged under the same caps")
 
     sx.add_argument("--scan-mode", default=DEFAULT_SCAN_MODE, choices=["quick", "standard", "deep"],
                     help="Strix's own scan depth (default: quick)")

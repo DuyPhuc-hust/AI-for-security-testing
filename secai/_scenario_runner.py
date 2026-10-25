@@ -12,8 +12,8 @@ from __future__ import annotations
 import json
 import re
 
-MAX_STEPS = 12
-MAX_REPEAT = 10
+MAX_STEPS = 16
+MAX_REPEAT = 15
 _VAR_RE = re.compile(r"\{(\w+)\}")
 
 

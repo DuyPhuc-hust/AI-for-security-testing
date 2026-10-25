@@ -74,6 +74,19 @@ def test_plan_probes_refusal_returns_empty_plan():
 
 # ---------------- category hints: a data file, not a dict hardcoded in source ----------------
 
+def test_scan_bounds_are_still_hard_caps_but_raised_for_thoroughness():
+    """secai scan's default bounds were raised (more probes/requests/scenarios/rounds, deeper scenario
+    chains) to push coverage closer to a dedicated pentest agent's, but every bound stays a finite,
+    documented constant - never unbounded - so the sandbox/log/no-internet guarantees are unchanged."""
+    from secai._scenario_runner import MAX_REPEAT, MAX_STEPS
+    from secai.dynamic_scan import (DEFAULT_MAX_PROBES_PER_ENTRY, DEFAULT_MAX_REQUESTS,
+                                    DEFAULT_MAX_SCENARIOS, DEFAULT_MAX_TOTAL_PROBES)
+
+    assert (DEFAULT_MAX_PROBES_PER_ENTRY, DEFAULT_MAX_TOTAL_PROBES, DEFAULT_MAX_REQUESTS,
+           DEFAULT_MAX_SCENARIOS) == (5, 120, 800, 8)
+    assert (MAX_STEPS, MAX_REPEAT) == (16, 15)
+
+
 def test_category_hints_load_from_the_policies_yaml_file():
     from secai.dynamic_scan import SCAN_CATEGORIES_FILE, load_category_hints
 
@@ -81,7 +94,8 @@ def test_category_hints_load_from_the_policies_yaml_file():
     hints = load_category_hints()
     assert hints == CATEGORY_HINTS  # the module-level constant is exactly what the loader returns
     assert set(hints) >= {"access_control", "auth_session", "injection", "request_tampering",
-                         "business_logic_and_race"}
+                         "business_logic_and_race", "ssrf", "security_misconfig", "csrf_clickjacking",
+                         "open_redirect", "insecure_deserialization_xxe", "info_disclosure", "prompt_injection"}
     assert all(isinstance(h, str) and h.strip() for h in hints.values())
 
 
