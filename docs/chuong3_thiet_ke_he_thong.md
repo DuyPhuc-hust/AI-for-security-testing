@@ -160,8 +160,7 @@ và trở thành regression test. Kiến trúc:
     route internet, không publish port ra host); test gửi HTTP thật qua một client Python bị giới hạn cứng
     số request (`--max-requests`) và ghi log từng request.
   - `--sandbox none`: chạy trực tiếp trên máy, có cảnh báo rõ ràng — không phải mặc định, và là nhánh duy
-    nhất từng bị chính tầng an toàn của Claude Code chặn trong quá trình phát triển dự án này (xem
-    `related_work.md` mục 7).
+    nhất từng bị chính tầng an toàn của Claude Code chặn trong quá trình phát triển dự án này.
 4. **Đo độ hợp lệ**: cùng một bộ test được chạy lại trên bản đã vá (`--fixed`); test hợp lệ = fail trên bản
   gốc **và** pass trên bản vá (`SecurityTestResult.valid`).
 
@@ -181,8 +180,7 @@ kể cả phần chưa có finding nào. Kiến trúc ba bước, không có bư
   (giống hệt chế độ `http` của module 5a), qua client bị giới hạn request.
 3. **JUDGE** (LLM): đọc **response thật** (status/header/đoạn body), quyết định có phải lỗ hổng không, kèm
   bằng chứng (`evidence_probe_ids`), cách tái hiện, mức độ nghiêm trọng, và **`counterevidence`** — model
-  phải chủ động tìm lý do phản bác chính finding của mình trước khi báo cáo (kỷ luật phán đoán học được từ
-  việc đọc source thật của Strix, viết lại bằng lời riêng — không execution). Severity được hiệu chỉnh theo
+  phải chủ động tìm lý do phản bác chính finding của mình trước khi báo cáo. Severity được hiệu chỉnh theo
   bằng chứng đã chứng minh được, không theo kịch bản tưởng tượng.
 
 **`--rounds` (mặc định 3, tối đa 8)**: vòng lặp đào sâu thật — mỗi vòng sau chỉ nhắm vào entry point còn khả
@@ -197,7 +195,7 @@ ID qua IDOR ở route A, dùng ngay ở route B để thực hiện hành độn
 
 Backend thay thế, **mạnh hơn và chủ đích kém an toàn hơn** 5b: gọi thẳng [Strix](https://github.com/usestrix/strix)
 (agent pentest mã nguồn mở thật, tự viết/tự chạy exploit) thay vì tự thực thi bằng Python như 5b. Ranh giới
-giữ lại khi tích hợp (chi tiết lý do: `related_work.md` mục 7b, 11):
+giữ lại khi tích hợp:
 
 - `run_strix_scan()` luôn tự khởi động đúng sandbox Docker của secai cho target đó
   (`secai/http_target.py`) và chỉ đưa cho Strix URL của sandbox đó — không có đường nào nhận URL ngoài từ
