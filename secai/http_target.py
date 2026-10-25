@@ -96,9 +96,15 @@ def _wait_healthy(container: str, manifest: TargetManifest, deadline: float) -> 
 
 
 @contextmanager
-def running_target(target: Path, manifest: TargetManifest, run_id: str):
+def running_target(target: Path, manifest: TargetManifest, run_id: str, publish: bool = False):
     """Build (if needed), start the target on an isolated internal network, yield the network name, and
-    always tear both down. The network has `--internal` set: no gateway, no route to the internet."""
+    always tear both down. The network has `--internal` set: no gateway, no route to the internet.
+
+    `publish=True` additionally maps the target's port to a random, host-local (127.0.0.1 only) port, so a
+    process running on the host - not inside the internal network - can reach it (e.g. an external scanner
+    such as Strix). This is a one-way, inbound-only hole: `--internal` still blocks the container's own
+    outbound access to the internet, and the mapping is never bound beyond loopback. When publish=True, the
+    context yields (base_url, port) instead of (net, port)."""
     target = target.resolve()
     tag = f"secai-target-{run_id}"
     net = f"secai-net-{run_id}"
@@ -106,15 +112,23 @@ def running_target(target: Path, manifest: TargetManifest, run_id: str):
     build_image(target, manifest, tag)
     _run(["docker", "network", "create", "--internal", net], check=False)
     env_args = [a for k, v in manifest.env.items() for a in ("-e", f"{k}={v}")]
+    publish_args = ["-p", f"127.0.0.1::{manifest.port}"] if publish else []
     create = _run(["docker", "run", "-d", "--name", container, "--network", net, "--network-alias", "target",
                   "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp",
-                  "--memory", "512m", "--cpus", "1", "--pids-limit", "256", *env_args, tag])
+                  "--memory", "512m", "--cpus", "1", "--pids-limit", "256", *publish_args, *env_args, tag])
     if create.returncode != 0:
         _run(["docker", "network", "rm", net])
         raise TargetError(f"failed to start the target container:\n{create.stderr[-1000:]}")
     try:
         _wait_healthy(container, manifest, time.time() + START_TIMEOUT)
-        yield net, manifest.port
+        if publish:
+            port_out = _run(["docker", "port", container, str(manifest.port)]).stdout.strip().splitlines()
+            if not port_out:
+                raise TargetError("failed to read the published host port for the target container")
+            host_port = port_out[0].rsplit(":", 1)[-1]
+            yield f"http://127.0.0.1:{host_port}", manifest.port
+        else:
+            yield net, manifest.port
     finally:
         _run(["docker", "rm", "-f", container])
         _run(["docker", "network", "rm", net])
