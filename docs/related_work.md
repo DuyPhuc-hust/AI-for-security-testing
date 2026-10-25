@@ -45,8 +45,15 @@ OWASP Benchmark và Juliet/SARD.
 
 ## 4. Chưa làm (hướng cho đồ án tốt nghiệp)
 - **Lấy ngữ cảnh theo vòng** cho file/repo lớn (hiện file > 60k ký tự bị bỏ qua và ghi vào báo cáo).
-- **Tập dữ liệu ngoài**: 10 lỗi trên một ứng dụng là điểm yếu lớn nhất khi bảo vệ. Đề xuất bổ sung các cặp mã lỗi/đã vá
-  Python từ CVEfixes (kiểm tra giấy phép từng dự án nguồn, không phân phối lại mã nguồn của họ trong repo).
+- **Tập dữ liệu ngoài — một phần đã làm.** "10 lỗi trên một ứng dụng là điểm yếu lớn nhất khi bảo vệ" vẫn
+  đúng cho module 2/3/5, nhưng module 4 giờ có baseline SAST-only thật trên **OWASP Benchmark for Python**
+  (220 file, 14 CWE — xem README "Kết quả hiện có"): P 0.62, R 0.26, F1 0.36, Youden 0.10. Hạ tầng
+  (`scripts/fetch_targets.sh`, `eval/make_benchmark_truth.py`, `eval/ground_truth_benchmarkpython.yaml`) đã
+  có sẵn từ commit đầu nhưng chưa từng chạy thật cho tới lần này; chạy nó mới lộ ra một bug thật đáng kể của
+  chính secai (semgrep bị `.gitignore` của repo bao ngoài âm thầm chặn hoàn toàn trên các thư mục như
+  `data/`/`targets/` — đã vá, xem commit "Fix semgrep silently scanning zero files..."). **Còn thiếu:** chạy
+  lại với LLM bật (SAST+LLM trên benchmark) khi có API key, và cặp mã lỗi/đã vá Python từ CVEfixes cho
+  module 2/3/5 như đề xuất ban đầu.
 - Ánh xạ chính sách sang yêu cầu **ASVS 5.0** (cần tôn trọng ShareAlike nếu chép lời văn của ASVS).
 - Cache theo hash(nội dung file + bộ chính sách + phiên bản prompt) để giảm chi phí; pass phân tích thiếu sót (gap) bằng LLM.
 
