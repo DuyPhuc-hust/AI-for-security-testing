@@ -449,7 +449,8 @@ function renderResults() {
   const detail = !d ? null : h("div", { class: "card" },
     h("div", { class: "row spread" }, h("h2", {}, `${MODULES[d.module]?.title || d.module} — ${d.status}`),
       d.status === "done" ? h("div", { class: "row" },
-        ["md", "json"].concat(d.has_sarif ? ["sarif"] : []).map((fmt) => h("a", { class: "btn", href: `/api/runs/${d.id}/download?format=${fmt}` }, fmt.toUpperCase()))) : null),
+        ["md", "json"].concat(d.has_sarif ? ["sarif"] : [], d.module === "threats" ? ["tdmodel"] : [])
+          .map((fmt) => h("a", { class: "btn", href: `/api/runs/${d.id}/download?format=${fmt}` }, fmt === "tdmodel" ? "Threat Dragon" : fmt.toUpperCase()))) : null),
     d.status === "error" ? h("div", { class: "banner" }, d.error) : null,
     d.status === "queued" || d.status === "running" ? h("p", { class: "muted" }, "Working… this page updates automatically.") : null,
     d.usage?.calls ? h("p", { class: "stat" }, `${d.usage.provider ? `${d.usage.provider}: ${d.usage.model} · ` : ""}${d.usage.calls} model calls · ${d.usage.input_tokens} in / ${d.usage.output_tokens} out tokens`) : null,
