@@ -21,13 +21,16 @@ from .code_scan import MAX_FILE_CHARS
 from .hints import hints_block
 from .llm import NOISE_RULES, UNTRUSTED_NOTE, LLMRefusal, StructuredLLM, wrap_artifact
 from .models import Finding, Severity
+from .trace_check import TraceStep, check_trace, format_trace
 
 VERIFY_SYSTEM = f"""You are an independent security verifier. A different reviewer reported the candidate
 vulnerability below. You did not find it and owe it nothing: your job is to try to DISPROVE it.
 
 Read the file and decide:
 - confirmed: you can trace attacker-controlled input from an entry point to the dangerous operation in the code
-  shown, naming each step in exploit_path (file:line -> file:line), and nothing on that path stops it.
+  shown, and nothing on that path stops it. Give the path as `trace`: the first step is the "entrypoint", the last
+  is the "sink", any step between is "propagation"; each step has file, line and the exact line of code copied
+  verbatim. Without a complete, accurate trace the verdict is not confirmed.
 - rejected: you found a concrete reason it is not exploitable here - a control on the path, unreachable code,
   a constant or validated value, test/example code - and you name it in reason. A weakness that another layer
   already prevents is a hardening note, not a vulnerability: reject it and say so.
@@ -44,7 +47,8 @@ actually demonstrate for a confirmed finding (the lowest plausible one otherwise
 class VerifyVerdict(BaseModel):
     verdict: Literal["confirmed", "needs_validation", "rejected"]
     reason: str = Field(description="why: the control that stops it, or what makes the path real")
-    exploit_path: str = Field(default="", description="for confirmed: the traced path, step by step")
+    trace: list[TraceStep] = Field(default_factory=list, description="for confirmed: entrypoint -> ... -> sink")
+    exploit_path: str = Field(default="", description="for confirmed: one sentence on how the value travels")
     missing_fact: str = Field(default="", description="for needs_validation: the one exact unresolved fact")
     severity: Severity
 
@@ -73,8 +77,15 @@ def verify_findings(findings: list[Finding], root: Path, llm: StructuredLLM) -> 
         except LLMRefusal:
             counts["skipped"] += 1
             continue
+        if v.verdict == "confirmed":
+            problems = check_trace(v.trace, root)
+            if problems:  # "confirmed" without a trace that holds up against the real files is not confirmed
+                v = v.model_copy(update={"verdict": "needs_validation", "missing_fact":
+                                         "the verifier called it confirmed but its trace did not hold up: "
+                                         + "; ".join(problems[:3])})
         f.verification, f.verification_reason = v.verdict, v.reason
-        f.exploit_path, f.missing_fact = v.exploit_path, v.missing_fact
+        f.exploit_path = (format_trace(v.trace) if v.verdict == "confirmed" else "") or v.exploit_path
+        f.missing_fact = v.missing_fact
         if v.verdict == "confirmed":
             f.severity = v.severity
         counts[v.verdict] += 1

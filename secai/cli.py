@@ -19,7 +19,7 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
-from . import agents, report
+from . import agents, pr_state, report
 from .agent import DEFAULT_MAX_STEPS, DEFAULT_MAX_TOKENS, DEFAULT_TIMEOUT, AgentRun, trace_data, trace_markdown
 from .code_scan import scan_code
 from .design_review import review_design, threat_model
@@ -146,7 +146,15 @@ def _pr(args, llm):
     else:
         pr, change = review_pr(args.repo, args.base, args.head, llm, _policies(args), known, tiered=args.tiered)
     md = report.pr_markdown(pr, change, {f.id: f for f in known})
-    paths = report.write(args.out, "pr_review", md, pr.model_dump())
+    parsed = pr_state.parse_state(args.previous.read_text(encoding="utf-8")) if args.previous and args.previous.exists() \
+        else pr_state.ParsedState(None, present=False, valid=True)
+    if parsed.present and not parsed.valid:
+        print("[pr] warning: the previous review's state marker is malformed - starting fresh, nothing is "
+              "marked resolved", file=sys.stderr)
+    # complete = every changed file was reviewed; a partial review must never declare a finding resolved
+    rec = pr_state.reconcile(parsed.state, pr.comments, complete=not change.skipped, head_sha=change.head_sha)
+    md = pr_state.with_state(md, rec, previous_present=parsed.state is not None)
+    paths = report.write(args.out, "pr_review", md, pr.model_dump() | {"review_state": rec.state})
     print(f"[pr] verdict {pr.verdict}: {len(pr.comments)} comments, {len(pr.fixed_finding_ids)} known findings fixed -> {paths[0]}")
     return 1 if (pr.verdict == "request_changes" and args.fail_on_request_changes) else 0
 
@@ -280,6 +288,8 @@ def main(argv: list[str] | None = None) -> int:
     pr.add_argument("--base", required=True, help="base ref (e.g. main)")
     pr.add_argument("--head", required=True, help="head ref (e.g. the PR branch)")
     pr.add_argument("--known", type=Path, help="code_review.json of the base branch, to track which findings the PR fixes")
+    pr.add_argument("--previous", type=Path, help="the previous review comment (markdown) of this PR: its hidden state "
+                    "marker lets this run report what is new, still open, or resolved by the latest push")
     pr.add_argument("--tiered", action="store_true", help="scale the review to the risk of the change: trivial (1 "
                     "reviewer), lite (+2 specialists), full (+4; always for auth/crypto/db/admin paths), then merge")
     pr.add_argument("--fail-on-request-changes", action="store_true", help="exit 1 on request_changes (for CI)")

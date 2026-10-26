@@ -20,13 +20,33 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install anthropic pydantic pyyaml
+      - name: Fetch the previous secai review of this PR (its hidden state marker lists earlier findings)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p reports
+          gh pr view "${{ github.event.pull_request.number }}" --json comments \
+            --jq '[.comments[] | select(.body | contains("<!-- secai-review-state"))] | last // empty' > reports/previous.json
+          if [ -s reports/previous.json ]; then
+            jq -r '.body' reports/previous.json > reports/previous_review.md
+            jq -r '.url | split("issuecomment-")[1]' reports/previous.json > reports/previous_id.txt
+          fi
       - name: Review pull request
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           BASE_REF: origin/${{ github.base_ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: python -m secai --out reports pr . --base "$BASE_REF" --head "$HEAD_SHA"
-      - name: Post review as PR comment
+        run: |
+          PREV=""
+          [ -s reports/previous_review.md ] && PREV="--previous reports/previous_review.md"
+          python -m secai --out reports pr . --base "$BASE_REF" --head "$HEAD_SHA" $PREV
+      - name: Post the review (update the existing comment instead of adding a new one per push)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh pr comment "${{ github.event.pull_request.number }}" --body-file reports/pr_review.md
+        run: |
+          if [ -s reports/previous_id.txt ]; then
+            gh api -X PATCH "repos/${{ github.repository }}/issues/comments/$(cat reports/previous_id.txt)" \
+              -F body=@reports/pr_review.md
+          else
+            gh pr comment "${{ github.event.pull_request.number }}" --body-file reports/pr_review.md
+          fi

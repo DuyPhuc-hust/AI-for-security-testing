@@ -48,6 +48,7 @@ class Change:
     added_lines: dict[str, set[int]] = field(default_factory=dict)
     skipped: list[str] = field(default_factory=list)
     tier: str | None = None               # trivial | lite | full, when reviewed with tiering
+    head_sha: str = ""                    # resolved commit of `head`, for cross-run finding state
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -87,6 +88,7 @@ def load_change(repo: Path, base: str, head: str) -> Change:
                if Path(f).suffix in SOURCE_SUFFIXES and not (IGNORED_DIRS & set(Path(f).parts))
                and not f.endswith((".min.js", ".bundle.js"))]
     change = Change(base, head, diff, {}, parse_added_lines(diff))
+    change.head_sha = _git(repo, "rev-parse", head).strip()
     for f in changed:
         text = _git(repo, "show", f"{head}:{f}")
         if len(text) > MAX_FILE_CHARS:

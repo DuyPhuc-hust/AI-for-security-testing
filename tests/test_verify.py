@@ -8,6 +8,7 @@ from secai.design_review import DESIGN_SYSTEM
 from secai.llm import NOISE_RULES, LLMRefusal, wrap_artifact
 from secai.models import Finding
 from secai.pr_review import SYSTEM as PR_SYSTEM
+from secai.trace_check import TraceStep
 from secai.verify import VERIFY_SYSTEM, VerifyVerdict, verify_findings
 
 SAMPLE = Path(__file__).resolve().parent.parent / "samples" / "vuln_shop"
@@ -46,20 +47,37 @@ def _finding(i, file="app.py", verdict="true_positive"):
                    message=f"issue {i}", cwe="CWE-89", verdict=verdict, rationale=f"claim {i}")
 
 
+_SRC = (SAMPLE / "app.py").read_text().splitlines()
+
+
+def _line(needle):
+    n = next(i for i, l in enumerate(_SRC, 1) if needle in l)
+    return n, _SRC[n - 1].strip()
+
+
+def good_trace():
+    """A real entrypoint -> sink path through samples/vuln_shop/app.py."""
+    (a, code_a), (b, code_b) = _line("@app.route"), _line("SELECT")
+    return [TraceStep(kind="entrypoint", file="app.py", line=a, code=code_a),
+            TraceStep(kind="sink", file="app.py", line=b, code=code_b)]
+
+
 def _v(verdict, **kw):
+    if verdict == "confirmed" and "trace" not in kw:
+        kw["trace"] = good_trace()
     return VerifyVerdict(verdict=verdict, reason=kw.pop("reason", "because"), severity=kw.pop("severity", "high"), **kw)
 
 
 def test_verifier_rejects_confirms_and_leaves_unproven_labelled():
     findings = [_finding(1), _finding(2), _finding(3), _finding(4, verdict="false_positive")]
     llm = Verifier([_v("rejected", reason="input is a constant"),
-                    _v("confirmed", severity="critical", exploit_path="app.py:20 -> app.py:33"),
+                    _v("confirmed", severity="critical"),
                     _v("needs_validation", missing_fact="whether /admin is behind middleware", severity="low")])
     counts = verify_findings(findings, SAMPLE, llm)
     assert counts == {"confirmed": 1, "needs_validation": 1, "rejected": 1, "skipped": 0}
     f1, f2, f3, f4 = findings
     assert not f1.reported and f1.verification_reason == "input is a constant"
-    assert f2.reported and f2.severity == "critical" and f2.exploit_path.startswith("app.py:20")
+    assert f2.reported and f2.severity == "critical" and f2.exploit_path.startswith("app.py:") and "(sink)" in f2.exploit_path
     assert f3.reported and f3.verification == "needs_validation" and f3.severity == "high"  # no severity change when unproven
     assert f4.verification is None and len(llm.prompts) == 3                                  # triage false positives not re-verified
 
@@ -87,7 +105,7 @@ def test_unreadable_refused_and_already_verified_findings_are_not_guessed():
 def test_report_shows_verification():
     f_ok, f_rej, f_unk = _finding(1), _finding(2), _finding(3)
     verify_findings([f_ok, f_rej, f_unk], SAMPLE, Verifier([
-        _v("confirmed", reason="reachable", exploit_path="a -> b"), _v("rejected", reason="parameterised query"),
+        _v("confirmed", reason="reachable"), _v("rejected", reason="parameterised query"),
         _v("needs_validation", missing_fact="is the proxy trusted?")]))
     scan = ScanResult("t", [f_ok, f_rej, f_unk], ["app.py"], verification={
         "confirmed": 1, "needs_validation": 1, "rejected": 1, "skipped": 0})
@@ -116,3 +134,48 @@ def test_finding_outcomes_close_the_loop_between_review_and_tests():
                    "F5": "not_reproduced", "F6": "not_testable", "F7": "no_test"}
     md = report.tests_markdown(results, [], Path("."), out)
     assert "1 of 7 findings reproduced" in md and "| F2 | test unreliable |" in md
+
+
+# ---------------- the trace behind a "confirmed" verdict (secai/trace_check.py, ported from Cloudflare) ----------------
+
+def test_safe_relative_paths():
+    from secai.trace_check import is_safe_relative_path as ok
+    assert ok("app.py") and ok("src/shop/app.py") and ok("a-b/c_d.py")
+    for bad in ("", "/etc/passwd", "../x.py", "a/../b.py", "a//b.py", "./a.py", "a/.", "C:\\x.py", "C:/x.py", "a\\b.py",
+                "~/x", " a.py", "a.py ", "a/b ", "a/b.", "con.py", "src/NUL", "a\u200bb.py", "a\x00b.py"):
+        assert not ok(bad), repr(bad)
+
+
+def test_trace_order_rules():
+    from secai.trace_check import check_trace
+    t = good_trace()
+    assert check_trace(t, SAMPLE) == []
+    assert check_trace([], SAMPLE)[0].startswith("no source-to-sink trace")
+    assert check_trace([t[0]], SAMPLE) == []                                           # one step may be an entrypoint
+    assert any("one-step trace" in p for p in check_trace([t[0].model_copy(update={"kind": "propagation"})], SAMPLE))
+    assert any('step 1 must be the "entrypoint"' in p for p in check_trace(list(reversed(t)), SAMPLE))
+    mid = TraceStep(kind="sink", file="app.py", line=_line("import")[0], code=_line("import")[1])
+    assert any('step 2 must be "propagation"' in p for p in check_trace([t[0], mid, t[1]], SAMPLE))
+    assert any("repeats" in p for p in check_trace([t[0], t[0].model_copy(update={"kind": "sink"})], SAMPLE))
+
+
+def test_trace_is_checked_against_the_real_files():
+    from secai.trace_check import check_trace
+    t = good_trace()
+    assert any("not found near" in p for p in check_trace([t[0], t[1].model_copy(update={"code": "os.system(evil)"})], SAMPLE))
+    assert any("has " in p and "no line 9999" in p for p in check_trace([t[0], t[1].model_copy(update={"line": 9999})], SAMPLE))
+    assert any("not a file of this project" in p for p in check_trace([t[0], t[1].model_copy(update={"file": "nope.py"})], SAMPLE))
+    assert any("not a safe repository-relative path" in p for p in check_trace([t[0], t[1].model_copy(update={"file": "../README.md"})], SAMPLE))
+    nearby = t[1].model_copy(update={"line": t[1].line + 2})                           # a slightly wrong line number is fine
+    assert check_trace([t[0], nearby], SAMPLE) == []
+
+
+def test_confirmed_without_a_valid_trace_is_downgraded_to_needs_validation():
+    cases = {"missing": [], "invented code": [good_trace()[0], good_trace()[1].model_copy(update={"code": "never_in_file()"})],
+             "escapes the project": [good_trace()[0], good_trace()[1].model_copy(update={"file": "../x.py"})]}
+    for name, trace in cases.items():
+        finding = _finding(1)
+        verify_findings([finding], SAMPLE, Verifier([_v("confirmed", trace=trace, severity="critical")]))
+        assert finding.verification == "needs_validation", name
+        assert "did not hold up" in finding.missing_fact and finding.severity == "high", name   # no severity change either
+        assert finding.reported                                                                  # still reported, labelled
