@@ -31,6 +31,7 @@ from .policy import check_policies, load_policies
 from .pr_review import review_pr
 from .requirements import draft_requirements, save, validate
 from .security_test import finding_outcomes, security_test
+from .threat_dragon import to_threat_dragon
 from .threatlib import library_gaps
 from .settings import PROVIDERS, Settings, SettingsError
 from .strix_scan import DEFAULT_MAX_BUDGET, DEFAULT_SCAN_MODE, DEFAULT_TIMEOUT, StrixError, run_strix_scan
@@ -114,7 +115,10 @@ def _threats(args, llm) -> ThreatModel:
     gaps = library_gaps(tm)
     paths = report.write(args.out, "threat_model", report.threats_markdown(tm, args.design.name, gaps),
                          tm.model_dump() | {"library_gaps": gaps})
-    print(f"[threats] {len(tm.threats)} STRIDE threats -> {paths[0]}")
+    td = args.out / "threat_model.tdmodel.json"
+    td.write_text(json.dumps(to_threat_dragon(tm, f"{args.design.name} threat model"), indent=2, ensure_ascii=False),
+                  encoding="utf-8")
+    print(f"[threats] {len(tm.threats)} STRIDE threats -> {paths[0]} (Threat Dragon: {td.name})")
     return tm
 
 
