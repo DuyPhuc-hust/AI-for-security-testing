@@ -66,3 +66,15 @@ def test_service_passes_the_new_options_through(monkeypatch, tmp_path):
     svc.run_module("review", files, [], {}, L(), tmp_path / "w2", {})
     assert seen["hunt"] is None and seen["exclusions"] is None and seen["candidate_rules"] is None
     assert seen["use_secrets"] is True and seen["prior_ledger"] is None
+
+
+def test_page_works_under_its_own_csp():
+    # The CSP has no 'unsafe-inline': a style="..." attribute (static, or set with setAttribute) is silently blocked, so
+    # the page loses its layout. Found by driving the page in a real browser; static styles go in app.css and dynamic
+    # ones through the CSSOM in h().
+    import re
+    from pathlib import Path
+    static = Path(__file__).resolve().parent.parent / "secai" / "static"
+    assert not re.search(r"\sstyle\s*=", (static / "index.html").read_text(encoding="utf-8"))
+    js = (static / "app.js").read_text(encoding="utf-8")
+    assert 'k === "style"' in js and "style.setProperty" in js

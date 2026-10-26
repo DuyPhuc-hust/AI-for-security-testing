@@ -21,6 +21,12 @@ function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
     if (k === "class") el.className = v;
+    // The page's CSP has no 'unsafe-inline', which blocks a style="..." attribute; setting properties through the
+    // CSSOM is allowed, so a style string is applied declaration by declaration.
+    else if (k === "style") for (const d of String(v).split(";")) {
+      const i = d.indexOf(":");
+      if (i > 0) el.style.setProperty(d.slice(0, i).trim(), d.slice(i + 1).trim());
+    }
     else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
     else if (v === true) el.setAttribute(k, "");
     else if (v !== false && v != null) el.setAttribute(k, v);
