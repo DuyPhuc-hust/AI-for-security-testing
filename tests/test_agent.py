@@ -96,6 +96,60 @@ def test_transient_provider_errors_are_retried(monkeypatch):
         AgentLoop(always, []).run("s", "t", Answer)
 
 
+def test_provider_failure_keeps_partial_trace():
+    from secai.llm import LLMError
+
+    class Dies(ScriptedLLM):
+        def agent_turn(self, system, history, tools):
+            if len(self.seen) >= 2:
+                raise LLMError("quota exceeded")
+            return super().agent_turn(system, history, tools)
+
+    with pytest.raises(LLMError) as exc:
+        AgentLoop(Dies([[("list_files", {})], [("read_file", {"path": "app.py"})]]), file_tools(SAMPLE)).run(
+            "s", "t", Answer)
+    assert [s.tool for s in exc.value.partial.trace] == ["list_files", "read_file"]
+
+
+def test_provider_rejected_tool_call_is_fed_back_not_fatal():
+    from secai.llm import LLMBadToolCall
+
+    class Picky(ScriptedLLM):
+        def agent_turn(self, system, history, tools):
+            if not self.seen:
+                self.seen.append({"tools": [], "last": history[-1]})
+                raise LLMBadToolCall("parameters for tool submit_result did not match schema: missing 'id'")
+            return super().agent_turn(system, history, tools)
+
+    llm = Picky([[("submit_result", {"verdict": "ok"})]])
+    run = AgentLoop(llm, []).run("s", "t", Answer)
+    assert run.result.verdict == "ok"
+    assert "missing 'id'" in llm.seen[1]["last"]["text"]
+
+
+def test_per_minute_limit_with_billing_upsell_is_still_transient():
+    from secai.llm import quota_exhausted
+    assert not quota_exhausted("Rate limit reached ... on tokens per minute (TPM): Limit 8000. Please try again "
+                               "in 1.7s. Need more tokens? Upgrade to Dev Tier ... billing")
+
+
+def test_old_tool_results_are_shortened_in_the_models_view_only():
+    history = [{"role": "user", "text": "t"}]
+    for i in range(10):
+        history += [{"role": "assistant", "text": "", "calls": [{"id": str(i), "name": "x", "input": {}}]},
+                    {"role": "tool", "results": [{"id": str(i), "name": "x", "content": "R%02d " % i + "z" * 2000}]}]
+    view = AgentLoop._compact(history)
+    tools = [h["results"][0]["content"] for h in view if h["role"] == "tool"]
+    assert all(len(c) < 400 and c.startswith("R0") for c in tools[:4]) and all(len(c) > 2000 for c in tools[-6:])
+    assert len(history[2]["results"][0]["content"]) > 2000  # the real history is untouched
+
+
+def test_daily_quota_is_not_retried():
+    from secai.llm import quota_exhausted
+    assert quota_exhausted("Quota exceeded ... Generate content requests per day limit exceeded on Free Tier")
+    assert not quota_exhausted("Too many requests, slow down")
+
+
 def test_unknown_tool_and_no_tool_calls():
     llm = ScriptedLLM([[("rm_rf", {})], [], [("submit_result", {"verdict": "ok"})]])
     run = AgentLoop(llm, []).run("sys", "go", Answer)

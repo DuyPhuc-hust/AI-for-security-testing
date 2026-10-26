@@ -13,7 +13,7 @@ from typing import TypeVar
 import openai
 from pydantic import BaseModel, ValidationError
 
-from .llm import DEFENSIVE_CONTEXT, LLMError, LLMRefusal, LLMTransient
+from .llm import DEFENSIVE_CONTEXT, LLMBadToolCall, LLMError, LLMRefusal, LLMTransient, quota_exhausted
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -114,8 +114,13 @@ class OpenAICompatLLM:
         except openai.AuthenticationError as e:
             raise LLMError("Provider authentication failed - check the API key in Settings") from e
         except openai.RateLimitError as e:
-            raise LLMTransient("Provider rate limit hit") from e
+            raise (LLMError if quota_exhausted(str(e)) else LLMTransient)(
+                f"Provider rate limit: {str(e)[:300]}") from e
         except openai.APIStatusError as e:
+            body = str(e.body or e.message)
+            if e.status_code == 400 and any(k in body for k in ("tool call validation", "tool_use_failed",
+                                                                 "failed_generation", "Failed to call a function")):
+                raise LLMBadToolCall(body[:600]) from e
             cls = LLMTransient if e.status_code >= 500 else LLMError
             raise cls(f"Provider error {e.status_code}: {e.message}") from e
         except openai.APIConnectionError as e:

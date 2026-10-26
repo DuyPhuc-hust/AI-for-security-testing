@@ -26,7 +26,7 @@ from typing import Any, Callable, Protocol, TypeVar
 from pydantic import BaseModel, ValidationError
 
 from .code_scan import MAX_FILE_CHARS, SKIP_DIRS, iter_source_files
-from .llm import LLMError, LLMTransient, wrap_artifact
+from .llm import LLMBadToolCall, LLMError, LLMTransient, wrap_artifact
 from .models import Policy
 
 T = TypeVar("T", bound=BaseModel)
@@ -35,6 +35,8 @@ DEFAULT_MAX_STEPS = 30
 DEFAULT_MAX_TOKENS = 600_000     # input + output tokens across the whole run (a ceiling, not a target)
 DEFAULT_TIMEOUT = 1800           # seconds of wall-clock time
 MAX_TOOL_RESULT_CHARS = 8000
+KEEP_RECENT_RESULTS = 6          # older tool results are shown to the model in short form only
+OLD_RESULT_CHARS = 350
 SUBMIT = "submit_result"
 
 AGENT_NOTE = (
@@ -118,7 +120,14 @@ class AgentLoop:
         history: list[dict] = [{"role": "user", "text": task}]
         run = AgentRun(result=None)
         started, nudges, limit_hit = time.monotonic(), 0, None
+        try:
+            return self._run(run, system, history, specs, submit, schema, started, nudges, limit_hit)
+        except LLMError as e:
+            run.stopped = "aborted"
+            e.partial = run  # what the agent did before the provider gave out is still worth keeping
+            raise
 
+    def _run(self, run, system, history, specs, submit, schema, started, nudges, limit_hit) -> AgentRun:
         while True:
             used = self.llm.usage["input_tokens"] + self.llm.usage["output_tokens"]
             if limit_hit is None:
@@ -136,7 +145,17 @@ class AgentLoop:
             elif run.steps >= self.max_steps + 3:
                 raise AgentError(f"agent did not submit a result after hitting its {limit_hit} limit")
 
-            turn = self._turn(system, history, specs)
+            try:
+                turn = self._turn(system, history, specs)
+            except LLMBadToolCall as e:  # tell the model why its call was refused and let it try again
+                nudges += 1
+                if nudges > 3:
+                    raise
+                run.steps += 1
+                history.append({"role": "user", "text": f"Your last tool call was rejected before it ran: {e}. "
+                                "Call the tool again with arguments that match its schema exactly (every "
+                                "required field present)."})
+                continue
             run.steps += 1
             history.append({"role": "assistant", "text": turn.text, "calls": [vars(c) for c in turn.calls]})
 
@@ -169,7 +188,21 @@ class AgentLoop:
     # a long agent run must survive a provider hiccup: retry rate limits / 5xx / connection errors with backoff
     RETRY_DELAYS = (5, 15, 30, 60, 120)
 
+    @staticmethod
+    def _compact(history: list[dict]) -> list[dict]:
+        """The model's view of the conversation: every tool result but the most recent few is cut short, so the
+        prompt stops growing with each step (providers meter tokens per minute; so does your wallet). The full
+        output stays in the trace, and request ids / statuses survive in the first characters."""
+        idx = [i for i, h in enumerate(history) if h["role"] == "tool"]
+        old = set(idx[:-KEEP_RECENT_RESULTS]) if len(idx) > KEEP_RECENT_RESULTS else set()
+        if not old:
+            return history
+        return [({**h, "results": [{**r, "content": r["content"][:OLD_RESULT_CHARS]
+                                    + (" ...[older result shortened]" if len(r["content"]) > OLD_RESULT_CHARS else "")}
+                                   for r in h["results"]]} if i in old else h) for i, h in enumerate(history)]
+
     def _turn(self, system: str, history: list[dict], specs: list[Tool]) -> Turn:
+        history = self._compact(history)
         for delay in self.RETRY_DELAYS:
             try:
                 return self.llm.agent_turn(system, history, specs)

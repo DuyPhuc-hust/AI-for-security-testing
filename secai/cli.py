@@ -335,6 +335,11 @@ def main(argv: list[str] | None = None) -> int:
             _test(args, llm, findings, threats)
     except (LLMError, SettingsError, FileNotFoundError, ValueError, StrixError) as e:
         print(f"error: {e}", file=sys.stderr)
+        partial = getattr(e, "partial", None)
+        if partial is not None:  # agent run cut short (quota, provider outage): keep the trace so far
+            _save_trace(args, f"{args.cmd}_partial", partial)
+            print(f"[agent] trace of the {partial.steps} steps completed -> {args.out}/{args.cmd}_partial_agent_trace.md",
+                  file=sys.stderr)
         return 2
     if llm is not None:
         u = llm.usage

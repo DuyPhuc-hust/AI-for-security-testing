@@ -46,6 +46,19 @@ class LLMTransient(LLMError):
     """Rate limit, 5xx or connection failure: worth retrying later (the agent loop does, with backoff)."""
 
 
+class LLMBadToolCall(LLMError):
+    """The provider itself rejected the model's tool call (malformed arguments / schema mismatch). The model
+    can fix it if told why, so the agent loop feeds the message back instead of aborting the run."""
+
+
+def quota_exhausted(message: str) -> bool:
+    """A 429 that retrying cannot fix: the daily / billing quota is gone, not just a per-minute limit."""
+    m = message.lower()
+    if any(k in m for k in ("per minute", "(tpm)", "(rpm)", "tokens per minute", "requests per minute")):
+        return False  # a short-window limit clears by itself, whatever upsell text follows it
+    return any(k in m for k in ("per day", "perday", "daily", "billing", "insufficient_quota", "exceeded your current quota"))
+
+
 class LLMRefusal(LLMError):
     """The model declined this request. Callers can skip the affected item and continue."""
 
@@ -157,7 +170,7 @@ class LLM:
         except anthropic.AuthenticationError as e:
             raise LLMError("Claude API authentication failed - set ANTHROPIC_API_KEY") from e
         except anthropic.RateLimitError as e:
-            raise LLMTransient("Claude API rate limit hit") from e
+            raise (LLMError if quota_exhausted(str(e)) else LLMTransient)(f"Claude API rate limit: {str(e)[:300]}") from e
         except anthropic.APIStatusError as e:
             cls = LLMTransient if e.status_code >= 500 else LLMError
             raise cls(f"Claude API error {e.status_code}: {e.message}") from e
