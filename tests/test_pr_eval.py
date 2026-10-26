@@ -226,3 +226,27 @@ def test_the_sast_baseline_reviewer_runs_and_the_evaluator_reads_its_results(tmp
     assert rep["fixed_tracking"]["precision"] == 1.0                                  # and never claims a fix that was not made
     text = evaluate_pr.render(rep)
     assert "recall" in text and "clean PRs flagged" in text and "known findings the PR fixed" in text
+
+
+# ---------------- stratified sampling for rate-limited or paid runs ----------------
+
+def test_sample_keeps_the_shop_pair_and_balances_vulnerable_and_safe():
+    recipes = pr_cases.load(include_benchmark=True)["cases"]
+    pick = pr_cases.sample(recipes, 40, seed=42)
+    kinds = [r["kind"] for r in pick]
+    assert len(pick) == 40 and len({r["id"] for r in pick}) == 40
+    assert kinds.count("introduces") == kinds.count("fixes") == 1                  # the known-finding cases always run
+    assert kinds.count("benchmark-vulnerable") == kinds.count("benchmark-safe") == 19
+    assert [r["id"] for r in pick] == [r["id"] for r in recipes if r["id"] in {p["id"] for p in pick}]   # original order
+    assert pick == pr_cases.sample(recipes, 40, seed=42)                              # reproducible
+    assert {r["id"] for r in pick} != {r["id"] for r in pr_cases.sample(recipes, 40, seed=7)}
+    assert recipes[:40][-1]["kind"] == "benchmark-vulnerable" and not any(r["kind"] == "benchmark-safe" for r in recipes[:40])
+
+
+def test_sample_handles_small_and_oversized_requests():
+    recipes = pr_cases.load(include_benchmark=True)["cases"]
+    assert len(pr_cases.sample(recipes, 500)) == len(recipes)
+    assert [r["kind"] for r in pr_cases.sample(recipes, 2)] == ["introduces", "fixes"]
+    assert len(pr_cases.sample(recipes, 1)) == 1
+    odd = pr_cases.sample(recipes, 11)
+    assert len(odd) == 11 and abs(sum(r["kind"] == "benchmark-vulnerable" for r in odd) - sum(r["kind"] == "benchmark-safe" for r in odd)) <= 1

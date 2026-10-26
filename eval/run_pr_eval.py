@@ -4,7 +4,7 @@
     python eval/run_pr_eval.py --reviewer sast --out reports/pr_sast --benchmark
 
     # the real thing: secai pr, once per case, through the CLI (so state, tiering, batching are all exercised)
-    python eval/run_pr_eval.py --reviewer llm --out reports/pr_llm --benchmark --limit 40 \\
+    python eval/run_pr_eval.py --reviewer llm --out reports/pr_llm --benchmark --sample 40 \\
         --global-args "--provider openai --base-url https://api.groq.com/openai/v1 --model openai/gpt-oss-120b" \\
         --pr-args "--tiered"
 
@@ -92,7 +92,11 @@ def main() -> int:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--benchmark", action="store_true", help="include one PR per OWASP Benchmark sample file (needs targets/)")
     ap.add_argument("--only", help="comma-separated case kinds (introduces, fixes, benchmark-vulnerable, benchmark-safe)")
-    ap.add_argument("--limit", type=int, help="run only the first N cases (after --only)")
+    ap.add_argument("--limit", type=int, help="run only the first N cases (after --only); the first ones are all "
+                    "vulnerable PRs - prefer --sample for anything that measures false alarms")
+    ap.add_argument("--sample", type=int, metavar="N", help="a stratified subset of N cases: the vuln_shop pair plus an "
+                    "even split of vulnerable and safe Benchmark PRs (reproducible with --seed)")
+    ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--work", type=Path, default=Path("/tmp/secai_pr_eval_work"))
     ap.add_argument("--global-args", default="", help="options placed before `pr`, e.g. the provider and model")
     ap.add_argument("--pr-args", default="", help="options placed after `pr`, e.g. --tiered")
@@ -100,6 +104,8 @@ def main() -> int:
 
     truth = pr_cases.load(args.benchmark)
     recipes = [r for r in truth["cases"] if not args.only or r["kind"] in args.only.split(",")]
+    if args.sample:
+        recipes = pr_cases.sample(recipes, args.sample, args.seed)
     if args.limit:
         recipes = recipes[:args.limit]
     args.out.mkdir(parents=True, exist_ok=True)

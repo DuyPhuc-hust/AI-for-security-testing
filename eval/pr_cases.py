@@ -160,6 +160,29 @@ def load(include_benchmark: bool = False) -> dict:
     return truth
 
 
+def sample(recipes: list[dict], n: int, seed: int = 42) -> list[dict]:
+    """A stratified, reproducible subset of `n` cases for a paid or rate-limited run. Always keeps the vuln_shop pair
+    (the only cases that exercise known-finding tracking), then splits the rest evenly between vulnerable and safe
+    Benchmark PRs - `--limit` would take the first N, which are all vulnerable and leave the clean-PR false-alarm
+    rate, the most important number, unmeasured."""
+    import random
+    if n >= len(recipes):
+        return list(recipes)
+    rng = random.Random(seed)
+    keep = [r for r in recipes if not r["kind"].startswith("benchmark")]
+    rest = n - len(keep)
+    out = keep[:n]
+    if rest > 0:
+        vuln = [r for r in recipes if r["kind"] == "benchmark-vulnerable"]
+        safe = [r for r in recipes if r["kind"] == "benchmark-safe"]
+        half = rest // 2
+        take_v = min(len(vuln), half + (rest - half if not safe else 0))
+        take_s = min(len(safe), rest - take_v)
+        out += rng.sample(vuln, take_v) + rng.sample(safe, take_s)
+    order = {r["id"]: i for i, r in enumerate(recipes)}
+    return sorted(out, key=lambda r: order[r["id"]])
+
+
 def to_cases(recipes: list[dict]):
     """Recipes (the YAML shape) -> pr_scoring.Case objects."""
     from pr_scoring import Case, Decoy, Expected
