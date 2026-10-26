@@ -31,6 +31,7 @@ from .policy import check_policies, load_policies
 from .pr_review import review_pr
 from .requirements import draft_requirements, save, validate
 from .security_test import finding_outcomes, security_test
+from .threatlib import library_gaps
 from .settings import PROVIDERS, Settings, SettingsError
 from .strix_scan import DEFAULT_MAX_BUDGET, DEFAULT_SCAN_MODE, DEFAULT_TIMEOUT, StrixError, run_strix_scan
 
@@ -42,6 +43,12 @@ def _policies(args) -> list:
     policies = load_policies(args.requirements)
     preset = args.preset or ("baseline" if args.requirements == CATALOG else None)
     return select_by_preset(preset, policies) if preset else policies
+
+
+def _hunt(args) -> list[str] | None:
+    from .hunters import parse_classes
+    spec = getattr(args, "hunt", None)
+    return parse_classes(spec) if spec is not None else None
 
 
 def _limits(args) -> dict:
@@ -80,7 +87,7 @@ def _design(args, llm):
         dr, run = agents.agent_design(args.design, llm, policies, **_limits(args))
         _save_trace(args, "design_review", run)
     else:
-        dr = review_design(args.design, llm, policies)
+        dr = review_design(args.design, llm, policies, guides=getattr(args, "guides", False))
     paths = report.write(args.out, "design_review", report.design_markdown(dr, args.design.name, policies),
                          dr.model_dump())
     fails = sum(1 for r in dr.checklist if r.status == "fail")
@@ -89,11 +96,13 @@ def _design(args, llm):
 
 def _threats(args, llm) -> ThreatModel:
     if args.agent:
-        tm, run = agents.agent_threats(args.design, llm, **_limits(args))
+        tm, run = agents.agent_threats(args.design, llm, catalog=getattr(args, "catalog", False), **_limits(args))
         _save_trace(args, "threat_model", run)
     else:
-        tm = threat_model(args.design, llm)
-    paths = report.write(args.out, "threat_model", report.threats_markdown(tm, args.design.name), tm.model_dump())
+        tm = threat_model(args.design, llm, catalog=getattr(args, "catalog", False))
+    gaps = library_gaps(tm)
+    paths = report.write(args.out, "threat_model", report.threats_markdown(tm, args.design.name, gaps),
+                         tm.model_dump() | {"library_gaps": gaps})
     print(f"[threats] {len(tm.threats)} STRIDE threats -> {paths[0]}")
     return tm
 
@@ -102,12 +111,13 @@ def _review(args, llm, threats: ThreatModel | None = None) -> list[Finding]:
     if args.agent and llm is not None:
         scan, run = agents.agent_review(args.target, llm, semgrep_config=args.semgrep_config,
                                         use_semgrep=not args.no_semgrep, use_bandit=not args.no_bandit,
-                                        verify=args.verify, threats=threats, **_limits(args))
+                                        verify=args.verify, threats=threats, use_secrets=not args.no_secrets, exclusions=args.exclusions, **_limits(args))
         _save_trace(args, "code_review", run)
     else:
         scan = scan_code(args.target, llm=llm, semgrep_config=args.semgrep_config,
                          use_semgrep=not args.no_semgrep, use_bandit=not args.no_bandit,
-                         second_pass=args.second_pass, verify=args.verify, threats=threats)
+                         use_secrets=not args.no_secrets, second_pass=args.second_pass, verify=args.verify, threats=threats,
+                         exclusions=args.exclusions, hunt=_hunt(args))
     policies = _policies(args)
     if llm is not None:
         try:
@@ -216,6 +226,12 @@ def main(argv: list[str] | None = None) -> int:
                            ("threats", "3. STRIDE threat model")):
         d = sub.add_parser(name, help=helptext)
         d.add_argument("design", type=Path)
+        if name == "design":
+            d.add_argument("--guides", action="store_true", help="add Cloudflare's per-domain rules (web/auth, client "
+                           "side, AI/LLM, data isolation, cloud) for the domains the design touches")
+        if name == "threats":
+            d.add_argument("--catalog", action="store_true", help="show the model a reference list of high-severity "
+                           "catalog threats (OWASP pytm) per element type; the gap report is produced either way")
 
     sv = sub.add_parser("serve", help="start the web app")
     sv.add_argument("--host", default="127.0.0.1", help="bind address (there is no login: keep it local)")
@@ -239,6 +255,16 @@ def main(argv: list[str] | None = None) -> int:
     for p in (r, a):
         p.add_argument("--no-semgrep", action="store_true")
         p.add_argument("--no-bandit", action="store_true")
+        p.add_argument("--exclusions", choices=["off", "default", "strict"], default=None,
+                       help="drop known noise classes (DoS/rate-limit/leak/ReDoS/log-spoofing/test+doc files, from "
+                       "claude-code-security-review) after review; default: on with an LLM, off for --no-llm; "
+                       "strict also drops open redirect and SSRF")
+        p.add_argument("--hunt", nargs="?", const="all", default=None, metavar="CLASSES",
+                       help="specialist hunters: one extra LLM pass per attack class over every file (Cloudflare's "
+                       "security-audit-skill guidance). CLASSES is 'all' (default when the flag is bare) or a "
+                       "comma-separated subset of: injection, access-control, resource-and-file, crypto-and-secrets, "
+                       "business-logic, feature-abuse, chained. Cost: files x classes extra calls")
+        p.add_argument("--no-secrets", action="store_true", help="skip the Gitleaks-rule secret scan (222 rules)")
         p.add_argument("--semgrep-config", help="semgrep --config value (default: local rules/)")
         p.add_argument("--verify", action="store_true",
                        help="adversarial verification: a fresh LLM call per finding tries to DISPROVE it and returns "

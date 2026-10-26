@@ -62,6 +62,17 @@ python -m secai --out reports/bench review targets/benchmark_sample --no-llm [--
 python eval/evaluate.py reports/bench/code_review.json --truth eval/ground_truth_benchmarkpython.yaml
 ```
 
+## 2b. Đã đưa vào (vòng ba, 2026-10-26)
+Chi tiết giấy phép và commit: [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
+- **Gitleaks** (MIT): `third_party/gitleaks/gitleaks.toml` — **222 luật** (không phải ~130 như ước tính ở bảng trên) + trình thông dịch Python
+  [`secai/secrets.py`](../secai/secrets.py).
+- **pytm** (MIT): `third_party/pytm/threats.json` — 113 mẫu (không phải 114: một mục `DEPRECATED`), dùng cho báo cáo khoảng trống
+  [`secai/threatlib.py`](../secai/threatlib.py).
+- **OWASP ASVS 5.0.0** (CC BY-SA 4.0): [`policies/asvs_5.0.yaml`](../policies/asvs_5.0.yaml) (345 yêu cầu, 204 có CWE qua bảng ánh xạ chính thức
+  *be → 5.0.0*), sinh bằng [`scripts/import_asvs.py`](../scripts/import_asvs.py); các mục 3 (bộ kiểm tra catalog), 4 (nhập ASVS) và 6 (luật Gitleaks) của lộ trình dưới đây đã làm.
+- **Cloudflare security-audit-skill** (MIT) và **claude-code-security-review** (MIT): xem THIRD_PARTY_NOTICES.md.
+- Chưa làm: xuất Threat Dragon JSON (mục 5), mẫu test RESTler / Schemathesis (7), đích vulpy / Juice Shop (8), lấy ngữ cảnh theo vòng (9).
+
 ## 3. Lộ trình cải thiện đề xuất (xếp theo giá trị / công sức)
 1. **Siết sandbox** (S): `--cap-drop ALL`, `no-new-privileges`, hệ thống tệp chỉ đọc + tmpfs, tùy chọn gVisor. Hiện mới có `--network none`, giới hạn RAM/CPU/process, user `nobody`.
 2. **Chạy AI trên mẫu Benchmark** (khi có API key): SAST → + AI → + lượt lọc → + kiểm tra bằng chứng, ≥ 3 lần mỗi cấu hình. Đây là số liệu chính của chương thực nghiệm.

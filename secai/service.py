@@ -22,6 +22,7 @@ from .pr_review import review_pr
 from .requirements import recommend_policies
 from .dynamic_scan import dynamic_scan
 from .security_test import finding_outcomes, security_test
+from .threatlib import library_gaps
 from . import agents
 from .agent import AgentRun, trace_data, trace_markdown
 
@@ -49,6 +50,11 @@ _NUMERIC_OPTIONS: dict[str, dict[str, tuple[int, int]]] = {
 
 def validate_options(module: str, options: dict) -> str | None:
     """Return an error message, or None if `options` is well-formed enough to run `module`."""
+    if options.get("hunt"):
+        try:
+            _hunt_option(options)
+        except ValueError as e:
+            return f"options.hunt: {e}"
     if module == "test":
         mode = options.get("mode", "inprocess")
         if mode not in ("inprocess", "http"):
@@ -160,6 +166,13 @@ def _known_findings(latest_review: dict | None) -> list[Finding]:
     return [Finding.model_validate(f) for f in latest_review["data"]["findings"]]
 
 
+def _hunt_option(options: dict) -> list[str] | None:
+    """options.hunt: true / "all" / "injection,access-control" / [..] -> attack-class keys, or None when off."""
+    from .hunters import parse_classes
+    spec = options.get("hunt")
+    return None if not spec else parse_classes("all" if spec is True else spec)
+
+
 def _agent_limits(options: dict) -> dict:
     return {"max_steps": int(options.get("max_steps", 30)), "max_tokens": int(options.get("max_agent_tokens", 600_000))}
 
@@ -197,16 +210,19 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
         if agent:
             dr, run = agents.agent_design(design, llm, policies, **lim)
             return _with_trace(Result(report.design_markdown(dr, design.name, policies), dr.model_dump()), run)
-        dr = review_design(design, llm, policies)
+        dr = review_design(design, llm, policies, guides=bool(options.get("guides")))
         return Result(report.design_markdown(dr, design.name, policies), dr.model_dump())
 
     if module == "threats":
         design = _require(files.design, "a design document")
+        catalog = bool(options.get("catalog"))
         if agent:
-            tm, run = agents.agent_threats(design, llm, **lim)
-            return _with_trace(Result(report.threats_markdown(tm, design.name), tm.model_dump()), run)
-        tm = threat_model(design, llm)
-        return Result(report.threats_markdown(tm, design.name), tm.model_dump())
+            tm, run = agents.agent_threats(design, llm, catalog=catalog, **lim)
+        else:
+            tm, run = threat_model(design, llm, catalog=catalog), None
+        gaps = library_gaps(tm)
+        res = Result(report.threats_markdown(tm, design.name, gaps), tm.model_dump() | {"library_gaps": gaps})
+        return _with_trace(res, run) if run else res
 
     if module == "review":
         source = _require(files.source, "source code (zip)")
@@ -214,13 +230,15 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
         if agent and not options.get("no_llm"):
             scan, run = agents.agent_review(source, llm, threats=threats, use_semgrep=not options.get("no_semgrep"),
                                             use_bandit=not options.get("no_bandit"),
-                                            verify=bool(options.get("verify")), **lim)
+                                            verify=bool(options.get("verify")),
+                                            exclusions=options.get("exclusions"), **lim)
             runs.append(run)
         else:
             scan = scan_code(source, llm=llm if not options.get("no_llm") else None,
                              use_semgrep=not options.get("no_semgrep"), use_bandit=not options.get("no_bandit"),
                              second_pass=bool(options.get("second_pass")), verify=bool(options.get("verify")),
-                             threats=threats if not options.get("no_llm") else None)
+                             threats=threats if not options.get("no_llm") else None,
+                             exclusions=options.get("exclusions"), hunt=_hunt_option(options))
         if llm is not None and not options.get("no_llm"):
             try:
                 scan.checklist, _ = check_policies(policies, llm, code_root=source, findings=scan.findings)

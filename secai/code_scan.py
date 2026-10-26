@@ -20,8 +20,9 @@ from pathlib import Path
 
 from .evidence import verify_evidence
 from .hints import hints_block
+from .hunters import hunt_file
 from .llm import NOISE_RULES, UNTRUSTED_NOTE, LLMRefusal, StructuredLLM, wrap_artifact
-from .models import Finding, FilterBatch, PolicyResult, ThreatCheck, ThreatModel, TriageBatch
+from .models import Finding, FilterBatch, NewIssue, PolicyResult, ThreatCheck, ThreatModel, TriageBatch
 
 SOURCE_SUFFIXES = {".py", ".js", ".ts", ".java", ".php", ".go", ".rb", ".cs"}
 SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", "dist", "build"}
@@ -45,6 +46,7 @@ class ScanResult:
     refused_files: list[str] = field(default_factory=list)  # files the model declined to analyse
     entry_points: list[dict] = field(default_factory=list)
     checklist: list[PolicyResult] = field(default_factory=list)
+    exclusions: dict[str, int] = field(default_factory=dict)   # reason -> count, when exclusion rules ran
     threat_coverage: list[dict] = field(default_factory=list)  # design threat -> what the code review found
     verification: dict[str, int] = field(default_factory=dict)  # verdict counts when --verify was used
 
@@ -263,6 +265,25 @@ def summarize_threat_checks(threats: ThreatModel | None, checks: list[tuple[str,
     return list(rows.values())
 
 
+def _issue_to_finding(issue: NewIssue, fid: str, source: str, root: Path, rel: str, lines: list[str]) -> Finding:
+    """An LLM-reported issue -> a Finding, with the quoted evidence checked against the file (and the line number
+    corrected when the quote is found a few lines away)."""
+    verified, line = verify_evidence(lines, issue.line, issue.evidence)
+    rationale = issue.rationale + (f" (line corrected from {issue.line} by evidence check)"
+                                   if verified and line != issue.line else "")
+    return Finding(id=fid, source=source, rule_id=issue.title, file=rel, line=line, severity=issue.severity,
+                   message=issue.title, cwe=_norm_cwe(issue.cwe), snippet=_snippet(root, rel, line),
+                   verdict="true_positive", rationale=rationale, fix=issue.fix, evidence=issue.evidence,
+                   evidence_verified=verified)
+
+
+def _is_duplicate(issue: NewIssue, rel: str, findings: list[Finding], window: int = 3) -> bool:
+    """Already reported in this file by triage, a tool or another hunter: same CWE within a few lines."""
+    cwe = _norm_cwe(issue.cwe)
+    return any(f.file == rel and abs(f.line - issue.line) <= window and (f.cwe == cwe or f.message == issue.title)
+               for f in findings)
+
+
 def triage_file(rel: str, source: str, findings: list[Finding], llm: StructuredLLM,
                 threats: ThreatModel | None = None) -> TriageBatch:
     tool_findings = [
@@ -295,9 +316,12 @@ def scan_code(
     semgrep_config: str | None = None,
     use_semgrep: bool = True,
     use_bandit: bool = True,
+    use_secrets: bool = True,
     second_pass: bool = False,
     verify: bool = False,
     threats: ThreatModel | None = None,
+    exclusions: str | None = None,
+    hunt: list[str] | None = None,
 ) -> ScanResult:
     root = root.resolve()
     files = iter_source_files(root)
@@ -311,9 +335,17 @@ def scan_code(
         found, err = run_bandit(root)
         raw += found
         errors += [err] if err else []
+    if use_secrets:
+        from .secrets import scan_secrets
+        found, notes = scan_secrets(root)
+        raw += found
+        errors += notes
     findings = dedupe([f for f in raw if Path(f.file).name not in INFRA_FILES])
     result = ScanResult(str(root), findings, [str(p.relative_to(root)) for p in files], tool_errors=errors)
     if llm is None:
+        if exclusions:
+            from .exclusions import apply_exclusions
+            result.exclusions = apply_exclusions(findings, exclusions)
         return result
 
     by_file: dict[str, list[Finding]] = defaultdict(list)
@@ -321,6 +353,7 @@ def scan_code(
         by_file[f.file].append(f)
     by_id = {f.id: f for f in findings}
     new_count = 0
+    hunt_count = 0
     threat_checks: list[tuple[str, ThreatCheck]] = []
 
     for path in files:
@@ -345,25 +378,13 @@ def scan_code(
         lines = source.splitlines()
         for issue in batch.new_issues:
             new_count += 1
-            verified, line = verify_evidence(lines, issue.line, issue.evidence)
-            rationale = issue.rationale + (f" (line corrected from {issue.line} by evidence check)"
-                                           if verified and line != issue.line else "")
-            findings.append(Finding(
-                id=f"L{new_count:03d}",
-                source="llm",
-                rule_id=issue.title,
-                file=rel,
-                line=line,
-                severity=issue.severity,
-                message=issue.title,
-                cwe=_norm_cwe(issue.cwe),
-                snippet=_snippet(root, rel, line),
-                verdict="true_positive",
-                rationale=rationale,
-                fix=issue.fix,
-                evidence=issue.evidence,
-                evidence_verified=verified,
-            ))
+            findings.append(_issue_to_finding(issue, f"L{new_count:03d}", "llm", root, rel, lines))
+        for cls in hunt or []:        # specialist pass: one class of weakness at a time (secai/hunters.py)
+            for issue in hunt_file(rel, source, cls, llm, _numbered(source)):
+                if _is_duplicate(issue, rel, findings):
+                    continue
+                hunt_count += 1
+                findings.append(_issue_to_finding(issue, f"H{hunt_count:03d}", f"llm-hunt:{cls}", root, rel, lines))
         if second_pass:
             candidates = [f for f in findings if f.file == rel and f.verdict in ("true_positive", "uncertain")]
             if candidates:
@@ -378,6 +399,9 @@ def scan_code(
                     if f is not None:
                         f.filter_keep, f.filter_confidence, f.filter_reason = d.keep, d.confidence, d.reason
     result.threat_coverage = summarize_threat_checks(threats, threat_checks)
+    # Deterministic noise filter. Default: on when an LLM reviewed the code, off for the SAST-only baseline.
+    from .exclusions import apply_exclusions
+    result.exclusions = apply_exclusions(result.findings, exclusions or "default")
     if verify:
         from .verify import verify_findings
         result.verification = verify_findings(result.findings, root, llm)

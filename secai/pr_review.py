@@ -96,25 +96,74 @@ def load_change(repo: Path, base: str, head: str) -> Change:
     return change
 
 
+def split_diff(diff: str) -> dict[str, str]:
+    """A unified diff -> {new path: that file's part of the diff}. Parts keep their `diff --git` header."""
+    parts: dict[str, str] = {}
+    for chunk in re.split(r"(?m)^(?=diff --git )", diff):
+        m = re.match(r"diff --git a/.+? b/(.+)", chunk)
+        if m:
+            parts[m.group(1).strip()] = chunk
+    return parts
+
+
+def plan_batches(change: Change, limit: int | None = None) -> list[list[str]]:
+    """Group changed files so each batch's diff + file text stays within `limit` characters. A single file that
+    alone exceeds it cannot be reviewed whole and is reported in `change.skipped` instead of being truncated."""
+    limit = limit or MAX_DIFF_CHARS
+    per_file = split_diff(change.diff)
+    batches: list[list[str]] = [[]]
+    used = 0
+    for path, text in change.files.items():
+        cost = len(per_file.get(path, "")) + int(len(text) * 1.1)
+        if cost > limit:
+            change.skipped.append(f"{path} (diff + file {cost} chars > {limit})")
+            continue
+        if used + cost > limit and batches[-1]:
+            batches.append([])
+            used = 0
+        batches[-1].append(path)
+        used += cost
+    return [b for b in batches if b]
+
+
+def _request(change: Change, paths: list[str], policies: list[dict], known: list[Finding] | None,
+             whole: bool) -> str:
+    per_file = split_diff(change.diff)
+    diff = change.diff if whole else "".join(per_file.get(p, "") for p in paths)
+    touched = [{"id": f.id, "file": f.file, "line": f.line, "cwe": f.cwe, "issue": f.message}
+               for f in known or [] if f.file in paths and f.reported]
+    files = "\n\n".join(wrap_artifact(path, "\n".join(f"{i:4d} | {l}" for i, l in enumerate(change.files[path].splitlines(), 1)))
+                        for path in paths)
+    return (f"# Security requirements\n{json.dumps(policies, indent=2)}\n\n"
+            f"# Known findings in touched files\n{json.dumps(touched, indent=2) if touched else 'none'}\n\n"
+            f"# Diff {change.base}...{change.head}\n" + wrap_artifact("diff", diff)
+            + f"\n\n# Changed files (new version)\n{files}")
+
+
 def review_pr(repo: Path, base: str, head: str, llm: StructuredLLM, requirements: list[Policy],
               known: list[Finding] | None = None, tiered: bool = False) -> tuple[PRReview, Change]:
+    """A change bigger than MAX_DIFF_CHARS is split by file into batches that are reviewed separately and merged
+    (it used to be refused). `tiered` adds the specialist reviewers of the change's risk tier to every batch."""
     change = load_change(repo, base, head)
-    if len(change.diff) > MAX_DIFF_CHARS:
-        raise ValueError(f"diff is {len(change.diff)} chars (> {MAX_DIFF_CHARS}); review a smaller change")
     policies = [{"id": p.id, "title": p.title, "requirement": p.requirement} for p in requirements if "code" in p.applies_to]
-    touched = [{"id": f.id, "file": f.file, "line": f.line, "cwe": f.cwe, "issue": f.message}
-               for f in known or [] if f.file in change.files and f.reported]
-    files = "\n\n".join(wrap_artifact(path, "\n".join(f"{i:4d} | {l}" for i, l in enumerate(text.splitlines(), 1)))
-                        for path, text in change.files.items())
-    user = (f"# Security requirements\n{json.dumps(policies, indent=2)}\n\n"
-            f"# Known findings in touched files\n{json.dumps(touched, indent=2) if touched else 'none'}\n\n"
-            f"# Diff {base}...{head}\n" + wrap_artifact("diff", change.diff) + f"\n\n# Changed files (new version)\n{files}")
-    review = llm.structured(SYSTEM, user, PRReview)
+    whole = len(change.diff) <= MAX_DIFF_CHARS
+    batches = [list(change.files)] if whole else plan_batches(change)
+    if not batches:
+        raise ValueError(f"every changed file is larger than {MAX_DIFF_CHARS} chars: {', '.join(change.skipped)}")
     if tiered:
         change.tier = classify_risk(change)
-        extra = [llm.structured(f"{SYSTEM}\n\nSPECIALIST FOCUS: {SPECIALISTS[name]} Leave fixed_finding_ids and "
-                                f"remaining_finding_ids empty.", user, PRReview) for name in TIERS[change.tier]]
-        review = merge_reviews([review, *extra])
+    generals, reviews = [], []
+    for paths in batches:
+        user = _request(change, paths, policies, known, whole)
+        general = llm.structured(SYSTEM, user, PRReview)
+        generals.append(general)
+        reviews.append(general)
+        if tiered:
+            reviews += [llm.structured(f"{SYSTEM}\n\nSPECIALIST FOCUS: {SPECIALISTS[name]} Leave fixed_finding_ids and "
+                                       f"remaining_finding_ids empty.", user, PRReview) for name in TIERS[change.tier]]
+    review = reviews[0] if len(reviews) == 1 else merge_reviews(reviews, generals)
+    if len(batches) > 1:
+        review.summary = f"[reviewed in {len(batches)} batches of files] " + review.summary
 
     for c in review.comments:  # deterministic check that the quoted line exists, and fix small line errors
         text = change.files.get(c.file)
@@ -159,9 +208,12 @@ def classify_risk(change: Change) -> str:
     return "trivial" if changed <= 10 and len(change.files) <= 5 else "lite"
 
 
-def merge_reviews(reviews: list[PRReview]) -> PRReview:
+def merge_reviews(reviews: list[PRReview], generals: list[PRReview] | None = None) -> PRReview:
     """Deterministic consolidation: one comment per (file, line, CWE) with the highest severity kept, the verdict
-    recomputed from what survives, and known-finding bookkeeping taken from the general reviewer (the first)."""
+    recomputed from what survives. Known-finding bookkeeping (fixed / remaining) and the "a known fix is incomplete"
+    verdict come from the GENERAL reviewers only - `generals` (default: the first review) - since the specialists
+    are told to leave them empty."""
+    generals = generals or [reviews[0]]
     best: dict[tuple, PRComment] = {}
     for r in reviews:
         for c in r.comments:
@@ -171,11 +223,12 @@ def merge_reviews(reviews: list[PRReview]) -> PRReview:
     comments = sorted(best.values(), key=lambda c: (SEVERITY_ORDER[c.severity], c.file, c.line))
     worst = min((SEVERITY_ORDER[c.severity] for c in comments), default=None)
     verdict = ("approve" if worst is None else "request_changes" if worst <= SEVERITY_ORDER["high"] else "comment")
-    first = reviews[0]
-    if first.verdict == "request_changes":  # the general reviewer judged a known fix incomplete: keep that
+    if any(g.verdict == "request_changes" for g in generals):  # a general reviewer judged a known fix incomplete
         verdict = "request_changes"
+    first = generals[0]
     return PRReview(summary=first.summary, verdict=verdict, comments=comments,
-                    fixed_finding_ids=first.fixed_finding_ids, remaining_finding_ids=first.remaining_finding_ids)
+                    fixed_finding_ids=list(dict.fromkeys(i for g in generals for i in g.fixed_finding_ids)),
+                    remaining_finding_ids=list(dict.fromkeys(i for g in generals for i in g.remaining_finding_ids)))
 
 
 def comment_on_diff(change: Change, file: str, line: int) -> bool:

@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import json
+import re
 
 import yaml
 
@@ -24,17 +25,34 @@ organisation's security standard (prose) into testable security requirements.
 {UNTRUSTED_NOTE}"""
 
 
+_MODAL = ("must", "should", "shall", "verify that", "required", "forbidden", "never")
+_CWE = re.compile(r"^CWE-\d{1,5}$")
+
+
 def validate(policies: list[Policy]) -> list[str]:
-    """Return a list of problems; empty means the requirement set is usable."""
-    problems, seen = [], set()
+    """Return a list of problems; empty means the requirement set is usable. Catches what quietly degrades a
+    review: duplicate ids or titles, an unverifiable sentence, a malformed CWE id (silently never matches a
+    finding), an empty applies_to, uppercase or duplicate tags."""
+    problems, seen, titles = [], set(), {}
     for p in policies:
         if p.id in seen:
             problems.append(f"duplicate id {p.id}")
         seen.add(p.id)
+        key = p.title.strip().lower()
+        if key in titles and titles[key] != p.id:
+            problems.append(f"{p.id}: same title as {titles[key]}")
+        titles.setdefault(key, p.id)
         if not p.applies_to:
             problems.append(f"{p.id}: applies_to is empty")
         if len(p.requirement.split()) < 6:
             problems.append(f"{p.id}: requirement too short to be verifiable")
+        elif not any(m in p.requirement.lower() for m in _MODAL):
+            problems.append(f"{p.id}: requirement has no 'must' / 'verify that' - a reviewer cannot check it")
+        for c in p.cwe:
+            if not _CWE.match(c):
+                problems.append(f"{p.id}: malformed CWE id {c!r} (expected CWE-<number>)")
+        if len(set(p.tags)) != len(p.tags) or any(t != t.lower() for t in p.tags):
+            problems.append(f"{p.id}: tags must be unique and lowercase")
     return problems
 
 

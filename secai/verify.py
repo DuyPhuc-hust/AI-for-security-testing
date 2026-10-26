@@ -54,7 +54,7 @@ def verify_findings(findings: list[Finding], root: Path, llm: StructuredLLM) -> 
     a refusal or an unreadable file leaves that finding unverified rather than guessing."""
     root, counts = root.resolve(), {"confirmed": 0, "needs_validation": 0, "rejected": 0, "skipped": 0}
     for f in findings:
-        if f.verdict not in ("true_positive", "uncertain") or f.verification is not None:
+        if f.verdict not in ("true_positive", "uncertain") or f.verification is not None or f.excluded_by:
             continue
         path = (root / f.file).resolve()
         if not path.is_file() or not path.is_relative_to(root):

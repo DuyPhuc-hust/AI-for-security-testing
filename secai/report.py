@@ -99,7 +99,7 @@ def stride_coverage(tm: ThreatModel) -> list[str]:
     return rows
 
 
-def threats_markdown(tm: ThreatModel, source: str) -> str:
+def threats_markdown(tm: ThreatModel, source: str, gaps: list[dict] | None = None) -> str:
     out = [f"# Threat model (STRIDE) - {source}", "", "## System summary", tm.system_summary, "",
            "## Components", "| Component | Kind | Trust zone |", "|---|---|---|"]
     out += [f"| {_cell(c.name)} | {_cell(c.kind)} | {_cell(c.trust_zone)} |" for c in tm.components]
@@ -123,6 +123,17 @@ def threats_markdown(tm: ThreatModel, source: str) -> str:
                 "", t.description, "", f"> Design evidence: {t.design_evidence}", "",
                 f"**Mitigation:** {t.mitigation}", "",
                 f"**References:** {', '.join(t.references) or '-'}"]
+    if gaps is not None:
+        out += ["", "## Catalog gaps (OWASP pytm threat library)",
+                f"{len(gaps)} high-severity catalog threats for these kinds of component do not appear to be addressed by "
+                "the threats above (matched by shared CAPEC/CWE ids or title words). The catalog is generic: a gap is "
+                "a prompt to ask whether the design is exposed, not a finding."]
+        if gaps:
+            out += ["", "| Catalog id | Threat | Severity | Targets | CAPEC |", "|---|---|---|---|---|"]
+            out += [f"| {g['sid']} | {_cell(g['title'])} | {g['severity']} | {', '.join(g['targets'])} | "
+                    f"{', '.join(g['capec']) or '-'} |" for g in gaps[:25]]
+            if len(gaps) > 25:
+                out.append(f"\n*{len(gaps) - 25} more in the JSON report.*")
     return "\n".join(out) + "\n"
 
 
@@ -179,6 +190,9 @@ def code_markdown(scan: ScanResult, policies: list[Policy] | None = None) -> str
                 f"- Issues found only by LLM: {sum(1 for f in fs if f.source == 'llm')}"]
         if any(f.filter_keep is not None for f in fs):
             out.append(f"- Dropped by the second sceptical pass: {sum(1 for f in fs if f.filter_keep is False)}")
+        if scan.exclusions:
+            out.append(f"- Dropped by deterministic noise rules: {sum(scan.exclusions.values())} "
+                       f"({'; '.join(f'{n}× {r}' for r, n in scan.exclusions.items())})")
         if scan.verification:
             v = scan.verification
             out.append(f"- Adversarial verification: {v['confirmed']} confirmed, {v['needs_validation']} need "
@@ -238,7 +252,7 @@ def code_markdown(scan: ScanResult, policies: list[Policy] | None = None) -> str
     if fp:
         out += ["", "## Filtered false positives", "| ID | Location | Rule | Why |", "|---|---|---|---|"]
         out += [f"| {f.id} | `{f.file}:{f.line}` | {_cell(f.rule_id)} | "
-                f"{_cell(f.verification_reason if f.verification == 'rejected' else f.filter_reason if f.filter_keep is False else f.rationale)} |" for f in fp]
+                f"{_cell(f.excluded_by if f.excluded_by else f.verification_reason if f.verification == 'rejected' else f.filter_reason if f.filter_keep is False else f.rationale)} |" for f in fp]
     return "\n".join(out) + "\n"
 
 

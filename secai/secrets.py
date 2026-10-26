@@ -1,0 +1,241 @@
+"""Deterministic secret detection driven by Gitleaks' rule set (third_party/gitleaks/gitleaks.toml, MIT,
+(c) 2019 Zachary Rice - see THIRD_PARTY_NOTICES.md). No LLM, no network: 222 provider-specific patterns
+(cloud keys, tokens, private keys, ...) plus a generic high-entropy key rule.
+
+The rule file is Gitleaks' own, unmodified. What is ours is this interpreter, written for Python: keyword
+pre-filter, regex, secret-group extraction, Shannon-entropy floor, and the global / per-rule allowlists
+(regex on the secret, the whole match or the line; stop-words; paths) with Gitleaks' OR / AND condition.
+Go (RE2) regex syntax differs from Python in two places that matter here, handled in `_go_to_py`:
+`\\z` and flags that switch on in the middle of a pattern.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+import warnings
+from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
+
+try:  # Python >= 3.11
+    import tomllib
+except ModuleNotFoundError:  # pragma: no cover
+    import tomli as tomllib
+
+from .models import Finding
+
+RULES_FILE = Path(__file__).resolve().parent.parent / "third_party" / "gitleaks" / "gitleaks.toml"
+MAX_FILE_BYTES = 512_000
+SCAN_SUFFIXES = {".py", ".js", ".ts", ".jsx", ".tsx", ".java", ".php", ".go", ".rb", ".cs", ".kt", ".scala", ".rs",
+                 ".sh", ".bash", ".env", ".yaml", ".yml", ".json", ".toml", ".ini", ".cfg", ".conf", ".properties",
+                 ".xml", ".tf", ".txt", ".pem", ".key"}
+SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", "dist", "build", "vendor", "site-packages"}
+CWE_HARDCODED_CREDENTIAL = "CWE-798"
+
+
+_BARE_FLAGS = re.compile(r"\(\?[a-zA-Z]+(?:-[a-zA-Z]+)?\)")
+
+
+def _scan(pattern: str, start: int):
+    """Yield (index, char) for the structural characters of `pattern` from `start`, skipping escapes and
+    anything inside a character class, so a `(`/`)`/`[` in `[^)]` or `\\(` is never mistaken for syntax."""
+    i, n, in_class = start, len(pattern), False
+    while i < n:
+        c = pattern[i]
+        if c == "\\":
+            i += 2
+            continue
+        if in_class:
+            in_class = c != "]"
+        elif c == "[":
+            in_class = True
+            if pattern[i + 1:i + 2] == "^":
+                i += 1
+            if pattern[i + 1:i + 2] == "]":     # a leading ] is a literal
+                i += 1
+        else:
+            yield i, c
+        i += 1
+
+
+def _go_to_py(pattern: str) -> str:
+    r"""Go regexp -> Python re. `\z` is Go's end-of-text. A bare flag group such as `(?i)` in the MIDDLE of a
+    pattern applies to the rest of the enclosing group in Go, but Python only accepts it at the very start, so
+    it becomes the equivalent scoped group `(?i:...)`, closed where the enclosing group closes."""
+    pattern = pattern.replace(r"\z", r"\Z")
+    while True:
+        hit = next(((i, m) for i, c in _scan(pattern, 0) if c == "(" and i > 0
+                    and (m := _BARE_FLAGS.match(pattern, i))), None)
+        if hit is None:
+            return pattern
+        i, m = hit
+        depth, end = 0, len(pattern)
+        for k, c in _scan(pattern, m.end()):
+            if c == "(":
+                depth += 1
+            elif c == ")":
+                if depth == 0:
+                    end = k
+                    break
+                depth -= 1
+        pattern = pattern[:i] + m.group(0)[:-1] + ":" + pattern[m.end():end] + ")" + pattern[end:]
+
+
+def _compile(pattern: str) -> re.Pattern | None:
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", FutureWarning)   # "possible nested set" from a few upstream patterns
+            return re.compile(_go_to_py(pattern))
+    except re.error:
+        return None
+
+
+@dataclass
+class Allow:
+    regexes: list[re.Pattern] = field(default_factory=list)
+    target: str = "secret"            # secret | match | line
+    paths: list[re.Pattern] = field(default_factory=list)
+    stopwords: list[str] = field(default_factory=list)
+    all_of: bool = False              # condition = "AND"
+
+    def covers(self, rel: str, secret: str, match: str, line: str) -> bool:
+        checks = []
+        if self.regexes:
+            subject = {"secret": secret, "match": match, "line": line}[self.target]
+            checks.append(any(r.search(subject) for r in self.regexes))
+        if self.paths:
+            checks.append(any(p.search(rel) for p in self.paths))
+        if self.stopwords:
+            checks.append(any(w in secret.lower() for w in self.stopwords))
+        if not checks:
+            return False
+        return all(checks) if self.all_of else any(checks)
+
+
+@dataclass
+class SecretRule:
+    id: str
+    description: str
+    regex: re.Pattern | None
+    keywords: list[str]
+    entropy: float
+    secret_group: int | None
+    path: re.Pattern | None
+    allows: list[Allow]
+
+
+@dataclass
+class RuleSet:
+    rules: list[SecretRule]
+    global_allow: Allow
+    skipped: list[str]                # rule ids whose pattern Python could not compile
+
+
+def _allow_from(d: dict) -> Allow:
+    return Allow(regexes=[c for c in (_compile(r) for r in d.get("regexes", [])) if c],
+                 target=d.get("regexTarget", "secret"),
+                 paths=[c for c in (_compile(p) for p in d.get("paths", [])) if c],
+                 stopwords=[w.lower() for w in d.get("stopwords", [])],
+                 all_of=str(d.get("condition", "OR")).upper() == "AND")
+
+
+@lru_cache(maxsize=4)
+def load_rules(path: Path = RULES_FILE) -> RuleSet:
+    data = tomllib.loads(Path(path).read_text(encoding="utf-8"))
+    rules, skipped = [], []
+    for r in data.get("rules", []):
+        rx = _compile(r["regex"]) if "regex" in r else None
+        if "regex" in r and rx is None:
+            skipped.append(r["id"])
+            continue
+        rules.append(SecretRule(
+            id=r["id"], description=r.get("description", r["id"]), regex=rx,
+            keywords=[k.lower() for k in r.get("keywords", [])], entropy=float(r.get("entropy", 0)),
+            secret_group=r.get("secretGroup"), path=_compile(r["path"]) if "path" in r else None,
+            allows=[_allow_from(a) for a in r.get("allowlists", [])]))
+    return RuleSet(rules, _allow_from(data.get("allowlist", {})), skipped)
+
+
+def shannon_entropy(s: str) -> float:
+    if not s:
+        return 0.0
+    counts = {c: s.count(c) for c in set(s)}
+    return -sum(n / len(s) * math.log2(n / len(s)) for n in counts.values())
+
+
+def redact(secret: str) -> str:
+    """Never put a live credential into a report: keep a short prefix so a human can recognise which one."""
+    return secret[:4] + "***" if len(secret) > 8 else "***"
+
+
+@dataclass
+class SecretHit:
+    rule_id: str
+    description: str
+    file: str
+    line: int
+    redacted: str
+    entropy: float
+
+
+def scan_text(rel: str, text: str, rs: RuleSet | None = None) -> list[SecretHit]:
+    rs = rs or load_rules()
+    if rs.global_allow.paths and any(p.search(rel) for p in rs.global_allow.paths):
+        return []
+    lowered, hits = text.lower(), []
+    for rule in rs.rules:
+        if rule.path is not None and rule.regex is None and rule.path.search(rel):
+            hits.append(SecretHit(rule.id, rule.description, rel, 1, "(file)", 0.0))
+            continue
+        if rule.regex is None or (rule.path is not None and not rule.path.search(rel)):
+            continue
+        if rule.keywords and not any(k in lowered for k in rule.keywords):
+            continue                                       # the cheap pre-filter Gitleaks relies on for speed
+        for m in rule.regex.finditer(text):
+            if rule.secret_group is not None:
+                secret = m.group(rule.secret_group) or ""
+            else:
+                secret = next((g for g in m.groups() if g), m.group(0))
+            if not secret or (rule.entropy and shannon_entropy(secret) < rule.entropy):
+                continue
+            start = text.rfind("\n", 0, m.start()) + 1
+            end = text.find("\n", m.end())
+            line = text[start:end if end != -1 else len(text)]
+            if rs.global_allow.covers(rel, secret, m.group(0), line) or any(
+                    a.covers(rel, secret, m.group(0), line) for a in rule.allows):
+                continue
+            hits.append(SecretHit(rule.id, rule.description, rel, text.count("\n", 0, m.start()) + 1,
+                                  redact(secret), shannon_entropy(secret)))
+    return hits
+
+
+def iter_scannable(root: Path) -> list[Path]:
+    root = root.resolve()
+    out = []
+    for p in sorted(root.rglob("*")):
+        if not p.is_file() or SKIP_DIRS & set(p.relative_to(root).parts):
+            continue
+        if p.suffix.lower() in SCAN_SUFFIXES or p.name.startswith(".env"):
+            if p.stat().st_size <= MAX_FILE_BYTES:
+                out.append(p)
+    return out
+
+
+def scan_secrets(root: Path, rs: RuleSet | None = None) -> tuple[list[Finding], list[str]]:
+    """Run the rule set over a project. Returns normalised Findings (source `gitleaks-rules`, CWE-798, secret
+    redacted) and a list of notes (rules Python could not compile)."""
+    rs, root = rs or load_rules(), root.resolve()
+    findings: list[Finding] = []
+    for p in iter_scannable(root):
+        rel = str(p.relative_to(root))
+        try:
+            text = p.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue
+        for h in scan_text(rel, text, rs):
+            findings.append(Finding(
+                id="", source="gitleaks-rules", rule_id=h.rule_id, file=h.file, line=h.line, severity="high",
+                message=f"{h.description} ({h.redacted})", cwe=CWE_HARDCODED_CREDENTIAL))
+    notes = [f"secret rules not usable in Python regex and skipped: {', '.join(rs.skipped)}"] if rs.skipped else []
+    return findings, notes

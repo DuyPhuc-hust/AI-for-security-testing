@@ -97,3 +97,66 @@ def test_untiered_review_is_unchanged(tmp_path):
     llm = FakeLLM()
     review, change = review_pr(tmp_path, "main", "pr", llm, [])
     assert len(llm.systems) == 1 and change.tier is None
+
+
+# ---------------- big changes are split by file instead of refused ----------------
+
+def _big_repo(tmp_path, sizes):
+    def git(*a):
+        subprocess.run(["git", "-C", str(tmp_path), *a], check=True, capture_output=True,
+                       env={"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+                            "GIT_COMMITTER_EMAIL": "t@t", "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"})
+    git("init", "-q", "-b", "main")
+    (tmp_path / "keep.py").write_text("x = 1\n")
+    git("add", "."), git("commit", "-qm", "base")
+    git("checkout", "-qb", "pr")
+    for name, n in sizes.items():
+        (tmp_path / name).write_text("".join(f"value_{i} = {i}\n" for i in range(n)))
+    git("add", "."), git("commit", "-qm", "pr")
+
+
+class BatchLLM:
+    def __init__(self):
+        self.users = []
+
+    def structured(self, system, user, schema):
+        self.users.append(user)
+        files = sorted(set(__import__("re").findall(r'<artifact name="([a-z_0-9]+\.py)">', user)) - {"diff"})
+        return _r([_c(file=f, line=1, cwe=f"CWE-{len(self.users)}", text=f) for f in files[:1]],
+                  verdict="comment", fixed=["F001"] if len(self.users) == 1 else [])
+
+
+def test_split_diff_per_file():
+    from secai.pr_review import split_diff
+    diff = "diff --git a/a.py b/a.py\n+x\ndiff --git a/dir/b.py b/dir/b.py\n+y\n"
+    assert list(split_diff(diff)) == ["a.py", "dir/b.py"] and "+y" in split_diff(diff)["dir/b.py"]
+
+
+def test_a_change_over_the_limit_is_reviewed_in_batches_and_merged(tmp_path, monkeypatch):
+    import secai.pr_review as pr
+    _big_repo(tmp_path, {"f1.py": 40, "f2.py": 40, "f3.py": 40, "f4.py": 40})
+    llm = BatchLLM()
+    monkeypatch.setattr(pr, "MAX_DIFF_CHARS", 2500)            # each file costs ~1.3k chars -> about 2 files per batch
+    from secai.models import Finding
+    known = [Finding(id="F001", source="x", rule_id="r", file="f1.py", line=1, severity="high", message="m")]
+    review, change = review_pr(tmp_path, "main", "pr", llm, [], known)
+    assert len(llm.users) >= 2                                   # it was split, not refused
+    assert review.summary.startswith("[reviewed in ") and len(review.comments) >= 2
+    assert review.fixed_finding_ids == ["F001"]                  # bookkeeping carried across batches
+    assert all(f"{f}.py" in "".join(llm.users) for f in ("f1", "f2", "f3", "f4"))
+    seen = [set(__import__("re").findall(r'<artifact name="(f\d\.py)">', u)) for u in llm.users]
+    assert all(a.isdisjoint(b) for i, a in enumerate(seen) for b in seen[i + 1:])   # no file is reviewed twice
+
+
+def test_a_single_file_too_big_to_review_whole_is_reported_not_truncated(tmp_path, monkeypatch):
+    import secai.pr_review as pr
+    _big_repo(tmp_path, {"small.py": 3, "huge.py": 400})
+    monkeypatch.setattr(pr, "MAX_DIFF_CHARS", 1500)
+    llm = BatchLLM()
+    review, change = review_pr(tmp_path, "main", "pr", llm, [])
+    assert any(s.startswith("huge.py") for s in change.skipped)
+    assert "huge.py" not in "".join(llm.users).replace("huge.py (", "")        # never sent, never truncated
+    monkeypatch.setattr(pr, "MAX_DIFF_CHARS", 100)
+    import pytest
+    with pytest.raises(ValueError, match="every changed file is larger"):
+        review_pr(tmp_path, "main", "pr", BatchLLM(), [])

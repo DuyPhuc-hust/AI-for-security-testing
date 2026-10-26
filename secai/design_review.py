@@ -44,12 +44,26 @@ component and per data flow that crosses a trust boundary.
 {UNTRUSTED_NOTE}"""
 
 
-def review_design(design_path: Path, llm: StructuredLLM, requirements: list[Policy]) -> DesignReview:
+def domain_rules_block(text: str) -> str:
+    """Cloudflare's per-domain 'what counts as a finding' rules for the domains this design touches (web/auth,
+    client side, AI/LLM, data isolation, cloud); empty when none apply."""
+    from .guides import core_discipline, detect_domains
+    domains = detect_domains(text)
+    if not domains:
+        return ""
+    return ("# Domain rules for what counts as a flaw (from Cloudflare's security-audit-skill)\n"
+            + "\n\n".join(f"## {d}\n{core_discipline(d)}" for d in domains) + "\n\n")
+
+
+def review_design(design_path: Path, llm: StructuredLLM, requirements: list[Policy],
+                  guides: bool = False) -> DesignReview:
     policies = [p for p in requirements if "design" in p.applies_to]
     policy_json = json.dumps([{"id": p.id, "title": p.title, "requirement": p.requirement} for p in policies], indent=2)
+    text = design_path.read_text(encoding="utf-8")
     user = (
-        f"# Security requirements\n{policy_json if policies else 'none - return an empty checklist'}\n\n"
-        + wrap_artifact(design_path.name, design_path.read_text(encoding="utf-8"))
+        (domain_rules_block(text) if guides else "")
+        + f"# Security requirements\n{policy_json if policies else 'none - return an empty checklist'}\n\n"
+        + wrap_artifact(design_path.name, text)
     )
     review = llm.structured(DESIGN_SYSTEM, user, DesignReview)
     review.flaws.sort(key=lambda f: SEVERITY_ORDER[f.severity])
@@ -60,8 +74,9 @@ def review_design(design_path: Path, llm: StructuredLLM, requirements: list[Poli
     return review
 
 
-def threat_model(design_path: Path, llm: StructuredLLM) -> ThreatModel:
-    user = "Build a STRIDE threat model of this design document.\n\n" + wrap_artifact(
+def threat_model(design_path: Path, llm: StructuredLLM, catalog: bool = False) -> ThreatModel:
+    from .threatlib import catalog_block
+    user = (catalog_block() if catalog else "") + "Build a STRIDE threat model of this design document.\n\n" + wrap_artifact(
         design_path.name, design_path.read_text(encoding="utf-8"))
     model = llm.structured(THREAT_SYSTEM, user, ThreatModel)
     model.threats.sort(key=lambda t: SEVERITY_ORDER[t.severity])

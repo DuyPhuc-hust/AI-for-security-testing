@@ -1,0 +1,68 @@
+"""Gitleaks-rule secret scanner (secai/secrets.py). Secret-shaped strings are assembled at run time so this file
+does not itself trip secret scanners."""
+
+import re
+
+from secai.code_scan import scan_code
+from secai.secrets import _go_to_py, iter_scannable, load_rules, redact, scan_secrets, scan_text, shannon_entropy
+
+RS = load_rules()
+RANDOM = "x7Qp2Lm9" + "ZkR4tV8w" + "B3nY6cJ1"          # high-entropy, no stop-word inside
+AWS = "AKIA" + "Z7Q2K5XW4M3P6LTB"      # AWS ids use only A-Z and 2-7 after the prefix
+SLACK = "xoxb-" + "123456789012-1234567890123-" + "AbCdEfGhIjKlMnOpQrStUvWx"
+
+
+def test_every_upstream_rule_is_usable_in_python():
+    assert len(RS.rules) >= 220 and RS.skipped == []
+
+
+def test_go_regex_conversion():
+    assert _go_to_py(r"a\z") == r"a\Z"
+    assert _go_to_py(r"(?i)abc") == r"(?i)abc"                                   # at the start: untouched
+    assert _go_to_py(r"x(?i)y(z|w)") == r"x(?i:y(z|w))"                          # mid-pattern flag -> scoped group
+    assert _go_to_py(r"(a(?i)b)c") == r"(a(?i:b))c"                              # closes where its group closes
+    assert _go_to_py(r"[(?i)]x(?i)y") == r"[(?i)]x(?i:y)"                        # a class is not syntax
+    assert _go_to_py(r"\(?i\)x") == r"\(?i\)x"                                   # escaped parens are not a flag group
+    for p in (r"x(?i)y(z|w)", r"(a(?i)b)c", r"(?i)ab(?-i:C)d"):
+        re.compile(_go_to_py(p))
+
+
+def test_detects_real_format_secrets_and_redacts_them():
+    text = f'cfg = {{"id": "{AWS}", "bot": "{SLACK}"}}\napi_key = "{RANDOM}"\n'
+    hits = scan_text("app/conf.py", text, RS)
+    assert {h.rule_id for h in hits} >= {"aws-access-token", "slack-bot-token", "generic-api-key"}
+    assert next(h for h in hits if h.rule_id == "aws-access-token").line == 1
+    assert next(h for h in hits if h.rule_id == "generic-api-key").line == 2
+    for h in hits:
+        assert RANDOM not in h.redacted and AWS not in h.redacted and SLACK not in h.redacted
+
+
+def test_upstream_allowlists_keep_noise_out():
+    assert scan_text("a.py", 'key = "AKIAIOSFODNN7EXAMPLE"\n', RS) == []         # documentation key (stop-word)
+    assert scan_text("a.py", 'password = "${DB_PASSWORD}"\n', RS) == []           # placeholder
+    assert scan_text("a.py", 'password = os.environ["DB_PASSWORD"]\n', RS) == []   # no literal
+    assert scan_text("a.py", 'api_key = "aaaaaaaaaaaaaaaa"\n', RS) == []           # below the entropy floor
+    assert scan_text("package-lock.json", f'"token": "{RANDOM}"\n', RS) == []      # globally allowlisted path
+
+
+def test_shannon_entropy_and_redact():
+    assert shannon_entropy("aaaa") == 0 and shannon_entropy("abcd") == 2.0
+    assert redact("abcdefghijkl") == "abcd***" and redact("short") == "***"
+
+
+def test_project_scan_covers_config_files_and_skips_vendored_dirs(tmp_path):
+    (tmp_path / ".env").write_text(f'API_KEY="{RANDOM}"\n')
+    (tmp_path / "node_modules").mkdir()
+    (tmp_path / "node_modules" / "x.js").write_text(f'var k = "{AWS}";\n')
+    (tmp_path / "logo.png").write_bytes(b"\x89PNG")
+    assert [p.name for p in iter_scannable(tmp_path)] == [".env"]
+    findings, notes = scan_secrets(tmp_path)
+    assert [(f.source, f.file, f.cwe) for f in findings] == [("gitleaks-rules", ".env", "CWE-798")]
+    assert RANDOM not in findings[0].message and notes == []
+
+
+def test_scan_code_includes_secret_findings_and_can_turn_them_off(tmp_path):
+    (tmp_path / "app.py").write_text(f'API_KEY = "{RANDOM}"\n')
+    on = scan_code(tmp_path, use_semgrep=False, use_bandit=False)
+    off = scan_code(tmp_path, use_semgrep=False, use_bandit=False, use_secrets=False)
+    assert [f.source for f in on.findings] == ["gitleaks-rules"] and off.findings == []

@@ -17,6 +17,29 @@ Test ở module 5a khẳng định *hành vi an toàn*: **test fail = lỗ hổn
 trở thành regression test. Module 5b là một pipeline khác: không sinh code, chỉ sinh và gửi dữ liệu HTTP,
 rồi diễn giải kết quả thật thành báo cáo. Chính sách ở module 1 là đầu vào chung cho module 2 và 4.
 
+### Chất lượng review (module 1–4): các cải tiến và nguồn
+
+Vòng nghiên cứu thứ ba (Cloudflare, OpenAI Codex Security, Anthropic — xem [docs/related_work.md](docs/related_work.md) §11)
+đưa vào các thành phần sau. Phần lấy nguyên từ dự án khác nằm trong [`third_party/`](third_party/) kèm giấy phép, ghi công
+ở [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). **Tất cả mới được kiểm bằng test offline (LLM giả lập); chưa có số liệu
+đo với model thật về mức cải thiện độ chính xác.**
+
+| Module | Tính năng | Cờ | Nguồn |
+|---|---|---|---|
+| 1 | 345 yêu cầu **OWASP ASVS 5.0.0** (CWE đi qua bảng ánh xạ chính thức), preset theo mức `asvs-l1/l2/l3`; bộ kiểm tra catalog chặt hơn (trùng id/tiêu đề, câu không kiểm được, CWE sai dạng, tag) | `--requirements policies/asvs_5.0.yaml --preset asvs-l1` | OWASP ASVS (CC BY-SA 4.0) |
+| 2 | Luật "cái gì được tính là lỗi" theo miền (web/auth, client, AI/LLM, cô lập dữ liệu, cloud) cho đúng phần thiết kế nhắc tới | `design --guides` | Cloudflare security-audit-skill (MIT) |
+| 3 | **Báo cáo khoảng trống catalog**: threat mức cao trong 113 mẫu pytm mà mô hình sinh ra chưa phủ (xác định, không LLM); tùy chọn đưa danh mục vào prompt | `threats --catalog` (báo cáo luôn có) | OWASP pytm (MIT) |
+| 4a | **222 luật secret của Gitleaks** (keywords, entropy, allowlist), secret luôn được che | mặc định bật, `--no-secrets` | Gitleaks (MIT) |
+| 4a | **Thợ săn theo loại lỗi** (injection, access control, file, crypto, business logic, feature abuse, chained), mỗi loại một lượt/file | `review --hunt [classes]` | Cloudflare (MIT) |
+| 4a | **Verifier đối nghịch**: mỗi finding một lượt riêng cố bác bỏ → `confirmed` / `needs_validation` / `rejected` | `review --verify` | Cloudflare (thiết kế) |
+| 4a | **Loại trừ nhiễu xác định** (DoS, rate limit, leak, ReDoS, log spoofing, file test/doc; `strict` thêm open redirect, SSRF) | `--exclusions off\|default\|strict` | Anthropic claude-code-security-review (MIT, viết lại) |
+| 4a | **Threat-driven review**: mỗi threat của module 3 được đối chiếu với code, báo cáo "Threat coverage" | `review --threat-model threat_model.json` | OpenAI Codex Security (ý tưởng) |
+| 4b | **Phân tầng rủi ro** + reviewer chuyên biệt; PR lớn được **chia lô theo file** thay vì bị từ chối | `pr --tiered` | Cloudflare, PR-Agent (ý tưởng) |
+| 5→4 | Kết quả module 5 gắn ngược vào từng finding (đã tái hiện / không tái hiện / test không đáng tin) | tự động trong `test` | Codex Security (ý tưởng) |
+
+Prompt của mọi reviewer có chung bộ quy tắc "đừng báo cái gì" (`NOISE_RULES`), và `wrap_artifact` vô hiệu hóa thẻ
+`</artifact>` giả trong nội dung được review.
+
 ### Agent mode (`--agent`)
 
 Mọi module (trừ `requirements --draft`) có thêm chế độ agent: `secai --agent design design.md`,
@@ -77,7 +100,7 @@ samples/vuln_shop/          app Flask có 10 lỗi gài sẵn — CHỈ để ki
 samples/vuln_shop_fixed/    cùng app đã vá hết lỗi
 samples/design/             tài liệu thiết kế mẫu có điểm yếu
 eval/                       ground truth, test tham chiếu do người viết, script đánh giá
-tests/                      183 test (LLM giả lập, không tốn API)
+tests/                      245 test (LLM giả lập, không tốn API)
 docs/de_cuong.md            đề cương báo cáo + kế hoạch
 ```
 
@@ -211,7 +234,7 @@ Tùy chọn chung: `--model` (mặc định `claude-opus-5-5`), `--effort low|me
 | **Dynamic scan — thiếu chống brute-force (CWE-307)** | 6 lần đăng nhập sai liên tiếp trên `/login`: `vuln_shop` không khóa lần nào (401×6, bị gắn finding); `vuln_shop_fixed` khóa đúng ở lần thứ 6 (429), được xếp vào "an toàn" |
 | **Scenario engine (mini-DSL), chạy thật bằng Docker** | IDOR chứng minh bằng send→extract→assert nhiều bước trên endpoint thật `/orders/<id>` của `vuln_shop` (trích owner id từ JSON response thật, so sánh với ID người đăng nhập) — việc Probe một bước không làm được; `vuln_shop_fixed` không còn phát hiện (ownership check trả 404); finding viện dẫn id bước không có thật bị loại đúng như cơ chế chống bịa bằng chứng của probe |
 | **Vulnerability chain xuyên route, chạy thật bằng Docker** | một scenario dùng `user_id` của bob rò rỉ qua IDOR ở `/orders/2` để xóa tài khoản bob qua `/admin/users/2/delete` (ẩn danh) — PoC impact đầy đủ qua 2 route thật, không chỉ chứng minh từng lỗ hổng riêng lẻ; thất bại trên `vuln_shop_fixed` vì bước rò rỉ đã bị chặn |
-| Web app (183 test, chạy thật trên server) | tạo project → upload zip → code review nền → 15 finding + SARIF; thiếu API key báo lỗi rõ ràng |
+| Web app (245 test, chạy thật trên server) | tạo project → upload zip → code review nền → 15 finding + SARIF; thiếu API key báo lỗi rõ ràng |
 | Đa provider, chạy thật với Gemini (không chỉ Claude) | module 4 chạy end-to-end với Gemini 3.8-flash qua endpoint OpenAI-compatible; đã sửa `providers.py` dùng `json_object` + validate Pydantic + retry nên chạy ổn với Gemini/DeepSeek/OpenAI, không riêng Claude |
 | Module 5a (security test generation) dùng AI | chờ chạy với API key đủ quota (module 1, 2, 3, 4 đã chạy thật — xem các dòng RQ1/benchmark) |
 | **RQ1 (design review + threat model), chạy thật với Gemini 3.8-flash** | Ground truth do người viết (không qua AI) cho `samples/design/shop_design.md`: 10 design flaw + 11 STRIDE threat phủ đủ 6 hạng mục STRIDE — [eval/ground_truth_design.yaml](eval/ground_truth_design.yaml), chấm bằng [eval/evaluate_design.py](eval/evaluate_design.py). Kết quả: **design flaw recall 0.80 (8/10)**, bỏ sót "admin panel không tách mạng" và "không mã hoá dữ liệu lúc nghỉ"; **STRIDE threat recall 0.82 (9/11)**, bỏ sót spoofing và tampering trên link Shop API → Payment service (cả 2 hạng mục chỉ bị bỏ sót đúng ở link đó). Đọc tay các mục model báo mà script không khớp từ khóa: phần lớn là phát hiện thật nhưng diễn đạt khác ground truth (ví dụ tách "admin panel lộ công khai" thành một threat Elevation of Privilege riêng, hay "giả mạo role claim" thành một design flaw riêng) — không phải báo nhầm; một trường hợp lộ ra từ khóa của chính ground truth quá hẹp (đã sửa, xem comment trong file) |

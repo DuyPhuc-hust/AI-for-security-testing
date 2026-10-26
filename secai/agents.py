@@ -98,9 +98,10 @@ def agent_design(design_path: Path, llm, requirements: list[Policy], **limits) -
     return review, run
 
 
-def agent_threats(design_path: Path, llm, **limits) -> tuple[ThreatModel, AgentRun]:
+def agent_threats(design_path: Path, llm, catalog: bool = False, **limits) -> tuple[ThreatModel, AgentRun]:
+    from .threatlib import catalog_block
     run = _loop(llm, document_tools(design_path), limits).run(
-        THREAT_SYSTEM, f"Build a STRIDE threat model of {design_path.name}. Read all of it (read_document) "
+        THREAT_SYSTEM, (catalog_block() if catalog else "") + f"Build a STRIDE threat model of {design_path.name}. Read all of it (read_document) "
         "before you submit; use search_document to find every mention of a component or data flow.", ThreatModel)
     run.result.threats.sort(key=lambda t: SEVERITY_ORDER[t.severity])
     return run.result, run
@@ -128,10 +129,11 @@ class AgentReview(BaseModel):
 
 def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep: bool = True,
                  use_bandit: bool = True, verify: bool = False, threats: ThreatModel | None = None,
-                 **limits) -> tuple[ScanResult, AgentRun]:
+                 use_secrets: bool = True, exclusions: str | None = None, **limits) -> tuple[ScanResult, AgentRun]:
     """SAST baseline first (same as the single-shot review); the agent then reads the code on its own,
     triages every tool finding and hunts for what SAST misses, following data flow across files."""
-    scan = scan_code(root, llm=None, semgrep_config=semgrep_config, use_semgrep=use_semgrep, use_bandit=use_bandit)
+    scan = scan_code(root, llm=None, semgrep_config=semgrep_config, use_semgrep=use_semgrep, use_bandit=use_bandit,
+                     use_secrets=use_secrets)
     candidates = [{"finding_id": f.id, "tool": f.source, "rule": f.rule_id, "file": f.file, "line": f.line,
                    "cwe": f.cwe, "message": f.message} for f in scan.findings]
     task = (threats_block(threats) + f"Review the code base. SAST findings to triage (a verdict for EACH id):\n"
@@ -160,6 +162,8 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
             message=issue.title, cwe=_norm_cwe(issue.cwe), snippet=_snippet(root, issue.file, line),
             verdict="true_positive", rationale=issue.rationale, fix=issue.fix, evidence=issue.evidence,
             evidence_verified=verified))
+    from .exclusions import apply_exclusions
+    scan.exclusions = apply_exclusions(scan.findings, exclusions or "default")
     if verify:
         from .verify import verify_findings
         scan.verification = verify_findings(scan.findings, root, llm)

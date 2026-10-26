@@ -162,8 +162,12 @@ Nhận xét tự đánh giá (đối chiếu mã nguồn trước khi sửa): mo
 không có bước phản biện độc lập, không nối threat model với code review, `wrap_artifact` không lọc thẻ đóng, và
 prompt chỉ liệt kê điều cần báo. Đó là các khoảng trống mà mục này lấp.
 
-**Chưa làm:** reviewer chuyên biệt theo loại lỗi cho *code review* (mới có cho PR review); coordinator bằng LLM
-(hiện gộp xác định); coverage ledger theo (entry point × loại lỗi) cho code review (mới có ma trận threat); tự động
-sinh và kiểm tra bản vá (Codex Security có bước này); circuit breaker/failback giữa các model. **Chưa đo:** chưa có
+**Đã làm sau đó (cùng ngày):** reviewer chuyên biệt cho *code review* (`review --hunt`, dùng hướng dẫn MIT của Cloudflare),
+luật secret Gitleaks, bộ loại trừ nhiễu của Anthropic, ASVS 5.0, báo cáo khoảng trống catalog pytm, PR lớn chia lô —
+xem [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
+
+**Chưa làm:** coordinator bằng LLM (hiện gộp xác định); coverage ledger theo (entry point × loại lỗi) cho code review (mới có
+ma trận threat); tự động sinh và kiểm tra bản vá (Codex Security có bước này); circuit breaker/failback giữa các model;
+loại trừ nhiễu cho PR review (mới áp dụng cho code review). **Chưa đo:** chưa có
 số liệu so sánh trước/sau trên benchmark với LLM thật (hạn mức API) — mọi cải tiến trên mới được kiểm tra bằng test
 offline với LLM giả lập, nên chưa thể khẳng định chúng tăng độ chính xác bao nhiêu.

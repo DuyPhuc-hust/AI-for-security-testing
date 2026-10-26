@@ -97,12 +97,14 @@ class Finding(BaseModel):
     verification_reason: str = ""
     exploit_path: str = ""
     missing_fact: str = ""
+    # Set by secai/exclusions.py: the deterministic rule that dropped this finding as a known noise class.
+    excluded_by: str = ""
 
     @property
     def reported(self) -> bool:
-        """True if the finding survives triage, the optional second pass and the optional verifier."""
+        """True if the finding survives triage, the second pass, the verifier and the exclusion rules."""
         return (self.verdict != "false_positive" and self.filter_keep is not False
-                and self.verification != "rejected")
+                and self.verification != "rejected" and not self.excluded_by)
 
 
 class TriageVerdict(BaseModel):
