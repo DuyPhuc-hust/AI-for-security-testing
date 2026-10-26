@@ -28,7 +28,8 @@ from .models import (SEVERITY_ORDER, ThreatCheck, DesignReview, EntryPoint, Find
                      Policy, PolicyResult, PolicySelection, PRReview, ScanReport, SecurityTestResult,
                      ThreatModel, TriageVerdict)
 from .pr_review import SYSTEM as PR_SYSTEM
-from .pr_review import Change, _git, load_change, MAX_DIFF_CHARS
+from .diff_view import deleted_files, numbered_hunks
+from .pr_review import Change, _git, load_change, split_diff
 from .requirements import RECOMMEND_SYSTEM
 from .security_test import SYSTEM_HTTP, SYSTEM_INPROCESS, execute, harness_description
 
@@ -210,8 +211,19 @@ def _pr_tools(repo: Path, change: Change) -> list[Tool]:
             out = []
         return wrap_artifact("grep", "\n".join(out) or "no matches")
 
+    def get_diff(args: dict) -> str:
+        per_file, path = split_diff(change.diff), args.get("path")
+        if path:
+            if path not in per_file:
+                raise KeyError(f"{path!r} is not a changed file; see list_changed_files")
+            return wrap_artifact("diff", numbered_hunks(per_file[path], path) or "(no hunks: a mode change or a binary file)")
+        gone = "".join(f"\n\n## File '{p}' was DELETED by this change" for p in deleted_files(per_file))
+        return wrap_artifact("diff", "\n\n".join(h for h in (numbered_hunks(t, p) for p, t in per_file.items()) if h) + gone)
+
     return [
-        Tool("get_diff", "The unified diff of the change.", _schema(), lambda a: wrap_artifact("diff", change.diff)),
+        Tool("get_diff", "The change as hunks of the NEW file with absolute line numbers (removed lines listed apart). "
+             "Pass `path` for one file; without it, every changed file.",
+             _schema(path={"type": "string", "optional": True}), get_diff),
         Tool("list_changed_files", "Files the change adds or modifies, with the changed line numbers.", _schema(),
              lambda a: json.dumps({f: sorted(change.added_lines.get(f, ())) for f in change.files})),
         Tool("read_file", "Read a file as of the base or head version, with line numbers.",
@@ -225,9 +237,7 @@ def _pr_tools(repo: Path, change: Change) -> list[Tool]:
 
 def agent_pr(repo: Path, base: str, head: str, llm, requirements: list[Policy],
              known: list[Finding] | None = None, **limits) -> tuple[PRReview, Change, AgentRun]:
-    change = load_change(repo, base, head)
-    if len(change.diff) > MAX_DIFF_CHARS:
-        raise ValueError(f"diff is {len(change.diff)} chars (> {MAX_DIFF_CHARS}); review a smaller change")
+    change = load_change(repo, base, head)          # a big change is fine here: the agent reads it file by file
     policies = [p for p in requirements if "code" in p.applies_to]
     touched = [{"id": f.id, "file": f.file, "line": f.line, "cwe": f.cwe, "issue": f.message}
                for f in known or [] if f.file in change.files and f.reported]

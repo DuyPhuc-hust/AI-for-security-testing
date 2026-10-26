@@ -280,7 +280,7 @@ def test_pr_review_anchors_comments_and_validates_known_ids(pr_repo):
 
     def handler(user, schema):
         assert schema is PRReview
-        assert "+++ b/app.py" in user and "F003" in user and "POL-14" in user
+        assert "## File: app.py" in user and "NEW file" in user and "F003" in user and "POL-14" in user
         return PRReview(summary="Fixes SQLi", verdict="comment", fixed_finding_ids=["F003", "F999"],
                         remaining_finding_ids=[], comments=[
                             PRComment(file="app.py", line=33, severity="low", policy_ids=[], comment="c", suggestion="s",

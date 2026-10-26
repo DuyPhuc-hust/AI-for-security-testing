@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .code_scan import MAX_FILE_CHARS, SKIP_DIRS, SOURCE_SUFFIXES
+from .diff_view import deleted_files, numbered_hunks
 from .evidence import verify_evidence
 from .llm import NOISE_RULES, UNTRUSTED_NOTE, StructuredLLM, wrap_artifact
 from .models import SEVERITY_ORDER, Finding, Policy, PRComment, PRReview
@@ -49,6 +50,7 @@ class Change:
     skipped: list[str] = field(default_factory=list)
     tier: str | None = None               # trivial | lite | full, when reviewed with tiering
     head_sha: str = ""                    # resolved commit of `head`, for cross-run finding state
+    large: set[str] = field(default_factory=set)   # files too big to send whole: reviewed from their hunks only
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -91,10 +93,9 @@ def load_change(repo: Path, base: str, head: str) -> Change:
     change.head_sha = _git(repo, "rev-parse", head).strip()
     for f in changed:
         text = _git(repo, "show", f"{head}:{f}")
+        change.files[f] = text                     # always kept: comment lines are verified against it locally
         if len(text) > MAX_FILE_CHARS:
-            change.skipped.append(f"{f} ({len(text)} chars)")
-        else:
-            change.files[f] = text
+            change.large.add(f)                    # ...but not sent whole; the model reads this file's hunks instead
     return change
 
 
@@ -108,17 +109,24 @@ def split_diff(diff: str) -> dict[str, str]:
     return parts
 
 
+def file_cost(change: Change, path: str, per_file: dict[str, str]) -> int:
+    """Characters this file adds to a request: its numbered hunks, plus the whole numbered file unless it is `large`
+    (then the model only gets the hunks)."""
+    hunks = len(numbered_hunks(per_file.get(path, ""), path))
+    return hunks if path in change.large else hunks + int(len(change.files[path]) * 1.1)
+
+
 def plan_batches(change: Change, limit: int | None = None) -> list[list[str]]:
-    """Group changed files so each batch's diff + file text stays within `limit` characters. A single file that
-    alone exceeds it cannot be reviewed whole and is reported in `change.skipped` instead of being truncated."""
+    """Group changed files so each batch stays within `limit` characters. A file whose hunks alone exceed it cannot
+    be reviewed and is reported in `change.skipped` instead of being truncated."""
     limit = limit or MAX_DIFF_CHARS
     per_file = split_diff(change.diff)
     batches: list[list[str]] = [[]]
     used = 0
-    for path, text in change.files.items():
-        cost = len(per_file.get(path, "")) + int(len(text) * 1.1)
+    for path in change.files:
+        cost = file_cost(change, path, per_file)
         if cost > limit:
-            change.skipped.append(f"{path} (diff + file {cost} chars > {limit})")
+            change.skipped.append(f"{path} (changes + file {cost} chars > {limit})")
             continue
         if used + cost > limit and batches[-1]:
             batches.append([])
@@ -129,17 +137,20 @@ def plan_batches(change: Change, limit: int | None = None) -> list[list[str]]:
 
 
 def _request(change: Change, paths: list[str], policies: list[dict], known: list[Finding] | None,
-             whole: bool) -> str:
+             notes: str = "") -> str:
     per_file = split_diff(change.diff)
-    diff = change.diff if whole else "".join(per_file.get(p, "") for p in paths)
+    view = "\n\n".join(h for h in (numbered_hunks(per_file.get(p, ""), p) for p in paths) if h)
     touched = [{"id": f.id, "file": f.file, "line": f.line, "cwe": f.cwe, "issue": f.message}
                for f in known or [] if f.file in paths and f.reported]
-    files = "\n\n".join(wrap_artifact(path, "\n".join(f"{i:4d} | {l}" for i, l in enumerate(change.files[path].splitlines(), 1)))
-                        for path in paths)
+    files = "\n\n".join(
+        wrap_artifact(path, f"(the full file is {len(change.files[path])} characters, too large to send: judge it from "
+                            "the hunks above, using the line numbers shown there)" if path in change.large else
+                      "\n".join(f"{i:4d} | {l}" for i, l in enumerate(change.files[path].splitlines(), 1)))
+        for path in paths)
     return (f"# Security requirements\n{json.dumps(policies, indent=2)}\n\n"
             f"# Known findings in touched files\n{json.dumps(touched, indent=2) if touched else 'none'}\n\n"
-            f"# Diff {change.base}...{change.head}\n" + wrap_artifact("diff", diff)
-            + f"\n\n# Changed files (new version)\n{files}")
+            f"# Changes {change.base}...{change.head}: each hunk as the NEW file now reads, with its line numbers\n"
+            + wrap_artifact("diff", view + notes) + f"\n\n# Changed files (new version)\n{files}")
 
 
 def review_pr(repo: Path, base: str, head: str, llm: StructuredLLM, requirements: list[Policy],
@@ -148,15 +159,18 @@ def review_pr(repo: Path, base: str, head: str, llm: StructuredLLM, requirements
     (it used to be refused). `tiered` adds the specialist reviewers of the change's risk tier to every batch."""
     change = load_change(repo, base, head)
     policies = [{"id": p.id, "title": p.title, "requirement": p.requirement} for p in requirements if "code" in p.applies_to]
-    whole = len(change.diff) <= MAX_DIFF_CHARS
+    per_file = split_diff(change.diff)
+    whole = sum(file_cost(change, p, per_file) for p in change.files) <= MAX_DIFF_CHARS
     batches = [list(change.files)] if whole else plan_batches(change)
+    gone = deleted_files(per_file)
+    notes = "".join(f"\n\n## File '{p}' was DELETED by this change" for p in gone)
     if not batches:
         raise ValueError(f"every changed file is larger than {MAX_DIFF_CHARS} chars: {', '.join(change.skipped)}")
     if tiered:
         change.tier = classify_risk(change)
     generals, reviews = [], []
-    for paths in batches:
-        user = _request(change, paths, policies, known, whole)
+    for n, paths in enumerate(batches):
+        user = _request(change, paths, policies, known, notes if n == 0 else "")
         general = llm.structured(SYSTEM, user, PRReview)
         generals.append(general)
         reviews.append(general)

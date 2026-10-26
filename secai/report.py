@@ -158,8 +158,10 @@ def pr_markdown(review: PRReview, change, known_by_id: dict) -> str:
             f"{i} ({known_by_id[i].message[:60]})" if i in known_by_id else i for i in review.fixed_finding_ids)]
     if review.remaining_finding_ids:
         out += ["", "**Still open in touched files:** " + ", ".join(review.remaining_finding_ids)]
+    if getattr(change, "large", None):
+        out += ["", "**Reviewed from the changed hunks only (file too large to send whole):** " + ", ".join(sorted(change.large))]
     if change.skipped:
-        out += ["", "**Not reviewed (too large):** " + ", ".join(change.skipped)]
+        out += ["", "**Not reviewed (the changes alone are too large):** " + ", ".join(change.skipped)]
     out += ["", f"## Comments ({len(review.comments)})"]
     for c in sorted(review.comments, key=lambda c: (SEVERITY_ORDER[c.severity], c.file, c.line)):
         where = (f"`{c.file}:{c.line}`" + ("" if comment_on_diff(change, c.file, c.line) else " *(not on a changed line)*")

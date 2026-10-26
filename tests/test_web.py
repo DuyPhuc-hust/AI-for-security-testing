@@ -282,7 +282,7 @@ def test_pr_module_diffs_source_against_patched(make_client):
     run = client.post(f"/api/projects/{pid}/runs", json={"module": "pr"}, headers=H).json()
     done = client.get(f"/api/runs/{run['id']}").json()
     assert done["status"] == "done", done["error"]
-    assert "+++ b/app.py" in seen["diff"] and "pbkdf2_hmac" in seen["diff"]
+    assert "## File: app.py" in seen["diff"] and "+" in seen["diff"] and "pbkdf2_hmac" in seen["diff"]
 
 
 def test_delete_project_removes_files_and_runs(client, tmp_path):
