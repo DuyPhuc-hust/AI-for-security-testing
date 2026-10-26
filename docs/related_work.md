@@ -166,8 +166,11 @@ prompt chỉ liệt kê điều cần báo. Đó là các khoảng trống mà m
 luật secret Gitleaks, bộ loại trừ nhiễu của Anthropic, ASVS 5.0, báo cáo khoảng trống catalog pytm, PR lớn chia lô —
 xem [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 
-**Chưa làm:** coordinator bằng LLM (hiện gộp xác định); coverage ledger theo (entry point × loại lỗi) cho code review (mới có
-ma trận threat); tự động sinh và kiểm tra bản vá (Codex Security có bước này); circuit breaker/failback giữa các model;
+**Chưa làm:** coordinator bằng LLM (hiện gộp xác định); tự động sinh và kiểm tra bản vá (Codex Security có bước này); circuit breaker/failback giữa các model;
 loại trừ nhiễu cho PR review (mới áp dụng cho code review). **Chưa đo:** chưa có
 số liệu so sánh trước/sau trên benchmark với LLM thật (hạn mức API) — mọi cải tiến trên mới được kiểm tra bằng test
 offline với LLM giả lập, nên chưa thể khẳng định chúng tăng độ chính xác bao nhiêu.
+
+**Cập nhật (vòng 4):** coverage ledger cho code review đã làm ([ledger.py](../secai/ledger.py), chuyển mã từ Cloudflare); trạng thái finding
+qua các lần push ([pr_state.py](../secai/pr_state.py), dẫn xuất từ PR-Agent); `confirmed` phải có trace hợp lệ
+([trace_check.py](../secai/trace_check.py), chuyển mã từ Cloudflare). Chi tiết: THIRD_PARTY_NOTICES.md.

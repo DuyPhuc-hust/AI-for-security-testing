@@ -45,6 +45,17 @@ def _policies(args) -> list:
     return select_by_preset(preset, policies) if preset else policies
 
 
+def _prior_ledger(args) -> list[dict] | None:
+    """`--prior-ledger code_review.json`: the coverage ledger of the previous review, for incremental re-runs."""
+    path = getattr(args, "prior_ledger", None)
+    if path is None:
+        return None
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if "ledger" not in data:
+        raise ValueError(f"{path} has no coverage ledger (it predates `ledger`); run a full review first")
+    return data["ledger"]
+
+
 def _hunt(args) -> list[str] | None:
     from .hunters import parse_classes
     spec = getattr(args, "hunt", None)
@@ -117,7 +128,7 @@ def _review(args, llm, threats: ThreatModel | None = None) -> list[Finding]:
         scan = scan_code(args.target, llm=llm, semgrep_config=args.semgrep_config,
                          use_semgrep=not args.no_semgrep, use_bandit=not args.no_bandit,
                          use_secrets=not args.no_secrets, second_pass=args.second_pass, verify=args.verify, threats=threats,
-                         exclusions=args.exclusions, hunt=_hunt(args))
+                         exclusions=args.exclusions, hunt=_hunt(args), prior_ledger=_prior_ledger(args))
     policies = _policies(args)
     if llm is not None:
         try:
@@ -272,6 +283,9 @@ def main(argv: list[str] | None = None) -> int:
                        "security-audit-skill guidance). CLASSES is 'all' (default when the flag is bare) or a "
                        "comma-separated subset of: injection, access-control, resource-and-file, crypto-and-secrets, "
                        "business-logic, feature-abuse, chained. Cost: files x classes extra calls")
+        p.add_argument("--prior-ledger", type=Path, metavar="CODE_REVIEW_JSON",
+                       help="incremental re-run: the previous code_review.json. (file, class) pairs it covered on "
+                       "byte-identical files are not hunted again; changed or never-examined ones are")
         p.add_argument("--no-secrets", action="store_true", help="skip the Gitleaks-rule secret scan (222 rules)")
         p.add_argument("--semgrep-config", help="semgrep --config value (default: local rules/)")
         p.add_argument("--verify", action="store_true",

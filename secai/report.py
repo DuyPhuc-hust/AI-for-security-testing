@@ -214,6 +214,9 @@ def code_markdown(scan: ScanResult, policies: list[Policy] | None = None) -> str
             out.append(f"| `{' '.join(ep['methods'])} {_cell(ep['route'])}` | `{ep['file']}:{ep['line']}` {_cell(ep['handler'])} "
                        f"| {auth} | {_cell(', '.join(ep['inputs'])) or '-'} | {_cell(', '.join(ep['sinks'])) or '-'} |")
 
+    if scan.ledger:
+        from .ledger import Unit, ledger_markdown
+        out += ledger_markdown([Unit(**u) for u in scan.ledger])
     if scan.threat_coverage:
         tc = scan.threat_coverage
         out += ["", "## Threat coverage (design threat model -> code)",

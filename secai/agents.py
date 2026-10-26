@@ -162,6 +162,16 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
             message=issue.title, cwe=_norm_cwe(issue.cwe), snippet=_snippet(root, issue.file, line),
             verdict="true_positive", rationale=issue.rationale, fix=issue.fix, evidence=issue.evidence,
             evidence_verified=verified))
+    # Coverage: only files the agent actually opened with read_file count as reviewed (an entry point it merely named
+    # does not), and only for the "general" class - an agent run has no per-class passes.
+    from . import ledger as cov
+    units = cov.seed(scan.entry_points, root)
+    opened = {str(s.input.get("path", "")).strip() for s in run.trace if s.tool == "read_file" and not s.error}
+    for rel in sorted(opened):
+        cov.close(units, rel, "general", "triage",
+                  [(f.id, f.line) for f in scan.findings if f.file == rel and f.verdict != "false_positive"])
+    scan.ledger = [u.model_dump() for u in units]
+    scan.tool_errors += [f"coverage ledger: {p}" for p in cov.validate(units, root)]
     from .exclusions import apply_exclusions
     scan.exclusions = apply_exclusions(scan.findings, exclusions or "default")
     if verify:

@@ -20,6 +20,7 @@ from pathlib import Path
 
 from .evidence import verify_evidence
 from .hints import hints_block
+from . import ledger as cov
 from .hunters import hunt_file
 from .llm import NOISE_RULES, UNTRUSTED_NOTE, LLMRefusal, StructuredLLM, wrap_artifact
 from .models import Finding, FilterBatch, NewIssue, PolicyResult, ThreatCheck, ThreatModel, TriageBatch
@@ -47,6 +48,7 @@ class ScanResult:
     entry_points: list[dict] = field(default_factory=list)
     checklist: list[PolicyResult] = field(default_factory=list)
     exclusions: dict[str, int] = field(default_factory=dict)   # reason -> count, when exclusion rules ran
+    ledger: list[dict] = field(default_factory=list)           # coverage units (secai/ledger.py)
     threat_coverage: list[dict] = field(default_factory=list)  # design threat -> what the code review found
     verification: dict[str, int] = field(default_factory=dict)  # verdict counts when --verify was used
 
@@ -284,6 +286,14 @@ def _is_duplicate(issue: NewIssue, rel: str, findings: list[Finding], window: in
                for f in findings)
 
 
+def _prior_covered(prior: list[dict] | None, rel: str, cls: str, source: str) -> bool:
+    """True when the previous run covered (file, class) completely and the file is byte-identical now."""
+    mine = [u for u in prior or [] if u.get("file") == rel and u.get("attack_class") == cls
+            and u.get("status") != "not_applicable"]
+    fp = cov.fingerprint(source)
+    return bool(mine) and all(u.get("status") == "covered" and u.get("source_fingerprint") == fp for u in mine)
+
+
 def triage_file(rel: str, source: str, findings: list[Finding], llm: StructuredLLM,
                 threats: ThreatModel | None = None) -> TriageBatch:
     tool_findings = [
@@ -322,6 +332,7 @@ def scan_code(
     threats: ThreatModel | None = None,
     exclusions: str | None = None,
     hunt: list[str] | None = None,
+    prior_ledger: list[dict] | None = None,
 ) -> ScanResult:
     root = root.resolve()
     files = iter_source_files(root)
@@ -355,17 +366,21 @@ def scan_code(
     new_count = 0
     hunt_count = 0
     threat_checks: list[tuple[str, ThreatCheck]] = []
+    passes: list[tuple[str, str, str, list[Finding]]] = []   # (file, class, kind, findings it reported) for the ledger
+    deferred: dict[str, str] = {}
 
     for path in files:
         rel = str(path.relative_to(root))
         source = path.read_text(encoding="utf-8", errors="replace")
         if len(source) > MAX_FILE_CHARS:
             result.skipped_files.append(f"{rel} ({len(source)} chars > {MAX_FILE_CHARS})")
+            deferred[rel] = f"file is {len(source)} characters, over the {MAX_FILE_CHARS} the model reads whole"
             continue
         try:
             batch = triage_file(rel, source, by_file.get(rel, []), llm, threats)
         except LLMRefusal as e:
             result.refused_files.append(f"{rel}{f' ({e.category})' if e.category else ''}")
+            deferred[rel] = "the model declined to analyse this file"
             continue  # tool findings for this file stay un-triaged; the rest of the review goes on
         result.entry_points += [ep.model_dump() | {"file": rel} for ep in batch.entry_points]
         threat_checks += [(rel, c) for c in batch.threat_checks]
@@ -379,12 +394,18 @@ def scan_code(
         for issue in batch.new_issues:
             new_count += 1
             findings.append(_issue_to_finding(issue, f"L{new_count:03d}", "llm", root, rel, lines))
+        passes.append((rel, "general", "triage", [f for f in findings if f.file == rel and f.verdict != "false_positive"]))
         for cls in hunt or []:        # specialist pass: one class of weakness at a time (secai/hunters.py)
+            if _prior_covered(prior_ledger, rel, cls, source):
+                continue              # covered on byte-identical source in the previous run: nothing new to find
+            made = []
             for issue in hunt_file(rel, source, cls, llm, _numbered(source)):
                 if _is_duplicate(issue, rel, findings):
                     continue
                 hunt_count += 1
                 findings.append(_issue_to_finding(issue, f"H{hunt_count:03d}", f"llm-hunt:{cls}", root, rel, lines))
+                made.append(findings[-1])
+            passes.append((rel, cls, "hunt", made))
         if second_pass:
             candidates = [f for f in findings if f.file == rel and f.verdict in ("true_positive", "uncertain")]
             if candidates:
@@ -399,6 +420,13 @@ def scan_code(
                     if f is not None:
                         f.filter_keep, f.filter_confidence, f.filter_reason = d.keep, d.confidence, d.reason
     result.threat_coverage = summarize_threat_checks(threats, threat_checks)
+    units = cov.seed(result.entry_points, root, prior=prior_ledger)       # every class: the un-hunted ones show as not examined
+    for rel, cls, kind, found in passes:
+        cov.close(units, rel, cls, kind, [(f.id, f.line) for f in found])
+    for rel, reason in deferred.items():
+        cov.defer_file(units, rel, reason)
+    result.ledger = [u.model_dump() for u in units]
+    result.tool_errors += [f"coverage ledger: {p}" for p in cov.validate(units, root)]
     # Deterministic noise filter. Default: on when an LLM reviewed the code, off for the SAST-only baseline.
     from .exclusions import apply_exclusions
     result.exclusions = apply_exclusions(result.findings, exclusions or "default")

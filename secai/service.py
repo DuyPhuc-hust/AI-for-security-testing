@@ -238,7 +238,9 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
                              use_semgrep=not options.get("no_semgrep"), use_bandit=not options.get("no_bandit"),
                              second_pass=bool(options.get("second_pass")), verify=bool(options.get("verify")),
                              threats=threats if not options.get("no_llm") else None,
-                             exclusions=options.get("exclusions"), hunt=_hunt_option(options))
+                             exclusions=options.get("exclusions"), hunt=_hunt_option(options),
+                             prior_ledger=((latest.get("review") or {}).get("data") or {}).get("ledger")
+                             if options.get("incremental") else None)
         if llm is not None and not options.get("no_llm"):
             try:
                 scan.checklist, _ = check_policies(policies, llm, code_root=source, findings=scan.findings)
