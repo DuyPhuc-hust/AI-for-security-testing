@@ -171,7 +171,7 @@ def test_dynamic_scan_specialize_by_category_calls_plan_probes_multi(monkeypatch
 
     calls = {"multi": 0, "single": 0}
 
-    def fake_multi(entry_points, manifest, llm, max_per_entry, max_total):
+    def fake_multi(entry_points, manifest, llm, max_per_entry, max_total, **kw):
         calls["multi"] += 1
         return ProbePlan(probes=[])
 

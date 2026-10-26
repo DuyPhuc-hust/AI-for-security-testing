@@ -332,7 +332,9 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
                                           max_requests=int(options.get("max_requests", 400)),
                                           max_probes=int(options.get("max_probes", 60)),
                                           max_per_entry=int(options.get("max_probes_per_entry", 3)),
-                                          rounds=int(options.get("rounds", 2)))
+                                          rounds=int(options.get("rounds", 2)),
+                                          specialize_by_category=bool(options.get("specialize")),
+                                          skills=bool(options.get("skills")))
         return Result(report.scan_markdown(scan_report, scan_dir), scan_report.model_dump())
 
     raise RunError(f"unknown module {module!r}")

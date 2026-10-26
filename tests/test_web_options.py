@@ -20,7 +20,7 @@ def test_every_option_the_ui_can_send_is_read_by_the_service():
 
 
 def test_the_new_review_controls_exist_in_the_ui():
-    for name in ("verify", "hunt", "exclusions", "candidate_rules", "no_secrets", "incremental", "guides", "catalog", "tiered"):
+    for name in ("verify", "hunt", "exclusions", "candidate_rules", "no_secrets", "incremental", "guides", "catalog", "tiered", "specialize", "skills"):
         assert f'"{name}"' in UI, name
 
 

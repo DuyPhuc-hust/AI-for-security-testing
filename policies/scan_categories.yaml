@@ -7,20 +7,28 @@
 # the hint is appended to PLAN_SYSTEM as a FOCUS note for that call. Wording here
 # is this project's own, informed by public OWASP Testing Guide knowledge - not
 # copied from any third-party tool.
+#
+# `skills` lists the Strix skill files (third_party/strix/skills/vulnerabilities, Apache-2.0)
+# whose testing method / validation / false-positive sections are offered to the planner and
+# the judge when `--skills` is on (secai/skill_lib.py).
 categories:
   - name: access_control
+    skills: [idor, broken_function_level_authorization]
     hint: >
       broken access control: missing authorisation, IDOR via another identity's id,
       privilege checks that trust a client-supplied value instead of the server session
   - name: auth_session
+    skills: [authentication_jwt, weak_password_detection]
     hint: >
       authentication and session weaknesses: brute-force/throttling, session fixation,
       predictable or reusable tokens, login/logout state handling
   - name: injection
+    skills: [sql_injection, nosql_injection, ssti, path_traversal_lfi_rfi, xss, argument_injection]
     hint: >
       injection signals observable in the HTTP response: SQL/command/path-traversal-looking
       input, reflected values, error messages that leak internals
   - name: request_tampering
+    skills: [mass_assignment, header_injection, prototype_pollution, insecure_file_uploads]
     hint: >
       weaknesses found by tampering with a request's shape rather than its values: mass
       assignment (add fields the API never advertised, e.g. role/is_admin/price, to the
@@ -32,6 +40,7 @@ categories:
       fabricate a valid signature, only test whether removing or weakening one is still
       accepted.
   - name: business_logic_and_race
+    skills: [business_logic, race_conditions, semantic_confusion]
     hint: >
       abuse of the application's own workflow rather than a technical bug: reusing a
       one-time code/coupon, skipping a step a multi-step flow assumes happens in order,
@@ -40,6 +49,7 @@ categories:
       `repeat` scenario to see if the server serialises it correctly (double-spend/race
       condition signals).
   - name: ssrf
+    skills: [ssrf]
     hint: >
       server-side request forgery: any input that makes the app itself fetch a URL/hostname
       on the user's behalf (webhook target, "import from URL", avatar-by-URL, PDF/link
@@ -49,6 +59,7 @@ categories:
       from fetching that address (not just "accepted", but actually fetched). Stays inside
       the isolated sandbox network only - never an address outside it.
   - name: security_misconfig
+    skills: [information_disclosure]
     hint: >
       security misconfiguration observable from headers and error pages alone: missing or
       weak security headers (CSP, X-Frame-Options/frame-ancestors, X-Content-Type-Options,
@@ -57,6 +68,7 @@ categories:
       backup files, directory listing), and default/sample credentials or admin endpoints
       left reachable without auth.
   - name: csrf_clickjacking
+    skills: [csrf, browser_security]
     hint: >
       a state-changing endpoint (POST/PUT/DELETE that changes data or account state) that
       accepts the request with no CSRF token/custom-header check and no SameSite-cookie-only
@@ -65,12 +77,14 @@ categories:
       pages that render user-facing UI without an X-Frame-Options/frame-ancestors header,
       which a secure app would set to prevent clickjacking.
   - name: open_redirect
+    skills: [open_redirect]
     hint: >
       a parameter that controls where the app redirects the browser next (return_to,
       next, redirect_uri, callback) - send a value pointing to a different host and check
       whether the Location header (or an in-page redirect) actually points there instead of
       being normalised/rejected; a secure app allow-lists or ignores an external target.
   - name: insecure_deserialization_xxe
+    skills: [insecure_deserialization, xxe]
     hint: >
       only where an entry point accepts XML or a serialized-object body (not plain JSON/
       form data): for XML, a harmless external-entity declaration referencing a bogus local
@@ -80,6 +94,7 @@ categories:
       malformed object and checking for a deserialization-specific error (vs. a generic
       400) that shows the server tried to reconstruct it.
   - name: info_disclosure
+    skills: [information_disclosure]
     hint: >
       sensitive information leaked in a normal response: internal file paths or stack
       traces in an error body, version banners/comments revealing server or library
@@ -88,6 +103,7 @@ categories:
       valid from invalid ids), or a field in a JSON response that includes more than the
       UI ever displays (e.g. another user's email/hash returned but not shown).
   - name: prompt_injection
+    skills: [llm_prompt_injection, agentic_system_security]
     hint: >
       only when an entry point feeds user input into an LLM feature (a chat/assistant
       endpoint, an AI summariser, an "ask" or semantic-search field, anything whose

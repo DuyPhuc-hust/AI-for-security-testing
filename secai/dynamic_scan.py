@@ -26,6 +26,7 @@ from pathlib import Path
 
 import yaml
 
+from . import skill_lib
 from .paths import DATA_ROOT
 from ._http_client import read_log as _read_request_log
 from ._scenario_runner import MAX_REPEAT, MAX_STEPS, validate_scenario
@@ -236,13 +237,16 @@ CATEGORY_HINTS = load_category_hints()
 def plan_probes_multi(entry_points: list[dict], manifest: TargetManifest, llm: StructuredLLM,
                       max_per_entry: int = DEFAULT_MAX_PROBES_PER_ENTRY,
                       max_total: int = DEFAULT_MAX_TOTAL_PROBES,
-                      categories: tuple[str, ...] = tuple(CATEGORY_HINTS)) -> ProbePlan:
+                      categories: tuple[str, ...] = tuple(CATEGORY_HINTS), skills: bool = False) -> ProbePlan:
     """One specialised planning call per category instead of one generalist call; results are merged and
     re-capped together, so the combined output still respects max_per_entry/max_total exactly as a single
     call would - specialisation only changes prompt focus and call count, never the safety bounds."""
     pooled: list[Probe] = []
     for category in categories:
-        pooled.extend(_plan_probes_raw(entry_points, manifest, llm, max_per_entry, CATEGORY_HINTS[category]))
+        hint = CATEGORY_HINTS[category]
+        if skills and (notes := skill_lib.testing_notes(category)):
+            hint = f"{hint}\n\n{notes}"
+        pooled.extend(_plan_probes_raw(entry_points, manifest, llm, max_per_entry, hint))
     return ProbePlan(probes=_cap_probes(pooled, max_per_entry, max_total))
 
 
@@ -489,7 +493,7 @@ def run_scenarios(scenarios: list[Scenario], target: Path, manifest: TargetManif
 
 
 def interpret(probes: list[Probe], runs: list[ProbeRun], llm: StructuredLLM,
-             scenario_runs: list[dict] | None = None) -> ScanReport:
+             scenario_runs: list[dict] | None = None, judge_categories: tuple[str, ...] = ()) -> ScanReport:
     if not runs and not scenario_runs:
         return ScanReport(findings=[], secure_entry_points=[], not_probed=["no probes were planned or run"])
     evidence = [{"probe_id": r.probe.id, "entry_point": r.probe.entry_point, "method": r.probe.method,
@@ -507,7 +511,10 @@ def interpret(probes: list[Probe], runs: list[ProbeRun], llm: StructuredLLM,
                 f"REALLY happened (send/extract/assert); evidence_probe_ids for a scenario finding should be "
                 f"'<scenario_id>.<step_id>' for the send steps that demonstrate it\n{json.dumps(scenario_evidence, indent=2)}")
     try:
-        return llm.structured(JUDGE_SYSTEM, user, ScanReport)
+        system = JUDGE_SYSTEM
+        if judge_categories and (notes := skill_lib.judging_notes(judge_categories)):
+            system += f"\n\n# What counts as proof, and what to rule out, for the weakness classes under test\n{notes}"
+        return llm.structured(system, user, ScanReport)
     except LLMRefusal as e:
         return ScanReport(findings=[], secure_entry_points=[],
                           not_probed=[f"the model declined to interpret the results: {e}"])
@@ -518,7 +525,7 @@ def dynamic_scan(target: Path, llm: StructuredLLM, entry_points: list[dict], wor
                  max_probes: int = DEFAULT_MAX_TOTAL_PROBES, max_per_entry: int = DEFAULT_MAX_PROBES_PER_ENTRY,
                  run_id: str = "scan", rounds: int = 2, use_scenarios: bool = True,
                  max_scenarios: int = DEFAULT_MAX_SCENARIOS,
-                 specialize_by_category: bool = False) -> tuple[ScanReport, list[ProbeRun]]:
+                 specialize_by_category: bool = False, skills: bool = False) -> tuple[ScanReport, list[ProbeRun]]:
     """`rounds=2` (default): each round beyond the first is a bounded follow-up that re-examines only entry
     points EARLIER rounds found suspicious or inconclusive - never a new entry point, never a cleared one,
     within whatever request/probe budget is left. The loop also stops itself early, before `rounds` is
@@ -533,15 +540,22 @@ def dynamic_scan(target: Path, llm: StructuredLLM, entry_points: list[dict], wor
 
     `specialize_by_category=False` (default): when True, round 1 planning runs as several focused passes
     (see plan_probes_multi/CATEGORY_HINTS) instead of one generalist call - more LLM calls, same caps,
-    same data-only Probe output."""
+    same data-only Probe output.
+
+    `skills=False` (default): when True, add Strix's per-weakness playbooks (secai/skill_lib.py): the testing
+    method to the planner's focus note, and the validation / false-positive rules to the judge. Without
+    `specialize_by_category` there is one generalist plan, so the judge gets the three classes that plan covers."""
     manifest = load_manifest(target)
-    plan = (plan_probes_multi(entry_points, manifest, llm, max_per_entry, max_probes) if specialize_by_category
+    judged = (tuple(CATEGORY_HINTS) if specialize_by_category else ("access_control", "injection", "auth_session")) \
+        if skills else ()
+    plan = (plan_probes_multi(entry_points, manifest, llm, max_per_entry, max_probes, skills=skills)
+            if specialize_by_category
            else plan_probes(entry_points, manifest, llm, max_per_entry, max_probes))
     runs = run_probes(plan.probes, target, manifest, manifest.seed, work_dir, sandbox, max_requests, run_id)
 
     round_num = 2
     while rounds >= round_num and plan.probes:
-        interim = interpret(plan.probes, runs, llm)
+        interim = interpret(plan.probes, runs, llm, judge_categories=judged)
         used = len(_read_request_log(Path(work_dir) / "requests.log"))
         remaining_requests, remaining_probes = max_requests - used, max_probes - len(plan.probes)
         if remaining_requests <= 0 or remaining_probes <= 0:
@@ -569,7 +583,7 @@ def dynamic_scan(target: Path, llm: StructuredLLM, entry_points: list[dict], wor
                                              sandbox, remaining_requests, f"{run_id}-sc")
                 _merge_round_log(work_dir, scenario_dir)
 
-    report = interpret(plan.probes, runs, llm, scenario_runs)
+    report = interpret(plan.probes, runs, llm, scenario_runs, judge_categories=judged)
     known = {p.id for p in plan.probes}
     known |= {f"{sr['scenario']['id']}.{s['step_id']}" for sr in scenario_runs for s in sr["steps"]
              if s["op"] == "send" and not s.get("error")}

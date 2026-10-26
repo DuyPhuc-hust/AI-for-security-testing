@@ -386,6 +386,9 @@ function renderRun() {
         sel("candidate_rules", "High-recall taint rules (more findings, more false alarms)", [["", "Auto (on with AI)"], ["on", "On"], ["off", "Off"]]),
         cb("no_secrets", "Skip the Gitleaks secret scan"),
         cb("incremental", "Incremental: skip what the previous review already covered on unchanged files")],
+      scan: () => [
+        cb("specialize", "One focused planning pass per weakness class (more AI calls, same request caps)"),
+        cb("skills", "Give the planner and the judge Strix's playbooks: how to test each class, what counts as proof, what to rule out")],
       pr: () => [cb("tiered", "Scale the review to the change's risk (specialist reviewers for large or sensitive changes)")],
     };
     const extraNodes = (extras[key] || (() => []))();

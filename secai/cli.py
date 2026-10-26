@@ -210,7 +210,7 @@ def _scan(args, llm):
         scan_report, _runs = dynamic_scan(args.target, llm, entry_points, work_dir, sandbox=args.sandbox,
                                           max_requests=args.max_requests, max_probes=args.max_probes,
                                           max_per_entry=args.max_probes_per_entry, rounds=args.rounds,
-                                          specialize_by_category=args.specialize)
+                                          specialize_by_category=args.specialize, skills=args.skills)
     paths = report.write(args.out, "dynamic_scan", report.scan_markdown(scan_report, work_dir), scan_report.model_dump())
     print(f"[scan] {len(scan_report.findings)} findings, {len(scan_report.secure_entry_points)} entry points clean -> {paths[0]}")
 
@@ -327,6 +327,9 @@ def main(argv: list[str] | None = None) -> int:
                     "whatever budget earlier rounds did not use - the scan stops deepening on its own as "
                     "soon as a round finds nothing further to try, even if --rounds allows more")
     sc.add_argument("--sandbox", choices=["docker", "none"], default="docker")
+    sc.add_argument("--skills", action="store_true",
+                    help="give the planner and the judge Strix's per-weakness playbooks (testing method; what "
+                    "counts as proof and what to rule out) for the classes under test; more prompt tokens")
     sc.add_argument("--specialize", action="store_true",
                     help="plan round-1 probes with several category-focused LLM calls (access control, "
                     "auth/session, injection, request tampering, business logic & race, SSRF, security "
