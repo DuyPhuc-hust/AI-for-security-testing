@@ -1,0 +1,100 @@
+"""Local Semgrep rules: the always-on set, the opt-in high-recall candidate set, and Bandit's eval/exec CWE fix."""
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+import secai.code_scan as cs
+from secai.code_scan import CANDIDATE_RULES, LOCAL_RULES, parse_bandit, run_semgrep, scan_code
+
+needs_semgrep = pytest.mark.skipif(shutil.which("semgrep") is None, reason="semgrep not installed")
+
+
+def _semgrep(config, source, tmp_path):
+    (tmp_path / "app.py").write_text(source)
+    proc = subprocess.run(["semgrep", "scan", "--config", str(config), "--no-git-ignore", "--json", "--quiet",
+                           "--metrics=off", str(tmp_path)], capture_output=True, text=True)
+    return sorted((r["check_id"].split(".")[-1], r["start"]["line"]) for r in json.loads(proc.stdout)["results"])
+
+
+@needs_semgrep
+@pytest.mark.parametrize("directory", [LOCAL_RULES, CANDIDATE_RULES])
+def test_rule_sets_are_valid_semgrep_config(directory):
+    proc = subprocess.run(["semgrep", "scan", "--config", str(directory), "--validate", "--metrics=off"],
+                          capture_output=True, text=True)
+    assert "0 configuration error" in proc.stdout + proc.stderr
+
+
+@needs_semgrep
+def test_cookie_rule_flags_missing_or_false_secure_only(tmp_path):
+    src = ("def a(r):\n    r.set_cookie('k', 'v')\n"
+           "def b(r):\n    r.set_cookie('k', 'v', secure=False)\n"
+           "def c(r):\n    r.set_cookie('k', 'v', secure=True, httponly=True)\n")
+    assert _semgrep(LOCAL_RULES, src, tmp_path) == [("flask-cookie-without-secure-flag", 2),
+                                                    ("flask-cookie-without-secure-flag", 4)]
+
+
+@needs_semgrep
+def test_taint_candidates_follow_request_data_through_assignments_containers_and_sanitizers(tmp_path):
+    src = ("import configparser\nfrom flask import request, redirect\n"
+           "def direct():\n    eval(request.form.get('x'))\n"                        # line 4: found
+           "def concat():\n    p = request.args.get('x')\n    s = 'a'\n    s += p\n    exec(f'{s}')\n"   # line 9: found
+           "def container():\n    p = request.form.get('x')\n    c = configparser.ConfigParser()\n"
+           "    c.set('s', 'k', p)\n    eval(c.get('s', 'k'))\n"                       # line 14: found via a propagator
+           "def clean():\n    p = request.args.get('x')\n    eval('1 + 1')\n"          # constant: not found
+           "def escaped(escape):\n    return escape(request.args.get('q'))\n"                 # XSS sanitizer: not found
+           "def redirected(escape):\n    return redirect(escape(request.args.get('next')))\n")    # HTML escaping does not make a redirect safe
+    found = _semgrep(CANDIDATE_RULES, src, tmp_path)
+    assert found == [("flask-code-injection", 4), ("flask-code-injection", 9), ("flask-code-injection", 14),
+                     ("flask-open-redirect", 21)]
+
+
+def test_candidate_rules_are_a_separate_directory_the_default_never_loads():
+    assert LOCAL_RULES != CANDIDATE_RULES and not (CANDIDATE_RULES / "python-security.yaml").exists()
+    assert not any(p.parent == LOCAL_RULES for p in CANDIDATE_RULES.glob("*.yaml"))
+    assert "HIGH RECALL AND LOW PRECISION" in (CANDIDATE_RULES / "python-taint.yaml").read_text()
+
+
+def test_run_semgrep_loads_candidates_only_when_asked_and_never_over_a_custom_config(monkeypatch):
+    seen = []
+
+    class Done:
+        stdout, stderr, returncode = json.dumps({"results": []}), "", 0
+
+    monkeypatch.setattr(cs.subprocess, "run", lambda cmd, **kw: seen.append(cmd) or Done())
+    root = Path(".").resolve()
+    run_semgrep(root, None)
+    run_semgrep(root, None, candidates=True)
+    run_semgrep(root, "p/python", candidates=True)
+    configs = [[cmd[i + 1] for i, a in enumerate(cmd) if a == "--config"] for cmd in seen]
+    assert configs == [[str(LOCAL_RULES)], [str(LOCAL_RULES), str(CANDIDATE_RULES)], ["p/python"]]
+
+
+def test_scan_code_turns_candidates_on_with_an_llm_and_off_without(monkeypatch, tmp_path):
+    (tmp_path / "app.py").write_text("x = 1\n")
+    calls = []
+    monkeypatch.setattr(cs, "run_semgrep", lambda root, cfg, candidates=False: calls.append(candidates) or ([], None))
+
+    class Llm:
+        def structured(self, system, user, schema):
+            return schema(entry_points=[], verdicts=[], new_issues=[])
+
+    scan_code(tmp_path, use_bandit=False, use_secrets=False)                                  # SAST only
+    scan_code(tmp_path, llm=Llm(), use_bandit=False, use_secrets=False)                       # an LLM filters the results
+    scan_code(tmp_path, use_bandit=False, use_secrets=False, candidate_rules=True)            # forced on
+    scan_code(tmp_path, llm=Llm(), use_bandit=False, use_secrets=False, candidate_rules=False)
+    assert calls == [False, True, True, False]
+
+
+def test_bandit_eval_and_exec_are_code_injection_not_os_command_injection(tmp_path):
+    (tmp_path / "a.py").write_text("eval(x)\nexec(y)\nh = md5(z)\n")
+    def result(test_id, name, line, cwe):
+        return {"filename": str(tmp_path / "a.py"), "test_id": test_id, "test_name": name, "line_number": line,
+                "issue_severity": "MEDIUM", "issue_text": "t", "issue_cwe": {"id": cwe}}
+    data = {"results": [result("B307", "blacklist", 1, 78), result("B102", "exec_used", 2, 78),
+                        result("B324", "hashlib", 3, 327), result("B602", "subprocess_popen_with_shell_equals_true", 3, 78)]}
+    cwes = {f.rule_id.split(":")[0]: f.cwe for f in parse_bandit(data, tmp_path.resolve())}
+    assert cwes == {"B307": "CWE-94", "B102": "CWE-94", "B324": "CWE-327", "B602": "CWE-78"}   # real shell calls keep CWE-78

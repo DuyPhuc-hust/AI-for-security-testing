@@ -73,6 +73,32 @@ Chi tiết giấy phép và commit: [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTI
 - **Cloudflare security-audit-skill** (MIT) và **claude-code-security-review** (MIT): xem THIRD_PARTY_NOTICES.md.
 - Chưa làm: xuất Threat Dragon JSON (mục 5), mẫu test RESTler / Schemathesis (7), đích vulpy / Juice Shop (8), lấy ngữ cảnh theo vòng (9).
 
+## 2c. Luật SAST cho các CWE bắt 0% (vòng bốn, 2026-10-26)
+Giấy phép các nguồn luật Python đã đọc từ file LICENSE (chi tiết ở THIRD_PARTY_NOTICES.md): semgrep-rules (Semgrep Rules License, không
+phải mã nguồn mở), trailofbits (AGPL-3.0), opengrep-rules (Commons Clause) — **không chép được**; dlint (BSD) trùng Bandit. Nên luật mới là
+**tự viết**: [`rules-candidates/python-taint.yaml`](../rules-candidates/python-taint.yaml) (8 luật taint cho Flask: CWE-22, 79, 94, 601, 611, 643, 90,
+501) và luật cookie CWE-614 trong `rules/python-security.yaml`.
+
+Đo bằng cách tái hiện đúng lệnh ở mục 2, **chỉ SAST, không LLM**, trên hai mẫu: *phát triển* (220 file, seed 42, mẫu cũ) và *giữ riêng*
+(673 file, seed 7, đã loại mọi file trùng mẫu phát triển; không có CWE-611 và gần như không có CWE-89/78, nên hai loại này chỉ kiểm được trên mẫu
+phát triển). Luật được viết và chỉnh chỉ dựa trên mẫu phát triển; mẫu giữ riêng được đo 4 lần (baseline, bản luật đầu, bản cuối có/không luật ứng viên) và
+một lần nữa sau khi sửa nhãn Bandit — một con số báo cáo, không dùng để chỉnh luật.
+
+| Cấu hình | Phát triển: recall · FPR · Youden | Giữ riêng: recall · FPR · Youden |
+|---|---|---|
+| Trước đây (Bandit + 7 luật cục bộ) | 0,32 · 0,15 · 0,17 | 0,36 · 0,02 · 0,34 |
+| Mặc định hiện tại (+ luật cookie CWE-614, + sửa nhãn Bandit eval/exec) | 0,47 · 0,23 · 0,24 | 0,45 · 0,09 · 0,37 |
+| Cùng cấu hình nhưng **chưa** sửa nhãn Bandit | 0,39 · 0,15 · 0,24 | 0,41 · 0,02 · 0,39 |
+| + luật ứng viên taint (`--candidate-rules on`; tự bật khi có LLM) | 0,67 · 0,40 · 0,27 | 0,65 · 0,27 · 0,38 |
+
+Đọc kết quả thật thà:
+- Luật cookie (CWE-614) là cải thiện sạch duy nhất: TPR 1,00, FPR 0 trên cả hai mẫu.
+- Sửa nhãn Bandit (`eval`/`exec` từ CWE-78 sang CWE-94) làm báo cáo **đúng hơn** (gợi ý CWE cho model đúng loại lỗi) nhưng **làm số đo xấu đi
+  một chút**: Bandit cờ cả 8/8 ca lỗi lẫn 8/8 bản an toàn, nay được tính đúng CWE-94 nên FPR của nhóm này là 1,00. Mình giữ nhãn đúng.
+- Luật taint đẩy recall từ ~0,4 lên ~0,65 nhưng FPR tăng gần bằng, **Youden gần như không đổi**: ở các nhóm 22, 79, 94, 601, 643 TPR ≈ FPR, tức luật chưa
+  phân biệt ca lỗi với bản an toàn song sinh (khác biệt nằm ở guard, nhánh hằng, phép cắt lát — Semgrep taint không giải được; cắt lát là giới hạn của engine,
+  đã thử khai báo bộ truyền taint mà không có tác dụng). Vì vậy chúng là *ứng viên* cho LLM lọc, **chưa đo được giá trị khi có LLM**.
+
 ## 3. Lộ trình cải thiện đề xuất (xếp theo giá trị / công sức)
 1. **Siết sandbox** (S): `--cap-drop ALL`, `no-new-privileges`, hệ thống tệp chỉ đọc + tmpfs, tùy chọn gVisor. Hiện mới có `--network none`, giới hạn RAM/CPU/process, user `nobody`.
 2. **Chạy AI trên mẫu Benchmark** (khi có API key): SAST → + AI → + lượt lọc → + kiểm tra bằng chứng, ≥ 3 lần mỗi cấu hình. Đây là số liệu chính của chương thực nghiệm.

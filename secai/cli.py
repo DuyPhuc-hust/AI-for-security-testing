@@ -128,7 +128,8 @@ def _review(args, llm, threats: ThreatModel | None = None) -> list[Finding]:
         scan = scan_code(args.target, llm=llm, semgrep_config=args.semgrep_config,
                          use_semgrep=not args.no_semgrep, use_bandit=not args.no_bandit,
                          use_secrets=not args.no_secrets, second_pass=args.second_pass, verify=args.verify, threats=threats,
-                         exclusions=args.exclusions, hunt=_hunt(args), prior_ledger=_prior_ledger(args))
+                         exclusions=args.exclusions, hunt=_hunt(args), prior_ledger=_prior_ledger(args),
+                         candidate_rules={"on": True, "off": False}.get(args.candidate_rules))
     policies = _policies(args)
     if llm is not None:
         try:
@@ -283,6 +284,9 @@ def main(argv: list[str] | None = None) -> int:
                        "security-audit-skill guidance). CLASSES is 'all' (default when the flag is bare) or a "
                        "comma-separated subset of: injection, access-control, resource-and-file, crypto-and-secrets, "
                        "business-logic, feature-abuse, chained. Cost: files x classes extra calls")
+        p.add_argument("--candidate-rules", choices=["on", "off"], default=None,
+                       help="high-recall taint rules (rules-candidates/): they find many more vulnerable files but "
+                       "also flag many safe ones, so by default they run only when an LLM reviews the results")
         p.add_argument("--prior-ledger", type=Path, metavar="CODE_REVIEW_JSON",
                        help="incremental re-run: the previous code_review.json. (file, class) pairs it covered on "
                        "byte-identical files are not hunted again; changed or never-examined ones are")

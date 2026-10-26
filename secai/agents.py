@@ -133,7 +133,7 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
     """SAST baseline first (same as the single-shot review); the agent then reads the code on its own,
     triages every tool finding and hunts for what SAST misses, following data flow across files."""
     scan = scan_code(root, llm=None, semgrep_config=semgrep_config, use_semgrep=use_semgrep, use_bandit=use_bandit,
-                     use_secrets=use_secrets)
+                     use_secrets=use_secrets, candidate_rules=True)    # an LLM reviews the results: use the high-recall rules
     candidates = [{"finding_id": f.id, "tool": f.source, "rule": f.rule_id, "file": f.file, "line": f.line,
                    "cwe": f.cwe, "message": f.message} for f in scan.findings]
     task = (threats_block(threats) + f"Review the code base. SAST findings to triage (a verdict for EACH id):\n"

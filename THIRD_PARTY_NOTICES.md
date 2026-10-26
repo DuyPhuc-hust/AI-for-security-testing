@@ -23,6 +23,20 @@ Read for ideas only (licence confirmed from the cloned `LICENSE` file); no code,
 - [Threagile/threagile](https://github.com/Threagile/threagile) - MIT (`74e323e`). Risk-rule model; not used.
 - [awslabs/threat-designer](https://github.com/awslabs/threat-designer) - Apache-2.0 (`2bec24e`). Not used.
 
+### Rule sources checked for the SAST layer (licence read from each cloned `LICENSE`), none vendored
+
+| Source | Licence | Decision |
+|---|---|---|
+| semgrep/semgrep-rules (`16b9e6d`) | Semgrep Rules License v1.0 (not an open-source licence) | not copied |
+| trailofbits/semgrep-rules (`31390b3`) | AGPL-3.0 | not copied (strong copyleft) |
+| opengrep/opengrep-rules (`f1d2b56`) | Commons Clause condition on top of the licence | not copied |
+| duo-labs/dlint (`b6029c4`) | BSD 3-clause | permissive, but 37 Python checks that overlap Bandit (already run), none mapped to a CWE; not integrated |
+| PyCQA/bandit (`68ebe11`) | Apache-2.0 | used as an external tool, as before |
+
+So the Flask taint rules in [`rules-candidates/python-taint.yaml`](rules-candidates/python-taint.yaml) and the cookie rule in
+[`rules/python-security.yaml`](rules/python-security.yaml) are **written by the secai authors**, from public knowledge of
+Flask's request API and of each sink - no rule text was copied from any of the sources above.
+
 Earlier rounds of reading (stride-gpt, iris, vulnhuntr, ...) are recorded in
 [`docs/related_work.md`](docs/related_work.md) and [`docs/open_source_map.md`](docs/open_source_map.md). AGPL/GPL projects
 (vulnhuntr, Kodus, OWASP Benchmark for Python) are never copied or vendored.

@@ -32,6 +32,8 @@ HARNESS_FILE = "secai_harness.py"  # test harness shipped with a target, not par
 INFRA_FILES = {HARNESS_FILE, "secai_target_start.py"}  # secai's own test-infra files, never reviewed
 
 LOCAL_RULES = Path(__file__).resolve().parent.parent / "rules"
+# High-recall, low-precision taint rules; loaded when an LLM filters the results (see rules-candidates/python-taint.yaml).
+CANDIDATE_RULES = Path(__file__).resolve().parent.parent / "rules-candidates"
 
 _SEMGREP_SEV = {"ERROR": "high", "WARNING": "medium", "INFO": "low"}
 _BANDIT_SEV = {"HIGH": "high", "MEDIUM": "medium", "LOW": "low"}
@@ -109,6 +111,12 @@ def parse_semgrep(data: dict, root: Path) -> list[Finding]:
     return out
 
 
+# Bandit labels every eval/exec CWE-78 (OS command injection). That is wrong - they run attacker-supplied code, not a
+# shell command - and it matters here: CWE hints and the policy mapping are keyed by CWE, so the model was handed
+# guidance about shell commands for a code-injection finding. B102 exec_used and B307 eval -> CWE-94.
+_BANDIT_CWE_OVERRIDE = {"B102": "CWE-94", "B307": "CWE-94"}
+
+
 def parse_bandit(data: dict, root: Path) -> list[Finding]:
     out = []
     for r in data.get("results", []):
@@ -124,20 +132,21 @@ def parse_bandit(data: dict, root: Path) -> list[Finding]:
             line=r["line_number"],
             severity=_BANDIT_SEV.get(r.get("issue_severity", ""), "medium"),
             message=r.get("issue_text", ""),
-            cwe=_norm_cwe((r.get("issue_cwe") or {}).get("id")),
+            cwe=_BANDIT_CWE_OVERRIDE.get(r["test_id"]) or _norm_cwe((r.get("issue_cwe") or {}).get("id")),
             snippet=_snippet(root, rel, r["line_number"]),
         ))
     return out
 
 
-def run_semgrep(root: Path, config: str | None) -> tuple[list[Finding], str | None]:
-    cfg = config or str(LOCAL_RULES)
+def run_semgrep(root: Path, config: str | None, candidates: bool = False) -> tuple[list[Finding], str | None]:
+    cfgs = [config] if config else [str(LOCAL_RULES)] + ([str(CANDIDATE_RULES)] if candidates else [])
     # --no-git-ignore: semgrep otherwise only scans files git-tracked in whatever repo happens to contain
     # `root` and respects that repo's .gitignore - nothing to do with the TARGET being reviewed. secai's own
     # web app extracts uploaded projects under a data dir that sits inside secai's own git-ignored data/
     # (see .gitignore), so without this flag every web-uploaded project was silently semgrep-scanning zero
     # files (falling back to bandit-only with no warning, since semgrep itself reports "success, 0 findings").
-    cmd = ["semgrep", "scan", "--config", cfg, "--no-git-ignore", "--json", "--quiet", "--metrics=off", str(root)]
+    cmd = ["semgrep", "scan", *[a for c in cfgs for a in ("--config", c)], "--no-git-ignore", "--json", "--quiet",
+           "--metrics=off", str(root)]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
     except FileNotFoundError:
@@ -333,13 +342,15 @@ def scan_code(
     exclusions: str | None = None,
     hunt: list[str] | None = None,
     prior_ledger: list[dict] | None = None,
+    candidate_rules: bool | None = None,
 ) -> ScanResult:
     root = root.resolve()
     files = iter_source_files(root)
     raw: list[Finding] = []
     errors: list[str] = []
     if use_semgrep:
-        found, err = run_semgrep(root, semgrep_config)
+        # candidate taint rules: on when an LLM reviews the results (it filters their false alarms), off for SAST-only
+        found, err = run_semgrep(root, semgrep_config, candidates=llm is not None if candidate_rules is None else candidate_rules)
         raw += found
         errors += [err] if err else []
     if use_bandit:

@@ -56,3 +56,14 @@ rules:
     metadata: {cwe: ["CWE-22"]}
     patterns:
       - pattern: send_file(os.path.join(..., $NAME, ...))
+
+  # Pattern rule (no data flow needed): measured on OWASP Benchmark for Python it separates vulnerable from safe
+  # files cleanly, so unlike the taint rules in rules-candidates/ it runs in every review.
+  - id: flask-cookie-without-secure-flag
+    languages: [python]
+    severity: WARNING
+    message: Cookie set without secure=True - it can be sent over plain HTTP.
+    metadata: {cwe: ["CWE-614"]}
+    patterns:
+      - pattern: $R.set_cookie(...)
+      - pattern-not: $R.set_cookie(..., secure=True, ...)
