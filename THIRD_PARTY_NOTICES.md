@@ -20,6 +20,12 @@ Read for ideas only (licence confirmed from the cloned `LICENSE` file); no code,
 
 - The rest of qodo-ai/pr-agent (beyond the two files above): its large-PR / diff-compression code was not read; the
   batch-by-file PR review in [`secai/pr_review.py`](secai/pr_review.py) is secai's own design.
+- `claudecode/evals/` of [anthropics/claude-code-security-review](https://github.com/anthropics/claude-code-security-review) (MIT, `0c6a49f`; the
+  repository's *other* files are used, see above). Read in full: it is a **runner** for auditing real GitHub PRs (clone, git
+  worktrees, locks, timeouts) that records success, runtime and the number of findings. It has **no ground truth and no
+  precision/recall**, so it is not a scoring harness and nothing was taken from it. (An earlier plan in this repository's
+  notes described it as a scoring design; that was wrong.) secai's scoring stays in `eval/` against OWASP Benchmark
+  and `vuln_shop`.
 - [Threagile/threagile](https://github.com/Threagile/threagile) - MIT (`74e323e`). Risk-rule model; not used.
 - [awslabs/threat-designer](https://github.com/awslabs/threat-designer) - Apache-2.0 (`2bec24e`). Not used.
 
