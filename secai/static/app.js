@@ -363,6 +363,34 @@ function renderRun() {
       h("option", { value: "2", selected: true }, "2 (round 1 + bounded follow-up, recommended)"),
       h("option", { value: "1" }, "1 (single pass only)"));
     const agentBox = h("input", { type: "checkbox" });
+    const maxSteps = h("input", { type: "number", min: 1, max: 200, value: 30, style: "width:60px" });
+    // Extra options of the newer features. Only a changed control is sent, so the API sees defaults as "absent".
+    const opt = {};
+    const cb = (name, label) => { opt[name] = h("input", { type: "checkbox" }); return h("div", {}, h("label", { class: "small" }, opt[name], " " + label)); };
+    const sel = (name, label, choices) => { opt[name] = h("select", {}, ...choices.map(([v, t]) => h("option", { value: v }, t))); return h("label", { class: "field" }, label, opt[name]); };
+    const extras = {
+      design: () => [cb("guides", "Add per-domain rules (web/auth, client side, AI/LLM, data isolation, cloud) for what the design mentions")],
+      threats: () => [cb("catalog", "Show the model a reference threat catalog (OWASP pytm). The catalog-gap report is always produced")],
+      review: () => [
+        cb("verify", "Adversarial verifier: a fresh AI call tries to disprove each finding (confirmed / needs validation / rejected; one extra call each)"),
+        sel("hunt", "Specialist hunters (one extra pass per attack class per file)", [["", "Off"], ["all", "All six classes"],
+          ["injection,access-control", "Injection + access control"], ["crypto-and-secrets,business-logic", "Crypto/secrets + business logic"]]),
+        sel("exclusions", "Drop known noise (DoS, rate limits, ReDoS, tests, docs)", [["", "Auto (on with AI)"], ["off", "Off"],
+          ["default", "Default"], ["strict", "Strict (also open redirect, SSRF)"]]),
+        sel("candidate_rules", "High-recall taint rules (more findings, more false alarms)", [["", "Auto (on with AI)"], ["on", "On"], ["off", "Off"]]),
+        cb("no_secrets", "Skip the Gitleaks secret scan"),
+        cb("incremental", "Incremental: skip what the previous review already covered on unchanged files")],
+      pr: () => [cb("tiered", "Scale the review to the change's risk (specialist reviewers for large or sensitive changes)")],
+    };
+    const extraNodes = (extras[key] || (() => []))();
+    const collect = () => {
+      const o = {};
+      for (const [name, el] of Object.entries(opt)) {
+        if (el.type === "checkbox") { if (el.checked) o[name] = true; } else if (el.value) o[name] = el.value;
+      }
+      if (agentBox.checked && Number(maxSteps.value) !== 30) o.max_steps = Number(maxSteps.value);
+      return o;
+    };
     const busy = state.runs.some((r) => r.module === key && (r.status === "queued" || r.status === "running"));
     return h("div", { class: "card" },
       h("div", { class: "row spread" }, h("h2", {}, m.title), latest[key] ? badge("ran before", "ok") : null),
@@ -378,15 +406,17 @@ function renderRun() {
         h("label", { class: "field" }, "Max requests", scanMaxReq),
         h("label", { class: "field" }, "Max probes total", scanMaxProbes),
         h("label", { class: "field" }, "Max probes / entry point", scanMaxPerEntry)) : null,
+      ...extraNodes,
       h("label", { class: "small" }, agentBox,
-        " Agent mode (the AI chooses what to read or request next, within step/token/request limits; uses more tokens)"),
+        " Agent mode (the AI chooses what to read or request next, within step/token/request limits; uses more tokens)",
+        h("span", { class: "muted" }, "  max steps "), maxSteps),
       h("div", { class: "row spread" },
         h("span", { class: "stat" }, ["design", "review", "pr", "test"].includes(key) ? `${state.selected.size} policies selected` : ""),
-        h("button", { class: "btn primary", disabled: busy || missing.length > 0, onclick: guard(() => startRun(key, key === "review" ? (noAI.checked ? { no_llm: true } : { second_pass: second.checked })
+        h("button", { class: "btn primary", disabled: busy || missing.length > 0, onclick: guard(() => startRun(key, { ...(key === "review" ? (noAI.checked ? { no_llm: true } : { second_pass: second.checked })
           : key === "test" ? { mode: httpMode.value, max_requests: Number(maxReq.value) || 200 }
           : key === "scan" ? { max_requests: Number(scanMaxReq.value) || 400, max_probes: Number(scanMaxProbes.value) || 60,
                                max_probes_per_entry: Number(scanMaxPerEntry.value) || 3,
-                               rounds: Number(scanRounds.value) || 2 } : {}, agentBox.checked)) }, busy ? "Running…" : "Run")));
+                               rounds: Number(scanRounds.value) || 2 } : {}), ...collect() }, agentBox.checked)) }, busy ? "Running…" : "Run")));
   });
   mount(root, h("div", { class: "grid" }, cards));
 }

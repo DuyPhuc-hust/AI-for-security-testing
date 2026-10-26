@@ -55,6 +55,9 @@ def validate_options(module: str, options: dict) -> str | None:
             _hunt_option(options)
         except ValueError as e:
             return f"options.hunt: {e}"
+    for name, allowed in (("exclusions", ("off", "default", "strict")), ("candidate_rules", ("on", "off"))):
+        if options.get(name) not in (None, "", *allowed):
+            return f"options.{name} must be one of {', '.join(allowed)}, got {options[name]!r}"
     if module == "test":
         mode = options.get("mode", "inprocess")
         if mode not in ("inprocess", "http"):
@@ -166,6 +169,10 @@ def _known_findings(latest_review: dict | None) -> list[Finding]:
     return [Finding.model_validate(f) for f in latest_review["data"]["findings"]]
 
 
+def _candidate_option(options: dict) -> bool | None:
+    return {"on": True, "off": False}.get(options.get("candidate_rules"))
+
+
 def _hunt_option(options: dict) -> list[str] | None:
     """options.hunt: true / "all" / "injection,access-control" / [..] -> attack-class keys, or None when off."""
     from .hunters import parse_classes
@@ -231,14 +238,16 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
             scan, run = agents.agent_review(source, llm, threats=threats, use_semgrep=not options.get("no_semgrep"),
                                             use_bandit=not options.get("no_bandit"),
                                             verify=bool(options.get("verify")),
-                                            exclusions=options.get("exclusions"), **lim)
+                                            exclusions=options.get("exclusions") or None,
+                                            use_secrets=not options.get("no_secrets"), **lim)
             runs.append(run)
         else:
             scan = scan_code(source, llm=llm if not options.get("no_llm") else None,
                              use_semgrep=not options.get("no_semgrep"), use_bandit=not options.get("no_bandit"),
                              second_pass=bool(options.get("second_pass")), verify=bool(options.get("verify")),
                              threats=threats if not options.get("no_llm") else None,
-                             exclusions=options.get("exclusions"), hunt=_hunt_option(options),
+                             exclusions=options.get("exclusions") or None, hunt=_hunt_option(options),
+                             use_secrets=not options.get("no_secrets"), candidate_rules=_candidate_option(options),
                              prior_ledger=((latest.get("review") or {}).get("data") or {}).get("ledger")
                              if options.get("incremental") else None)
         if llm is not None and not options.get("no_llm"):

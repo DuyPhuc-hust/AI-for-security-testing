@@ -19,10 +19,20 @@ và đánh giá trên benchmark lớn hơn.
   - **RQ2 (Code review):** LLM đọc mã nguồn có giảm false positive của SAST và tìm thêm lỗi SAST bỏ sót không? Review PR có nhận ra đúng lỗi đã được vá không?
   - **RQ3 (Security testing):** Test do LLM sinh xác nhận được bao nhiêu lỗ hổng khi chạy thật,
     và bao nhiêu test là hợp lệ (fail trên bản lỗi, pass trên bản đã vá)?
+  - **RQ4 (Kiểm chứng xác định):** Các cơ chế kiểm chứng không dùng LLM — kiểm tra bằng chứng, verifier đối nghịch kèm
+    trace nguồn→sink, loại trừ nhiễu, luật SAST bổ sung — giảm báo nhầm được bao nhiêu và mất bao nhiêu recall?
+  - **RQ5 (Chế độ agent):** Để mô hình tự chọn bước kế tiếp (thay vì một lượt gọi) có cho kết quả tốt hơn không,
+    với chi phí token và số bước bao nhiêu, trong khi vẫn giữ được các ràng buộc an toàn?
 
 ## 2. Mục tiêu và phạm vi
 - Xây dựng **ứng dụng web** `secai` theo mô hình AWS Security Agent, gồm 5 module: **1. Security requirements → 2. Design review → 3. Threat model (STRIDE) → 4. Code review (code base và pull request) → 5. Findings (sinh và chạy test xác nhận lỗi)**.
 - Chính sách quản lý theo **thư viện mẫu → chọn khi kiểm thử**: 49 mẫu có sẵn (OWASP ASVS 4.0, 16 category), AI sinh thêm hàng loạt (draft, duyệt trước khi dùng), chọn bằng preset / bộ lọc / AI đề xuất theo dự án; mỗi lần chạy lưu snapshot lựa chọn. Chính sách đã chọn là đầu vào cho module 2, 4 và quyết định finding nào được sinh test ở module 5.
+- Mỗi module có hai chế độ: **một lượt** (mặc định) và **agent** (`--agent`: vòng lặp công cụ có giới hạn cứng về bước,
+  token, thời gian; công cụ là danh sách cho phép; kết quả vẫn ép qua cùng schema).
+- Học từ các dự án mã nguồn mở có giấy phép cho phép (Cloudflare security-audit-skill, Anthropic
+  claude-code-security-review, PR-Agent, Gitleaks, OWASP pytm và ASVS) — phần nào chép nguyên, phần nào chuyển mã, phần
+  nào chỉ lấy ý tưởng được ghi ở `THIRD_PARTY_NOTICES.md` và `docs/related_work.md` §11; dự án copyleft hoặc giấy phép
+  không phải mã nguồn mở không được chép.
 - Phạm vi: ứng dụng web Python/Flask; phân loại lỗi theo CWE.
 - Kiểm thử động chỉ chạy trên ứng dụng mẫu trong sandbox Docker, không tấn công hệ thống thật.
 
@@ -48,7 +58,11 @@ module chạy nền, test sinh ra chạy trong Docker.
                                                       └▶ chạy lại trên bản vá ─▶ độ hợp lệ của test
 ```
 - Mọi phản hồi LLM bị ràng buộc bằng JSON schema (Pydantic) → luôn parse được.
-- Chống prompt injection: nội dung phân tích (code, thiết kế, mô tả PR) bọc trong thẻ `<artifact>`, prompt coi là dữ liệu.
+- Chống prompt injection: nội dung phân tích (code, thiết kế, mô tả PR) bọc trong thẻ `<artifact>`, prompt coi là dữ liệu;
+  thẻ đóng giả trong nội dung bị vô hiệu hóa.
+- Kết luận của mô hình luôn được kiểm bằng code xác định: dòng trích dẫn phải có thật, `confirmed` phải có trace khớp
+  file thật, "đã xét" phải có lượt đọc thật (coverage ledger), id bịa bị loại.
+- PR review: phân tầng rủi ro, PR lớn chia lô, và trạng thái finding qua các lần push (mới / còn mở / đã giải quyết).
 - Review PR: comment được gắn vào dòng thay đổi (kiểm tra bằng diff); id lỗi do AI bịa ra bị loại.
 - An toàn khi chạy code AI sinh: kiểm tra AST, container không mạng/không mount, user không phải root, giới hạn tài nguyên;
   chỉ chạy trên ứng dụng mẫu có harness.
@@ -68,6 +82,15 @@ module chạy nền, test sinh ra chạy trong Docker.
   so sánh với bộ test tham chiếu do người viết (`eval/reference_tests.py`).
 - **Ablation (từ công trình liên quan, xem related_work.md):** SAST only → + LLM → + kiểm tra bằng chứng → + lượt lọc thứ hai; chỉ số Youden và FPR trên mẫu an toàn; mỗi cấu hình chạy ≥ 3 lần, báo cáo trung bình ± độ lệch chuẩn.
 - **Chi phí:** token, thời gian; so sánh mức `effort` (low / medium / high).
+- **RQ4 — đã đo một phần (chỉ lớp SAST, không LLM)** trên OWASP Benchmark for Python, hai mẫu (phát triển 220 file, giữ
+  riêng 673 file): luật cookie CWE-614 thêm vào mặc định đạt TPR 1,0/FPR 0; 8 luật taint tăng recall (~0,45 lên ~0,7)
+  nhưng báo nhầm tăng gần bằng (Youden gần như không đổi), nên được đặt làm *ứng viên cho LLM lọc*; sửa nhãn CWE của
+  Bandit cho `eval`/`exec` làm báo cáo đúng hơn nhưng số đo xấu đi nhẹ. Chi tiết và cách tái hiện:
+  `docs/open_source_map.md` §2c. **Chưa đo**: giá trị của luật ứng viên, verifier, loại trừ nhiễu, hunter, ledger khi có
+  LLM — cần hạn mức API.
+- **RQ5 — chưa đo.** Đã chạy `--agent review` thật một lần trên `vuln_shop` (4 bước, ~22k token, tìm 3 lỗi logic có bằng
+  chứng xác minh đúng dòng); `--agent scan` đã chạy tới 21 bước nhưng chưa lần nào nộp được báo cáo đầy đủ vì hết hạn mức
+  API của gói miễn phí. Các sửa lỗi rút ra từ những lần chạy dở (retry, hết quota, schema sai, lịch sử phình) có test.
 - **Kết quả hiện có:**
   - SAST only: P = 0.64, R = 0.70, F1 = 0.67, Youden = 0.03 (2/3 mẫu an toàn bị báo nhầm); bỏ sót IDOR, thiếu phân quyền, brute-force.
   - Bộ test tham chiếu (người viết): 7/7 lỗ hổng xác nhận trên bản lỗi, 8/8 pass trên bản vá
@@ -82,7 +105,7 @@ module chạy nền, test sinh ra chạy trong Docker.
 | 3 | Lập danh sách threat chuẩn cho thiết kế; thêm 1–2 ứng dụng mẫu + bản vá | Bộ dữ liệu đánh giá |
 | 4 | Thực nghiệm RQ1 + RQ2, tinh chỉnh prompt | Bảng kết quả design + code review |
 | 5 | Thực nghiệm RQ3, so với test người viết; đo chi phí theo effort | Bảng kết quả security testing |
-| 6 | Hoàn thiện giao diện web, chạy thử review PR trên GitHub (workflow đã có); chuẩn bị demo | Web app + kịch bản demo |
+| 6 | Hoàn thiện giao diện web (đã có điều khiển cho các tùy chọn mới, chưa kiểm trong trình duyệt thật), chạy thử workflow review PR trên GitHub (workflow đã viết lại để cập nhật tại chỗ, chưa chạy thật); chuẩn bị demo | Web app + kịch bản demo |
 | 7 | Viết báo cáo chương 1–4 | Bản nháp báo cáo |
 | 8 | Hoàn thiện báo cáo, slide, quay video demo dự phòng | Nộp |
 

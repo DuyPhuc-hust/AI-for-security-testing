@@ -1,0 +1,68 @@
+"""The run options the web UI can send are the options the service reads (they used to drift apart silently)."""
+
+import re
+from pathlib import Path
+
+from secai.service import validate_options
+
+ROOT = Path(__file__).resolve().parent.parent
+UI = (ROOT / "secai" / "static" / "app.js").read_text(encoding="utf-8")
+SERVICE = (ROOT / "secai" / "service.py").read_text(encoding="utf-8")
+
+
+def test_every_option_the_ui_can_send_is_read_by_the_service():
+    block = UI[UI.index("const extras = {"):UI.index("const extraNodes")]          # only the run cards' option block
+    sent = set(re.findall(r'\b(?:cb|sel)\("(\w+)"', block))
+    sent |= {"agent", "max_steps"}                                                  # agent checkbox and its step limit
+    read = set(re.findall(r'options\.get\("(\w+)"', SERVICE))
+    assert sent, "the UI declares no extra options"
+    assert sent <= read | {"agent"}, f"UI sends options the service never reads: {sorted(sent - read)}"
+
+
+def test_the_new_review_controls_exist_in_the_ui():
+    for name in ("verify", "hunt", "exclusions", "candidate_rules", "no_secrets", "incremental", "guides", "catalog", "tiered"):
+        assert f'"{name}"' in UI, name
+
+
+def test_enumerated_options_are_checked_at_the_api_boundary():
+    assert validate_options("review", {"exclusions": "strict", "candidate_rules": "on", "hunt": "all"}) is None
+    assert validate_options("review", {"exclusions": "", "candidate_rules": "", "hunt": ""}) is None   # "Auto" in the UI
+    assert "options.exclusions must be one of" in validate_options("review", {"exclusions": "aggressive"})
+    assert "options.candidate_rules must be one of" in validate_options("review", {"candidate_rules": "maybe"})
+    assert "unknown attack class" in validate_options("review", {"hunt": "sql"})
+    assert validate_options("review", {"max_steps": 5}) is None
+    assert "options.max_steps" in validate_options("review", {"max_steps": 0})
+
+
+def test_service_passes_the_new_options_through(monkeypatch, tmp_path):
+    """run_module -> scan_code receives hunt / exclusions / candidate_rules / use_secrets / prior_ledger."""
+    import secai.service as svc
+    from secai.service import ProjectFiles
+
+    seen = {}
+
+    def fake_scan(source, llm=None, **kw):
+        seen.update(kw)
+        from secai.code_scan import ScanResult
+        return ScanResult("t", [], [])
+
+    monkeypatch.setattr(svc, "scan_code", fake_scan)
+    monkeypatch.setattr(svc, "check_policies", lambda *a, **k: ([], []))
+    files = ProjectFiles(tmp_path)
+    files.source.mkdir()
+    (files.source / "app.py").write_text("x = 1\n")
+    prior = {"data": {"ledger": [{"coverage_id": "x"}]}}
+
+    class L:
+        provider, model, usage = "f", "f", {"input_tokens": 0, "output_tokens": 0, "calls": 0}
+
+    svc.run_module("review", files, [], {"verify": True, "hunt": "injection", "exclusions": "strict",
+                                         "candidate_rules": "off", "no_secrets": True, "incremental": True},
+                   L(), tmp_path / "w", {"review": prior})
+    assert seen["verify"] is True and seen["hunt"] == ["injection"] and seen["exclusions"] == "strict"
+    assert seen["candidate_rules"] is False and seen["use_secrets"] is False
+    assert seen["prior_ledger"] == [{"coverage_id": "x"}]
+    seen.clear()
+    svc.run_module("review", files, [], {}, L(), tmp_path / "w2", {})
+    assert seen["hunt"] is None and seen["exclusions"] is None and seen["candidate_rules"] is None
+    assert seen["use_secrets"] is True and seen["prior_ledger"] is None
