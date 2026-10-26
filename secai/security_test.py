@@ -33,13 +33,14 @@ import uuid
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from .paths import DATA_ROOT
 from .code_scan import HARNESS_FILE, MAX_FILE_CHARS, iter_source_files
 from .http_target import TargetError, TargetManifest, load_manifest, running_target
 from .llm import UNTRUSTED_NOTE, LLMRefusal, StructuredLLM, wrap_artifact
 from .models import Finding, GeneratedSuite, NotTestable, SecurityTestResult, ThreatModel
 
 RUNNER_IMAGE = "secai-runner"
-DOCKERFILE = Path(__file__).resolve().parent.parent / "docker" / "runner.Dockerfile"
+DOCKERFILE = DATA_ROOT / "docker" / "runner.Dockerfile"
 HTTP_CLIENT_MODULE = Path(__file__).resolve().parent / "_http_client.py"
 RUN_TIMEOUT = 300
 DEFAULT_MAX_REQUESTS = 200

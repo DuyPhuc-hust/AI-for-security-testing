@@ -14,9 +14,9 @@ from __future__ import annotations
 
 import re
 from functools import lru_cache
-from pathlib import Path
+from .paths import DATA_ROOT
 
-GUIDE_DIR = Path(__file__).resolve().parent.parent / "third_party" / "security-audit-skill"
+GUIDE_DIR = DATA_ROOT / "third_party" / "security-audit-skill"
 
 # key -> heading used in ATTACK-CLASSES.md
 ATTACK_CLASSES = {

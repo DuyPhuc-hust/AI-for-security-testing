@@ -26,6 +26,7 @@ from pathlib import Path
 
 import yaml
 
+from .paths import DATA_ROOT
 from ._http_client import read_log as _read_request_log
 from ._scenario_runner import MAX_REPEAT, MAX_STEPS, validate_scenario
 from .http_target import TargetManifest, load_manifest, running_target
@@ -218,7 +219,7 @@ def plan_probes(entry_points: list[dict], manifest: TargetManifest, llm: Structu
 # pattern of several focused workers over one generalist. Each pass is still just a second PLAN_SYSTEM call
 # that proposes DATA (Probe objects) - no tool execution, no code, no agent that decides its own next step;
 # it is prompt specialisation, not an execution capability.
-SCAN_CATEGORIES_FILE = Path(__file__).resolve().parent.parent / "policies" / "scan_categories.yaml"
+SCAN_CATEGORIES_FILE = DATA_ROOT / "policies" / "scan_categories.yaml"
 
 
 def load_category_hints(path: Path = SCAN_CATEGORIES_FILE) -> dict[str, str]:

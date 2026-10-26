@@ -17,9 +17,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
+from .paths import DATA_ROOT
 
 TARGET_MANIFEST = "secai_target.yaml"
-TARGET_DOCKERFILE_TEMPLATE = Path(__file__).resolve().parent.parent / "docker" / "target.Dockerfile.tmpl"
+TARGET_DOCKERFILE_TEMPLATE = DATA_ROOT / "docker" / "target.Dockerfile.tmpl"
 START_TIMEOUT = 60
 HEALTH_POLL_SECONDS = 1.0
 

@@ -21,9 +21,10 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
+from .paths import DATA_ROOT
 from .models import ThreatModel
 
-CATALOG_FILE = Path(__file__).resolve().parent.parent / "third_party" / "pytm" / "threats.json"
+CATALOG_FILE = DATA_ROOT / "third_party" / "pytm" / "threats.json"
 SEVERITY_RANK = {"Very High": 4, "High": 3, "Medium": 2, "Low": 1, "Very Low": 0}
 
 # component text -> pytm target types. Order does not matter; a component can map to several.

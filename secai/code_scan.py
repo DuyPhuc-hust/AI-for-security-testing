@@ -18,6 +18,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .paths import DATA_ROOT
 from .evidence import verify_evidence
 from .hints import hints_block
 from . import ledger as cov
@@ -31,9 +32,9 @@ MAX_FILE_CHARS = 60_000  # larger files are reported as skipped, never truncated
 HARNESS_FILE = "secai_harness.py"  # test harness shipped with a target, not part of the review
 INFRA_FILES = {HARNESS_FILE, "secai_target_start.py"}  # secai's own test-infra files, never reviewed
 
-LOCAL_RULES = Path(__file__).resolve().parent.parent / "rules"
+LOCAL_RULES = DATA_ROOT / "rules"
 # High-recall, low-precision taint rules; loaded when an LLM filters the results (see rules-candidates/python-taint.yaml).
-CANDIDATE_RULES = Path(__file__).resolve().parent.parent / "rules-candidates"
+CANDIDATE_RULES = DATA_ROOT / "rules-candidates"
 
 _SEMGREP_SEV = {"ERROR": "high", "WARNING": "medium", "INFO": "low"}
 _BANDIT_SEV = {"HIGH": "high", "MEDIUM": "medium", "LOW": "low"}

@@ -23,9 +23,10 @@ try:  # Python >= 3.11
 except ModuleNotFoundError:  # pragma: no cover
     import tomli as tomllib
 
+from .paths import DATA_ROOT
 from .models import Finding
 
-RULES_FILE = Path(__file__).resolve().parent.parent / "third_party" / "gitleaks" / "gitleaks.toml"
+RULES_FILE = DATA_ROOT / "third_party" / "gitleaks" / "gitleaks.toml"
 MAX_FILE_BYTES = 512_000
 SCAN_SUFFIXES = {".py", ".js", ".ts", ".jsx", ".tsx", ".java", ".php", ".go", ".rb", ".cs", ".kt", ".scala", ".rs",
                  ".sh", ".bash", ".env", ".yaml", ".yml", ".json", ".toml", ".ini", ".cfg", ".conf", ".properties",

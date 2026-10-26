@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from pathlib import Path
 
 import yaml
+from .paths import DATA_ROOT
 
-HINTS_FILE = Path(__file__).resolve().parent.parent / "policies" / "cwe_hints.yaml"
+HINTS_FILE = DATA_ROOT / "policies" / "cwe_hints.yaml"
 
 
 @lru_cache(maxsize=1)
