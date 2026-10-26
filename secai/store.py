@@ -179,12 +179,17 @@ class Store:
                        "VALUES (?, ?, ?, 'queued', ?, ?, ?)", (rid, project_id, module, now(), json.dumps(options), json.dumps(policies)))
         return rid
 
+    RUN_COLUMNS = {"status", "finished", "markdown", "data", "sarif", "error", "usage"}   # what a run may update later
+
     def update_run(self, rid: str, **fields) -> None:
         json_cols = {"data", "sarif", "usage"}
+        unknown = set(fields) - self.RUN_COLUMNS
+        if unknown:   # column names go into the SQL text, so they must never come from anything but this list
+            raise ValueError(f"cannot update run column(s): {', '.join(sorted(unknown))}")
         sets = ", ".join(f"{k} = ?" for k in fields)
         vals = [json.dumps(v) if k in json_cols and v is not None else v for k, v in fields.items()]
         with self._db() as db:
-            db.execute(f"UPDATE runs SET {sets} WHERE id = ?", [*vals, rid])
+            db.execute(f"UPDATE runs SET {sets} WHERE id = ?", [*vals, rid])  # nosec B608 # nosemgrep: sql-string-formatting - names checked against RUN_COLUMNS
 
     @staticmethod
     def _run(r: sqlite3.Row, full: bool) -> dict:

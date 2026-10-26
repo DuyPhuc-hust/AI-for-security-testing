@@ -31,7 +31,7 @@ from .trace_check import is_safe_relative_path
 Status = Literal["planned", "covered", "candidate", "not_applicable", "deferred"]
 PriorStatus = Literal["none", "new", "prior_covered_same_source", "prior_covered_changed_source", "prior_other"]
 CLASSES = ["general", *DEFAULT_HUNT]       # "general": the single per-file triage pass, which looks at everything
-_CTRL = re.compile(r"[\x00-\x1f\x7f​-‏ -‮⁠-⁯﻿]")
+_CTRL = re.compile(r"[\x00-\x1f\x7f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]")
 MAX_TEXT = 4096
 _FILE_WORDS = re.compile(r"file|path|open|upload|download|read|write|archive|zip|tar|fetch|url|stream", re.IGNORECASE)
 

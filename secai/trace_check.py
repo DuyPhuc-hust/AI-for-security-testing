@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 
 from .evidence import verify_evidence
 
-_FORBIDDEN_CHARS = re.compile(r"[\x00-\x1f\x7f​-‏ -‮⁠-⁯﻿]")
+_FORBIDDEN_CHARS = re.compile(r"[\x00-\x1f\x7f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]")
 _WIN_RESERVED = re.compile(r"^(?:con|prn|aux|nul|clock\$|conin\$|conout\$|com[1-9]|lpt[1-9])(?:\.|$)", re.IGNORECASE)
 MAX_STEPS = 40
 

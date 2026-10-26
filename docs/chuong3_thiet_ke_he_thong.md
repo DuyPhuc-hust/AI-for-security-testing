@@ -393,6 +393,24 @@ thấy "mặc định" là *vắng mặt*: design `guides`; threats `catalog`; r
 | Dữ liệu bên thứ ba | Chỉ chép từ dự án có giấy phép cho phép, nguyên bản trong `third_party/` kèm LICENSE; ghi công ở `THIRD_PARTY_NOTICES.md`; copyleft và giấy phép không phải mã nguồn mở không chép |
 | Bí mật | Mọi secret phát hiện được luôn bị che trong báo cáo; key API chỉ ở bộ nhớ, không bao giờ trả về |
 
+## 3.11. Tự rà soát: secai quét chính mã nguồn của nó
+
+Một công cụ bảo mật phải chịu được chính phép thử của nó. Chạy `secai review secai --no-llm` (Bandit + luật Semgrep cục bộ, không LLM,
+không tốn API) trên thư mục `secai/` cho **39 phát hiện** (3 cao, 5 trung bình, 31 thấp). Phân loại từng nhóm:
+
+| Phát hiện | Kết luận | Xử lý |
+|---|---|---|
+| `B613 trojansource` ×2 (mức cao) — `ledger.py`, `trace_check.py` | **Lỗi thật.** Mình viết các regex bằng chuỗi `\uXXXX`, nhưng file lưu thành **14 ký tự điều khiển hai chiều/vô hình thật** (có U+202E, ký tự đảo chiều của kiểu tấn công Trojan Source). Regex vẫn chạy đúng, nhưng văn bản người đọc thấy khác văn bản được chạy | Thay bằng chuỗi escape; quét toàn repo không còn ký tự nào; test `test_no_bidirectional_or_invisible_characters_in_source_files` chặn tái phát |
+| `B608` / `sql-string-formatting` — `store.update_run` | Tên cột được ghép vào câu SQL bằng f-string. Hiện chỉ gọi nội bộ với tên cố định, nên chưa khai thác được, nhưng dễ vỡ | Danh sách cột cho phép (`RUN_COLUMNS`), tên lạ gây `ValueError`; test dùng khóa là một đoạn SQL |
+| `B314` parse XML — `parse_junit` | File JUnit do mã **AI viết** sinh ra trong sandbox nên không đáng tin hoàn toàn. `ElementTree` không giải entity ngoài, nhưng vẫn có thể bị "bom" entity | Giới hạn 5 MB và từ chối mọi DTD trước khi parse (`MAX_JUNIT_BYTES`) |
+| `B108` `/tmp` ×3 — `security_test.py`, `http_target.py` | Sai báo: đường dẫn nằm *bên trong* container dùng một lần | Không đổi, ghi chú ở đây |
+| `B608` — `requirements.py` | Sai báo: chữ "select" trong prompt, không phải SQL | Không đổi (thử gắn `# nosec` thì nó rơi vào trong chuỗi và làm hỏng prompt, nên đã hoàn tác) |
+| `B404/B603/B607` ×30 | Chấp nhận: gọi `git`, `docker`, `semgrep`, `bandit` bằng **danh sách tham số, không qua shell**; đường dẫn tên lệnh do công cụ quyết định, không do đầu vào | Không đổi |
+
+Một cổng hồi quy (`test_bandit_reports_nothing_of_high_severity_in_secai_itself`) giữ cho Bandit không báo lỗi mức cao nào trên `secai/`.
+Điều tự rà soát **không** thay thế: web app không xác thực (chủ đích chạy cục bộ), quyền truy cập Docker của người chạy, và việc chạy
+trên mã không tin cậy; ba điều này được xử lý bằng thiết kế ở mục 3.9 và 3.10 chứ không phải bằng sửa lỗi.
+
 ---
 
 *Tài liệu phục vụ chương 3 báo cáo đồ án. Số liệu thực nghiệm chi tiết: xem README.md "Kết quả hiện có" và

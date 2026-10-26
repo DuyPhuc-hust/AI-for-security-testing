@@ -357,13 +357,24 @@ def run_suite(tests_dir: Path, target: Path, sandbox: str = "docker", mode: str 
     return junit, output
 
 
+MAX_JUNIT_BYTES = 5_000_000
+
+
 def parse_junit(junit: Path, results: list[SecurityTestResult], output: str) -> list[SecurityTestResult]:
     if not junit.exists():
         for r in results:
             if r.status != "rejected":
                 r.detail = "test run produced no results: " + output[-500:]
         return results
-    cases = {c.get("name"): c for c in ET.parse(junit).getroot().iter("testcase")}
+    raw = junit.read_bytes()
+    # The report is written inside the sandbox by code an AI wrote, so it is not trusted: bound its size and refuse any
+    # DTD (entity declarations are how XML "bombs" are built); pytest's own reports never contain one.
+    if len(raw) > MAX_JUNIT_BYTES or b"<!DOCTYPE" in raw or b"<!ENTITY" in raw:
+        for r in results:
+            if r.status != "rejected":
+                r.status, r.detail = "error", "the test report was too large or contained a DTD and was not read"
+        return results
+    cases = {c.get("name"): c for c in ET.fromstring(raw).iter("testcase")}  # nosec B314 - size-bounded, DTD refused above
     for r in results:
         if r.status == "rejected":
             continue
