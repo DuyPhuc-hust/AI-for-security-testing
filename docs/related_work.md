@@ -145,3 +145,25 @@ hiện đúng khuôn kiến trúc đã có — nới số lượng và phạm vi
 - Không có field hay cơ chế thực thi mới: mọi kỹ thuật trên vẫn nằm gọn trong `Probe`/`Scenario` sẵn có
   (method/path/header/body, `send`/`extract`/`assert`/`repeat`); "mạnh hơn" đến từ số lượng được phép dò sâu
   hơn và kiến thức tấn công rộng hơn trong prompt lập kế hoạch, không phải từ việc nới ranh giới thực thi.
+
+## 11. Vòng nghiên cứu thứ ba: reviewer bảo mật dựa trên agent (Cloudflare, OpenAI, Anthropic)
+
+Nguồn đã đọc (ngày xem: 2026-10-26). Hai nguồn đầu đọc trực tiếp; **OpenAI Codex Security chỉ qua các bài tóm tắt**
+(trang chính trả HTTP 403), nên chi tiết kiến trúc và mọi con số của nó là *thứ cấp, chưa xác minh*.
+
+| Dự án | Điều học được | Áp dụng trong secai |
+|---|---|---|
+| [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill) (MIT) | 6 pha: trinh sát → săn lỗi theo **coverage ledger** → **verifier mới (ngữ cảnh sạch) cố bác bỏ từng ứng viên** → xuất bản ghi theo schema → xác minh độc lập → báo cáo chỉ sinh từ bản ghi đã xác minh. Ba kết luận tách bạch: `confirmed` / `needs_validation` / `rejected`. Lỗi đã bị lớp phòng thủ khác chặn chỉ là "hardening note" | [verify.py](../secai/verify.py): một lượt gọi riêng cho mỗi finding, kết luận `confirmed`/`needs_validation`/`rejected`, `--verify`; báo cáo hiển thị rõ "chưa chứng minh" khác "đã bác bỏ" |
+| [Cloudflare AI code review](https://blog.cloudflare.com/ai-code-review/) | Tối đa 7 reviewer chuyên biệt + coordinator gộp trùng/lọc suy đoán; **phần "đừng báo cái gì" quan trọng hơn phần "báo cái gì"**; phân tầng theo rủi ro (trivial/lite/full, đường dẫn nhạy cảm luôn full); **xóa thẻ ranh giới prompt khỏi nội dung người dùng**; circuit breaker + failback theo loại lỗi; retry khi đầu ra bị cắt | `NOISE_RULES` ([llm.py](../secai/llm.py)) dùng chung cho triage/PR/design/verifier; `wrap_artifact` vô hiệu hóa thẻ `</artifact>` giả; `--tiered` cho PR review ([pr_review.py](../secai/pr_review.py)); retry theo loại lỗi và thử lại khi đầu ra bị cắt trong agent loop |
+| [OpenAI Codex Security](https://openai.com/index/introducing-aardvark/) (trước là Aardvark; *thứ cấp*) | Threat model của dự án dẫn đường cho việc soi code; **xác nhận lỗi trong sandbox trước khi báo cáo**; sau đó mới đề xuất và kiểm tra bản vá | `review --threat-model`: mỗi file được kiểm tra với từng threat của module 3, báo cáo "Threat coverage" ([code_scan.py](../secai/code_scan.py)); `finding_outcomes`: kết quả module 5 gắn ngược vào từng finding (đã tái hiện / không tái hiện / test không đáng tin) |
+| [Anthropic claude-code-security-review](https://www.anthropic.com/news/automate-security-reviews-with-claude-code) | Quét theo diff, lọc false positive; README tự nhận **chưa chống được prompt injection**, chỉ nên dùng cho PR tin cậy | Đã có từ vòng 1 (mục 1); điểm hạn chế trên giờ được xử lý một phần bằng việc vô hiệu hóa thẻ ranh giới |
+
+Nhận xét tự đánh giá (đối chiếu mã nguồn trước khi sửa): module 1–4 là *một lượt gọi LLM cho mỗi file/tài liệu*,
+không có bước phản biện độc lập, không nối threat model với code review, `wrap_artifact` không lọc thẻ đóng, và
+prompt chỉ liệt kê điều cần báo. Đó là các khoảng trống mà mục này lấp.
+
+**Chưa làm:** reviewer chuyên biệt theo loại lỗi cho *code review* (mới có cho PR review); coordinator bằng LLM
+(hiện gộp xác định); coverage ledger theo (entry point × loại lỗi) cho code review (mới có ma trận threat); tự động
+sinh và kiểm tra bản vá (Codex Security có bước này); circuit breaker/failback giữa các model. **Chưa đo:** chưa có
+số liệu so sánh trước/sau trên benchmark với LLM thật (hạn mức API) — mọi cải tiến trên mới được kiểm tra bằng test
+offline với LLM giả lập, nên chưa thể khẳng định chúng tăng độ chính xác bao nhiêu.

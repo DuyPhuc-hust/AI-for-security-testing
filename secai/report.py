@@ -140,6 +140,8 @@ def pr_markdown(review: PRReview, change, known_by_id: dict) -> str:
     from .pr_review import comment_on_diff
     badge = {"approve": "APPROVE", "comment": "COMMENT", "request_changes": "REQUEST CHANGES"}[review.verdict]
     out = [f"# Security review of {change.base}...{change.head}", "", f"**Verdict: {badge}**", "", review.summary]
+    if getattr(change, "tier", None):
+        out += ["", f"_Risk tier: **{change.tier}** - review depth scaled to the size and sensitivity of this change._"]
     if review.fixed_finding_ids:
         out += ["", "**Fixed by this change:** " + ", ".join(
             f"{i} ({known_by_id[i].message[:60]})" if i in known_by_id else i for i in review.fixed_finding_ids)]
@@ -177,6 +179,10 @@ def code_markdown(scan: ScanResult, policies: list[Policy] | None = None) -> str
                 f"- Issues found only by LLM: {sum(1 for f in fs if f.source == 'llm')}"]
         if any(f.filter_keep is not None for f in fs):
             out.append(f"- Dropped by the second sceptical pass: {sum(1 for f in fs if f.filter_keep is False)}")
+        if scan.verification:
+            v = scan.verification
+            out.append(f"- Adversarial verification: {v['confirmed']} confirmed, {v['needs_validation']} need "
+                       f"validation, {v['rejected']} rejected" + (f", {v['skipped']} not verified" if v["skipped"] else ""))
         llm_only = [f for f in fs if f.source == "llm"]
         if llm_only:
             out.append(f"- LLM-only issues whose quoted code was found in the file: "
@@ -194,9 +200,22 @@ def code_markdown(scan: ScanResult, policies: list[Policy] | None = None) -> str
             out.append(f"| `{' '.join(ep['methods'])} {_cell(ep['route'])}` | `{ep['file']}:{ep['line']}` {_cell(ep['handler'])} "
                        f"| {auth} | {_cell(', '.join(ep['inputs'])) or '-'} | {_cell(', '.join(ep['sinks'])) or '-'} |")
 
+    if scan.threat_coverage:
+        tc = scan.threat_coverage
+        out += ["", "## Threat coverage (design threat model -> code)",
+                f"{sum(1 for r in tc if r['status'] == 'confirmed_in_code')} realised in code, "
+                f"{sum(1 for r in tc if r['status'] == 'mitigated')} mitigated, "
+                f"{sum(1 for r in tc if r['status'] == 'not_found_in_code')} not tied to any code "
+                "(a gap to look at - the design names the threat but the review found no code for or against it, "
+                "which is not proof of safety).", "",
+                "| Threat | STRIDE | Severity | Status | Where / evidence |", "|---|---|---|---|---|"]
+        out += [f"| {r['threat_id']} {_cell(r['title'])[:70]} | {r['stride']} | {r['severity']} | **{r['status']}** | "
+                f"{_cell('; '.join(r['evidence'])[:200]) or '-'} |" for r in tc]
     out += ["", "## Issues", "| ID | Severity | Location | CWE | Source | Issue |", "|---|---|---|---|---|---|"]
     out += [f"| {f.id} | {f.severity} | `{f.file}:{f.line}` | {f.cwe or '-'} | {f.source} | {_cell(f.message)[:120]}"
-            + (" ⚠ quoted code not found in file" if f.evidence_verified is False else "") + " |"
+            + (" ⚠ quoted code not found in file" if f.evidence_verified is False else "")
+            + (" ◐ needs validation" if f.verification == "needs_validation" else "")
+            + (" ✔ verified" if f.verification == "confirmed" else "") + " |"
             for f in _active(fs)]
     out += checklist_markdown(policies or [], scan.checklist)
     out += ["", "## Issue details"]
@@ -209,12 +228,17 @@ def code_markdown(scan: ScanResult, policies: list[Policy] | None = None) -> str
             out += [f"**Analysis** ({f.verdict}, confidence {f.confidence if f.confidence is not None else '-'}): {f.rationale}"]
         if f.filter_keep is not None:
             out += [f"**Second pass:** kept, confidence {f.filter_confidence if f.filter_confidence is not None else '-'} — {f.filter_reason}"]
+        if f.verification == "confirmed":
+            out += [f"**Verified (independent verifier tried to disprove it):** {f.verification_reason}"
+                    + (f" Path: {f.exploit_path}" if f.exploit_path else "")]
+        elif f.verification == "needs_validation":
+            out += [f"**Needs validation (not proven, not disproven):** {f.missing_fact or f.verification_reason}"]
         if f.fix:
             out += ["", f"**Fix:** {f.fix}"]
     if fp:
         out += ["", "## Filtered false positives", "| ID | Location | Rule | Why |", "|---|---|---|---|"]
         out += [f"| {f.id} | `{f.file}:{f.line}` | {_cell(f.rule_id)} | "
-                f"{_cell(f.filter_reason if f.filter_keep is False else f.rationale)} |" for f in fp]
+                f"{_cell(f.verification_reason if f.verification == 'rejected' else f.filter_reason if f.filter_keep is False else f.rationale)} |" for f in fp]
     return "\n".join(out) + "\n"
 
 
@@ -229,7 +253,8 @@ def code_sarif(scan: ScanResult) -> dict:
             "message": {"text": f.message + (f"\n\nFix: {f.fix}" if f.fix else "")},
             "locations": [{"physicalLocation": {"artifactLocation": {"uri": f.file},
                                                 "region": {"startLine": max(1, f.line)}}}],
-            "properties": {"source": f.source, "verdict": f.verdict, "confidence": f.confidence},
+            "properties": {"source": f.source, "verdict": f.verdict, "confidence": f.confidence,
+                           "verification": f.verification},
         })
     return {"version": "2.1.0",
             "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
@@ -244,7 +269,8 @@ _STATUS_LABEL = {"vulnerable": "VULNERABLE (test failed)", "secure": "secure (te
                  "error": "error (test broken)", "rejected": "rejected (unsafe/invalid code)"}
 
 
-def tests_markdown(results: list[SecurityTestResult], not_testable: list[NotTestable], tests_dir: Path) -> str:
+def tests_markdown(results: list[SecurityTestResult], not_testable: list[NotTestable], tests_dir: Path,
+                   outcomes: dict[str, str] | None = None) -> str:
     counts = {s: sum(1 for r in results if r.status == s) for s in _STATUS_LABEL}
     with_fixed = any(r.fixed_status for r in results)
     out = ["# Security test report", "",
@@ -260,6 +286,15 @@ def tests_markdown(results: list[SecurityTestResult], not_testable: list[NotTest
     for r in results:
         row = f"| `{r.name}` | {', '.join(r.targets)} | {r.cwe} | {_STATUS_LABEL[r.status]}"
         out.append(row + (f" | {r.fixed_status or '-'}" if with_fixed else "") + " |")
+    if outcomes:
+        label = {"reproduced": "REPRODUCED", "not_reproduced": "not reproduced", "test_unreliable": "test unreliable",
+                 "test_error": "test error", "not_testable": "not testable at runtime", "no_test": "no test generated"}
+        out += ["", "## What the tests established about each reported finding",
+                f"{sum(1 for v in outcomes.values() if v == 'reproduced')} of {len(outcomes)} findings reproduced "
+                "against the running application. 'Not reproduced' means the test passed: either the finding is a "
+                "false positive or the test missed it - check before dismissing.", "",
+                "| Finding | Outcome |", "|---|---|"]
+        out += [f"| {i} | {label[v]} |" for i, v in outcomes.items()]
     details = [r for r in results if r.detail and r.status != "secure"]
     if details:
         out += ["", "## Details"]

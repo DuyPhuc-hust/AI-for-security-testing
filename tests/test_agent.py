@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel
 
-from secai.agent import AgentError, AgentLoop, TargetHTTP, ToolCall, Turn, file_tools, policy_tools
+from secai.agent import KEEP_RECENT_RESULTS, AgentError, AgentLoop, TargetHTTP, ToolCall, Turn, file_tools, policy_tools
 from secai.agents import agent_design, agent_pr, agent_review, agent_threats
 from secai.library import load_catalog
 from secai.llm import _anthropic_messages
@@ -140,8 +140,24 @@ def test_old_tool_results_are_shortened_in_the_models_view_only():
                     {"role": "tool", "results": [{"id": str(i), "name": "x", "content": "R%02d " % i + "z" * 2000}]}]
     view = AgentLoop._compact(history)
     tools = [h["results"][0]["content"] for h in view if h["role"] == "tool"]
-    assert all(len(c) < 400 and c.startswith("R0") for c in tools[:4]) and all(len(c) > 2000 for c in tools[-6:])
+    assert all(len(c) < 400 and c.startswith("R0") for c in tools[:-KEEP_RECENT_RESULTS]) \
+        and all(len(c) > 2000 for c in tools[-KEEP_RECENT_RESULTS:])
     assert len(history[2]["results"][0]["content"]) > 2000  # the real history is untouched
+
+
+def test_falls_back_to_structured_output_when_the_model_cannot_fill_the_schema():
+    class Weak(ScriptedLLM):
+        structured_calls = 0
+
+        def structured(self, system, user, schema):
+            self.structured_calls += 1
+            self.fallback_user = user
+            return schema(verdict="from-evidence")
+
+    llm = Weak([[("list_files", {})]] + [[("submit_result", {"wrong": 1})]] * 5)
+    run = AgentLoop(llm, file_tools(SAMPLE)).run("s", "t", Answer)
+    assert run.result.verdict == "from-evidence" and run.stopped == "structured_fallback"
+    assert llm.structured_calls == 1 and "app.py" in llm.fallback_user  # it saw what the agent had read
 
 
 def test_daily_quota_is_not_retried():

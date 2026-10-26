@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from .llm import UNTRUSTED_NOTE, StructuredLLM, wrap_artifact
+from .llm import NOISE_RULES, UNTRUSTED_NOTE, StructuredLLM, wrap_artifact
 from .models import SEVERITY_ORDER, DesignReview, Policy, PolicyResult, ThreatModel
 
 DESIGN_SYSTEM = f"""You are a senior application security architect reviewing a
@@ -19,6 +19,8 @@ missing or weak controls, insecure data flows, trust-boundary mistakes.
 - Report each distinct flaw once in flaws, citing the design text, with the
   requirement ids it violates and a concrete recommendation. Number D01, D02, ...
   in descending severity. Calibrate severity; do not mark everything high.
+
+{NOISE_RULES} For a design this also means: do not flag generic best practice the design's stated scope does not need.
 
 {UNTRUSTED_NOTE}"""
 

@@ -133,8 +133,9 @@ class OpenAICompatLLM:
         message = choice.message
         if message is None or getattr(message, "refusal", None) or choice.finish_reason == "content_filter":
             raise LLMRefusal(None)
-        if choice.finish_reason == "length":
-            raise LLMError("Agent turn hit the token limit")
+        if choice.finish_reason == "length":  # usually a long submit_result: the model can retry shorter
+            raise LLMBadToolCall("your reply was cut off because it was too long. Be concise: one short sentence "
+                                 "per rationale/evidence field, no repetition, and submit again")
         calls = []
         for c in message.tool_calls or []:
             try:

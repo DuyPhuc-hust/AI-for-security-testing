@@ -21,7 +21,7 @@ from .policy import check_policies
 from .pr_review import review_pr
 from .requirements import recommend_policies
 from .dynamic_scan import dynamic_scan
-from .security_test import security_test
+from .security_test import finding_outcomes, security_test
 from . import agents
 from .agent import AgentRun, trace_data, trace_markdown
 
@@ -210,14 +210,17 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
 
     if module == "review":
         source = _require(files.source, "source code (zip)")
+        threats = ThreatModel.model_validate(latest["threats"]["data"]) if latest.get("threats") else None
         if agent and not options.get("no_llm"):
-            scan, run = agents.agent_review(source, llm, use_semgrep=not options.get("no_semgrep"),
-                                            use_bandit=not options.get("no_bandit"), **lim)
+            scan, run = agents.agent_review(source, llm, threats=threats, use_semgrep=not options.get("no_semgrep"),
+                                            use_bandit=not options.get("no_bandit"),
+                                            verify=bool(options.get("verify")), **lim)
             runs.append(run)
         else:
             scan = scan_code(source, llm=llm if not options.get("no_llm") else None,
                              use_semgrep=not options.get("no_semgrep"), use_bandit=not options.get("no_bandit"),
-                             second_pass=bool(options.get("second_pass")))
+                             second_pass=bool(options.get("second_pass")), verify=bool(options.get("verify")),
+                             threats=threats if not options.get("no_llm") else None)
         if llm is not None and not options.get("no_llm"):
             try:
                 scan.checklist, _ = check_policies(policies, llm, code_root=source, findings=scan.findings)
@@ -239,7 +242,7 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
             review, change, run = agents.agent_pr(repo, "main", "pr", llm, policies, known, **lim)
             runs.append(run)
         else:
-            review, change = review_pr(repo, "main", "pr", llm, policies, known)
+            review, change = review_pr(repo, "main", "pr", llm, policies, known, tiered=bool(options.get("tiered")))
         res = Result(report.pr_markdown(review, change, {f.id: f for f in known}), review.model_dump())
         return _with_trace(res, *runs) if runs else res
 
@@ -273,9 +276,11 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
             results, not_testable, runs = agents.agent_tests(source, findings, llm, tests_dir, **kw, **lim)
         else:
             results, not_testable = security_test(source, findings, llm, tests_dir, **kw)
+        outcomes = finding_outcomes([f.id for f in findings if f.reported], results, not_testable)
         data = {"results": [r.model_dump() | {"valid": r.valid} for r in results],
-                "not_testable": [n.model_dump() for n in not_testable], "tested_findings": [f.id for f in findings]}
-        res = Result(report.tests_markdown(results, not_testable, tests_dir), data)
+                "not_testable": [n.model_dump() for n in not_testable], "tested_findings": [f.id for f in findings],
+                "finding_outcomes": outcomes}
+        res = Result(report.tests_markdown(results, not_testable, tests_dir, outcomes), data)
         return _with_trace(res, *runs) if runs else res
 
     if module == "scan":

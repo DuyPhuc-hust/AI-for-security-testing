@@ -394,6 +394,32 @@ def execute(suite: GeneratedSuite, target: Path, out_dir: Path, sandbox: str, mo
     return results
 
 
+def finding_outcomes(ids: list[str], results: list[SecurityTestResult], not_testable: list[NotTestable]) -> dict[str, str]:
+    """What module 5 established about each finding from module 4 - the loop Codex Security closes by validating
+    a suspected issue in a sandbox before reporting it:
+      reproduced       a test for it failed on the target (and, if a fixed build was given, passed there)
+      test_unreliable  it failed on the target but ALSO on the fixed build: the test, not the code, is suspect
+      not_reproduced   its tests ran and passed: the weakness was not reproduced (finding or test may be wrong)
+      test_error       every test for it errored or was rejected
+      not_testable     the generator said it cannot be tested at runtime
+      no_test          nothing was generated for it"""
+    out = {}
+    refused = {n.target for n in not_testable}
+    for i in ids:
+        mine = [r for r in results if i in r.targets]
+        if any(r.status == "vulnerable" and r.valid is not False for r in mine):
+            out[i] = "reproduced"
+        elif any(r.status == "vulnerable" for r in mine):
+            out[i] = "test_unreliable"
+        elif any(r.status == "secure" for r in mine):
+            out[i] = "not_reproduced"
+        elif mine:
+            out[i] = "test_error"
+        else:
+            out[i] = "not_testable" if i in refused else "no_test"
+    return out
+
+
 def security_test(target: Path, findings: list[Finding], llm: StructuredLLM, out_dir: Path,
                   threats: ThreatModel | None = None, sandbox: str = "docker", fixed: Path | None = None,
                   mode: str = "inprocess", max_requests: int = DEFAULT_MAX_REQUESTS

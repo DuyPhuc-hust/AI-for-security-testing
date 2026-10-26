@@ -17,13 +17,14 @@ from pydantic import BaseModel, Field
 
 from .agent import (DEFAULT_MAX_STEPS, DEFAULT_MAX_TOKENS, DEFAULT_TIMEOUT, AgentLoop, AgentRun, Tool, TargetHTTP,
                     _schema, docker_transport, file_tools, policy_tools)
-from .code_scan import (INFRA_FILES, TRIAGE_SYSTEM, ScanResult, _norm_cwe, _snippet, dedupe, scan_code)
+from .code_scan import (INFRA_FILES, THREAT_NOTE, TRIAGE_SYSTEM, ScanResult, _norm_cwe, _snippet, dedupe, scan_code,
+                        summarize_threat_checks, threats_block)
 from .design_review import DESIGN_SYSTEM, THREAT_SYSTEM
 from .dynamic_scan import DEFAULT_MAX_REQUESTS, JUDGE_SYSTEM
 from .evidence import verify_evidence
 from .http_target import load_manifest, running_target
 from .llm import wrap_artifact
-from .models import (SEVERITY_ORDER, DesignReview, EntryPoint, Finding, GeneratedSuite, NewIssue, NotTestable,
+from .models import (SEVERITY_ORDER, ThreatCheck, DesignReview, EntryPoint, Finding, GeneratedSuite, NewIssue, NotTestable,
                      Policy, PolicyResult, PolicySelection, PRReview, ScanReport, SecurityTestResult,
                      ThreatModel, TriageVerdict)
 from .pr_review import SYSTEM as PR_SYSTEM
@@ -113,24 +114,31 @@ class AgentEntryPoint(EntryPoint):
     file: str
 
 
+class AgentThreatCheck(ThreatCheck):
+    file: str = Field(default="", description="the file the evidence is in")
+
+
 class AgentReview(BaseModel):
     entry_points: list[AgentEntryPoint] = Field(description="the attack surface: every entry point, with its file")
     verdicts: list[TriageVerdict] = Field(description="one verdict per SAST finding id given in the task")
     new_issues: list[NewIssue] = Field(description="real vulnerabilities the SAST tools did not report")
+    threat_checks: list[AgentThreatCheck] = Field(
+        default_factory=list, description="one entry per design threat given in the task (empty when none were given)")
 
 
 def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep: bool = True,
-                 use_bandit: bool = True, **limits) -> tuple[ScanResult, AgentRun]:
+                 use_bandit: bool = True, verify: bool = False, threats: ThreatModel | None = None,
+                 **limits) -> tuple[ScanResult, AgentRun]:
     """SAST baseline first (same as the single-shot review); the agent then reads the code on its own,
     triages every tool finding and hunts for what SAST misses, following data flow across files."""
     scan = scan_code(root, llm=None, semgrep_config=semgrep_config, use_semgrep=use_semgrep, use_bandit=use_bandit)
     candidates = [{"finding_id": f.id, "tool": f.source, "rule": f.rule_id, "file": f.file, "line": f.line,
                    "cwe": f.cwe, "message": f.message} for f in scan.findings]
-    task = (f"Review the code base. SAST findings to triage (a verdict for EACH id):\n"
+    task = (threats_block(threats) + f"Review the code base. SAST findings to triage (a verdict for EACH id):\n"
             f"{json.dumps(candidates, indent=2) if candidates else 'none'}\n\n"
             "Start with list_files, read the entry points and follow user input across files into its sinks "
             "(read_file, grep). Then submit.")
-    system = TRIAGE_SYSTEM + ("\n\nYou may read ANY file of the project and follow calls across files, which a "
+    system = TRIAGE_SYSTEM + (THREAT_NOTE if threats and threats.threats else "") + ("\n\nYou may read ANY file of the project and follow calls across files, which a "
                               "single-file review cannot: use that to confirm or refute reachability. Report "
                               "entry_points for the whole project, with the file of each.")
     run = _loop(llm, file_tools(root), limits).run(system, task, AgentReview)
@@ -141,6 +149,8 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
         if f is not None:
             f.verdict, f.confidence, f.severity, f.rationale, f.fix = v.verdict, v.confidence, v.severity, v.rationale, v.fix
     scan.entry_points = [ep.model_dump() for ep in run.result.entry_points if (root / ep.file).is_file()]
+    scan.threat_coverage = summarize_threat_checks(
+        threats, [(c.file or "(project)", ThreatCheck(**c.model_dump(exclude={"file"}))) for c in run.result.threat_checks])
     for n, issue in enumerate((i for i in run.result.new_issues if (root / i.file).is_file()
                                and Path(i.file).name not in INFRA_FILES), 1):
         lines = (root / issue.file).read_text(encoding="utf-8", errors="replace").splitlines()
@@ -150,6 +160,9 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
             message=issue.title, cwe=_norm_cwe(issue.cwe), snippet=_snippet(root, issue.file, line),
             verdict="true_positive", rationale=issue.rationale, fix=issue.fix, evidence=issue.evidence,
             evidence_verified=verified))
+    if verify:
+        from .verify import verify_findings
+        scan.verification = verify_findings(scan.findings, root, llm)
     return scan, run
 
 
@@ -333,7 +346,7 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
     work_dir.mkdir(parents=True, exist_ok=True)
     (work_dir / "requests.log").unlink(missing_ok=True)
     task = (f"# Target\n{manifest.description}\n\nSeed identities: {json.dumps(manifest.seed.get('users', {}))}\n\n"
-            f"# Attack surface (from code review)\n{json.dumps(entry_points, indent=2)}\n\n"
+            f"# Attack surface (from code review)\n{json.dumps(entry_points, separators=(',', ':'))}\n\n"
             f"Request budget: {max_requests}. Scan it, then submit the report.")
     with running_target(target, manifest, run_id) as (_net, port):
         http = TargetHTTP(docker_transport(f"secai-target-{run_id}", port), manifest.seed, max_requests,

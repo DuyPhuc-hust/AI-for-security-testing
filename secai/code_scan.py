@@ -20,8 +20,8 @@ from pathlib import Path
 
 from .evidence import verify_evidence
 from .hints import hints_block
-from .llm import UNTRUSTED_NOTE, LLMRefusal, StructuredLLM, wrap_artifact
-from .models import Finding, FilterBatch, PolicyResult, TriageBatch
+from .llm import NOISE_RULES, UNTRUSTED_NOTE, LLMRefusal, StructuredLLM, wrap_artifact
+from .models import Finding, FilterBatch, PolicyResult, ThreatCheck, ThreatModel, TriageBatch
 
 SOURCE_SUFFIXES = {".py", ".js", ".ts", ".java", ".php", ".go", ".rb", ".cs"}
 SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", "dist", "build"}
@@ -45,6 +45,8 @@ class ScanResult:
     refused_files: list[str] = field(default_factory=list)  # files the model declined to analyse
     entry_points: list[dict] = field(default_factory=list)
     checklist: list[PolicyResult] = field(default_factory=list)
+    threat_coverage: list[dict] = field(default_factory=list)  # design threat -> what the code review found
+    verification: dict[str, int] = field(default_factory=dict)  # verdict counts when --verify was used
 
 
 # --------------------------------------------------------------------------
@@ -197,6 +199,8 @@ analysis tools reported in it.
    line number and copy verbatim, into evidence, the single line of code that
    shows the weakness. Do not repeat tool findings and do not report style issues.
 
+{NOISE_RULES}
+
 {UNTRUSTED_NOTE}"""
 
 FILTER_SYSTEM = f"""You are a sceptical senior security reviewer giving candidate findings
@@ -221,7 +225,46 @@ def _numbered(text: str) -> str:
     return "\n".join(f"{i:4d} | {line}" for i, line in enumerate(text.splitlines(), 1))
 
 
-def triage_file(rel: str, source: str, findings: list[Finding], llm: StructuredLLM) -> TriageBatch:
+THREAT_NOTE = ("\n\nThreat-driven review: the design's threat model lists threats (below). For EVERY threat return one "
+               "threat_checks entry saying whether THIS file realises it (confirmed_in_code), contains the control "
+               "that stops it (mitigated), or is irrelevant to it (not_in_this_file). Cite file:line. A threat "
+               "realised in code and not already a tool finding is a new_issue.")
+
+
+def threats_block(threats: ThreatModel | None) -> str:
+    if threats is None or not threats.threats:
+        return ""
+    items = [{"id": t.id, "stride": t.stride, "component": t.component, "title": t.title,
+              "how": t.description[:300]} for t in threats.threats]
+    return "# Threats from the design's threat model (to check in this file)\n" + json.dumps(items) + "\n\n"
+
+
+_THREAT_RANK = {"confirmed_in_code": 2, "mitigated": 1, "not_in_this_file": 0}
+
+
+def summarize_threat_checks(threats: ThreatModel | None, checks: list[tuple[str, ThreatCheck]]) -> list[dict]:
+    """Per-file ThreatChecks -> one row per design threat: the strongest thing any file showed. A threat no file
+    confirmed or mitigated is `not_found_in_code`: the design names it, the review could not tie it to code -
+    a gap to look at, not proof of safety."""
+    if threats is None:
+        return []
+    valid = {t.id: t for t in threats.threats}
+    rows = {tid: {"threat_id": tid, "title": t.title, "stride": t.stride, "severity": t.severity,
+                  "status": "not_found_in_code", "evidence": [], "files": []} for tid, t in valid.items()}
+    for rel, c in checks:
+        row = rows.get(c.threat_id)
+        if row is None or c.status == "not_in_this_file":
+            continue
+        if _THREAT_RANK[c.status] > _THREAT_RANK.get(row["status"], -1):
+            row["status"] = c.status
+        row["files"].append(rel)
+        if c.evidence:
+            row["evidence"].append(f"{c.status}: {c.evidence}")
+    return list(rows.values())
+
+
+def triage_file(rel: str, source: str, findings: list[Finding], llm: StructuredLLM,
+                threats: ThreatModel | None = None) -> TriageBatch:
     tool_findings = [
         {"finding_id": f.id, "tool": f.source, "rule": f.rule_id, "line": f.line,
          "cwe": f.cwe, "message": f.message}
@@ -229,10 +272,11 @@ def triage_file(rel: str, source: str, findings: list[Finding], llm: StructuredL
     ]
     user = (
         hints_block(f.cwe for f in findings)
+        + threats_block(threats)
         + f"Tool findings for {rel}:\n{json.dumps(tool_findings, indent=2)}\n\n"
         + wrap_artifact(rel, _numbered(source))
     )
-    return llm.structured(TRIAGE_SYSTEM, user, TriageBatch)
+    return llm.structured(TRIAGE_SYSTEM + (THREAT_NOTE if threats and threats.threats else ""), user, TriageBatch)
 
 
 def filter_file(rel: str, source: str, candidates: list[Finding], llm: StructuredLLM) -> FilterBatch:
@@ -252,6 +296,8 @@ def scan_code(
     use_semgrep: bool = True,
     use_bandit: bool = True,
     second_pass: bool = False,
+    verify: bool = False,
+    threats: ThreatModel | None = None,
 ) -> ScanResult:
     root = root.resolve()
     files = iter_source_files(root)
@@ -275,6 +321,7 @@ def scan_code(
         by_file[f.file].append(f)
     by_id = {f.id: f for f in findings}
     new_count = 0
+    threat_checks: list[tuple[str, ThreatCheck]] = []
 
     for path in files:
         rel = str(path.relative_to(root))
@@ -283,11 +330,12 @@ def scan_code(
             result.skipped_files.append(f"{rel} ({len(source)} chars > {MAX_FILE_CHARS})")
             continue
         try:
-            batch = triage_file(rel, source, by_file.get(rel, []), llm)
+            batch = triage_file(rel, source, by_file.get(rel, []), llm, threats)
         except LLMRefusal as e:
             result.refused_files.append(f"{rel}{f' ({e.category})' if e.category else ''}")
             continue  # tool findings for this file stay un-triaged; the rest of the review goes on
         result.entry_points += [ep.model_dump() | {"file": rel} for ep in batch.entry_points]
+        threat_checks += [(rel, c) for c in batch.threat_checks]
         for v in batch.verdicts:
             f = by_id.get(v.finding_id)
             if f is None or f.file != rel:
@@ -329,4 +377,8 @@ def scan_code(
                     f = allowed.get(d.finding_id)
                     if f is not None:
                         f.filter_keep, f.filter_confidence, f.filter_reason = d.keep, d.confidence, d.reason
+    result.threat_coverage = summarize_threat_checks(threats, threat_checks)
+    if verify:
+        from .verify import verify_findings
+        result.verification = verify_findings(result.findings, root, llm)
     return result

@@ -30,7 +30,7 @@ from .models import Finding, ThreatModel
 from .policy import check_policies, load_policies
 from .pr_review import review_pr
 from .requirements import draft_requirements, save, validate
-from .security_test import security_test
+from .security_test import finding_outcomes, security_test
 from .settings import PROVIDERS, Settings, SettingsError
 from .strix_scan import DEFAULT_MAX_BUDGET, DEFAULT_SCAN_MODE, DEFAULT_TIMEOUT, StrixError, run_strix_scan
 
@@ -98,16 +98,16 @@ def _threats(args, llm) -> ThreatModel:
     return tm
 
 
-def _review(args, llm) -> list[Finding]:
+def _review(args, llm, threats: ThreatModel | None = None) -> list[Finding]:
     if args.agent and llm is not None:
         scan, run = agents.agent_review(args.target, llm, semgrep_config=args.semgrep_config,
                                         use_semgrep=not args.no_semgrep, use_bandit=not args.no_bandit,
-                                        **_limits(args))
+                                        verify=args.verify, threats=threats, **_limits(args))
         _save_trace(args, "code_review", run)
     else:
         scan = scan_code(args.target, llm=llm, semgrep_config=args.semgrep_config,
                          use_semgrep=not args.no_semgrep, use_bandit=not args.no_bandit,
-                         second_pass=args.second_pass)
+                         second_pass=args.second_pass, verify=args.verify, threats=threats)
     policies = _policies(args)
     if llm is not None:
         try:
@@ -134,7 +134,7 @@ def _pr(args, llm):
         pr, change, run = agents.agent_pr(args.repo, args.base, args.head, llm, _policies(args), known, **_limits(args))
         _save_trace(args, "pr_review", run)
     else:
-        pr, change = review_pr(args.repo, args.base, args.head, llm, _policies(args), known)
+        pr, change = review_pr(args.repo, args.base, args.head, llm, _policies(args), known, tiered=args.tiered)
     md = report.pr_markdown(pr, change, {f.id: f for f in known})
     paths = report.write(args.out, "pr_review", md, pr.model_dump())
     print(f"[pr] verdict {pr.verdict}: {len(pr.comments)} comments, {len(pr.fixed_finding_ids)} known findings fixed -> {paths[0]}")
@@ -152,9 +152,11 @@ def _test(args, llm, findings: list[Finding], threats: ThreatModel | None):
         results, not_testable = security_test(args.target, findings, llm, tests_dir, threats=threats,
                                               sandbox=args.sandbox, fixed=args.fixed, mode=args.mode,
                                               max_requests=args.max_requests)
+    outcomes = finding_outcomes([f.id for f in findings if f.reported], results, not_testable)
     data = {"results": [r.model_dump() | {"valid": r.valid} for r in results],
-            "not_testable": [n.model_dump() for n in not_testable]}
-    paths = report.write(args.out, "security_tests", report.tests_markdown(results, not_testable, tests_dir), data)
+            "not_testable": [n.model_dump() for n in not_testable], "finding_outcomes": outcomes}
+    paths = report.write(args.out, "security_tests",
+                         report.tests_markdown(results, not_testable, tests_dir, outcomes), data)
     vuln = sum(1 for r in results if r.status == "vulnerable")
     print(f"[test] {vuln}/{len(results)} tests reproduced a vulnerability -> {paths[0]}")
 
@@ -238,15 +240,22 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--no-semgrep", action="store_true")
         p.add_argument("--no-bandit", action="store_true")
         p.add_argument("--semgrep-config", help="semgrep --config value (default: local rules/)")
+        p.add_argument("--verify", action="store_true",
+                       help="adversarial verification: a fresh LLM call per finding tries to DISPROVE it and returns "
+                       "confirmed / needs_validation / rejected (rejected findings drop out; one extra call each)")
         p.add_argument("--second-pass", action="store_true",
                        help="extra sceptical LLM pass that tries to drop false positives (more tokens, fewer false alarms)")
     r.add_argument("--no-llm", action="store_true", help="SAST tools only (baseline)")
+    r.add_argument("--threat-model", type=Path, help="threat_model.json from module 3: the review then checks every "
+                   "design threat against the code and reports which are realised, mitigated or not tied to code")
     a.add_argument("--design", type=Path, required=True)
 
     pr.add_argument("repo", type=Path, help="git repository")
     pr.add_argument("--base", required=True, help="base ref (e.g. main)")
     pr.add_argument("--head", required=True, help="head ref (e.g. the PR branch)")
     pr.add_argument("--known", type=Path, help="code_review.json of the base branch, to track which findings the PR fixes")
+    pr.add_argument("--tiered", action="store_true", help="scale the review to the risk of the change: trivial (1 "
+                    "reviewer), lite (+2 specialists), full (+4; always for auth/crypto/db/admin paths), then merge")
     pr.add_argument("--fail-on-request-changes", action="store_true", help="exit 1 on request_changes (for CI)")
 
     sc.add_argument("--review", type=Path, default=Path("reports/code_review.json"),
@@ -317,7 +326,8 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "threats":
             _threats(args, llm)
         elif args.cmd == "review":
-            _review(args, llm)
+            _review(args, llm, ThreatModel.model_validate_json(args.threat_model.read_text())
+                    if args.threat_model else None)
         elif args.cmd == "pr":
             code = _pr(args, llm)
         elif args.cmd == "test":
@@ -331,7 +341,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             threats = _threats(args, llm)
             _design(args, llm)
-            findings = _review(args, llm)
+            findings = _review(args, llm, threats)
             _test(args, llm, findings, threats)
     except (LLMError, SettingsError, FileNotFoundError, ValueError, StrixError) as e:
         print(f"error: {e}", file=sys.stderr)

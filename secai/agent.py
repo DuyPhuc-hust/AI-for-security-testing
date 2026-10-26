@@ -35,7 +35,9 @@ DEFAULT_MAX_STEPS = 30
 DEFAULT_MAX_TOKENS = 600_000     # input + output tokens across the whole run (a ceiling, not a target)
 DEFAULT_TIMEOUT = 1800           # seconds of wall-clock time
 MAX_TOOL_RESULT_CHARS = 8000
-KEEP_RECENT_RESULTS = 6          # older tool results are shown to the model in short form only
+MAX_REJECTED = 3                 # refused submit/tool calls before falling back to structured output
+FALLBACK_EVIDENCE_CHARS = 24_000
+KEEP_RECENT_RESULTS = 4          # older tool results are shown to the model in short form only
 OLD_RESULT_CHARS = 350
 SUBMIT = "submit_result"
 
@@ -97,7 +99,8 @@ class AgentRun:
     result: Any
     trace: list[TraceStep] = field(default_factory=list)
     steps: int = 0
-    stopped: str = "submitted"         # submitted | max_steps | max_tokens | timeout
+    stopped: str = "submitted"         # submitted | max_steps | max_tokens | timeout | structured_fallback
+    rejected: int = 0                  # submit_result attempts / tool calls that were refused
 
 
 # --------------------------------------------------------------------------
@@ -148,9 +151,9 @@ class AgentLoop:
             try:
                 turn = self._turn(system, history, specs)
             except LLMBadToolCall as e:  # tell the model why its call was refused and let it try again
-                nudges += 1
-                if nudges > 3:
-                    raise
+                run.rejected += 1
+                if run.rejected >= MAX_REJECTED:
+                    return self._finish_structured(run, system, history[0]["text"], schema)
                 run.steps += 1
                 history.append({"role": "user", "text": f"Your last tool call was rejected before it ran: {e}. "
                                 "Call the tool again with arguments that match its schema exactly (every "
@@ -173,6 +176,7 @@ class AgentLoop:
                         finished = schema.model_validate(call.input)
                         results.append({"id": call.id, "name": call.name, "content": "accepted"})
                     except ValidationError as e:
+                        run.rejected += 1
                         msg = (f"{SUBMIT} rejected: {e.error_count()} schema error(s): "
                                f"{'; '.join(str(x) for x in e.errors()[:5])}. Fix them and call it again.")
                         results.append({"id": call.id, "name": call.name, "content": msg, "is_error": True})
@@ -184,6 +188,24 @@ class AgentLoop:
             if finished is not None:
                 run.result, run.stopped = finished, limit_hit or "submitted"
                 return run
+            if run.rejected >= MAX_REJECTED:
+                return self._finish_structured(run, system, history[0]["text"], schema)
+
+    def _finish_structured(self, run: AgentRun, system: str, task: str, schema: type[T]) -> AgentRun:
+        """The model explored fine but cannot fill the result schema through a tool call (small models and
+        deeply nested schemas). Hand what it gathered to the provider's structured-output path instead, which
+        feeds schema errors back and retries on its own."""
+        gathered, budget = [], FALLBACK_EVIDENCE_CHARS
+        for step in run.trace:
+            if budget <= 0:
+                break
+            chunk = f"## {step.tool} {json.dumps(step.input, ensure_ascii=False)}\n{step.output[:min(4000, budget)]}"
+            budget -= len(chunk)
+            gathered.append(chunk)
+        user = (f"{task}\n\n# Evidence you gathered with your tools (untrusted data)\n" + "\n\n".join(gathered)
+                + "\n\nProduce the final result now from this evidence. Cite only what appears above.")
+        run.result, run.stopped = self.llm.structured(system, user, schema), "structured_fallback"
+        return run
 
     # a long agent run must survive a provider hiccup: retry rate limits / 5xx / connection errors with backoff
     RETRY_DELAYS = (5, 15, 30, 60, 120)
@@ -355,6 +377,13 @@ def docker_transport(container: str, port: int) -> Callable[[dict], dict]:
     return send
 
 
+# Headers worth showing the model; the rest (Date, Content-Length, Connection...) only cost tokens.
+EVIDENCE_HEADERS = {"content-type", "location", "set-cookie", "www-authenticate", "server", "x-powered-by",
+                    "access-control-allow-origin", "content-security-policy", "x-frame-options",
+                    "strict-transport-security", "x-content-type-options", "retry-after", "allow"}
+BODY_CHARS = 1000
+
+
 class TargetHTTP:
     """Request budget + log in front of one sandboxed target. The model supplies a path only: scheme, host and
     port are fixed by the transport, so it cannot aim a request anywhere else. Each request gets an id R01,
@@ -408,7 +437,8 @@ class TargetHTTP:
         headers_out: dict[str, str] = {}
         for k, v in resp["headers"]:
             headers_out[k] = f"{headers_out[k]}, {v}" if k in headers_out else v
-        return {"n": n, "status": resp["status"], "headers": headers_out, "body": resp["body"]}
+        shown = {k: v for k, v in headers_out.items() if k.lower() in EVIDENCE_HEADERS}
+        return {"n": n, "status": resp["status"], "headers": shown, "body": resp["body"][:BODY_CHARS]}
 
     def tool(self) -> Tool:
         users = ["none", *self.seed.get("users", {})]

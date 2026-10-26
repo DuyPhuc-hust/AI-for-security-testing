@@ -91,11 +91,18 @@ class Finding(BaseModel):
     filter_keep: Optional[bool] = None
     filter_confidence: Optional[float] = None
     filter_reason: Optional[str] = None
+    # Optional adversarial verification (secai/verify.py): a fresh verifier tried to disprove the finding.
+    # needs_validation = not proven, not disproven; it stays reported but is labelled as such.
+    verification: Optional[Literal["confirmed", "needs_validation", "rejected"]] = None
+    verification_reason: str = ""
+    exploit_path: str = ""
+    missing_fact: str = ""
 
     @property
     def reported(self) -> bool:
-        """True if the finding survives triage and the optional second pass."""
-        return self.verdict != "false_positive" and self.filter_keep is not False
+        """True if the finding survives triage, the optional second pass and the optional verifier."""
+        return (self.verdict != "false_positive" and self.filter_keep is not False
+                and self.verification != "rejected")
 
 
 class TriageVerdict(BaseModel):
@@ -144,10 +151,22 @@ class EntryPoint(BaseModel):
     sinks: list[str] = Field(description="Sensitive operations reached, e.g. SQL, shell, file read, deserialise")
 
 
+class ThreatCheck(BaseModel):
+    """What this file shows about one threat from the design's threat model (module 3)."""
+
+    threat_id: str = Field(description="id of a threat given in the task, e.g. T03")
+    status: Literal["confirmed_in_code", "mitigated", "not_in_this_file"] = Field(
+        description="confirmed_in_code: the threat is realised by code in this file; mitigated: this file contains "
+        "the control that stops it; not_in_this_file: nothing here is relevant to it")
+    evidence: str = Field(default="", description="file:line and what it shows - required unless not_in_this_file")
+
+
 class TriageBatch(BaseModel):
     entry_points: list[EntryPoint]
     verdicts: list[TriageVerdict]
     new_issues: list[NewIssue]
+    threat_checks: list[ThreatCheck] = Field(
+        default_factory=list, description="one entry per threat given in the task; empty when none were given")
 
 
 # --------------------------------------------------------------------------
