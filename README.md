@@ -17,6 +17,49 @@ Test ở module 5a khẳng định *hành vi an toàn*: **test fail = lỗ hổn
 trở thành regression test. Module 5b là một pipeline khác: không sinh code, chỉ sinh và gửi dữ liệu HTTP,
 rồi diễn giải kết quả thật thành báo cáo. Chính sách ở module 1 là đầu vào chung cho module 2 và 4.
 
+### Đo chất lượng PR review (RQ2): `eval/pr_cases.py`, `run_pr_eval.py`, `evaluate_pr.py`
+
+Bộ chấm cho module 4b: một PR có đáp án chuẩn, reviewer nào cũng chạy qua được, chấm tất định không cần LLM. Thiết kế học từ
+ReviewBench (MIT; ported, xem THIRD_PARTY_NOTICES.md) và bài của GitHub về chỉ số *grounded*.
+
+```bash
+python eval/pr_cases.py --write                                   # (tái) sinh ground_truth_pr.yaml: 2 PR của vuln_shop
+python eval/run_pr_eval.py --reviewer sast --benchmark --out reports/pr_sast        # baseline KHÔNG cần LLM (222 PR, ~25 phút)
+python eval/run_pr_eval.py --reviewer llm --benchmark --limit 40 --out reports/pr_llm \
+    --global-args "--provider openai --base-url ... --model ..." --pr-args "--tiered"   # secai pr thật, mỗi ca một lần
+python eval/evaluate_pr.py reports/pr_llm --benchmark --baseline reports/pr_sast/evaluation_pr.json   # chấm + cổng hồi quy
+```
+
+Các ca: **`vuln-shop-introduces`** (base = bản đã vá, head = `vuln_shop`: PR đưa 10 lỗi vào, mỗi lỗi nằm đúng trên dòng PR
+thay đổi — tính từ diff thật), **`vuln-shop-fixes`** (ngược lại: reviewer được báo 10 finding đã biết và phải nói PR đã vá
+chúng, đồng thời không báo lỗi mới), và **220 PR của OWASP Benchmark** (mỗi file là một PR "thêm file": bản có lỗi cần bị bắt,
+bản an toàn tương ứng là **PR sạch**, mọi comment trên đó chắc chắn sai). Code Benchmark (GPL) không được chép: PR được dựng lúc chạy từ `targets/`.
+
+Cách tính: so khớp *cùng file + dòng trong dung sai 3 + CWE tương đương*, ghép một-một nên comment thứ hai về cùng lỗi là
+trùng và tính là sai; lần chạy bị lỗi hoặc bị từ chối **không** bị tính là "reviewer không thấy gì"; chỉ số có mẫu số 0 là `n/a`;
+khoảng tin cậy Wilson. Một comment không khớp đáp án *chưa chắc sai* (đáp án có thể thiếu), nên *precision* là *grounded* (không
+khớp = sai) đặt cạnh hai loại chắc chắn sai: trúng dòng decoy an toàn và comment trên PR sạch. Thêm các chỉ số riêng của secai:
+comment có nằm trên dòng PR đổi không, đoạn code trích dẫn có thật không, finding đã vá có được nhận ra không, verdict có chấp nhận được không.
+Tự kiểm tra bộ chấm: reviewer "hoàn hảo" (bịa ra đúng đáp án) phải đạt P=R=1 và reviewer im lặng phải có recall 0 (đều có test).
+
+**Baseline đã đo (reviewer SAST, không LLM: Bandit + luật Semgrep cục bộ trên các dòng PR đổi; 222 PR, không ca nào lỗi):**
+
+| Chỉ số | Kết quả |
+|---|---|
+| Lỗi cần bắt tìm được | 58 / 119, **recall 0,49** (0,40 đến 0,58) |
+| Comment không khớp đáp án | 130, precision *grounded* 0,31 (0,25 đến 0,38); 1 comment trúng decoy |
+| PR sạch bị báo | **38 / 112 (0,34)**, 74 comment chắc chắn sai |
+| Comment nằm trên dòng PR đổi | 100% (188), vì reviewer này chỉ comment ở đó |
+| Verdict chấp nhận được | 0,74 (0,68 đến 0,80) của 222 PR |
+| Finding đã vá được nhận ra | recall 0,80 (8 / 10), precision 1,00 |
+| Recall theo CWE | 78, 89, 94, 328, 614, 798 đạt 1,0; 502 và 330 trên 0,85; **0,0 ở 22 (0,11), 79, 90, 501, 601, 611, 643** |
+
+Giới hạn cần đọc cùng số liệu: (1) đây là **baseline không LLM**; số của reviewer LLM **chưa đo** (hết hạn mức API) — lệnh trên
+là cách đo khi có key. (2) 220 PR Benchmark là *mẫu phát triển* mà luật SAST (luật cookie CWE-614) được viết khi đã nhìn thấy, nên số của baseline
+SAST có phần lạc quan; reviewer LLM thì không được chỉnh theo mẫu này. (3) Mỗi PR Benchmark chỉ có **một file**, nên không đo được
+cách reviewer xử lý PR nhiều file hay lớn; hai PR `vuln_shop` là nơi duy nhất đo nhận diện finding đã vá và verdict trên thay đổi nhiều dòng,
+nên phần đó chỉ dựa trên **hai PR**. (4) Không có giám khảo LLM: một comment hợp lệ ngoài đáp án vẫn bị tính là không khớp.
+
 ### Chất lượng review (module 1–4): các cải tiến và nguồn
 
 Vòng nghiên cứu thứ ba (Cloudflare, OpenAI Codex Security, Anthropic — xem [docs/related_work.md](docs/related_work.md) §11)
@@ -104,7 +147,7 @@ samples/vuln_shop/          app Flask có 10 lỗi gài sẵn — CHỈ để ki
 samples/vuln_shop_fixed/    cùng app đã vá hết lỗi
 samples/design/             tài liệu thiết kế mẫu có điểm yếu
 eval/                       ground truth, test tham chiếu do người viết, script đánh giá
-tests/                      289 test (LLM giả lập, không tốn API)
+tests/                      308 test (LLM giả lập, không tốn API)
 docs/de_cuong.md            đề cương báo cáo + kế hoạch
 ```
 
@@ -238,7 +281,7 @@ Tùy chọn chung: `--model` (mặc định `claude-opus-5-5`), `--effort low|me
 | **Dynamic scan — thiếu chống brute-force (CWE-307)** | 6 lần đăng nhập sai liên tiếp trên `/login`: `vuln_shop` không khóa lần nào (401×6, bị gắn finding); `vuln_shop_fixed` khóa đúng ở lần thứ 6 (429), được xếp vào "an toàn" |
 | **Scenario engine (mini-DSL), chạy thật bằng Docker** | IDOR chứng minh bằng send→extract→assert nhiều bước trên endpoint thật `/orders/<id>` của `vuln_shop` (trích owner id từ JSON response thật, so sánh với ID người đăng nhập) — việc Probe một bước không làm được; `vuln_shop_fixed` không còn phát hiện (ownership check trả 404); finding viện dẫn id bước không có thật bị loại đúng như cơ chế chống bịa bằng chứng của probe |
 | **Vulnerability chain xuyên route, chạy thật bằng Docker** | một scenario dùng `user_id` của bob rò rỉ qua IDOR ở `/orders/2` để xóa tài khoản bob qua `/admin/users/2/delete` (ẩn danh) — PoC impact đầy đủ qua 2 route thật, không chỉ chứng minh từng lỗ hổng riêng lẻ; thất bại trên `vuln_shop_fixed` vì bước rò rỉ đã bị chặn |
-| Web app (289 test, chạy thật trên server) | tạo project → upload zip → code review nền → 15 finding + SARIF; thiếu API key báo lỗi rõ ràng |
+| Web app (308 test, chạy thật trên server) | tạo project → upload zip → code review nền → 15 finding + SARIF; thiếu API key báo lỗi rõ ràng |
 | Đa provider, chạy thật với Gemini (không chỉ Claude) | module 4 chạy end-to-end với Gemini 3.8-flash qua endpoint OpenAI-compatible; đã sửa `providers.py` dùng `json_object` + validate Pydantic + retry nên chạy ổn với Gemini/DeepSeek/OpenAI, không riêng Claude |
 | Module 5a (security test generation) dùng AI | chờ chạy với API key đủ quota (module 1, 2, 3, 4 đã chạy thật — xem các dòng RQ1/benchmark) |
 | **RQ1 (design review + threat model), chạy thật với Gemini 3.8-flash** | Ground truth do người viết (không qua AI) cho `samples/design/shop_design.md`: 10 design flaw + 11 STRIDE threat phủ đủ 6 hạng mục STRIDE — [eval/ground_truth_design.yaml](eval/ground_truth_design.yaml), chấm bằng [eval/evaluate_design.py](eval/evaluate_design.py). Kết quả: **design flaw recall 0.80 (8/10)**, bỏ sót "admin panel không tách mạng" và "không mã hoá dữ liệu lúc nghỉ"; **STRIDE threat recall 0.82 (9/11)**, bỏ sót spoofing và tampering trên link Shop API → Payment service (cả 2 hạng mục chỉ bị bỏ sót đúng ở link đó). Đọc tay các mục model báo mà script không khớp từ khóa: phần lớn là phát hiện thật nhưng diễn đạt khác ground truth (ví dụ tách "admin panel lộ công khai" thành một threat Elevation of Privilege riêng, hay "giả mạo role claim" thành một design flaw riêng) — không phải báo nhầm; một trường hợp lộ ra từ khóa của chính ground truth quá hẹp (đã sửa, xem comment trong file) |

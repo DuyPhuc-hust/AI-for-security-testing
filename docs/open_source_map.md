@@ -71,6 +71,8 @@ Chi tiết giấy phép và commit: [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTI
 - **OWASP ASVS 5.0.0** (CC BY-SA 4.0): [`policies/asvs_5.0.yaml`](../policies/asvs_5.0.yaml) (345 yêu cầu, 204 có CWE qua bảng ánh xạ chính thức
   *be → 5.0.0*), sinh bằng [`scripts/import_asvs.py`](../scripts/import_asvs.py); các mục 3 (bộ kiểm tra catalog), 4 (nhập ASVS) và 6 (luật Gitleaks) của lộ trình dưới đây đã làm.
 - **Cloudflare security-audit-skill** (MIT) và **claude-code-security-review** (MIT): xem THIRD_PARTY_NOTICES.md.
+- **ReviewBench** (KyleSau, MIT) và bài của GitHub về chỉ số grounded/augmented (RQ2): lấy bộ so khớp tất định, ghép một-một, quy tắc "lỗi không phải
+  không thấy gì", Wilson, cổng hồi quy → `eval/pr_scoring.py` (ported); dữ liệu và cách dựng PR là của secai. Không lấy giám khảo LLM (chưa hiệu chỉnh với nhãn người).
 - Đã đọc nhưng không lấy gì: `claudecode/evals/` của claude-code-security-review — chỉ là trình chạy audit trên PR GitHub thật (ghi thành công,
   thời gian, số finding), **không có đáp án chuẩn nên không chấm precision/recall**; mô tả trước đó của mình về nó là sai.
 - Chưa làm: xuất Threat Dragon JSON (mục 5), mẫu test RESTler / Schemathesis (7), đích vulpy / Juice Shop (8), lấy ngữ cảnh theo vòng (9).

@@ -77,7 +77,9 @@ module chạy nền, test sinh ra chạy trong Docker.
   flaw + 11 threat, người viết) — [eval/ground_truth_design.yaml](../eval/ground_truth_design.yaml),
   [eval/evaluate_design.py](../eval/evaluate_design.py). Kết quả: design flaw recall 0.80 (8/10), threat
   recall 0.82 (9/11) — chi tiết và các trường hợp đã đọc tay xem README "Kết quả hiện có".
-- **RQ2:** Precision / Recall / F1, số decoy bị báo nhầm — so sánh SAST only và SAST + LLM.
+- **RQ2:** Precision / Recall / F1, số decoy bị báo nhầm — so sánh SAST only và SAST + LLM. Với review PR có công cụ riêng
+  (`eval/pr_cases.py`, `run_pr_eval.py`, `evaluate_pr.py`; 222 PR có đáp án chuẩn, xem README): **baseline SAST không LLM đã đo** — recall 0,49
+  (0,40 đến 0,58), precision grounded 0,31, 34% PR sạch bị báo, verdict chấp nhận được 0,74; **số của reviewer LLM chưa đo** (hết hạn mức API).
 - **RQ3:** số lỗ hổng được xác nhận khi chạy, tỷ lệ test hợp lệ / lỗi / bị chặn,
   so sánh với bộ test tham chiếu do người viết (`eval/reference_tests.py`).
 - **Ablation (từ công trình liên quan, xem related_work.md):** SAST only → + LLM → + kiểm tra bằng chứng → + lượt lọc thứ hai; chỉ số Youden và FPR trên mẫu an toàn; mỗi cấu hình chạy ≥ 3 lần, báo cáo trung bình ± độ lệch chuẩn.
