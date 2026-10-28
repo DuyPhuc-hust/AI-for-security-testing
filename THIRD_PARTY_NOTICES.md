@@ -17,6 +17,27 @@ its module docstring.
 | [OWASP/threat-dragon](https://github.com/OWASP/threat-dragon) | Apache-2.0 | (c) OWASP Threat Dragon contributors | `main` (fetched 2026-10) | `third_party/threat-dragon/threat-dragon-v2.schema.json` (unmodified) | [`secai/threat_dragon.py`](secai/threat_dragon.py): module 3 export as a Threat Dragon v2 model; the test validates the output against this schema. |
 | [usestrix/strix](https://github.com/usestrix/strix) | Apache-2.0 | (c) Strix contributors | `4bf353f` | `third_party/strix/skills/{vulnerabilities,analysis}/` (33 skill files, unmodified) + `LICENSE` | [`secai/skill_lib.py`](secai/skill_lib.py): module 5b `scan --skills`. Reads the files as reference text: *Testing Methodology* / *Key Vulnerabilities* go to the planner, *Validation* / *False Positives* to the judge, mapped per weakness class in `policies/scan_categories.yaml`. secai's own prompts, probe schema and sandbox limits are unchanged and still decide what can be sent. (The counter-evidence and severity-calibration discipline in `JUDGE_SYSTEM` was earlier rewritten in secai's own words from `analysis/`.) |
 
+## External tools invoked (installed, not vendored)
+
+The optional external DAST suite ([`secai/external_scanners.py`](secai/external_scanners.py), module 5b) does
+**not** copy or link any of these projects' code into secai. They are installed as separate programs in a
+dedicated Docker image ([`docker/scanner.Dockerfile`](docker/scanner.Dockerfile)) and **invoked as independent
+processes** against secai's own sandboxed target; secai only reads their textual/JSON output. This is mere
+aggregation / use, not derivation, so no source is redistributed here - but the tools are listed for
+transparency. Each is pinned in the Dockerfile; bump deliberately. A user who builds the scanner image obtains
+these under their own licences from upstream.
+
+| Tool | Licence | Invoked as | Output parsed by |
+|---|---|---|---|
+| [projectdiscovery/nuclei](https://github.com/projectdiscovery/nuclei) | MIT | `nuclei -u <target> -jsonl` (templates baked offline at build) | `parse_nuclei` |
+| [sullo/nikto](https://github.com/sullo/nikto) | **GPL-2.0** | `nikto -h <target> -Format json` | `parse_nikto` |
+| [sqlmapproject/sqlmap](https://github.com/sqlmapproject/sqlmap) | **GPL-2.0+** | `sqlmap -u <target> --batch ...` | `parse_sqlmap` |
+| [wapiti-scanner/wapiti](https://github.com/wapiti-scanner/wapiti) | **GPL-2.0** | `wapiti -u <target> -f json` | `parse_wapiti` |
+
+The target they scan is always the application secai itself builds and runs in a disposable container on an
+`--internal` network (no internet, no host access), never an external URL - the same scope as the rest of
+module 5.
+
 ## Examined, nothing copied
 
 Read for ideas only (licence confirmed from the cloned `LICENSE` file); no code, prompt or data was taken from these:

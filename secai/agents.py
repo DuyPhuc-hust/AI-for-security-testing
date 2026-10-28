@@ -16,7 +16,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 
 from .agent import (DEFAULT_MAX_STEPS, DEFAULT_MAX_TOKENS, DEFAULT_TIMEOUT, AgentLoop, AgentRun, Tool, TargetHTTP,
-                    _schema, docker_transport, file_tools, policy_tools)
+                    _schema, docker_transport, file_tools, policy_tools, shell_tool)
 from .code_scan import (INFRA_FILES, THREAT_NOTE, TRIAGE_SYSTEM, ScanResult, _norm_cwe, _snippet, dedupe, scan_code,
                         summarize_threat_checks, threats_block)
 from .design_review import DESIGN_SYSTEM, THREAT_SYSTEM
@@ -363,19 +363,49 @@ http_request - cite only ids you really received. A "probe" below means one of y
 
 
 def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_requests: int = DEFAULT_MAX_REQUESTS,
-               run_id: str = "agent-scan", **limits) -> tuple[ScanReport, AgentRun]:
+               run_id: str = "agent-scan", allow_shell: bool = False, allow_tools: bool = True,
+               **limits) -> tuple[ScanReport, AgentRun]:
+    """`allow_shell=True` (opt-in, secai scan --agent --shell): also give the agent `run_in_target`, which runs
+    an arbitrary shell command INSIDE the sandboxed target container (never on the host). The container is the
+    project's existing sandbox - `--internal` network, no host access, cap-dropped, read-only but /tmp - so
+    this widens what the agent may do against the target without widening the blast radius beyond that box.
+
+    `allow_tools=True` (default): also give the agent `run_scanner`, which fires one external DAST scanner
+    (nuclei/nikto/sqlmap/wapiti) at the same target from inside the isolated network. The agent gets the
+    tools' coverage mid-loop; everything it finds is still cited with real http_request ids and judged by the
+    same ScanReport discipline. Turned off by `secai scan --no-external-tools`."""
+    from .external_scanners import scanner_tool
+
     target = target.resolve()
     manifest = load_manifest(target)
     work_dir = Path(work_dir)
     work_dir.mkdir(parents=True, exist_ok=True)
     (work_dir / "requests.log").unlink(missing_ok=True)
+    extra = ("You also have `run_in_target`: run a shell command inside the target container (no host, no "
+             "internet) to inspect the app from the inside when an HTTP response alone cannot confirm a "
+             "weakness. Cite the http_request ids (R01...) for findings; describe any run_in_target evidence "
+             "in the reproduction.\n\n") if allow_shell else ""
+    if allow_tools:
+        extra += ("You also have `run_scanner`: run an external DAST tool (nuclei/nikto/sqlmap/wapiti) against "
+                  "the target for broad coverage, then confirm anything interesting it reports with your own "
+                  "http_request before filing it.\n\n")
+    if entry_points:
+        surface = (f"# Attack surface (from code review)\n{json.dumps(entry_points, separators=(',', ':'))}\n\n")
+    else:
+        surface = ("# Attack surface\nNone was provided - discover it yourself: read the source (list_files/"
+                   "read_file/grep) to find routes, crawl with run_scanner, and probe likely paths with "
+                   "http_request. Report only what a real response demonstrates.\n\n")
     task = (f"# Target\n{manifest.description}\n\nSeed identities: {json.dumps(manifest.seed.get('users', {}))}\n\n"
-            f"# Attack surface (from code review)\n{json.dumps(entry_points, separators=(',', ':'))}\n\n"
-            f"Request budget: {max_requests}. Scan it, then submit the report.")
-    with running_target(target, manifest, run_id) as (_net, port):
+            f"{surface}{extra}Request budget: {max_requests}. Scan it, then submit the report.")
+    with running_target(target, manifest, run_id) as (net, port):
         http = TargetHTTP(docker_transport(f"secai-target-{run_id}", port), manifest.seed, max_requests,
                           work_dir / "requests.log")
-        run = _loop(llm, [*file_tools(target), http.tool()], limits).run(AGENT_SCAN_SYSTEM, task, ScanReport)
+        tools = [*file_tools(target), http.tool()]
+        if allow_shell:
+            tools.append(shell_tool(f"secai-target-{run_id}"))
+        if allow_tools:
+            tools.append(scanner_tool(net, port, work_dir / "scanner_out"))
+        run = _loop(llm, tools, limits).run(AGENT_SCAN_SYSTEM, task, ScanReport)
     report = run.result
     for f in report.findings:  # an id the agent invented cannot be traced to a real response
         f.evidence_probe_ids = [i for i in f.evidence_probe_ids if i in http.ids]

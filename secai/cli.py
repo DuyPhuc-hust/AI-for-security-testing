@@ -196,21 +196,44 @@ def _test(args, llm, findings: list[Finding], threats: ThreatModel | None):
 
 
 def _scan(args, llm):
-    entry_points = json.loads(args.review.read_text()).get("entry_points", [])
-    if not entry_points:
-        raise SystemExit(f"error: {args.review} has no entry points - run 'secai review' on this target first")
+    entry_points = []
+    if args.review.exists():
+        entry_points = json.loads(args.review.read_text()).get("entry_points", [])
+    # The deterministic probe planner needs module 4's attack-surface map; the agent can discover the surface
+    # itself (crawl with run_scanner, read the source, probe paths), so it may run with none.
+    if not entry_points and not args.agent:
+        raise SystemExit(f"error: {args.review} has no entry points - run 'secai review' on this target first "
+                         "(or use --agent, which discovers the attack surface itself)")
     work_dir = args.out / "dynamic_scan"
     if args.agent:
         if args.sandbox != "docker":
             raise SystemExit("error: --agent scan needs --sandbox docker (the target runs in the isolated network)")
         scan_report, run = agents.agent_scan(args.target, llm, entry_points, work_dir,
-                                             max_requests=args.max_requests, **_limits(args))
+                                             max_requests=args.max_requests, allow_shell=args.shell,
+                                             allow_tools=not args.no_external_tools, **_limits(args))
         _save_trace(args, "dynamic_scan", run)
     else:
         scan_report, _runs = dynamic_scan(args.target, llm, entry_points, work_dir, sandbox=args.sandbox,
                                           max_requests=args.max_requests, max_probes=args.max_probes,
                                           max_per_entry=args.max_probes_per_entry, rounds=args.rounds,
                                           specialize_by_category=args.specialize, skills=args.skills)
+    # Automatically run the whole external DAST tool suite (nuclei, nikto, sqlmap, wapiti) against the same
+    # sandboxed target, unless explicitly turned off. Findings are appended to the report; a tool failure is
+    # recorded as a note, never a crash of the scan. In --agent mode the agent wields the same tools itself
+    # (run_scanner), so the deterministic suite runs only on the non-agent path.
+    if not args.agent and not args.no_external_tools and args.sandbox == "docker":
+        from .external_scanners import run_external_scanners
+        try:
+            ext, tool_errors = run_external_scanners(args.target, args.out / "dynamic_scan_tools",
+                                                     start=len(scan_report.findings) + 1)
+            scan_report.findings += ext
+            scan_report.not_probed += [f"external tool note: {e}" for e in tool_errors]
+            print(f"[scan] external tools added {len(ext)} findings"
+                  + (f", {len(tool_errors)} tool note(s)" if tool_errors else ""), file=sys.stderr)
+        except Exception as e:  # tools are a bonus layer; their failure must not lose the probe-based report
+            scan_report.not_probed.append(f"external tools skipped: {type(e).__name__}: {e}")
+            print(f"[scan] warning: external tools skipped: {e}", file=sys.stderr)
+
     paths = report.write(args.out, "dynamic_scan", report.scan_markdown(scan_report, work_dir), scan_report.model_dump())
     print(f"[scan] {len(scan_report.findings)} findings, {len(scan_report.secure_entry_points)} entry points clean -> {paths[0]}")
 
@@ -327,6 +350,13 @@ def main(argv: list[str] | None = None) -> int:
                     "whatever budget earlier rounds did not use - the scan stops deepening on its own as "
                     "soon as a round finds nothing further to try, even if --rounds allows more")
     sc.add_argument("--sandbox", choices=["docker", "none"], default="docker")
+    sc.add_argument("--no-external-tools", action="store_true",
+                    help="skip the external DAST tool suite (nuclei, nikto, sqlmap, wapiti) that otherwise "
+                    "runs automatically against the sandboxed target on every scan (needs --sandbox docker)")
+    sc.add_argument("--shell", action="store_true",
+                    help="agent scan only (--agent): also give the agent a shell that runs commands INSIDE the "
+                    "sandboxed target container (isolated --internal network, no host or internet access) - a "
+                    "stronger, deeper scan of the target, still confined to that one box. Off by default")
     sc.add_argument("--skills", action="store_true",
                     help="give the planner and the judge Strix's per-weakness playbooks (testing method; what "
                     "counts as proof and what to rule out) for the classes under test; more prompt tokens")

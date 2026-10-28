@@ -377,6 +377,48 @@ def docker_transport(container: str, port: int) -> Callable[[dict], dict]:
     return send
 
 
+# --------------------------------------------------------------------------
+# Tool: run a command INSIDE the one sandboxed target container (opt-in)
+# --------------------------------------------------------------------------
+
+# `run_in_target` lets the agent run an arbitrary shell command, but ONLY inside the target's own container
+# via `docker exec` - the same place docker_transport already runs its HTTP script. That container is the
+# project's existing sandbox: on an `--internal` Docker network (no route to the internet, nothing published
+# to the host), started `--cap-drop ALL --security-opt no-new-privileges --read-only` with only a tmpfs
+# `/tmp` writable (see http_target.running_target). So a command here can inspect or exercise the target
+# from the inside, but cannot reach the host that runs secai, the internet, or any other container. This is
+# the "use any tool" capability kept where the sandbox actually is: it is off by default and enabled only by
+# an explicit opt-in (secai scan --agent --shell), never wired to run on the host.
+DEFAULT_SHELL_BUDGET = 40
+SHELL_TIMEOUT = 20
+
+
+def shell_tool(container: str, budget: int = DEFAULT_SHELL_BUDGET, timeout: int = SHELL_TIMEOUT) -> Tool:
+    state = {"used": 0}
+
+    def handler(args: dict) -> str:
+        cmd = str(args.get("command", "")).strip()
+        if not cmd:
+            raise ValueError("command must be a non-empty shell command")
+        if state["used"] >= budget:
+            raise RuntimeError(f"shell budget of {budget} commands used up - submit your result")
+        state["used"] += 1
+        proc = subprocess.run(["docker", "exec", container, "sh", "-c", cmd],
+                              capture_output=True, text=True, timeout=timeout)
+        body = (proc.stdout + proc.stderr).strip() or "(no output)"
+        return wrap_artifact(f"run_in_target exit={proc.returncode}", body)
+
+    return Tool(
+        "run_in_target",
+        f"Run ONE shell command INSIDE the sandboxed target container (budget {budget} commands, {timeout}s "
+        "each; the container has no internet and no access to the host running secai). Use it to inspect the "
+        "app from the inside as part of the scan - list processes, read a file the app serves, call "
+        "127.0.0.1 with the tools present in the image. Non-destructive commands only: never delete or "
+        "corrupt data, and never try to reach another host.",
+        _schema(command={"type": "string"}),
+        handler)
+
+
 # Headers worth showing the model; the rest (Date, Content-Length, Connection...) only cost tokens.
 EVIDENCE_HEADERS = {"content-type", "location", "set-cookie", "www-authenticate", "server", "x-powered-by",
                     "access-control-allow-origin", "content-security-policy", "x-frame-options",

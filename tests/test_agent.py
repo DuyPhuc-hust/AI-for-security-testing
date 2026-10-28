@@ -11,7 +11,8 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel
 
-from secai.agent import KEEP_RECENT_RESULTS, AgentError, AgentLoop, TargetHTTP, ToolCall, Turn, file_tools, policy_tools
+from secai.agent import (KEEP_RECENT_RESULTS, AgentError, AgentLoop, TargetHTTP, ToolCall, Turn, file_tools,
+                         policy_tools, shell_tool)
 from secai.agents import agent_design, agent_pr, agent_review, agent_threats
 from secai.library import load_catalog
 from secai.llm import _anthropic_messages
@@ -182,6 +183,35 @@ def test_file_tools_are_confined_to_the_root():
     assert "SELECT" in tools["grep"].handler({"pattern": "SELECT"})
     with pytest.raises(ValueError):
         tools["grep"].handler({"pattern": "x" * 201})
+
+
+def test_shell_tool_runs_in_the_target_container_only(monkeypatch):
+    calls = []
+
+    class Done:
+        returncode, stdout, stderr = 0, "uid=0(root)\n", ""
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        return Done()
+
+    monkeypatch.setattr("secai.agent.subprocess.run", fake_run)
+    tool = shell_tool("secai-target-abc", budget=2)
+    out = tool.handler({"command": "id"})
+    # it goes through `docker exec <that container> sh -c <cmd>` - never the host shell
+    assert calls == [["docker", "exec", "secai-target-abc", "sh", "-c", "id"]]
+    assert "uid=0(root)" in out
+
+
+def test_shell_tool_rejects_empty_and_enforces_budget(monkeypatch):
+    monkeypatch.setattr("secai.agent.subprocess.run",
+                        lambda cmd, **kw: type("R", (), {"returncode": 0, "stdout": "ok", "stderr": ""})())
+    tool = shell_tool("c", budget=1)
+    with pytest.raises(ValueError):
+        tool.handler({"command": "   "})
+    tool.handler({"command": "ls"})  # uses the only slot
+    with pytest.raises(RuntimeError, match="budget"):
+        tool.handler({"command": "ls"})
 
 
 def test_policy_tools_lookup():

@@ -104,7 +104,7 @@ ghi từng bước agent đã làm.
 | review | chạy SAST trước, rồi tự `list_files`/`read_file`/`grep`, lần theo dữ liệu qua nhiều file, triage từng finding và tìm lỗi SAST bỏ sót; bằng chứng vẫn được kiểm tra xác định (`verify_evidence`) |
 | pr | `get_diff`, đọc file ở bản base/head, `git grep`; comment vẫn phải trúng dòng thay đổi |
 | test | viết test (có thể thử endpoint thật trong sandbox để biết dạng response), secai kiểm AST + chạy trong container, rồi agent **sửa test lỗi/bị từ chối/không tái hiện** tối đa 2 vòng |
-| scan | tự chọn request kế tiếp dựa trên response trước (`http_request`), đào sâu entry point khả nghi, nối giá trị giữa các request; mỗi request có id `R01…`, finding trích id không có thật sẽ bị loại |
+| scan | tự chọn request kế tiếp dựa trên response trước (`http_request`), đào sâu entry point khả nghi, nối giá trị giữa các request; mỗi request có id `R01…`, finding trích id không có thật sẽ bị loại. Mặc định còn có **`run_scanner`** (agent tự gọi nuclei/nikto/sqlmap/wapiti nhắm target trong hộp để mở rộng độ phủ, rồi **phải xác nhận lại bằng `http_request`** mới được tính — finding chỉ dựa vào output tool thô sẽ bị loại như một id bịa). Thêm **`--shell`** (tắt mặc định): tool `run_in_target` chạy lệnh shell tùy ý **bên trong container target** để soi app từ bên trong. Tất cả đều khóa trong đúng cái hộp cô lập đó |
 
 Ràng buộc cứng giữ nguyên dù mô hình tự lái: công cụ là whitelist; file tool bị giới hạn trong thư mục dự án;
 `http_request` chỉ nhận **path** (không thể đổi host), chạy bằng `docker exec` bên trong container target trên
@@ -113,6 +113,14 @@ mạng `--internal`, có ngân sách request cứng (`--max-requests`) và log �
 còn được gọi `submit_result`; kết quả công cụ luôn bọc trong `<artifact>` (chống prompt injection). Agent không
 chạy code tự do trên máy chủ: test do agent viết vẫn đi qua danh sách import cho phép (AST) và sandbox Docker.
 
+**`scan --agent --shell`** (tắt mặc định) là đòn bẩy "dùng mọi tool" mà vẫn giữ ranh giới: `run_in_target`
+cho agent chạy **lệnh shell bất kỳ**, nhưng qua `docker exec` **vào đúng container target** — cái container đã
+ở mạng `--internal` (không internet, không publish cổng ra host), `--cap-drop ALL`, `--read-only` (chỉ `/tmp`
+ghi được), `no-new-privileges`. Vì thế lệnh có thể soi/khai thác target *từ bên trong* nhưng **không chạm được
+máy chạy secai, không ra internet, không sang container khác**; có ngân sách lệnh cứng (mặc định 40) và timeout
+mỗi lệnh. Đây là chỗ secai *cố ý không* nối một tool exec chạy trên host: ranh giới duy nhất còn giữ là "code
+do AI lái không chạy trên máy người dùng", và `--shell` không phá nó — chỉ mở rộng quyền *bên trong* sandbox.
+
 ### Phạm vi của module 5 (quan trọng)
 
 Module 5 lấy cảm hứng từ hạng mục "penetration testing" của AWS Security Agent/Continuum, nhưng **cố ý thu hẹp
@@ -120,13 +128,20 @@ hơn nhiều**, vì đây là đồ án về công cụ phòng thủ:
 - **Có làm:** dò quét toàn bộ attack surface đã biết (không chỉ lỗi đã gắn cờ), báo cáo có bằng chứng thật,
   giới hạn số request cứng, ghi log đầy đủ, chạy trong mạng Docker không có đường ra internet, chỉ nhắm vào
   ứng dụng của chính người dùng.
-- **Không làm:** không tự do khám phá ngoài tập entry point đã biết, không tự tra cứu CVE/exploit, không gọi
-  công cụ tấn công ngoài (sqlmap, nuclei...), không có chuỗi khai thác nhiều bước tự quyết định bởi AI, không
-  nhắm vào URL/hệ thống của người khác. AI không chạy code tự sinh ở bước dò quét (module 5b): nó chỉ đề xuất
-  *dữ liệu* request, secai tự gửi, và AI chỉ đọc kết quả thật để kết luận.
+- **Không làm:** không nhắm vào URL/hệ thống của người khác — mọi thứ chỉ chạy trên target mà **chính secai
+  dựng và chạy trong hộp `--internal`** (không internet, không publish cổng ra host), không bao giờ nhận một
+  URL ngoài. Trong lõi dò quét mặc định (module 5b, không `--agent`), AI cũng không chạy code tự sinh: nó chỉ
+  đề xuất *dữ liệu* request, secai tự gửi, AI đọc kết quả thật để kết luận.
+- **Bộ công cụ DAST ngoài (mặc định bật):** mỗi lần `secai scan` còn **tự động chạy toàn bộ** nuclei, nikto,
+  sqlmap, wapiti nhắm vào đúng target trong hộp đó, gộp kết quả vào cùng báo cáo
+  ([secai/external_scanners.py](secai/external_scanners.py), [docker/scanner.Dockerfile](docker/scanner.Dockerfile));
+  tắt bằng `--no-external-tools`. Vì target là bản **dùng-một-lần, cô lập**, kể cả tool có hành vi mạnh tay
+  (sqlmap dump, nuclei template xâm nhập) cũng chỉ tác động trong hộp rồi bị huỷ. Đây là mở rộng có chủ đích so
+  với bản đầu (vốn *không* gọi tool ngoài); lằn ranh duy nhất vẫn giữ: chỉ nhắm target do secai dựng, không
+  nhận URL ngoài. Giấy phép các tool (nhiều cái GPL): xem [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - Chi tiết lý do và đối chiếu với AWS Security Agent/Continuum, Strix và các dự án tương tự:
   [docs/related_work.md](docs/related_work.md).
-- **Agent mode (`--agent`)**: tắt mặc định. Với `scan`/`test`, agent tự chọn request kế tiếp và tự sửa test — nghĩa là các cam kết "AI chỉ đề xuất dữ liệu" ở trên chỉ còn đúng cho chế độ mặc định; chế độ agent thay bằng các ràng buộc cứng ở mục "Agent mode" (whitelist công cụ, chỉ path, sandbox `--internal`, ngân sách request/step/token).
+- **Agent mode (`--agent`)**: tắt mặc định. Với `scan`/`test`, agent tự chọn request kế tiếp và tự sửa test — nghĩa là các cam kết "AI chỉ đề xuất dữ liệu" ở trên chỉ còn đúng cho chế độ mặc định; chế độ agent thay bằng các ràng buộc cứng ở mục "Agent mode" (whitelist công cụ, chỉ path, sandbox `--internal`, ngân sách request/step/token). **`scan --agent --shell`** còn cho agent chạy lệnh shell tùy ý *bên trong* container target — mạnh hơn nữa nhưng vẫn khóa trong đúng sandbox đó (không chạm host, không internet); vẫn **không** có tool exec nào chạy trên máy người dùng.
 - **Module 5c (`secai strix`)**: backend tùy chọn, tắt mặc định, gọi thẳng Strix làm pentest agent thật. Lõi
   5a/5b vẫn giữ nguyên nguyên tắc "chỉ dữ liệu, secai tự thực thi".
 - `JUDGE_SYSTEM`/`ScanFinding.counterevidence` của module 5b (kỷ luật phản-chứng-cứ trước khi báo cáo finding,

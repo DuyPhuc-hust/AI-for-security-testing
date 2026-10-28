@@ -1,0 +1,117 @@
+"""External DAST scanner suite (module 5b): output parsers and the orchestration, offline (no docker, no
+real tools - the container run and tool output are mocked)."""
+
+import contextlib
+import json
+
+import pytest
+
+from secai import external_scanners as es
+
+
+def test_parse_nuclei_jsonl():
+    out = "\n".join([
+        '{"template-id":"tech-detect","info":{"name":"Flask detected","severity":"info"},"matched-at":"http://target:8000/"}',
+        '{"template-id":"sqli","info":{"name":"SQLi","severity":"high","classification":{"cwe-id":["CWE-89"]}},"matched-at":"http://target:8000/orders"}',
+        'garbage line that is not json',
+    ])
+    findings = es.parse_nuclei(out)
+    assert [f["title"] for f in findings] == ["Flask detected", "SQLi"]
+    assert findings[1]["severity"] == "high" and findings[1]["cwe"] == "CWE-89"
+
+
+def test_parse_nikto_json_with_progress_noise():
+    out = ('- Nikto v2.5.0 starting\n'
+           '{"host":"target","vulnerabilities":[{"id":"999986","method":"GET","url":"/admin","msg":"Admin panel found"}]}\n'
+           'scan finished')
+    findings = es.parse_nikto(out)
+    assert len(findings) == 1
+    assert findings[0]["entry_point"] == "/admin" and "Admin panel" in findings[0]["title"]
+
+
+def test_parse_wapiti_json():
+    out = ('{"vulnerabilities":{"SQL Injection":[{"path":"/orders","info":"Injectable id parameter","level":3}],'
+           '"Cross Site Scripting":[]}}')
+    findings = es.parse_wapiti(out)
+    assert len(findings) == 1
+    assert findings[0]["title"] == "SQL Injection" and findings[0]["severity"] == "high"
+
+
+def test_parse_sqlmap_confirms_once_per_parameter():
+    out = ("[INFO] testing connection\n"
+           "[CRITICAL] parameter 'id' is vulnerable to boolean-based blind SQL injection\n"
+           "[INFO] parameter 'id' is injectable again (duplicate)\n"
+           "[INFO] parameter 'q' appears to be reflected\n")
+    findings = es.parse_sqlmap(out)
+    refs = sorted(f["ref"] for f in findings)
+    assert refs == ["id", "q"]  # each parameter reported once
+    assert all(f["cwe"] == "CWE-89" for f in findings)
+
+
+def test_parse_handles_empty_and_garbage():
+    assert es.parse_nuclei("") == es.parse_nikto("") == es.parse_wapiti("") == es.parse_sqlmap("") == []
+    assert es.parse_nikto("not json at all {broken") == []
+
+
+def test_run_external_scanners_runs_every_tool_and_numbers_findings(monkeypatch, tmp_path):
+    monkeypatch.setattr(es, "_ensure_scanner_image", lambda: None)
+    monkeypatch.setattr(es, "load_manifest", lambda target: object())
+
+    @contextlib.contextmanager
+    def fake_target(target, manifest, run_id):
+        yield "secai-net-test", 8000
+
+    monkeypatch.setattr(es, "running_target", fake_target)
+
+    canned = {
+        "nuclei": ('{"template-id":"sqli","info":{"name":"SQLi","severity":"high","classification":'
+                   '{"cwe-id":["CWE-89"]}},"matched-at":"http://target:8000/orders"}'),
+        "nikto": '{"host":"target","vulnerabilities":[{"id":"1","method":"GET","url":"/admin","msg":"Admin found"}]}',
+        "sqlmap": "[CRITICAL] parameter 'id' is vulnerable to SQL injection",
+        "wapiti": '{"vulnerabilities":{"Cross Site Scripting":[{"path":"/search","info":"reflected","level":3}]}}',
+    }
+    ran = []
+
+    def fake_run_tool(scanner, net, base_url, timeout):
+        ran.append(scanner.name)
+        assert net == "secai-net-test" and base_url == "http://target:8000"
+        return canned[scanner.name], None
+
+    monkeypatch.setattr(es, "_run_tool", fake_run_tool)
+
+    findings, errors = es.run_external_scanners(tmp_path / "t", tmp_path / "work", start=5)
+    assert ran == [s.name for s in es.TOOLS]          # every registered tool ran, no selection
+    assert [f.id for f in findings] == ["D005", "D006", "D007", "D008"]  # numbered from `start`
+    assert {f.title for f in findings} == {"SQLi", "Admin found", "SQL injection in parameter 'id'", "Cross Site Scripting"}
+    assert errors == []
+    assert (tmp_path / "work" / "nuclei.out").exists()
+
+
+def test_scanner_tool_runs_one_tool_and_returns_parsed_summary(monkeypatch, tmp_path):
+    monkeypatch.setattr(es, "_ensure_scanner_image", lambda: None)
+    monkeypatch.setattr(es, "_run_tool", lambda scanner, net, base_url, timeout: (
+        '{"template-id":"sqli","info":{"name":"SQLi","severity":"high"},"matched-at":"/orders"}', None))
+    tool = es.scanner_tool("secai-net-x", 8000, tmp_path / "out")
+    assert tool.name == "run_scanner"
+    out = json.loads(tool.handler({"tool": "nuclei"}))
+    assert out["tool"] == "nuclei" and out["count"] == 1
+    assert out["findings"][0]["title"] == "SQLi" and out["findings"][0]["evidence_id"].startswith("nuclei:")
+    with pytest.raises(ValueError, match="tool must be one of"):
+        tool.handler({"tool": "not-a-tool"})
+
+
+def test_run_external_scanners_records_tool_error_without_crashing(monkeypatch, tmp_path):
+    monkeypatch.setattr(es, "_ensure_scanner_image", lambda: None)
+    monkeypatch.setattr(es, "load_manifest", lambda target: object())
+
+    @contextlib.contextmanager
+    def fake_target(target, manifest, run_id):
+        yield "net", 8000
+
+    monkeypatch.setattr(es, "running_target", fake_target)
+    monkeypatch.setattr(es, "_run_tool",
+                        lambda scanner, net, base_url, timeout: ("", f"{scanner.name} timed out after 900s"))
+
+    findings, errors = es.run_external_scanners(tmp_path / "t", tmp_path / "work")
+    assert findings == []
+    assert len(errors) == len(es.TOOLS)  # one timeout note per tool, scan did not crash
