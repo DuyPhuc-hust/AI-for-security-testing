@@ -26,7 +26,7 @@ from typing import Any, Callable, Protocol, TypeVar
 from pydantic import BaseModel, ValidationError
 
 from .code_scan import MAX_FILE_CHARS, SKIP_DIRS, iter_source_files
-from .llm import LLMBadToolCall, LLMError, LLMTransient, wrap_artifact
+from .llm import LLMBadToolCall, LLMError, LLMRefusal, LLMTransient, wrap_artifact
 from .models import Policy
 
 T = TypeVar("T", bound=BaseModel)
@@ -150,6 +150,14 @@ class AgentLoop:
 
             try:
                 turn = self._turn(system, history, specs)
+            except LLMRefusal:
+                # The model (and its server-side fallback) declined to continue mid-run. Don't abort the whole
+                # scan: if any evidence was gathered, salvage a result from it the same way a bad-tool-call
+                # exhaustion does; only give up if nothing was collected yet. This is graceful degradation on
+                # a refusal, not an attempt to talk the model out of one.
+                if run.trace:
+                    return self._finish_structured(run, system, history[0]["text"], schema)
+                raise
             except LLMBadToolCall as e:  # tell the model why its call was refused and let it try again
                 run.rejected += 1
                 if run.rejected >= MAX_REJECTED:

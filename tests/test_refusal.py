@@ -172,3 +172,15 @@ def test_non_json_reply_raises_after_every_attempt_fails(mock_api):
     from secai.llm import LLMError
     with pytest.raises(LLMError, match="after 3 attempts"):
         LLM(client=client).structured("s", "u", PolicyBatch)
+
+
+def test_defensive_context_is_truthful_about_dynamic_paths():
+    """The context attached to every call must not claim things the aggressive dynamic paths violate
+    (real HTTP, scanning tools, a shell): a false 'no network / marker file only' claim would be a
+    misrepresentation to the safety system, not honest refusal-reduction. It must still state the real
+    containment (own app, isolated disposable sandbox, no internet)."""
+    text = DEFENSIVE_CONTEXT.lower()
+    assert "no network" not in text          # false for http mode and the dynamic scan
+    assert "marker file" not in text         # false once sqlmap / nuclei / shell can run
+    assert "isolated" in text and "sandbox" in text and "internet" in text
+    assert "real http" in text or "real security-scanning" in text  # states what actually happens

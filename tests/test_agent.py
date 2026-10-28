@@ -421,3 +421,35 @@ def test_agent_tests_repairs_a_rejected_test_then_runs_it(tmp_path):
     results, _nt, runs = agent_tests(SAMPLE, [finding], llm, tmp_path / "t", mode="http", max_requests=50)
     assert len(runs) == 2  # first draft + one repair round
     assert [(r.name, r.status) for r in results] == [("test_f001_idor", "vulnerable")]
+
+
+def test_refusal_midrun_salvages_a_result_from_gathered_evidence():
+    """If the model refuses mid-run after gathering evidence, the loop does not abort the whole scan:
+    it salvages a result from what was collected (graceful degradation on a refusal, not coercion)."""
+    from secai.llm import LLMRefusal
+
+    class Refuses(ScriptedLLM):
+        def agent_turn(self, system, history, tools):
+            if any(h["role"] == "assistant" for h in history):  # refuse only after the first tool step
+                raise LLMRefusal("content")
+            return super().agent_turn(system, history, tools)
+
+        def structured(self, system, user, schema):
+            self.salvage_user = user
+            return schema(verdict="salvaged")
+
+    llm = Refuses([[("list_files", {})]])
+    run = AgentLoop(llm, file_tools(SAMPLE)).run("s", "t", Answer)
+    assert run.result.verdict == "salvaged" and run.stopped == "structured_fallback"
+    assert "list_files" in llm.salvage_user  # the gathered evidence was handed on
+
+
+def test_refusal_before_any_evidence_still_raises():
+    from secai.llm import LLMRefusal
+
+    class RefusesAtOnce(ScriptedLLM):
+        def agent_turn(self, system, history, tools):
+            raise LLMRefusal("content")
+
+    with pytest.raises(LLMRefusal):
+        AgentLoop(RefusesAtOnce([]), file_tools(SAMPLE)).run("s", "t", Answer)

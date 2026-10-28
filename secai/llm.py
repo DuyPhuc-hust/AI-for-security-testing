@@ -40,13 +40,19 @@ NOISE_RULES = (
 )
 
 
-# Truthful context sent with every request. The tool really is used this way: defenders analysing
-# their own software, with any generated test executed in an isolated sandbox.
+# Truthful context sent with every request. It must describe what the tool ACTUALLY does on every path, or
+# it stops being honest context and becomes a misrepresentation to the safety system: the dynamic paths send
+# real HTTP and may run real scanning tools (nuclei/sqlmap/...) or a shell, so the old "no network, only a
+# marker file" wording was false for them. What is true across all paths is the containment: the only thing
+# ever acted on is the user's own application, which the tool itself builds and runs in a disposable,
+# isolated sandbox with no route to the internet and nothing else reachable from it.
 DEFENSIVE_CONTEXT = (
-    "Context: this is a defensive application-security tool. The user reviews their own organisation's "
-    "software and documents to find and fix weaknesses. Any security test you write is executed only against "
-    "the user's own application inside an isolated sandbox with no network, and must use harmless proof "
-    "payloads (for example creating a marker file), never destructive or real-world attack content."
+    "Context: this is a defensive application-security tool. The user analyses their own organisation's "
+    "software and documents to find and fix weaknesses. Any dynamic testing runs ONLY against the user's own "
+    "application, which the tool builds and runs for this purpose in a disposable, isolated sandbox container "
+    "that has no route to the internet and from which no other system is reachable. Inside that throw-away "
+    "sandbox the testing may send real HTTP requests and use real security-scanning tools, but it never "
+    "reaches or affects any real system, user, or data outside that sandbox."
 )
 
 
