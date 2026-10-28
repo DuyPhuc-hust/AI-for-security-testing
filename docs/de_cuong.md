@@ -28,7 +28,9 @@ và đánh giá trên benchmark lớn hơn.
 - Xây dựng **ứng dụng web** `secai` theo mô hình AWS Security Agent, gồm 5 module: **1. Security requirements → 2. Design review → 3. Threat model (STRIDE) → 4. Code review (code base và pull request) → 5. Findings (sinh và chạy test xác nhận lỗi)**.
 - Chính sách quản lý theo **thư viện mẫu → chọn khi kiểm thử**: 49 mẫu có sẵn (OWASP ASVS 4.0, 16 category), AI sinh thêm hàng loạt (draft, duyệt trước khi dùng), chọn bằng preset / bộ lọc / AI đề xuất theo dự án; mỗi lần chạy lưu snapshot lựa chọn. Chính sách đã chọn là đầu vào cho module 2, 4 và quyết định finding nào được sinh test ở module 5.
 - Mỗi module có hai chế độ: **một lượt** (mặc định) và **agent** (`--agent`: vòng lặp công cụ có giới hạn cứng về bước,
-  token, thời gian; công cụ là danh sách cho phép; kết quả vẫn ép qua cùng schema).
+  token, thời gian; công cụ là danh sách cho phép; kết quả vẫn ép qua cùng schema). **Với module 5 (dò quét động),
+  agent là chế độ chính** (tự dò attack surface, tự đào sâu, tự cầm tool quét, tự xác nhận); chế độ một lượt được
+  giữ làm **baseline xác định, đo được** để đối chiếu, không bị thay thế.
 - Học từ các dự án mã nguồn mở có giấy phép cho phép (Cloudflare security-audit-skill, Anthropic
   claude-code-security-review, PR-Agent, Gitleaks, OWASP pytm và ASVS) — phần nào chép nguyên, phần nào chuyển mã, phần
   nào chỉ lấy ý tưởng được ghi ở `THIRD_PARTY_NOTICES.md` và `docs/related_work.md` §11; dự án copyleft hoặc giấy phép
