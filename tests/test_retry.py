@@ -90,3 +90,57 @@ def test_openai_json_mode_400_is_re_asked_not_fatal():
 
     llm = OpenAICompatLLM("m", client=Client())
     assert llm.structured("s", "u", Out).x == 1 and len(calls) == 2
+
+
+@pytest.mark.parametrize("msg", [
+    "Rate limit reached ... on tokens per day (TPD): Limit 100000",          # Groq
+    "You exceeded your current quota, check your plan and billing details",   # OpenAI
+    '{"error_code": "enforced_spend_limit_reached"}',                        # Anthropic spend cap
+    "Your credit balance is too low to access the API",
+])
+def test_hard_limits_are_not_waited_for(msg):
+    assert quota_exhausted(msg)
+
+
+def test_per_minute_limits_are_waited_for():
+    assert not quota_exhausted("Rate limit reached on tokens per minute (TPM): try again in 6s")
+
+
+def test_review_checkpoint_resumes_without_asking_the_model_again(tmp_path):
+    from pathlib import Path
+    from secai.code_scan import scan_code
+    from secai.models import TriageBatch
+
+    src = tmp_path / "proj"
+    src.mkdir()
+    for n in ("a.py", "b.py", "c.py"):
+        (src / n).write_text(f"def f():\n    return '{n}'\n")
+
+    class LLM:
+        model, usage = "m", {"input_tokens": 0, "output_tokens": 0, "calls": 0}
+
+        def __init__(self, die_at=None):
+            self.calls, self.die_at = 0, die_at
+
+        def structured(self, system, user, schema):
+            self.calls += 1
+            if self.calls == self.die_at:
+                raise LLMError("quota exhausted")
+            return TriageBatch(entry_points=[], verdicts=[], new_issues=[])
+
+    ck = tmp_path / "ck"
+    kw = dict(use_semgrep=False, use_bandit=False, use_secrets=False, checkpoint=ck)
+    first = LLM(die_at=3)
+    with pytest.raises(LLMError):
+        scan_code(src, llm=first, **kw)
+    assert len(list(ck.glob("*.json"))) == 2                       # the two finished files were kept
+    second = LLM()
+    scan_code(src, llm=second, **kw)
+    assert second.calls == 1                                        # only the file that failed is asked again
+    third = LLM()
+    scan_code(src, llm=third, **kw)
+    assert third.calls == 0
+    (src / "a.py").write_text("def f():\n    return 'changed'\n")   # a changed file is never served from the cache
+    fourth = LLM()
+    scan_code(src, llm=fourth, **kw)
+    assert fourth.calls == 1

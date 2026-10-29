@@ -10,6 +10,7 @@ Pipeline:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import subprocess
@@ -320,6 +321,28 @@ def triage_file(rel: str, source: str, findings: list[Finding], llm: StructuredL
     return llm.structured(TRIAGE_SYSTEM + (THREAT_NOTE if threats and threats.threats else ""), user, TriageBatch)
 
 
+def triage_checkpointed(rel: str, source: str, findings: list[Finding], llm: StructuredLLM,
+                        threats: ThreatModel | None, checkpoint: Path | None) -> TriageBatch:
+    """`triage_file` with a per-file result cache, so a long review that dies midway (quota, network) resumes where it
+    stopped instead of paying for every file again. The key covers everything the answer depends on - the file, the
+    findings and threats shown with it, the model and the prompt - so a stale entry can never be reused for a changed
+    input; a refusal or any error is not cached."""
+    if checkpoint is None:
+        return triage_file(rel, source, findings, llm, threats)
+    material = json.dumps([rel, source, [(f.id, f.line, f.cwe, f.rule_id, f.message) for f in findings],
+                           [t.id for t in threats.threats] if threats else [], getattr(llm, "model", ""),
+                           TRIAGE_SYSTEM], ensure_ascii=False)
+    path = checkpoint / f"{hashlib.sha256(material.encode()).hexdigest()[:32]}.json"
+    try:
+        return TriageBatch.model_validate_json(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    batch = triage_file(rel, source, findings, llm, threats)
+    checkpoint.mkdir(parents=True, exist_ok=True)
+    path.write_text(batch.model_dump_json(), encoding="utf-8")
+    return batch
+
+
 def filter_file(rel: str, source: str, candidates: list[Finding], llm: StructuredLLM) -> FilterBatch:
     """Second pass: a separate call that tries to knock down findings the first pass judged real."""
     items = [{"finding_id": f.id, "line": f.line, "cwe": f.cwe, "issue": f.message,
@@ -344,6 +367,7 @@ def scan_code(
     hunt: list[str] | None = None,
     prior_ledger: list[dict] | None = None,
     candidate_rules: bool | None = None,
+    checkpoint: Path | None = None,
 ) -> ScanResult:
     root = root.resolve()
     files = iter_source_files(root)
@@ -389,7 +413,7 @@ def scan_code(
             deferred[rel] = f"file is {len(source)} characters, over the {MAX_FILE_CHARS} the model reads whole"
             continue
         try:
-            batch = triage_file(rel, source, by_file.get(rel, []), llm, threats)
+            batch = triage_checkpointed(rel, source, by_file.get(rel, []), llm, threats, checkpoint)
         except LLMRefusal as e:
             result.refused_files.append(f"{rel}{f' ({e.category})' if e.category else ''}")
             deferred[rel] = "the model declined to analyse this file"

@@ -242,6 +242,8 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
                                             use_secrets=not options.get("no_secrets"), **lim)
             runs.append(run)
         else:
+            # per-file results survive a failed run (quota, network), so running the module again continues from there
+            checkpoint = workdir.parent.parent / "checkpoints" / "review"
             scan = scan_code(source, llm=llm if not options.get("no_llm") else None,
                              use_semgrep=not options.get("no_semgrep"), use_bandit=not options.get("no_bandit"),
                              second_pass=bool(options.get("second_pass")), verify=bool(options.get("verify")),
@@ -249,7 +251,9 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
                              exclusions=options.get("exclusions") or None, hunt=_hunt_option(options),
                              use_secrets=not options.get("no_secrets"), candidate_rules=_candidate_option(options),
                              prior_ledger=((latest.get("review") or {}).get("data") or {}).get("ledger")
-                             if options.get("incremental") else None)
+                             if options.get("incremental") else None,
+                             checkpoint=checkpoint)
+        shutil.rmtree(checkpoint, ignore_errors=True)   # reached only when the review finished; a failed one resumes
         if llm is not None and not options.get("no_llm"):
             try:
                 scan.checklist, _ = check_policies(policies, llm, code_root=source, findings=scan.findings)

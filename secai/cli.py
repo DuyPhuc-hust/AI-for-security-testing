@@ -131,7 +131,8 @@ def _review(args, llm, threats: ThreatModel | None = None) -> list[Finding]:
                          use_semgrep=not args.no_semgrep, use_bandit=not args.no_bandit,
                          use_secrets=not args.no_secrets, second_pass=args.second_pass, verify=args.verify, threats=threats,
                          exclusions=args.exclusions, hunt=_hunt(args), prior_ledger=_prior_ledger(args),
-                         candidate_rules={"on": True, "off": False}.get(args.candidate_rules))
+                         candidate_rules={"on": True, "off": False}.get(args.candidate_rules),
+                         checkpoint=args.out / ".checkpoint" / "code_review" if args.resume else None)
     policies = _policies(args)
     if llm is not None:
         try:
@@ -303,6 +304,10 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--prior-ledger", type=Path, metavar="CODE_REVIEW_JSON",
                        help="incremental re-run: the previous code_review.json. (file, class) pairs it covered on "
                        "byte-identical files are not hunted again; changed or never-examined ones are")
+        p.add_argument("--resume", action="store_true",
+                       help="cache each file's LLM result under <out>/.checkpoint, so a run that died midway (quota, "
+                       "network) continues where it stopped when you run the same command again. Off by default: "
+                       "a plain re-run asks the model afresh, which repeated measurements need")
         p.add_argument("--no-secrets", action="store_true", help="skip the Gitleaks-rule secret scan (222 rules)")
         p.add_argument("--semgrep-config", help="semgrep --config value (default: local rules/)")
         p.add_argument("--verify", action="store_true",

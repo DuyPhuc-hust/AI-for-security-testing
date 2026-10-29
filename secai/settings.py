@@ -163,10 +163,51 @@ class Settings:
         from .providers import OpenAICompatLLM
         return OpenAICompatLLM(model=model, base_url=base_url, api_key=key)
 
+    @staticmethod
+    def _probe_tools(llm) -> bool:
+        """One trivial tool call: does this model call tools at all (agent mode needs it)? A hint, not a guarantee."""
+        from .agent import Tool
+        try:
+            turn = llm.agent_turn("Call the ping tool once.", [{"role": "user", "text": "ping"}],
+                                  [Tool("ping", "Reply to a ping.", {"type": "object", "properties": {}}, lambda a: "pong")])
+            return any(c.name == "ping" for c in turn.calls)
+        except Exception:
+            return False
+
+    def check_connection(self, llm) -> str | None:
+        """Zero-token check (list the models): catches a wrong key, a wrong base URL (often a missing /v1) and a
+        gateway that blocks unknown clients, before any quota is spent. Returns a hint, or None when all is fine;
+        a provider that cannot list models is not an error."""
+        import anthropic
+        import openai
+        try:
+            llm.client.models.list(limit=1) if llm.provider == "anthropic" else llm.client.models.list()
+        except (openai.AuthenticationError, anthropic.AuthenticationError):
+            return "The provider rejected the API key."
+        except (openai.PermissionDeniedError, anthropic.PermissionDeniedError) as e:
+            return self.redact(f"The provider refused this request ({str(e)[:200]}). A gateway or reseller may only "
+                               "allow its own supported clients, which a key alone cannot change.")
+        except (openai.NotFoundError, anthropic.NotFoundError):
+            return None if llm.provider != "anthropic" else "Endpoint not found - check the base URL."
+        except (openai.APIConnectionError, anthropic.APIConnectionError):
+            return "Cannot reach the provider - check the base URL (https, and usually ending in /v1) and your network."
+        except Exception as e:   # e.g. the endpoint answers /models in a shape the SDK does not parse: not our concern
+            msg = str(e)
+            if "unauthorized client" in msg.lower():
+                return self.redact(f"The provider refused this client ({msg[:160]}): this gateway may only allow "
+                                   "specific supported tools, so a key alone will not work here.")
+            return None
+        return None
+
     def test(self) -> dict:
-        """One tiny structured call to verify provider, key, model and structured-output support."""
+        """Verify provider, key, model and structured-output support: a free check first, then one tiny structured call
+        and, for OpenAI-compatible endpoints, one tool call (agent mode needs it)."""
         try:
             llm = self.make_llm(effort="low")
+            llm.wait_budget = 0          # a key test reports a busy provider at once instead of waiting it out
+            hint = self.check_connection(llm)
+            if hint:
+                return {"ok": False, "error": hint}
             result = llm.structured(
                 "Return ok=true and exactly two items: name alpha with level low, and name beta with level high. "
                 "Set every note to null.", "probe", Probe)
@@ -174,6 +215,6 @@ class Settings:
                 return {"ok": False, "error": "The model answered, but did not follow the structured-output schema "
                         "correctly. It is probably too weak for this tool."}
             return {"ok": True, "provider": llm.provider, "model": llm.model, "usage": llm.usage,
-                    "detail": "nested structured output works"}
+                    "detail": "nested structured output works", "agent_tools": self._probe_tools(llm)}
         except Exception as e:  # report any failure to the user, but never with a key in it
             return {"ok": False, "error": self.redact(f"{type(e).__name__}: {e}")[:400]}

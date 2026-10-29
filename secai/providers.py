@@ -14,7 +14,7 @@ import openai
 from pydantic import BaseModel, ValidationError
 
 from .llm import (DEFENSIVE_CONTEXT, LLMBadToolCall, LLMError, LLMRefusal, LLMTransient, rate_limit_error, retry_after,
-                  with_retry)
+                  with_retry, TOTAL_WAIT)
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -36,6 +36,7 @@ class OpenAICompatLLM:
         self.client = client or openai.OpenAI(api_key=api_key or "not-needed", base_url=base_url, max_retries=2)
         self.usage = {"input_tokens": 0, "output_tokens": 0, "calls": 0}
         self.on_wait = None   # optional callback(str) told when a call is waiting out a provider limit
+        self.wait_budget = TOTAL_WAIT   # seconds one call may spend waiting; 0 = fail at the first limit (key test)
 
     # Weaker OpenAI-compatible models (e.g. Gemini flash) return schema-breaking JSON now and then; since the
     # output is non-deterministic, re-asking usually fixes it, so a validation failure is retried a few times
@@ -43,7 +44,7 @@ class OpenAICompatLLM:
     _SCHEMA_ATTEMPTS = 3
 
     def structured(self, system: str, user: str, schema: type[T]) -> T:
-        return with_retry(lambda: self._structured_once(system, user, schema), self.on_wait)
+        return with_retry(lambda: self._structured_once(system, user, schema), self.on_wait, budget=self.wait_budget)
 
     def _structured_once(self, system: str, user: str, schema: type[T]) -> T:
         # Portable structured output: ask for a JSON object and validate with Pydantic ourselves, instead of

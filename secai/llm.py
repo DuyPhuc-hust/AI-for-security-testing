@@ -80,7 +80,8 @@ def quota_exhausted(message: str) -> bool:
     m = message.lower()
     if any(k in m for k in ("per minute", "(tpm)", "(rpm)", "tokens per minute", "requests per minute")):
         return False  # a short-window limit clears by itself, whatever upsell text follows it
-    return any(k in m for k in ("per day", "perday", "daily", "billing", "insufficient_quota", "exceeded your current quota"))
+    return any(k in m for k in ("per day", "perday", "daily", "billing", "insufficient_quota", "exceeded your current quota",
+                                "(tpd)", "(rpd)", "enforced_spend_limit", "spend limit", "credit balance", "out of credits"))
 
 
 _RETRY_HINT = re.compile(r"(?:try again|retry)[^0-9]{0,20}(\d+(?:\.\d+)?)\s*(ms|s|m)\b|retryDelay\W+(\d+(?:\.\d+)?)s", re.I)
@@ -112,7 +113,7 @@ def rate_limit_error(e: Exception, who: str) -> LLMError:
     return LLMTransient(f"{who} rate limit: {str(e)[:300]}", retry_after(e))
 
 
-def with_retry(call, on_wait=None, sleep=None):
+def with_retry(call, on_wait=None, sleep=None, budget: float = TOTAL_WAIT):
     """Run `call()`; on LLMTransient wait (as long as the provider asked, else a growing backoff, each wait capped) and
     try again until TOTAL_WAIT is spent. Daily/billing quota is an LLMError, never transient, so it stops at once."""
     waited, n = 0.0, 0
@@ -121,7 +122,7 @@ def with_retry(call, on_wait=None, sleep=None):
             return call()
         except LLMTransient as e:
             delay = min((e.retry_after or BACKOFF[min(n, len(BACKOFF) - 1)]) + 1, MAX_WAIT)
-            if waited + delay > TOTAL_WAIT:
+            if waited + delay > budget:
                 raise LLMError(f"{e} (still failing after waiting {int(waited)}s)") from e
             notice = f"provider busy ({str(e)[:80]}); retrying in {delay:.0f}s"
             print(f"[llm] {notice}", file=sys.stderr)
@@ -157,6 +158,7 @@ class LLM:
         self.client = client or anthropic.Anthropic()
         self.usage = {"input_tokens": 0, "output_tokens": 0, "calls": 0}
         self.on_wait = None   # optional callback(str) told when a call is waiting out a provider limit
+        self.wait_budget = TOTAL_WAIT   # seconds one call may spend waiting; 0 = fail at the first limit (key test)
 
     # output_config's json_schema mode is Claude's own, server-enforced structured output - real Claude
     # models never miss it. It is not guaranteed to be enforced the same way by every endpoint that merely
@@ -170,7 +172,7 @@ class LLM:
     _SCHEMA_ATTEMPTS = 3
 
     def structured(self, system: str, user: str, schema: type[T]) -> T:
-        return with_retry(lambda: self._structured_once(system, user, schema), self.on_wait)
+        return with_retry(lambda: self._structured_once(system, user, schema), self.on_wait, budget=self.wait_budget)
 
     def _structured_once(self, system: str, user: str, schema: type[T]) -> T:
         messages = [{"role": "user", "content": user}]
