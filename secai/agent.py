@@ -35,6 +35,7 @@ DEFAULT_MAX_STEPS = 30
 DEFAULT_MAX_TOKENS = 600_000     # input + output tokens across the whole run (a ceiling, not a target)
 DEFAULT_TIMEOUT = 1800           # seconds of wall-clock time
 MAX_TOOL_RESULT_CHARS = 8000
+MAX_GATE_REFUSALS = 2            # times a coverage gate may send a submit_result back before it is accepted anyway
 MAX_REJECTED = 3                 # refused submit/tool calls before falling back to structured output
 FALLBACK_EVIDENCE_CHARS = 24_000
 KEEP_RECENT_RESULTS = 4          # older tool results are shown to the model in short form only
@@ -101,6 +102,7 @@ class AgentRun:
     steps: int = 0
     stopped: str = "submitted"         # submitted | max_steps | max_tokens | timeout | structured_fallback
     rejected: int = 0                  # submit_result attempts / tool calls that were refused
+    gated: int = 0                     # submit_result attempts sent back by the coverage gate
 
 
 # --------------------------------------------------------------------------
@@ -112,10 +114,14 @@ class AgentLoop:
                  max_tokens: int = DEFAULT_MAX_TOKENS, timeout: float = DEFAULT_TIMEOUT):
         if any(t.name == SUBMIT for t in tools):
             raise ValueError(f"{SUBMIT!r} is reserved")
-        self.llm, self.tools = llm, {t.name: t for t in tools}
+        self.llm, self.tools, self.gate = llm, {t.name: t for t in tools}, None
         self.max_steps, self.max_tokens, self.timeout = max_steps, max_tokens, timeout
 
-    def run(self, system: str, task: str, schema: type[T]) -> AgentRun:
+    def run(self, system: str, task: str, schema: type[T], gate: Callable[[Any, AgentRun], str | None] | None = None
+            ) -> AgentRun:
+        """`gate(result, run)` may return a reason to send a submission back (the agent has not looked at what it
+        must have looked at); it is asked at most MAX_GATE_REFUSALS times and never once a budget limit is hit."""
+        self.gate = gate
         submit = Tool(SUBMIT, "Finish: submit the final result. Call this exactly once, when done.",
                       schema.model_json_schema(), lambda _args: "")
         specs = [*self.tools.values(), submit]
@@ -182,6 +188,13 @@ class AgentLoop:
                 if call.name == SUBMIT:
                     try:
                         finished = schema.model_validate(call.input)
+                        reason = (self.gate(finished, run) if self.gate and limit_hit is None
+                                  and run.gated < MAX_GATE_REFUSALS else None)
+                        if reason:
+                            run.gated, finished = run.gated + 1, None
+                            results.append({"id": call.id, "name": call.name, "is_error": True,
+                                            "content": f"{SUBMIT} not accepted yet: {reason} Do that, then call it again."})
+                            continue
                         results.append({"id": call.id, "name": call.name, "content": "accepted"})
                     except ValidationError as e:
                         run.rejected += 1

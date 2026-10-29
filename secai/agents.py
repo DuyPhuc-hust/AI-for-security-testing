@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 
 from .agent import (DEFAULT_MAX_STEPS, DEFAULT_MAX_TOKENS, DEFAULT_TIMEOUT, AgentLoop, AgentRun, Tool, TargetHTTP,
                     _schema, docker_transport, file_tools, policy_tools, shell_tool)
-from .code_scan import (INFRA_FILES, THREAT_NOTE, TRIAGE_SYSTEM, ScanResult, _norm_cwe, _snippet, dedupe, scan_code,
+from .code_scan import (INFRA_FILES, iter_source_files, THREAT_NOTE, TRIAGE_SYSTEM, ScanResult, _norm_cwe, _snippet, dedupe, scan_code,
                         summarize_threat_checks, threats_block)
 from .design_review import DESIGN_SYSTEM, THREAT_SYSTEM
 from .dynamic_scan import DEFAULT_MAX_REQUESTS, JUDGE_SYSTEM
@@ -34,10 +34,23 @@ from .requirements import RECOMMEND_SYSTEM
 from .security_test import SYSTEM_HTTP, SYSTEM_INPROCESS, execute, harness_description
 
 
+MIN_FILES_READ = 5        # the coverage gate asks a code-review agent to open at least this many files
+
+
 def _loop(llm, tools, limits: dict) -> AgentLoop:
     return AgentLoop(llm, tools, max_steps=limits.get("max_steps", DEFAULT_MAX_STEPS),
                      max_tokens=limits.get("max_tokens", DEFAULT_MAX_TOKENS),
                      timeout=limits.get("timeout", DEFAULT_TIMEOUT))
+
+
+def _opened(run: AgentRun, tool: str = "read_file") -> set[str]:
+    """Paths the agent actually read (a call that errored does not count)."""
+    return {str(s.input.get("path", "")).strip().removeprefix("./") for s in run.trace if s.tool == tool and not s.error}
+
+
+def _unread(wanted: list[str], opened: set[str], cap: int = 10) -> str:
+    left = [f for f in dict.fromkeys(wanted) if f not in opened]
+    return ", ".join(left[:cap]) + (f" (+{len(left) - cap} more)" if len(left) > cap else "")
 
 
 def document_tools(path: Path) -> list[Tool]:
@@ -144,7 +157,23 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
     system = TRIAGE_SYSTEM + (THREAT_NOTE if threats and threats.threats else "") + ("\n\nYou may read ANY file of the project and follow calls across files, which a "
                               "single-file review cannot: use that to confirm or refute reachability. Report "
                               "entry_points for the whole project, with the file of each.")
-    run = _loop(llm, file_tools(root), limits).run(system, task, AgentReview)
+    sources = [str(p.relative_to(root.resolve())) for p in iter_source_files(root)] if root.is_dir() else []
+    flagged = [f.file for f in scan.findings]
+
+    def gate(result: AgentReview, run: AgentRun) -> str | None:
+        # An agent that submits after reading one file has not reviewed a project. Hold it to the files SAST flagged,
+        # the entry points it names, and a floor of a few files; the budget limits still end the run regardless.
+        opened = _opened(run)
+        wanted = [f for f in (*flagged, *(e.file for e in result.entry_points)) if f in sources]  # only real files
+        left = _unread(wanted, opened)
+        if left:
+            return f"you have not read (read_file) these files that carry a finding or an entry point: {left}."
+        if sources and len(opened) < min(len(sources), MIN_FILES_READ):
+            return (f"you read {len(opened)} file(s); read at least {min(len(sources), MIN_FILES_READ)} "
+                    f"(for example: {_unread(sources, opened, 5)}).")
+        return None
+
+    run = _loop(llm, file_tools(root), limits).run(system, task, AgentReview, gate=gate)
     root = root.resolve()
     by_id = {f.id: f for f in scan.findings}
     for v in run.result.verdicts:
@@ -246,7 +275,16 @@ def agent_pr(repo: Path, base: str, head: str, llm, requirements: list[Policy],
             f"{json.dumps(touched) if touched else 'none'}.\nStart with get_diff and list_changed_files, then read "
             "the touched code and what it calls (also unchanged files, and the base version, to judge whether a "
             "fix is complete). Comments must land on changed lines of the NEW file.")
-    run = _loop(llm, [*_pr_tools(repo, change), *policy_tools(policies)], limits).run(PR_SYSTEM, task, PRReview)
+    def gate(result: PRReview, run: AgentRun) -> str | None:
+        # The diff alone is what the single-shot review already sees; an agent earns its cost by reading the
+        # surrounding code, so every file it comments on (and at least one changed file) must have been opened.
+        opened = _opened(run)
+        wanted = [c.file for c in result.comments] or sorted(change.files)[:1]
+        left = _unread(wanted, opened)
+        return (f"read (read_file, head or base version) the code around your findings before you report them: {left}."
+                if left else None)
+
+    run = _loop(llm, [*_pr_tools(repo, change), *policy_tools(policies)], limits).run(PR_SYSTEM, task, PRReview, gate=gate)
     review = run.result
     for c in review.comments:
         text = change.files.get(c.file)

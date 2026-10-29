@@ -189,7 +189,8 @@ def test_agent_review_counts_only_files_the_agent_opened(project):
                             {"route": "/c", "methods": ["GET"], "handler": "h", "line": 1, "auth": "none",
                              "inputs": [], "sinks": [], "file": "util.py"}],
            "verdicts": [], "new_issues": []}
-    llm = ScriptedLLM([[("read_file", {"path": "app.py"})], [("submit_result", out)]])
+    # the coverage gate sends the submission back twice for util.py, then gives up and accepts it
+    llm = ScriptedLLM([[("read_file", {"path": "app.py"})], *[[("submit_result", out)]] * 3])
     scan, run = agent_review(project, llm, use_semgrep=False, use_bandit=False, use_secrets=False)
     by = {(u["file"], u["attack_class"]): u["status"] for u in scan.ledger}
     assert by[("app.py", "general")] == "covered"

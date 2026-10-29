@@ -332,6 +332,41 @@ def test_agent_threats(tmp_path):
     assert isinstance(result, ThreatModel) and run.trace[0].output.count("api") >= 1
 
 
+def _read_all(root):
+    from secai.code_scan import iter_source_files
+    return [[("read_file", {"path": str(p.relative_to(root))})] for p in iter_source_files(root)]
+
+
+def test_coverage_gate_sends_a_lazy_submission_back_then_accepts_it():
+    gate = lambda r, run: None if len([s for s in run.trace if s.tool == "read_file"]) else "read something."
+    llm = ScriptedLLM([[("submit_result", {"verdict": "lazy"})], [("read_file", {"path": "app.py", "end": 2})],
+                       [("submit_result", {"verdict": "done"})]])
+    run = AgentLoop(llm, file_tools(SAMPLE)).run("sys", "go", Answer, gate=gate)
+    assert run.result.verdict == "done" and run.gated == 1
+    refusal = llm.seen[1]["last"]["results"][0]
+    assert refusal["is_error"] and "not accepted yet" in refusal["content"] and "read something" in refusal["content"]
+
+
+def test_coverage_gate_gives_up_after_its_refusals_and_never_blocks_a_budget_stop():
+    stubborn = lambda r, run: "more."
+    llm = ScriptedLLM([[("submit_result", {"verdict": "a"})]] * 3)
+    run = AgentLoop(llm, []).run("sys", "go", Answer, gate=stubborn)
+    assert run.result.verdict == "a" and run.gated == 2          # the third attempt is accepted
+    llm = ScriptedLLM([[("list_files", {})], [("submit_result", {"verdict": "b"})]])
+    run = AgentLoop(llm, file_tools(SAMPLE), max_steps=1).run("sys", "go", Answer, gate=stubborn)
+    assert run.stopped == "max_steps" and run.gated == 0 and run.result.verdict == "b"
+
+
+def test_agent_review_is_held_to_the_files_it_names_and_a_floor_of_reads():
+    ep = {"route": "/x", "methods": ["GET"], "handler": "h", "line": 1, "auth": "none", "inputs": [], "sinks": [],
+          "file": "app.py"}
+    out = {"entry_points": [ep], "verdicts": [], "new_issues": []}
+    llm = ScriptedLLM([[("submit_result", out)], *_read_all(SAMPLE), [("submit_result", out)]])
+    scan, run = agent_review(SAMPLE, llm, use_semgrep=False, use_bandit=False)
+    assert run.gated == 1 and run.stopped == "submitted"
+    assert "app.py" in llm.seen[1]["last"]["results"][0]["content"]
+
+
 def test_agent_review_applies_verdicts_and_verifies_new_issue_evidence():
     scan_line = next(i for i, l in enumerate((SAMPLE / "app.py").read_text().splitlines(), 1) if "SELECT" in l)
     evidence = (SAMPLE / "app.py").read_text().splitlines()[scan_line - 1].strip()
@@ -344,8 +379,8 @@ def test_agent_review_applies_verdicts_and_verifies_new_issue_evidence():
                            "rationale": "r", "fix": "f", "evidence": evidence},
                           {"title": "ghost", "file": "nope.py", "line": 1, "cwe": "CWE-1", "severity": "low",
                            "rationale": "r", "fix": "f", "evidence": "x"}]}
-    scan, run = agent_review(SAMPLE, ScriptedLLM([[("grep", {"pattern": "SELECT"})], [("submit_result", out)]]),
-                             use_semgrep=False, use_bandit=False)
+    scan, run = agent_review(SAMPLE, ScriptedLLM([[("grep", {"pattern": "SELECT"})], *_read_all(SAMPLE),
+                                                  [("submit_result", out)]]), use_semgrep=False, use_bandit=False)
     assert [e["route"] for e in scan.entry_points] == ["/x"]  # an entry point in a file that doesn't exist is dropped
     (issue,) = [f for f in scan.findings if f.source == "llm"]
     assert issue.evidence_verified and issue.line == scan_line and issue.cwe == "CWE-89"

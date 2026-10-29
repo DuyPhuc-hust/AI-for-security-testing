@@ -150,9 +150,9 @@ def test_the_agent_reads_numbered_hunks_per_file_and_is_not_refused_for_a_big_di
     monkeypatch.setattr(pr, "MAX_DIFF_CHARS", 50)                             # used to raise "review a smaller change"
     out = {"summary": "s", "verdict": "approve", "comments": [], "fixed_finding_ids": [], "remaining_finding_ids": []}
     llm = ScriptedLLM([[("get_diff", {"path": "app.py"})], [("get_diff", {})], [("get_diff", {"path": "nope.py"})],
-                       [("submit_result", out)]])
+                       [("read_file", {"path": "app.py"})], [("submit_result", out)]])
     review, change, run = agent_pr(repo, "main", "pr", llm, [])
-    one, everything, missing = (s.output for s in run.trace)
+    one, everything, missing = (s.output for s in run.trace[:3])
     assert re.search(r"^\s*20 \+line_20 = os\.system", one, re.MULTILINE) and "auth.py" not in one
     assert "## File: app.py" in everything and "File 'auth.py' was DELETED" in everything
     assert run.trace[2].error and "not a changed file" in missing

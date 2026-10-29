@@ -1,5 +1,6 @@
 # Security review of every pull request: comments a verdict and line-anchored findings.
-# Requires the repository secret ANTHROPIC_API_KEY. The review runs on the PR diff only.
+# Requires the repository secret ANTHROPIC_API_KEY. The review runs on the PR diff only. Without the secret (or on a
+# fork PR, which GitHub gives no secrets) the job skips with a notice instead of failing the check.
 name: secai PR security review
 on:
   pull_request:
@@ -12,15 +13,24 @@ permissions:
 jobs:
   review:
     runs-on: ubuntu-latest
+    env:
+      HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}   # secrets cannot be read in `if:` directly
     steps:
+      - name: Skip notice
+        if: env.HAS_KEY != 'true'
+        run: echo "::notice::ANTHROPIC_API_KEY is not available to this run; secai review skipped."
       - uses: actions/checkout@v4
+        if: env.HAS_KEY == 'true'
         with:
           fetch-depth: 0
       - uses: actions/setup-python@v5
+        if: env.HAS_KEY == 'true'
         with:
           python-version: "3.12"
       - run: pip install anthropic pydantic pyyaml
+        if: env.HAS_KEY == 'true'
       - name: Fetch the previous secai review of this PR (its hidden state marker lists earlier findings)
+        if: env.HAS_KEY == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -32,6 +42,7 @@ jobs:
             jq -r '.url | split("issuecomment-")[1]' reports/previous.json > reports/previous_id.txt
           fi
       - name: Review pull request
+        if: env.HAS_KEY == 'true'
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           BASE_REF: origin/${{ github.base_ref }}
@@ -41,6 +52,7 @@ jobs:
           [ -s reports/previous_review.md ] && PREV="--previous reports/previous_review.md"
           python -m secai --out reports pr . --base "$BASE_REF" --head "$HEAD_SHA" $PREV
       - name: Post the review (update the existing comment instead of adding a new one per push)
+        if: env.HAS_KEY == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

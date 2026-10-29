@@ -72,7 +72,7 @@ def test_report_has_a_threat_coverage_section():
 def test_agent_review_takes_threats_too():
     out = {"entry_points": [], "verdicts": [], "new_issues": [], "threat_checks": [
         {"threat_id": "T01", "status": "confirmed_in_code", "evidence": "app.py:33", "file": "app.py"}]}
-    llm = ScriptedLLM([[("submit_result", out)]])
+    llm = ScriptedLLM([[("submit_result", out)]] * 3)   # the coverage gate refuses twice (nothing read), then accepts
     scan, run = agent_review(SAMPLE, llm, use_semgrep=False, use_bandit=False, threats=THREATS)
     assert {r["threat_id"]: r["status"] for r in scan.threat_coverage} == {
         "T01": "confirmed_in_code", "T02": "not_found_in_code", "T03": "not_found_in_code"}
