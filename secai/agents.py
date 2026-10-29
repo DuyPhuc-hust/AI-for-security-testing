@@ -404,9 +404,23 @@ http_request - cite only ids you really received. A "probe" below means one of y
 {JUDGE_SYSTEM}"""
 
 
+def _playbook_tool() -> Tool:
+    from .skill_lib import category_skills, judging_notes, testing_notes
+
+    def playbook(args: dict) -> str:
+        category = str(args.get("category", ""))
+        if category not in category_skills():
+            raise ValueError(f"unknown category {category!r}; one of: {', '.join(category_skills())}")
+        text = testing_notes(category) + "\n\n" + judging_notes([category], limit=2500)
+        return wrap_artifact(f"playbook:{category}", text.strip() or "no playbook for this category")
+
+    return Tool("get_playbook", "Pentesting playbook for one weakness category: how to test it, what counts as proof, "
+                "what to rule out.", _schema(category={"type": "string"}), playbook)
+
+
 def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_requests: int = DEFAULT_MAX_REQUESTS,
                run_id: str = "agent-scan", allow_shell: bool = False, allow_tools: bool = True,
-               **limits) -> tuple[ScanReport, AgentRun]:
+               skills: bool = False, **limits) -> tuple[ScanReport, AgentRun]:
     """`allow_shell=True` (opt-in, secai scan --agent --shell): also give the agent `run_in_target`, which runs
     an arbitrary shell command INSIDE the sandboxed target container (never on the host). The container is the
     project's existing sandbox - `--internal` network, no host access, cap-dropped, read-only but /tmp - so
@@ -415,7 +429,10 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
     `allow_tools=True` (default): also give the agent `run_scanner`, which fires one external DAST scanner
     (nuclei/nikto/sqlmap/wapiti) at the same target from inside the isolated network. The agent gets the
     tools' coverage mid-loop; everything it finds is still cited with real http_request ids and judged by the
-    same ScanReport discipline. Turned off by `secai scan --no-external-tools`."""
+    same ScanReport discipline. Turned off by `secai scan --no-external-tools`.
+
+    `skills=True` (`secai scan --skills`): also give the agent `get_playbook`, Strix's per-weakness playbook for one
+    category (how to test it; what counts as proof; what to rule out). On demand, so it costs tokens only when used."""
     from .external_scanners import scanner_tool
 
     target = target.resolve()
@@ -431,6 +448,11 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
         extra += ("You also have `run_scanner`: run an external DAST tool (nuclei/nikto/sqlmap/wapiti) against "
                   "the target for broad coverage, then confirm anything interesting it reports with your own "
                   "http_request before filing it.\n\n")
+    if skills:
+        from .skill_lib import category_skills
+        extra += ("You also have `get_playbook`: a pentesting playbook for one weakness category (" +
+                  ", ".join(category_skills()) + "). Fetch it before testing a class you are unsure how to prove "
+                  "or rule out.\n\n")
     if entry_points:
         surface = (f"# Attack surface (from code review)\n{json.dumps(entry_points, separators=(',', ':'))}\n\n")
     else:
@@ -447,6 +469,8 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
             tools.append(shell_tool(f"secai-target-{run_id}"))
         if allow_tools:
             tools.append(scanner_tool(net, port, work_dir / "scanner_out"))
+        if skills:
+            tools.append(_playbook_tool())
         run = _loop(llm, tools, limits).run(AGENT_SCAN_SYSTEM, task, ScanReport)
     report = run.result
     for f in report.findings:  # an id the agent invented cannot be traced to a real response

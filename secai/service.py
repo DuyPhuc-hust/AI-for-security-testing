@@ -328,7 +328,8 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
         scan_dir = workdir / "dynamic_scan"
         if agent:
             scan_report, run = agents.agent_scan(source, llm, entry_points, scan_dir,
-                                                 max_requests=int(options.get("max_requests", 400)), **lim)
+                                                 max_requests=int(options.get("max_requests", 400)),
+                                                 skills=bool(options.get("skills")), **lim)
             return _with_trace(Result(report.scan_markdown(scan_report, scan_dir), scan_report.model_dump()), run)
         scan_report, _runs = dynamic_scan(source, llm, entry_points, scan_dir, sandbox="docker",
                                           max_requests=int(options.get("max_requests", 400)),

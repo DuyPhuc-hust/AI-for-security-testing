@@ -9,10 +9,10 @@
 
 `secai` là một pipeline 5 module lấy cảm hứng từ mô hình AWS Security Agent, áp dụng cho một dự án phần mềm
 đơn lẻ: **(1) Security requirements → (2) Design review → (3) Threat model (STRIDE) → (4) Code review (code
-base và pull request) → (5) Security testing (sinh/chạy test xác nhận lỗi, dò quét động, backend Strix tùy
-chọn)**. Mỗi module là một hàm Python thuần (không trạng thái ẩn), nhận đầu vào + chính sách + một đối tượng
+base và pull request) → (5) Security testing (sinh/chạy test xác nhận lỗi, dò quét động, có playbook Strix cho
+planner/judge)**. Mỗi module là một hàm Python thuần (không trạng thái ẩn), nhận đầu vào + chính sách + một đối tượng
 `StructuredLLM`, trả về một đối tượng Pydantic đã được validate. Mỗi module có **hai chế độ chạy**: *một lượt*
-(mặc định, mô tả ở các mục 3.2–3.8) và *agent* (`--agent`, mục 3.1.1) trong đó mô hình tự chọn bước kế tiếp
+(mặc định, mô tả ở các mục 3.2–3.7) và *agent* (`--agent`, mục 3.1.1) trong đó mô hình tự chọn bước kế tiếp
 trong một vòng lặp công cụ có giới hạn cứng, nhưng vẫn kết thúc bằng đúng cùng schema đầu ra.
 
 ```
@@ -31,7 +31,7 @@ trong một vòng lặp công cụ có giới hạn cứng, nhưng vẫn kết t
                                         │
                     ┌───────────────────┼────────────────────────┐
                     ▼                   ▼                        ▼
-            [5a] Security test   [5b] Dynamic scan        [5c] Strix (tùy chọn)
+            [5a] Security test   [5b] Dynamic scan
             sinh test từ          dò toàn bộ attack        gọi agent pentest
             finding đã biết,      surface, probe dữ liệu   thật, sandbox riêng
             AST-checked,          thuần, secai tự gửi,     của target, khóa
@@ -338,24 +338,18 @@ giá trị từ response trước, hoặc một chuỗi lặp có giới hạn) 
 secai, không có nhánh `eval`/`exec` nào. Đã chứng minh được **vulnerability chain xuyên nhiều route** (rò rỉ
 ID qua IDOR ở route A, dùng ngay ở route B để thực hiện hành động có đặc quyền) bằng Docker thật.
 
-## 3.8. Module 5c — Strix backend tùy chọn (`secai/strix_scan.py`)
+## 3.8. Playbook Strix trong module 5b (`secai/skill_lib.py`)
 
-Backend thay thế, **mạnh hơn và chủ đích kém an toàn hơn** 5b: gọi thẳng [Strix](https://github.com/usestrix/strix)
-(agent pentest mã nguồn mở thật, tự viết/tự chạy exploit) thay vì tự thực thi bằng Python như 5b. Ranh giới
-giữ lại khi tích hợp:
+Thay vì chạy Strix như một tool tách rời (đã gỡ module 5c `secai strix`: một tiến trình ngoài vừa có LLM key riêng
+vừa cần publish cổng ra host, làm yếu cách ly), secai **học trực tiếp** từ Strix: 29 skill theo từng loại lỗi của
+Strix (Apache-2.0, nguyên văn trong `third_party/strix/`) được đưa vào chính 5b.
 
-- `run_strix_scan()` luôn tự khởi động đúng sandbox Docker của secai cho target đó
-  (`secai/http_target.py`) và chỉ đưa cho Strix URL của sandbox đó — không có đường nào nhận URL ngoài từ
-  người dùng.
-- Mạng target vẫn `--internal` (không route internet); điểm khác duy nhất với 5b là cổng được publish thêm
-  ra `127.0.0.1` (`running_target(..., publish=True)`), vì tiến trình Strix chạy ngoài mạng nội bộ đó.
-- Mọi lần gọi chèn một dòng scope bắt buộc trước `--instruction` của người dùng, buộc Strix chỉ test đúng URL
-  sandbox. Mặc định `--scan-mode deep` (chế độ sâu nhất của Strix, 1–4 giờ/lần, `--max-budget 15`).
-- Kết quả (`vulnerabilities.json`) được ánh xạ vào **cùng schema** `ScanReport`/`ScanFinding` như 5b, dùng
-  chung report writer — người đọc báo cáo không cần biết backend nào đã chạy.
-- **Lưu ý chưa kiểm tra**: khi làm chế độ agent, `running_target(publish=True)` thất bại trên Docker 29.7.2 (`docker
-  port` không trả cổng nào) vì Docker không publish cổng của mạng `--internal`. Đường Strix dùng đúng lệnh đó nên
-  **có thể đang hỏng**; mình chưa chạy riêng đường này để xác nhận. Chế độ agent tránh vấn đề bằng `docker exec`.
+- `policies/scan_categories.yaml` gán danh sách `skills` cho từng loại lỗi; `skill_lib.py` tách mỗi skill theo mục.
+- Chế độ một lượt (`scan --skills`): planner nhận mục *Testing Methodology / Key Vulnerabilities* của đúng các loại
+  đang test; judge nhận *Validation / False Positives*. Có khung `FRAMING` nhắc rằng đó là tài liệu của một agent tấn
+  công, secai chỉ dùng để chọn/đánh giá probe HTTP vô hại trong giới hạn của mình.
+- Chế độ agent (`scan --agent --skills`): agent có thêm công cụ `get_playbook(category)`, chỉ tốn token khi gọi.
+- Mọi finding vẫn phải dẫn tới request id thật và qua cùng kỷ luật `ScanReport`; không có năng lực thực thi mới.
 
 ## 3.9. Web app (`secai/web.py`, `secai/service.py`, `secai/store.py`, `secai/uploads.py`)
 
@@ -385,8 +379,7 @@ thấy "mặc định" là *vắng mặt*: design `guides`; threats `catalog`; r
 | Đầu ra từ LLM | Luôn ép qua Pydantic schema, không parser tay, retry có giới hạn khi sai schema |
 | Code AI sinh (module 5a) | Bắt buộc qua `validate_test` (AST allow-list) trước khi chạy, luôn trong Docker trừ khi tự ý `--sandbox none` (có cảnh báo) |
 | Probe/Scenario (module 5b) | Luôn là dữ liệu (method/path/header/body, 4 thao tác cố định), secai tự thực thi — AI không viết/chạy code ở bước này |
-| Backend Strix (module 5c) | Tool tách biệt thật, khóa cứng vào sandbox của chính target, không nhận URL ngoài |
-| Mạng | Mạng Docker `--internal` cho mọi chế độ HTTP thật (5a `http`, 5b, 5c) — không route internet |
+| Mạng | Mạng Docker `--internal` cho mọi chế độ HTTP thật (5a `http`, 5b) — không route internet |
 | Giới hạn | Số request/probe/vòng/bước luôn là hằng số hữu hạn ghi trong source, có test khóa giá trị |
 | Chế độ agent | Công cụ là danh sách cho phép; file tool nhốt trong thư mục dự án; `http_request` chỉ nhận path và đi qua `docker exec` vào đúng container target; trần bước/token/thời gian; chỉ còn `submit_result` khi chạm trần |
 | Kết luận của model | Dòng trích dẫn phải có thật (`verify_evidence`); `confirmed` cần trace khớp file thật (`trace_check`); "đã xét" cần lượt đọc thật (`ledger`); id/đường dẫn bịa bị loại |

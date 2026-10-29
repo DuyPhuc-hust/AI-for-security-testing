@@ -419,6 +419,17 @@ needs_docker = pytest.mark.skipif(not _docker_ready(), reason="Docker is require
 
 
 @needs_docker
+def test_playbook_tool_serves_one_category_and_rejects_others():
+    from secai.agents import _playbook_tool
+    from secai.skill_lib import category_skills
+    tool = _playbook_tool()
+    cat = next(c for c, sk in category_skills().items() if sk)
+    out = tool.handler({"category": cat})
+    assert f"playbook:{cat}" in out and len(out) > 300
+    with pytest.raises(ValueError, match="unknown category"):
+        tool.handler({"category": "../../etc/passwd"})
+
+
 def test_agent_scan_against_sandboxed_target_drops_invented_evidence(tmp_path):
     from secai.agents import agent_scan
     finding = {"id": "D01", "title": "IDOR on /orders/<id>", "cwe": "CWE-639", "severity": "high",
