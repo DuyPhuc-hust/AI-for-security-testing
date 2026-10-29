@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import os
 import re
+import sys
+import time
 from typing import Protocol, TypeVar
 
 import anthropic
@@ -61,7 +63,11 @@ class LLMError(RuntimeError):
 
 
 class LLMTransient(LLMError):
-    """Rate limit, 5xx or connection failure: worth retrying later (the agent loop does, with backoff)."""
+    """Rate limit, 5xx or connection failure: worth retrying later (`with_retry` does, honouring `retry_after`)."""
+
+    def __init__(self, message: str, retry_after: float | None = None):
+        super().__init__(message)
+        self.retry_after = retry_after
 
 
 class LLMBadToolCall(LLMError):
@@ -75,6 +81,54 @@ def quota_exhausted(message: str) -> bool:
     if any(k in m for k in ("per minute", "(tpm)", "(rpm)", "tokens per minute", "requests per minute")):
         return False  # a short-window limit clears by itself, whatever upsell text follows it
     return any(k in m for k in ("per day", "perday", "daily", "billing", "insufficient_quota", "exceeded your current quota"))
+
+
+_RETRY_HINT = re.compile(r"(?:try again|retry)[^0-9]{0,20}(\d+(?:\.\d+)?)\s*(ms|s|m)\b|retryDelay\W+(\d+(?:\.\d+)?)s", re.I)
+BACKOFF = (5, 15, 30, 60, 120)     # waits when the provider names none
+MAX_WAIT = 180.0                   # longest single wait
+TOTAL_WAIT = 1800.0                # give up on one call after this much waiting (a free tier's per-minute window clears sooner)
+
+
+def retry_after(exc: Exception) -> float | None:
+    """Seconds the provider asked us to wait: `Retry-After` header, else the "try again in 6.2s" it puts in the message."""
+    headers = getattr(getattr(exc, "response", None), "headers", None) or {}
+    for key, scale in (("retry-after-ms", 0.001), ("retry-after", 1.0)):
+        try:
+            return float(headers[key]) * scale
+        except (KeyError, ValueError, TypeError):
+            pass
+    m = _RETRY_HINT.search(str(exc))
+    if not m:
+        return None
+    if m.group(3):
+        return float(m.group(3))
+    return float(m.group(1)) * {"ms": 0.001, "s": 1.0, "m": 60.0}[m.group(2).lower()]
+
+
+def rate_limit_error(e: Exception, who: str) -> LLMError:
+    """A 429: fatal when the daily/billing quota is gone, otherwise transient with the wait the provider asked for."""
+    if quota_exhausted(str(e)):
+        return LLMError(f"{who} quota exhausted: {str(e)[:300]}")
+    return LLMTransient(f"{who} rate limit: {str(e)[:300]}", retry_after(e))
+
+
+def with_retry(call, on_wait=None, sleep=None):
+    """Run `call()`; on LLMTransient wait (as long as the provider asked, else a growing backoff, each wait capped) and
+    try again until TOTAL_WAIT is spent. Daily/billing quota is an LLMError, never transient, so it stops at once."""
+    waited, n = 0.0, 0
+    while True:
+        try:
+            return call()
+        except LLMTransient as e:
+            delay = min((e.retry_after or BACKOFF[min(n, len(BACKOFF) - 1)]) + 1, MAX_WAIT)
+            if waited + delay > TOTAL_WAIT:
+                raise LLMError(f"{e} (still failing after waiting {int(waited)}s)") from e
+            notice = f"provider busy ({str(e)[:80]}); retrying in {delay:.0f}s"
+            print(f"[llm] {notice}", file=sys.stderr)
+            if on_wait:
+                on_wait(notice)
+            (sleep or time.sleep)(delay)
+            waited, n = waited + delay, n + 1
 
 
 class LLMRefusal(LLMError):
@@ -102,6 +156,7 @@ class LLM:
         self.effort = effort
         self.client = client or anthropic.Anthropic()
         self.usage = {"input_tokens": 0, "output_tokens": 0, "calls": 0}
+        self.on_wait = None   # optional callback(str) told when a call is waiting out a provider limit
 
     # output_config's json_schema mode is Claude's own, server-enforced structured output - real Claude
     # models never miss it. It is not guaranteed to be enforced the same way by every endpoint that merely
@@ -115,6 +170,9 @@ class LLM:
     _SCHEMA_ATTEMPTS = 3
 
     def structured(self, system: str, user: str, schema: type[T]) -> T:
+        return with_retry(lambda: self._structured_once(system, user, schema), self.on_wait)
+
+    def _structured_once(self, system: str, user: str, schema: type[T]) -> T:
         messages = [{"role": "user", "content": user}]
         last_error: ValidationError | None = None
         for attempt in range(self._SCHEMA_ATTEMPTS):
@@ -136,11 +194,13 @@ class LLM:
             except anthropic.AuthenticationError as e:
                 raise LLMError("Claude API authentication failed - set ANTHROPIC_API_KEY") from e
             except anthropic.RateLimitError as e:
-                raise LLMError("Claude API rate limit hit - retry later") from e
+                raise rate_limit_error(e, "Claude API") from e
             except anthropic.APIStatusError as e:
+                if e.status_code >= 500:
+                    raise LLMTransient(f"Claude API error {e.status_code}: {e.message}", retry_after(e)) from e
                 raise LLMError(f"Claude API error {e.status_code}: {e.message}") from e
             except anthropic.APIConnectionError as e:
-                raise LLMError("Cannot reach the Claude API") from e
+                raise LLMTransient("Cannot reach the Claude API") from e
             except TypeError as e:  # the SDK raises TypeError when no credential source resolves
                 if "authentication method" in str(e):
                     raise LLMError("No Claude API credentials found - set ANTHROPIC_API_KEY (or run "
@@ -188,10 +248,11 @@ class LLM:
         except anthropic.AuthenticationError as e:
             raise LLMError("Claude API authentication failed - set ANTHROPIC_API_KEY") from e
         except anthropic.RateLimitError as e:
-            raise (LLMError if quota_exhausted(str(e)) else LLMTransient)(f"Claude API rate limit: {str(e)[:300]}") from e
+            raise rate_limit_error(e, "Claude API") from e
         except anthropic.APIStatusError as e:
-            cls = LLMTransient if e.status_code >= 500 else LLMError
-            raise cls(f"Claude API error {e.status_code}: {e.message}") from e
+            if e.status_code >= 500:
+                raise LLMTransient(f"Claude API error {e.status_code}: {e.message}", retry_after(e)) from e
+            raise LLMError(f"Claude API error {e.status_code}: {e.message}") from e
         except anthropic.APIConnectionError as e:
             raise LLMTransient("Cannot reach the Claude API") from e
         self.usage["calls"] += 1

@@ -26,7 +26,7 @@ from typing import Any, Callable, Protocol, TypeVar
 from pydantic import BaseModel, ValidationError
 
 from .code_scan import MAX_FILE_CHARS, SKIP_DIRS, iter_source_files
-from .llm import LLMBadToolCall, LLMError, LLMRefusal, LLMTransient, wrap_artifact
+from .llm import LLMBadToolCall, LLMError, LLMRefusal, LLMTransient, with_retry, wrap_artifact
 from .models import Policy
 
 T = TypeVar("T", bound=BaseModel)
@@ -228,9 +228,6 @@ class AgentLoop:
         run.result, run.stopped = self.llm.structured(system, user, schema), "structured_fallback"
         return run
 
-    # a long agent run must survive a provider hiccup: retry rate limits / 5xx / connection errors with backoff
-    RETRY_DELAYS = (5, 15, 30, 60, 120)
-
     @staticmethod
     def _compact(history: list[dict]) -> list[dict]:
         """The model's view of the conversation: every tool result but the most recent few is cut short, so the
@@ -246,12 +243,8 @@ class AgentLoop:
 
     def _turn(self, system: str, history: list[dict], specs: list[Tool]) -> Turn:
         history = self._compact(history)
-        for delay in self.RETRY_DELAYS:
-            try:
-                return self.llm.agent_turn(system, history, specs)
-            except LLMTransient:
-                time.sleep(delay)
-        return self.llm.agent_turn(system, history, specs)
+        # a long agent run must survive a provider hiccup: rate limits / 5xx / connection errors wait and retry
+        return with_retry(lambda: self.llm.agent_turn(system, history, specs), getattr(self.llm, "on_wait", None))
 
     def _execute(self, call: ToolCall, specs: list[Tool]) -> tuple[str, bool]:
         tool = self.tools.get(call.name)

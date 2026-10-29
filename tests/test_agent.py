@@ -78,8 +78,8 @@ def test_token_ceiling_stops_the_loop():
 
 
 def test_transient_provider_errors_are_retried(monkeypatch):
-    from secai.llm import LLMTransient
-    monkeypatch.setattr("secai.agent.time.sleep", lambda s: None)
+    from secai.llm import LLMError, LLMTransient
+    monkeypatch.setattr("secai.llm.time.sleep", lambda s: None)
 
     class Flaky(ScriptedLLM):
         fails = 2
@@ -93,7 +93,7 @@ def test_transient_provider_errors_are_retried(monkeypatch):
     run = AgentLoop(Flaky([[("submit_result", {"verdict": "ok"})]]), []).run("s", "t", Answer)
     assert run.result.verdict == "ok"
     always = Flaky([]); always.fails = 99
-    with pytest.raises(LLMTransient):
+    with pytest.raises(LLMError, match="still failing after waiting"):
         AgentLoop(always, []).run("s", "t", Answer)
 
 

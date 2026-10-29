@@ -13,7 +13,8 @@ from typing import TypeVar
 import openai
 from pydantic import BaseModel, ValidationError
 
-from .llm import DEFENSIVE_CONTEXT, LLMBadToolCall, LLMError, LLMRefusal, LLMTransient, quota_exhausted
+from .llm import (DEFENSIVE_CONTEXT, LLMBadToolCall, LLMError, LLMRefusal, LLMTransient, rate_limit_error, retry_after,
+                  with_retry)
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -34,6 +35,7 @@ class OpenAICompatLLM:
         # Local servers (Ollama, vLLM) ignore the key but the SDK insists on a non-empty one.
         self.client = client or openai.OpenAI(api_key=api_key or "not-needed", base_url=base_url, max_retries=2)
         self.usage = {"input_tokens": 0, "output_tokens": 0, "calls": 0}
+        self.on_wait = None   # optional callback(str) told when a call is waiting out a provider limit
 
     # Weaker OpenAI-compatible models (e.g. Gemini flash) return schema-breaking JSON now and then; since the
     # output is non-deterministic, re-asking usually fixes it, so a validation failure is retried a few times
@@ -41,6 +43,9 @@ class OpenAICompatLLM:
     _SCHEMA_ATTEMPTS = 3
 
     def structured(self, system: str, user: str, schema: type[T]) -> T:
+        return with_retry(lambda: self._structured_once(system, user, schema), self.on_wait)
+
+    def _structured_once(self, system: str, user: str, schema: type[T]) -> T:
         # Portable structured output: ask for a JSON object and validate with Pydantic ourselves, instead of
         # the SDK's .parse() strict-json_schema helper. Real OpenAI handles .parse() fine, but other
         # OpenAI-compatible endpoints (Gemini, some gateways) answer the strict-schema path with a response
@@ -60,11 +65,19 @@ class OpenAICompatLLM:
             except openai.AuthenticationError as e:
                 raise LLMError("Provider authentication failed - check the API key in Settings") from e
             except openai.RateLimitError as e:
-                raise LLMError("Provider rate limit hit - retry later") from e
+                raise rate_limit_error(e, "Provider") from e
             except openai.APIStatusError as e:
-                raise LLMError(f"Provider error {e.status_code}: {e.message}") from e
+                if e.status_code == 400 and "failed_generation" in str(e.body or e.message) + str(e.message) \
+                        or "Failed to generate JSON" in str(e.message):
+                    # the provider's own JSON-mode check rejected what the model wrote: a flake like a schema miss
+                    last_error = None
+                    if attempt < self._SCHEMA_ATTEMPTS - 1:
+                        continue
+                    raise LLMError("The model repeatedly failed to produce valid JSON for this request") from e
+                raise (LLMTransient(f"Provider error {e.status_code}: {e.message}", retry_after(e))
+                       if e.status_code >= 500 else LLMError(f"Provider error {e.status_code}: {e.message}")) from e
             except openai.APIConnectionError as e:
-                raise LLMError("Cannot reach the provider - check the base URL and that the server is running") from e
+                raise LLMTransient("Cannot reach the provider - check the base URL and that the server is running") from e
 
             self.usage["calls"] += 1
             if response.usage:  # some local servers omit usage
@@ -114,8 +127,7 @@ class OpenAICompatLLM:
         except openai.AuthenticationError as e:
             raise LLMError("Provider authentication failed - check the API key in Settings") from e
         except openai.RateLimitError as e:
-            raise (LLMError if quota_exhausted(str(e)) else LLMTransient)(
-                f"Provider rate limit: {str(e)[:300]}") from e
+            raise rate_limit_error(e, "Provider") from e
         except openai.APIStatusError as e:
             body = str(e.body or e.message)
             if e.status_code == 400 and any(k in body for k in ("tool call validation", "tool_use_failed",
