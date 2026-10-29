@@ -86,6 +86,46 @@ def audit_policy(p: Policy, standard_ids: set[str] | None = None) -> dict[str, s
     return out
 
 
+_TERMS = re.compile(r"\b\d+(?:\.\d+)?\b|\b(?:bcrypt|scrypt|argon2(?:id)?|pbkdf2|md5|sha-?\d+|aes|gcm|chacha20|rsa|ecdsa|hmac|tls ?1\.\d|"
+                    r"hs\d{3}|rs\d{3}|des|rc4|ecb)\b", re.I)
+
+
+def ungrounded_terms(criteria: str, sources: list[str]) -> list[str]:
+    """Numbers and algorithm names in `criteria` that appear in none of the `sources` texts. An invented threshold is
+    the typical failure of LLM-drafted criteria; this is the mechanical guard (a human still reviews)."""
+    haystack = " ".join(sources).lower().replace("-", "")
+    found = {m.group(0).lower().replace("-", "") for m in _TERMS.finditer(criteria)}
+    return sorted(t for t in found if t not in haystack)
+
+
+def audit_criteria(p: Policy, standard_by_id: dict[str, Policy] | None = None) -> dict[str, str]:
+    """Checks on the criteria fields of a policy that has them (a policy without them is not audited here)."""
+    out: dict[str, str] = {}
+    if not p.compliance_criteria:
+        return out
+    c = p.compliance_criteria.lower()
+    if "compliant if" not in c.replace("non-compliant if", ""):
+        out["criteria_compliant_clause"] = "no 'Compliant if ...' clause"
+    if "non-compliant if" not in c:
+        out["criteria_noncompliant_clause"] = "no 'Non-compliant if ...' clause"
+    if "insufficient" not in c:
+        out["criteria_insufficient_clause"] = "no 'Insufficient evidence if ...' clause: the judge would guess when the design is silent"
+    if not p.not_applicable_when:
+        out["criteria_not_applicable"] = "no not_applicable_when text"
+    elif "silen" not in p.not_applicable_when.lower() and "do not mark" not in p.not_applicable_when.lower() \
+            and "says so" not in p.not_applicable_when.lower() and "states" not in p.not_applicable_when.lower():
+        out["criteria_not_applicable"] = "the not-applicable condition does not say the design must show it"
+    if standard_by_id is not None:
+        sources = [p.requirement, p.title] + [standard_by_id[i].requirement for i in p.criteria_source if i in standard_by_id]
+        missing = [i for i in p.criteria_source if i not in standard_by_id]
+        if missing:
+            out["criteria_source"] = "unknown source id(s): " + ", ".join(missing)
+        bad = ungrounded_terms(p.compliance_criteria + " " + p.not_applicable_when, sources)
+        if bad:
+            out["criteria_grounded"] = "not in the requirement or its sources: " + ", ".join(bad)
+    return out
+
+
 def near_duplicates(policies: list[Policy], threshold: float = 0.6) -> list[dict]:
     """Pairs whose requirement text overlaps heavily (Jaccard of content words). Pairs are a prompt for a human to
     decide whether two policies are one; the threshold is a heuristic, not a verdict."""
@@ -157,7 +197,16 @@ def audit(policies: list[Policy], standard: list[Policy] | None = None, level: i
         failed = sum(1 for f in failures.values() if check in f)
         rates[check] = {"description": what, "failed": failed, "passed": len(policies) - failed,
                         "pass_rate": round((len(policies) - failed) / len(policies), 2) if policies else None}
-    result = {"policies": len(policies), "checks": rates,
+    with_criteria = [p for p in policies if p.compliance_criteria]
+    std_by_id = {s.id: s for s in standard} if standard else None
+    crit_fail = {p.id: audit_criteria(p, std_by_id) for p in with_criteria}
+    for pid, f in crit_fail.items():
+        if f:
+            failures.setdefault(pid, {}).update(f)
+    result = {"policies": len(policies), "criteria": {"with_criteria": len(with_criteria),
+                                                      "reviewed": sum(p.criteria_reviewed for p in with_criteria),
+                                                      "failing": sorted(pid for pid, f in crit_fail.items() if f)},
+              "checks": rates,
               "issues": {pid: f for pid, f in failures.items() if f},
               "near_duplicates": near_duplicates(policies)}
     if standard:

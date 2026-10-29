@@ -53,6 +53,19 @@ hơn cần thiết, và **chưa chỉnh thêm vì chưa có đáp án chuẩn đ
 đáp án chuẩn: `eval/selection_kit.py` (10 dự án khác loại, bảng chấm không hiện kết quả của secai để tránh thiên lệch,
 hệ số Cohen's kappa giữa hai người chấm, precision/recall/F2 so với đường cơ sở "chọn hết" và "chỉ bước tất định").
 
+**Tiêu chí đạt/không đạt cho policy (theo schema requirement của AWS Security Agent).** Mỗi policy có thể khai báo
+`not_applicable_when` (điều kiện mà *tài liệu* phải thể hiện; im lặng không bao giờ là "không áp dụng") và
+`compliance_criteria` ("đạt nếu thiết kế chứng minh... / không đạt nếu... / chưa đủ bằng chứng nếu..."). Đã viết cho 10
+policy từ nguyên văn requirement và các mục ASVS 5.0 (`criteria_source`); bộ kiểm toán bảo đảm đủ ba mệnh đề và **mọi
+con số/thuật toán trong tiêu chí đều có trong văn bản nguồn** (chặn ngưỡng bịa); cả 10 qua kiểm toán và còn ghi
+`criteria_reviewed: false` (chờ người duyệt). Lượt chấm (`secai/criteria_judge.py`): mỗi policy một lượt, model chỉ trả
+lời từng điều kiện (có / không / không nêu) kèm trích dẫn nguyên văn, còn **kết luận do code suy ra**: đạt chỉ khi mọi
+điều kiện đạt đều có trích dẫn tìm thấy trong tài liệu; không đạt chỉ khi điều kiện vi phạm có trích dẫn; không áp dụng
+chỉ khi tài liệu thể hiện điều kiện; còn lại là `needs_review`. Trích dẫn không có trong tài liệu bị coi là "không nêu".
+**Giá trị CHƯA ĐO.** Bộ đo trước/sau: `eval/criteria_eval.py` + 4 thiết kế mẫu do nhóm viết (`eval/design_samples/`,
+có ca im lặng, không áp dụng, vi phạm rõ), 40 ô chấm, tỉ lệ cho nhầm "đạt", tỉ lệ đổi kết quả giữa các lần chạy,
+McNemar chính xác. Với cỡ này chỉ phát hiện được chênh lệch cỡ 10-15 điểm; thiết kế do chính nhóm viết nên đây là thí điểm.
+
 **CHƯA ĐO:** độ chính xác của bước AI chọn policy và chất lượng policy do AI soạn. Cần đáp án chuẩn: 10-15 dự án
 công khai, hai người chấm độc lập từng policy là áp dụng hay không (xem kế hoạch trong phần nghiên cứu).
 
@@ -146,7 +159,7 @@ phí token và tỷ lệ bằng chứng hợp lệ.
 
 ## 4.8 Kiểm thử chính hệ thống
 
-392 test tự động (LLM giả lập, không tốn API), CI mô phỏng không có thư mục `targets/`; gói `pip install` được kiểm
+408 test tự động (LLM giả lập, không tốn API), CI mô phỏng không có thư mục `targets/`; gói `pip install` được kiểm
 bằng cách giải nén wheel ở nơi không có repo (`scripts/check_wheel.py`); giao diện web được mở và thao tác bằng
 Chrome headless, phát hiện và sửa lỗi CSP chặn style nội tuyến. Hai workflow GitHub (test, PR review) **chưa chạy
 thật trên GitHub**.

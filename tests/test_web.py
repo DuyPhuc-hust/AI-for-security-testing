@@ -206,11 +206,18 @@ def test_run_rejects_malformed_options_before_queuing(client):
 
 
 def test_design_run_uses_snapshot_of_selected_policies(make_client):
+    from secai.criteria_judge import CriteriaJudgement, CriterionAnswer
+    doc = (ROOT / "samples/design/shop_design.md").read_text()
+    quote = next(l for l in doc.splitlines() if len(l) > 40)[:60]
+
     def handler(user, schema):
-        assert schema is DesignReview and "POL-08" in user and "POL-01" not in user  # only the selection
+        if schema is CriteriaJudgement:        # the selected policy has criteria: its own call
+            assert "POL-08" in user and "POL-01" not in user                       # only the selection
+            return CriteriaJudgement(answers=[CriterionAnswer(kind="non_compliant", condition="HTTP", answer="yes", quote=quote)],
+                                     remediation="x")
+        assert schema is DesignReview and "POL-08" not in user and "POL-01" not in user
         return DesignReview(summary="s", flaws=[DesignFlaw(id="D01", title="HTTP", severity="high", description="d",
-                            design_evidence="e", recommendation="TLS", policy_ids=["POL-08"])],
-                            checklist=[PolicyResult(policy_id="POL-08", status="fail", rationale="r", evidence=[], remediation="x")])
+                            design_evidence="e", recommendation="TLS", policy_ids=["POL-08"])], checklist=[])
 
     client = make_client(handler)
     pid = new_project(client)
@@ -218,7 +225,7 @@ def test_design_run_uses_snapshot_of_selected_policies(make_client):
     client.put(f"/api/projects/{pid}/selection", json={"policy_ids": ["POL-08"]}, headers=H)
     run = client.post(f"/api/projects/{pid}/runs", json={"module": "design"}, headers=H).json()
     done = client.get(f"/api/runs/{run['id']}").json()
-    assert done["status"] == "done" and done["policy_ids"] == ["POL-08"] and done["usage"]["calls"] == 1
+    assert done["status"] == "done" and done["policy_ids"] == ["POL-08"] and done["usage"]["calls"] == 2
     assert "Design flaws" in done["markdown"] and "D01" in done["markdown"]
     assert [p["id"] for p in done["policies"]] == ["POL-08"]
     md = client.get(f"/api/runs/{run['id']}/download", params={"format": "md"})

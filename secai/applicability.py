@@ -86,17 +86,20 @@ class Profile:
 
 
 def _scan(text: str, label: str, profile: Profile) -> None:
-    for name, rx in {**FEATURES}.items():
-        if len(profile.features.get(name, [])) >= 2:
-            continue
-        m = re.search(rx, text, re.I)
-        if m:
-            start, end = max(m.start() - _CONTEXT // 2, 0), min(m.end() + _CONTEXT // 2, len(text))
-            snippet = " ".join(text[start:end].split())
-            profile.features.setdefault(name, []).append(f"{label}: ...{snippet}...")
-    for name, rx in SYSTEM_TYPES.items():
-        if name not in profile.system_types and re.search(rx, text, re.I):
-            profile.system_types.add(name)
+    # identifiers carry meaning (run_backup, refund_payment): also look at the text with underscores read as spaces
+    for variant in (text, text.replace("_", " ")):
+        for name, rx in FEATURES.items():
+            if len(profile.features.get(name, [])) >= 2:
+                continue
+            m = re.search(rx, variant, re.I)
+            if m:
+                start, end = max(m.start() - _CONTEXT // 2, 0), min(m.end() + _CONTEXT // 2, len(variant))
+                snippet = " ".join(variant[start:end].split())
+                if not any(snippet == e.split(": ...", 1)[-1].rstrip(".") for e in profile.features.get(name, [])):
+                    profile.features.setdefault(name, []).append(f"{label}: ...{snippet}...")
+        for name, rx in SYSTEM_TYPES.items():
+            if name not in profile.system_types and re.search(rx, variant, re.I):
+                profile.system_types.add(name)
 
 
 def detect_profile(design: Path | None = None, source: Path | None = None, max_file_chars: int = 200_000) -> Profile:

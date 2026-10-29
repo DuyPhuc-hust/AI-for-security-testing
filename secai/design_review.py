@@ -58,16 +58,21 @@ def domain_rules_block(text: str) -> str:
 def review_design(design_path: Path, llm: StructuredLLM, requirements: list[Policy],
                   guides: bool = False) -> DesignReview:
     policies = [p for p in requirements if "design" in p.applies_to]
-    policy_json = json.dumps([{"id": p.id, "title": p.title, "requirement": p.requirement} for p in policies], indent=2)
+    judged = [p for p in policies if p.compliance_criteria]       # these get one criteria-based call each (criteria_judge)
+    batched = [p for p in policies if not p.compliance_criteria]
+    policy_json = json.dumps([{"id": p.id, "title": p.title, "requirement": p.requirement} for p in batched], indent=2)
     text = design_path.read_text(encoding="utf-8")
     user = (
         (domain_rules_block(text) if guides else "")
-        + f"# Security requirements\n{policy_json if policies else 'none - return an empty checklist'}\n\n"
+        + f"# Security requirements\n{policy_json if batched else 'none - return an empty checklist'}\n\n"
         + wrap_artifact(design_path.name, text)
     )
     review = llm.structured(DESIGN_SYSTEM, user, DesignReview)
     review.flaws.sort(key=lambda f: SEVERITY_ORDER[f.severity])
     got = {r.policy_id: r for r in review.checklist}
+    from .criteria_judge import judge_policy
+    for p in judged:
+        got[p.id] = judge_policy(p, text, design_path.name, llm)
     review.checklist = [got.get(p.id) or PolicyResult(
         policy_id=p.id, status="needs_review", evidence=[], remediation="",
         rationale="The model returned no result for this requirement.") for p in policies]

@@ -57,20 +57,29 @@ def docker_ready() -> bool:
 # --------------------------------------------------------------------------
 
 def test_design_review_flaws_and_requirement_gaps():
+    from secai.criteria_judge import CriteriaJudgement, CriterionAnswer
+    doc = (ROOT / "samples" / "design" / "shop_design.md").read_text()
+    quote = next(l for l in doc.splitlines() if len(l) > 40)[:60]
+
     def handler(user, schema):
-        assert schema is DesignReview and "POL-08" in user and "POL-03" not in user  # design-only policies
+        if schema is CriteriaJudgement:        # policies with criteria are judged on their own, not in the batch
+            assert "compliance_criteria" in user
+            if "# Requirement POL-08" not in user:
+                return CriteriaJudgement(answers=[])                           # nothing shown: needs_review
+            return CriteriaJudgement(answers=[CriterionAnswer(kind="non_compliant", condition="plain HTTP", answer="yes",
+                                                              quote=quote)], remediation="mTLS")
+        assert schema is DesignReview and "POL-08" not in user and "POL-03" not in user  # design-only, batch part
         return DesignReview(summary="s", flaws=[
             DesignFlaw(id="D02", title="low", severity="low", description="d", design_evidence="e",
                        recommendation="r", policy_ids=[]),
             DesignFlaw(id="D01", title="plain HTTP", severity="high", description="d", design_evidence="e",
-                       recommendation="mTLS", policy_ids=["POL-08"])],
-            checklist=[PolicyResult(policy_id="POL-08", status="fail", rationale="plain HTTP",
-                                    evidence=[], remediation="mTLS")])
+                       recommendation="mTLS", policy_ids=["POL-08"])], checklist=[])
 
     dr = review_design(ROOT / "samples" / "design" / "shop_design.md", FakeLLM(handler), POLICIES)
     assert [f.id for f in dr.flaws] == ["D01", "D02"]  # sorted by severity
     assert [r.policy_id for r in dr.checklist] == [p.id for p in POLICIES if "design" in p.applies_to]
-    assert {r.policy_id: r.status for r in dr.checklist}["POL-08"] == "fail"
+    by = {r.policy_id: r for r in dr.checklist}
+    assert by["POL-08"].status == "fail" and by["POL-08"].remediation == "mTLS" and by["POL-08"].evidence[0].detail == quote
     assert "Security checklist" in report.design_markdown(dr, "shop_design.md", POLICIES)
 
 

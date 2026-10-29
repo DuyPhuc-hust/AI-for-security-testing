@@ -431,6 +431,13 @@ class Policy(BaseModel):
     requires_any: list[str] = Field(default_factory=list, description="project features (secai/applicability.py) any "
                                     "one of which makes this policy apply; empty = applies to every project")
     system_types: list[str] = Field(default_factory=list, description="web, api, mobile, cli: empty = every kind of system")
+    not_applicable_when: str = Field(default="", description="conditions the DOCUMENT must show for the policy not to apply; "
+                                     "silence about them is never 'not applicable'")
+    compliance_criteria: str = Field(default="", description="'Compliant if the design demonstrates... / Non-compliant if "
+                                     "... / Insufficient evidence if ...': what the judge checks (AWS Security Agent schema)")
+    criteria_source: list[str] = Field(default_factory=list, description="ids of the standard's items the criteria were "
+                                       "written from (every number / algorithm in them must appear in those or in the requirement)")
+    criteria_reviewed: bool = Field(default=False, description="a human has read and approved the criteria")
 
 
 class Evidence(BaseModel):

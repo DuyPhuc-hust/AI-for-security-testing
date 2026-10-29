@@ -1,0 +1,136 @@
+"""Criteria-based judging of a design: the model answers conditions with quotes, code derives the verdict."""
+
+from pathlib import Path
+
+from secai.criteria_judge import CriteriaJudgement, CriterionAnswer, decide, judge_policy, quote_in
+from secai.design_review import review_design
+from secai.models import DesignReview, Policy
+from secai.policy_audit import audit_criteria, ungrounded_terms
+
+DOC = """# Design
+Passwords are hashed with Argon2id and a per-user salt before they are stored.
+Sessions are kept in cookies. Users sign in through the login page.
+"""
+
+
+def _pol(**kw):
+    base = dict(id="P1", title="Passwords hashed", requirement="Passwords must be hashed with bcrypt, scrypt or Argon2.",
+                applies_to=["design"], severity="high", not_applicable_when="No passwords, and the design states so.",
+                compliance_criteria="Compliant if the design shows Argon2.\nNon-compliant if plaintext.\nInsufficient evidence if silent.")
+    return Policy(**{**base, **kw})
+
+
+def A(kind, answer, quote="", cond="c"):
+    return CriterionAnswer(kind=kind, condition=cond, answer=answer, quote=quote)
+
+
+GOOD_QUOTE = "Passwords are hashed with Argon2id and a per-user salt"
+
+
+def test_quotes_are_checked_against_the_document_loosely_but_not_invented():
+    assert quote_in(DOC, GOOD_QUOTE) and quote_in(DOC, "passwords are  hashed with Argon2id\nand a per-user salt")
+    assert quote_in(DOC, "Passwords are hashed with Argon2id and a per user salt")        # a punctuation slip is tolerated
+    assert not quote_in(DOC, "Passwords are encrypted with AES-256 in the database")
+    assert not quote_in(DOC, "salt")                                                      # too short to prove anything
+
+
+def test_pass_needs_every_compliance_condition_shown_with_a_real_quote():
+    j = CriteriaJudgement(answers=[A("compliant", "yes", GOOD_QUOTE)])
+    r = decide(_pol(), j, DOC)
+    assert r.status == "pass" and r.evidence[0].detail == GOOD_QUOTE
+
+
+def test_a_yes_with_an_invented_quote_is_not_a_pass():
+    j = CriteriaJudgement(answers=[A("compliant", "yes", "Passwords use bcrypt with cost 12 everywhere")], missing=["hash"])
+    r = decide(_pol(), j, DOC)
+    assert r.status == "needs_review" and "not in the document" in r.rationale and "Missing: hash" in r.rationale
+
+
+def test_silence_is_needs_review_never_pass_or_not_applicable():
+    j = CriteriaJudgement(answers=[A("compliant", "not_stated"), A("not_applicable", "not_stated")])
+    assert decide(_pol(), j, DOC).status == "needs_review"
+    assert decide(_pol(), CriteriaJudgement(answers=[]), DOC).status == "needs_review"       # nothing checked: not a pass
+
+
+def test_fail_needs_a_verified_non_compliant_quote():
+    bad_doc = DOC + "Legacy accounts keep their passwords in plaintext in the users table.\n"
+    j = CriteriaJudgement(answers=[A("non_compliant", "yes", "Legacy accounts keep their passwords in plaintext in the users table.")],
+                          remediation="Hash them")
+    r = decide(_pol(), j, bad_doc)
+    assert r.status == "fail" and r.remediation == "Hash them"
+    assert decide(_pol(), CriteriaJudgement(answers=[A("non_compliant", "yes", "made up sentence that is not there at all")]),
+                  DOC).status == "needs_review"
+
+
+def test_not_applicable_only_when_the_document_shows_the_condition():
+    doc = "Sign-in is delegated entirely to the corporate identity provider; the system stores no passwords."
+    j = CriteriaJudgement(answers=[A("not_applicable", "yes", "the system stores no passwords")])
+    assert decide(_pol(), j, doc).status == "not_applicable"
+    assert decide(_pol(), j, DOC).status == "needs_review"                                    # quote absent from this document
+
+
+class Stub:
+    def __init__(self):
+        self.calls = []
+
+    def structured(self, system, user, schema):
+        self.calls.append(schema.__name__)
+        if schema is DesignReview:
+            self.batch_user = user
+            return DesignReview(summary="s", flaws=[], checklist=[])
+        return CriteriaJudgement(answers=[A("compliant", "yes", GOOD_QUOTE)])
+
+
+def test_review_design_judges_policies_with_criteria_one_by_one_and_batches_the_rest(tmp_path):
+    d = tmp_path / "design.md"
+    d.write_text(DOC)
+    plain = _pol(id="P2", title="Plain", compliance_criteria="", not_applicable_when="")
+    stub = Stub()
+    review = review_design(d, stub, [_pol(), plain])
+    assert stub.calls == ["DesignReview", "CriteriaJudgement"]
+    assert "P2" in stub.batch_user and "P1" not in stub.batch_user                  # criteria-policies are not in the batch
+    by = {r.policy_id: r.status for r in review.checklist}
+    assert by == {"P1": "pass", "P2": "needs_review"}                                # P2: the stub's batch returned nothing
+
+
+def test_judge_prompt_carries_the_criteria_and_the_document(tmp_path):
+    seen = {}
+
+    class L:
+        def structured(self, system, user, schema):
+            seen["user"] = user
+            return CriteriaJudgement(answers=[])
+    judge_policy(_pol(), DOC, "design.md", L())
+    assert "Insufficient evidence if silent" in seen["user"] and "Argon2id" in seen["user"] and "P1" in seen["user"]
+
+
+# ---------------- audit of the criteria fields ----------------
+
+def test_invented_numbers_and_algorithms_are_caught():
+    assert ungrounded_terms("compliant if bcrypt with 12 rounds", ["must use bcrypt"]) == ["12"]
+    assert ungrounded_terms("compliant if RSA >= 2048 and SHA-256", ["RSA >= 2048, SHA-256+"]) == []
+    assert ungrounded_terms("use Argon2id", ["Argon2"]) == ["argon2id"]
+
+
+def test_criteria_audit_wants_all_clauses_and_a_not_applicable_that_needs_evidence():
+    assert audit_criteria(_pol()) == {}
+    no_insufficient = _pol(compliance_criteria="Compliant if X.\nNon-compliant if Y.")
+    assert "criteria_insufficient_clause" in audit_criteria(no_insufficient)
+    assert "criteria_compliant_clause" in audit_criteria(_pol(compliance_criteria="Non-compliant if Y. Insufficient evidence if Z."))
+    assert "criteria_not_applicable" in audit_criteria(_pol(not_applicable_when="No passwords."))
+    assert "criteria_not_applicable" in audit_criteria(_pol(not_applicable_when=""))
+    assert audit_criteria(_pol(compliance_criteria="", not_applicable_when="")) == {}      # nothing to audit without criteria
+    std = {"ASVS-1": Policy(id="ASVS-1", title="t", requirement="Verify that passwords use Argon2.", applies_to=["design"])}
+    bad = _pol(criteria_source=["ASVS-1", "ASVS-9"], compliance_criteria="Compliant if Argon2 with 7 passes.\nNon-compliant if x.\nInsufficient evidence if y.")
+    got = audit_criteria(bad, std)
+    assert "ASVS-9" in got["criteria_source"] and "7" in got["criteria_grounded"]
+
+
+def test_the_shipped_criteria_pass_their_own_audit():
+    from secai.library import load_asvs
+    from secai.policy import load_policies
+    cat = load_policies(Path(__file__).resolve().parent.parent / "policies" / "catalog.yaml")
+    std = {s.id: s for s in load_asvs()}
+    with_criteria = [p for p in cat if p.compliance_criteria]
+    assert len(with_criteria) >= 10 and not any(p.criteria_reviewed for p in with_criteria)    # drafted, awaiting human review
+    assert {p.id: audit_criteria(p, std) for p in with_criteria if audit_criteria(p, std)} == {}

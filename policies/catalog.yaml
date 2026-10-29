@@ -2,6 +2,8 @@
 # a scan uses only the policies the user selects (by preset, filter or AI recommendation).
 # requires_any = project features (secai/applicability.py), any one of which makes the policy apply; empty = every project.
 # system_types = web / api / mobile / cli; empty = every kind of system. Level derives from severity unless `level` is set.
+# not_applicable_when / compliance_criteria = what the design-review judge checks (modelled on AWS Security Agent's
+# requirement schema); criteria_source = ASVS 5.0 items they were written from; criteria_reviewed = a human approved them.
 # cwe = weakness ids whose presence in a finding counts as evidence of a violation.
 policies:
   # ---------------- authentication ----------------
@@ -14,6 +16,15 @@ policies:
     tags: [passwords, hashing, owasp-a02]
     references: [ASVS 4.0.3 2.4.1]
     cwe: [CWE-327, CWE-328, CWE-916, CWE-759]
+    criteria_source: [ASVS-11.4.2]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system stores no passwords it verifies itself: authentication is delegated entirely to an external identity provider, or uses only passkeys or tokens, and the design states so. If the design does not say how users authenticate, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that passwords the system stores are hashed with bcrypt, scrypt, Argon2 or PBKDF2 and a per-user salt, or that password verification is delegated to a named identity provider.
+      Non-compliant if the design stores passwords in plaintext or reversibly encrypted, hashes them with a fast hash such as MD5, SHA-1 or SHA-256, or hashes them without a per-user salt.
+      Insufficient evidence if passwords are mentioned but how they are stored is not described, or the design only says 'hashed' or 'encrypted' without naming the algorithm. Report needs_review and name 'password storage method' as missing.
+      Edge case: a named managed identity service that handles credential storage counts as delegated.
     requires_any: [passwords]
   - id: POL-12
     title: Brute-force protection
@@ -24,6 +35,15 @@ policies:
     tags: [login, rate-limit, owasp-a07]
     references: [ASVS 4.0.3 2.2.1]
     cwe: [CWE-307]
+    criteria_source: [ASVS-6.1.1, ASVS-6.3.1]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      No interface accepts guessable credentials or codes (no login, password-reset or one-time-code flow), or authentication is delegated entirely to an external identity provider, and the design states so. If the design is silent about how users authenticate, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that repeated failed authentication attempts are limited by rate limiting, lockout or other anti-automation or adaptive response, for login and for any reset or one-time-code flow.
+      Non-compliant if the design states that attempts are unlimited, or that the limit exists only in the client or user interface.
+      Insufficient evidence if authentication is described but the handling of repeated failures is not mentioned. Report needs_review and name 'failed-attempt handling' as missing.
+      Edge case: protection at an API gateway or identity provider counts if the design names it.
     requires_any: [login]
   - id: POL-14
     title: JWT authorization
@@ -34,6 +54,14 @@ policies:
     tags: [jwt, tokens, owasp-a07]
     references: [ASVS 4.0.3 3.5.3, RFC 8725]
     cwe: [CWE-347, CWE-345, CWE-613, CWE-287]
+    criteria_source: [ASVS-9.1.2, ASVS-9.1.3, ASVS-9.2.1, ASVS-9.2.3]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system neither issues nor accepts JWTs or other self-contained tokens, and the design states how sessions or API calls are authenticated instead. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that JWTs are signed with a strong key held in a secret manager, that the exp, iss and aud claims are verified on every request, and that only an allowlist of algorithms is accepted, excluding alg=none.
+      Non-compliant if the design accepts unsigned tokens or alg=none, takes the verification key from the token itself, skips expiry or audience checks, keeps the signing key in source code, or trusts client-supplied claims alone for authorization decisions.
+      Insufficient evidence if JWTs are used but signing, verification or algorithm handling is not described. Report needs_review and list the items that are not stated.
     requires_any: [jwt]
   - id: POL-28
     title: Strong credentials and MFA for privileged accounts
@@ -75,6 +103,14 @@ policies:
     tags: [sessions, jwt, owasp-a07]
     references: [ASVS 4.0.3 3.3.1, ASVS 4.0.3 3.4.1]
     cwe: [CWE-613, CWE-922]
+    criteria_source: [ASVS-9.2.1, ASVS-7.1.1]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system has no sessions and no long-lived tokens, and the design states so. If the design does not say how state or identity is kept between requests, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that session tokens or JWTs have a stated bounded lifetime, and are kept where scripts cannot read them (for example HttpOnly Secure cookies).
+      Non-compliant if tokens never expire, or are kept where client-side scripts can read them (for example browser localStorage).
+      Insufficient evidence if sessions or tokens are described but their lifetime or storage location is not. Report needs_review and name the item that is not stated.
     requires_any: [sessions, jwt, cookies]
   - id: POL-17
     title: CSRF protection
@@ -96,6 +132,15 @@ policies:
     tags: [cookies, web]
     references: [ASVS 4.0.3 3.4.1, ASVS 4.0.3 3.4.2]
     cwe: [CWE-614, CWE-1004, CWE-1275]
+    criteria_source: [ASVS-3.3.1, ASVS-3.3.2, ASVS-3.3.4]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system sets no cookies and the design states how state is kept instead. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that session cookies set Secure, HttpOnly and a SameSite attribute chosen for the cookie's purpose, with a restrictive Path and Domain.
+      Non-compliant if the design states that session cookies lack Secure or HttpOnly, are readable by scripts, or are sent over plain HTTP.
+      Insufficient evidence if cookies are used but their attributes are not described. Report needs_review and list which attributes are not stated.
+      Edge case: a framework default is acceptable only if the design names the framework and says the default applies.
     requires_any: [cookies, sessions]
   - id: POL-27
     title: Session lifecycle
@@ -117,6 +162,14 @@ policies:
     tags: [authz, idor, owasp-a01]
     references: [ASVS 4.0.3 4.1.1, ASVS 4.0.3 4.2.1]
     cwe: [CWE-862, CWE-863, CWE-639, CWE-285]
+    criteria_source: [ASVS-8.2.1, ASVS-8.2.2]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system holds no per-user data and has no privileged or administrative function, and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that every endpoint that reads or changes another user's data, or performs an administrative action, enforces authentication and an authorisation check (role or ownership) on the server side.
+      Non-compliant if the design relies on hidden URLs, client-side checks, or client-supplied role or user ids for access decisions, or exposes an administrative function without a role check.
+      Insufficient evidence if endpoints or roles are described but where authorisation is enforced is not. Report needs_review and name the endpoints or roles that have no stated check.
   - id: POL-47
     title: Deny by default, enforce server-side
     requirement: Access control must be enforced on the server for every request with deny-by-default semantics; hiding UI elements or trusting client-supplied roles or flags is not sufficient.
@@ -146,6 +199,14 @@ policies:
     tags: [sqli, injection, owasp-a03]
     references: [ASVS 4.0.3 5.3.4]
     cwe: [CWE-89]
+    criteria_source: [ASVS-1.2.4]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system has no database and no query language reachable with user input, and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that database queries use parameterised queries or an ORM, and that user input is never concatenated or formatted into query text.
+      Non-compliant if the design builds queries by concatenating or formatting user input, or passes raw user-supplied query fragments to the database.
+      Insufficient evidence if a database is used but how queries are built is not described. Design documents often omit this: report needs_review and say that code review is the stronger check.
     requires_any: [database]
   - id: POL-04
     title: No OS command execution with user input
@@ -279,6 +340,14 @@ policies:
     tags: [secrets, owasp-a02]
     references: [ASVS 4.0.3 2.10.4, ASVS 4.0.3 6.4.1]
     cwe: [CWE-798, CWE-259, CWE-321]
+    criteria_source: [ASVS-13.3.1]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system uses no keys, passwords or tokens, and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that keys, passwords and tokens come from a secret manager or environment variables, and are not stored in source code or the repository.
+      Non-compliant if the design states hard-coded credentials, keys committed to the repository, or secrets in configuration files kept in source control.
+      Insufficient evidence if secrets are mentioned but where they are stored is not described. Report needs_review and name the secrets whose storage is not stated.
   - id: POL-43
     title: Secret rotation and environment separation
     requirement: Secrets must be unique per environment, rotatable without code changes, and rotated after suspected exposure; production secrets must not be available in development or CI logs.
@@ -308,6 +377,14 @@ policies:
     tags: [crypto, owasp-a02]
     references: [ASVS 4.0.3 6.2.1, ASVS 4.0.3 6.2.5]
     cwe: [CWE-326, CWE-327]
+    criteria_source: [ASVS-11.3.1, ASVS-11.3.2, ASVS-12.1.1]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system performs no cryptographic operation of its own (no encryption, signing or hashing for security purposes), and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that only current algorithms are used (AES-GCM or ChaCha20, RSA >= 2048, ECDSA P-256+, SHA-256+) and that ECB mode, DES, RC4, MD5 and SHA-1 are not used for security purposes.
+      Non-compliant if the design names ECB mode, DES, RC4, MD5 or SHA-1 for a security purpose, or an RSA key smaller than 2048 bits.
+      Insufficient evidence if encryption or hashing is mentioned without naming the algorithm or key size. Report needs_review and name what is not stated.
     requires_any: [crypto]
   - id: POL-08
     title: Encryption in transit
@@ -318,6 +395,14 @@ policies:
     tags: [tls, transport, owasp-a02]
     references: [ASVS 4.0.3 9.1.1, ASVS 4.0.3 9.2.2]
     cwe: [CWE-319, CWE-295]
+    criteria_source: [ASVS-12.2.1, ASVS-4.4.1]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      No credentials, tokens or personal or payment data cross any network, and the design states so. If the design does not say what data its network flows carry, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that all network traffic carrying credentials, tokens or personal/payment data uses TLS, including traffic between internal services, with no fallback to unencrypted connections.
+      Non-compliant if the design states plain HTTP or another unencrypted channel for such traffic, or TLS only at the edge with unencrypted internal hops that carry such data.
+      Insufficient evidence if flows are described without their protocol. Report needs_review and list the flows that have no stated protection.
   # ---------------- data protection ----------------
   - id: POL-33
     title: Sensitive data encrypted at rest
