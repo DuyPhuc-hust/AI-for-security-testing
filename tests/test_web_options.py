@@ -11,17 +11,20 @@ SERVICE = (ROOT / "secai" / "service.py").read_text(encoding="utf-8")
 
 
 def test_every_option_the_ui_can_send_is_read_by_the_service():
-    block = UI[UI.index("const extras = {"):UI.index("const extraNodes")]          # only the run cards' option block
-    sent = set(re.findall(r'\b(?:cb|sel)\("(\w+)"', block))
-    sent |= {"agent", "max_steps"}                                                  # agent checkbox and its step limit
+    # The run cards send only what they still expose: the save-tokens switch, the agent controls and the basics.
+    sent = set(re.findall(r"\bo\.(\w+) = ", UI[UI.index("const collect = () =>"):UI.index("const busy = state.runs")]))
+    sent |= set(re.findall(r"\b(no_llm|mode|max_requests|max_probes|max_probes_per_entry|rounds)\b:", UI))
+    sent |= {"agent"}
     read = set(re.findall(r'options\.get\("(\w+)"', SERVICE))
-    assert sent, "the UI declares no extra options"
+    assert sent, "the UI declares no options"
     assert sent <= read | {"agent"}, f"UI sends options the service never reads: {sorted(sent - read)}"
 
 
-def test_the_new_review_controls_exist_in_the_ui():
-    for name in ("verify", "hunt", "exclusions", "candidate_rules", "no_secrets", "incremental", "guides", "catalog", "tiered", "specialize", "skills"):
-        assert f'"{name}"' in UI, name
+def test_the_ui_has_one_switch_for_the_extras_not_one_box_per_step():
+    assert '"economy"' in UI or "o.economy" in UI
+    assert "Runs in advanced mode automatically" in UI
+    for name in ("hunt", "candidate_rules", "incremental", "specialize"):   # API-only now: not offered as UI controls
+        assert f'cb("{name}"' not in UI and f'sel("{name}"' not in UI, name
 
 
 def test_enumerated_options_are_checked_at_the_api_boundary():

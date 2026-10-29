@@ -169,7 +169,7 @@ samples/vuln_shop/          app Flask có 10 lỗi gài sẵn — CHỈ để ki
 samples/vuln_shop_fixed/    cùng app đã vá hết lỗi
 samples/design/             tài liệu thiết kế mẫu có điểm yếu
 eval/                       ground truth, test tham chiếu do người viết, script đánh giá
-tests/                      365 test (LLM giả lập, không tốn API)
+tests/                      370 test (LLM giả lập, không tốn API)
 docs/de_cuong.md            đề cương báo cáo + kế hoạch
 ```
 

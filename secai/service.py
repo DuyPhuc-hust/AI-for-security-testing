@@ -191,10 +191,28 @@ def _with_trace(result: "Result", *runs: AgentRun) -> "Result":
     return result
 
 
+# What a web run does on its own. The user supplies a key and a provider and presses Run: every step below has a
+# reason to be on (verify: measured; the rest: cheap, or scoped to what the design/code actually contains) and none
+# multiplies calls by the size of the project (so no hunters, no per-class planning). `economy` turns them all off for
+# a small quota; a key set explicitly in `options` always wins.
+AUTO_ADVANCED = {
+    "design": {"guides": True},
+    "threats": {"catalog": True, "complete": True},
+    "review": {"verify": True},
+    "pr": {"verify": True, "tiered": True, "exclusions": "default"},
+    "scan": {"skills": True},
+}
+
+
+def effective_options(module: str, options: dict) -> dict:
+    return dict(options) if options.get("economy") else {**AUTO_ADVANCED.get(module, {}), **options}
+
+
 def run_module(module: str, files: ProjectFiles, policies: list[Policy], options: dict, llm: StructuredLLM | None,
                workdir: Path, latest: dict[str, dict | None]) -> Result:
     """`latest` maps module name -> latest finished run (used by pr and test for prior findings/threats)."""
     workdir.mkdir(parents=True, exist_ok=True)
+    options = effective_options(module, options)
     agent = bool(options.get("agent")) and llm is not None
     lim = _agent_limits(options) if agent else {}
     runs: list[AgentRun] = []

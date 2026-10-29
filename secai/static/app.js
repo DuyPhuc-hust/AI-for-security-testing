@@ -357,7 +357,6 @@ function renderRun() {
   const cards = Object.entries(MODULES).map(([key, m]) => {
     const missing = m.needs.filter((n) => !ready[n]);
     const noAI = h("input", { type: "checkbox", id: `noai-${key}` });
-    const second = h("input", { type: "checkbox", id: `second-${key}` });
     const httpMode = h("select", { id: `mode-${key}` },
       h("option", { value: "inprocess" }, "In-process (Flask test client, secai_harness.py)"),
       h("option", { value: "http" }, "Real HTTP, isolated network (secai_target.yaml)"));
@@ -370,37 +369,18 @@ function renderRun() {
       h("option", { value: "1" }, "1 (single pass only)"));
     const agentBox = h("input", { type: "checkbox" });
     const maxSteps = h("input", { type: "number", min: 1, max: 200, value: 30, style: "width:60px" });
-    // Extra options of the newer features. Only a changed control is sent, so the API sees defaults as "absent".
-    const opt = {};
-    const cb = (name, label) => { opt[name] = h("input", { type: "checkbox" }); return h("div", {}, h("label", { class: "small" }, opt[name], " " + label)); };
-    const sel = (name, label, choices) => { opt[name] = h("select", {}, ...choices.map(([v, t]) => h("option", { value: v }, t))); return h("label", { class: "field" }, label, opt[name]); };
-    const extras = {
-      design: () => [cb("guides", "Add per-domain rules (web/auth, client side, AI/LLM, data isolation, cloud) for what the design mentions")],
-      threats: () => [cb("catalog", "Show the model a reference threat catalog (OWASP pytm). The catalog-gap report is always produced"),
-        cb("complete", "Completeness pass: one extra call for components and flows left without a threat (adds threats or says why none applies)")],
-      review: () => [
-        cb("verify", "Adversarial verifier: a fresh AI call tries to disprove each finding (confirmed / needs validation / rejected; one extra call each)"),
-        sel("hunt", "Specialist hunters (one extra pass per attack class per file)", [["", "Off"], ["all", "All six classes"],
-          ["injection,access-control", "Injection + access control"], ["crypto-and-secrets,business-logic", "Crypto/secrets + business logic"]]),
-        sel("exclusions", "Drop known noise (DoS, rate limits, ReDoS, tests, docs)", [["", "Auto (on with AI)"], ["off", "Off"],
-          ["default", "Default"], ["strict", "Strict (also open redirect, SSRF)"]]),
-        sel("candidate_rules", "High-recall taint rules (more findings, more false alarms)", [["", "Auto (on with AI)"], ["on", "On"], ["off", "Off"]]),
-        cb("no_secrets", "Skip the Gitleaks secret scan"),
-        cb("incremental", "Incremental: skip what the previous review already covered on unchanged files")],
-      scan: () => [
-        cb("specialize", "One focused planning pass per weakness class (more AI calls, same request caps)"),
-        cb("skills", "Give the planner and the judge Strix's playbooks: how to test each class, what counts as proof, what to rule out")],
-      pr: () => [
-        cb("tiered", "Scale the review to the change's risk (specialist reviewers for large or sensitive changes)"),
-        cb("verify", "Second look: a fresh AI call tries to disprove each comment; disproved ones are dropped (one extra call each)"),
-        sel("exclusions", "Drop known noise (DoS, rate limits, ReDoS, tests, docs)", [["", "Off"], ["default", "Default"], ["strict", "Strict (also open redirect, SSRF)"]])],
+    // The extra steps run on their own (service.AUTO_ADVANCED). The only choice offered is the opposite one: save tokens.
+    const economy = h("input", { type: "checkbox" });
+    const AUTO = {
+      design: "per-domain rules for what the design mentions",
+      threats: "reference threat catalog + a completeness pass for components and flows left without a threat",
+      review: "a second AI call tries to disprove each finding",
+      pr: "risk-scaled review + a second look that tries to disprove each comment + known-noise filter",
+      scan: "pentest playbooks (how to test each weakness class, what counts as proof)",
     };
-    const extraNodes = (extras[key] || (() => []))();
     const collect = () => {
       const o = {};
-      for (const [name, el] of Object.entries(opt)) {
-        if (el.type === "checkbox") { if (el.checked) o[name] = true; } else if (el.value) o[name] = el.value;
-      }
+      if (economy.checked) o.economy = true;
       if (agentBox.checked && Number(maxSteps.value) !== 30) o.max_steps = Number(maxSteps.value);
       return o;
     };
@@ -409,8 +389,7 @@ function renderRun() {
       h("div", { class: "row spread" }, h("h2", {}, m.title), latest[key] ? badge("ran before", "ok") : null),
       h("p", { class: "muted small" }, m.desc),
       missing.length ? h("p", { class: "small" }, badge(`needs: ${missing.map((n) => n === "review" ? "a code review run" : n).join(", ")}`, "bad")) : null,
-      key === "review" ? h("div", {}, h("label", { class: "small" }, noAI, " SAST tools only (no AI, no API key needed)"),
-        h("br"), h("label", { class: "small" }, second, " Second sceptical pass (fewer false alarms, more tokens)")) : null,
+      key === "review" ? h("div", {}, h("label", { class: "small" }, noAI, " SAST tools only (no AI, no API key needed)")) : null,
       key === "test" ? h("div", { class: "small" },
         h("label", { class: "field" }, "Mode", httpMode),
         h("label", { class: "field" }, "Max requests (http mode)", maxReq)) : null,
@@ -419,13 +398,15 @@ function renderRun() {
         h("label", { class: "field" }, "Max requests", scanMaxReq),
         h("label", { class: "field" }, "Max probes total", scanMaxProbes),
         h("label", { class: "field" }, "Max probes / entry point", scanMaxPerEntry)) : null,
-      ...extraNodes,
+      AUTO[key] ? h("div", { class: "small" },
+        h("p", { class: "muted" }, "Runs in advanced mode automatically: " + AUTO[key] + "."),
+        h("label", {}, economy, " Save tokens (turn the extra steps off; use on a small free quota)")) : null,
       h("label", { class: "small" }, agentBox,
         " Agent mode (the AI chooses what to read or request next, within step/token/request limits; uses more tokens)",
         h("span", { class: "muted" }, "  max steps "), maxSteps),
       h("div", { class: "row spread" },
         h("span", { class: "stat" }, ["design", "review", "pr", "test"].includes(key) ? `${state.selected.size} policies selected` : ""),
-        h("button", { class: "btn primary", disabled: busy || missing.length > 0, onclick: guard(() => startRun(key, { ...(key === "review" ? (noAI.checked ? { no_llm: true } : { second_pass: second.checked })
+        h("button", { class: "btn primary", disabled: busy || missing.length > 0, onclick: guard(() => startRun(key, { ...(key === "review" ? (noAI.checked ? { no_llm: true } : {})
           : key === "test" ? { mode: httpMode.value, max_requests: Number(maxReq.value) || 200 }
           : key === "scan" ? { max_requests: Number(scanMaxReq.value) || 400, max_probes: Number(scanMaxProbes.value) || 60,
                                max_probes_per_entry: Number(scanMaxPerEntry.value) || 3,
