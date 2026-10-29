@@ -144,3 +144,26 @@ def test_review_checkpoint_resumes_without_asking_the_model_again(tmp_path):
     fourth = LLM()
     scan_code(src, llm=fourth, **kw)
     assert fourth.calls == 1
+
+
+def test_a_file_whose_answer_is_cut_off_is_skipped_not_fatal(tmp_path):
+    from secai.code_scan import scan_code
+    from secai.llm import LLMTruncated
+    from secai.models import TriageBatch
+
+    src = tmp_path / "p"
+    src.mkdir()
+    (src / "big.py").write_text("x = 1\n")
+    (src / "ok.py").write_text("y = 2\n")
+
+    class LLM:
+        model, usage = "m", {"input_tokens": 0, "output_tokens": 0, "calls": 0}
+
+        def structured(self, system, user, schema):
+            if "big.py" in user:
+                raise LLMTruncated("Output hit the token limit")
+            return TriageBatch(entry_points=[], verdicts=[], new_issues=[])
+
+    result = scan_code(src, llm=LLM(), use_semgrep=False, use_bandit=False, use_secrets=False)
+    assert any("big.py" in s and "cut off" in s for s in result.skipped_files)
+    assert not any("ok.py" in s for s in result.skipped_files)

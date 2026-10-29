@@ -24,7 +24,7 @@ from .evidence import verify_evidence
 from .hints import hints_block
 from . import ledger as cov
 from .hunters import hunt_file
-from .llm import NOISE_RULES, UNTRUSTED_NOTE, LLMRefusal, StructuredLLM, wrap_artifact
+from .llm import NOISE_RULES, UNTRUSTED_NOTE, LLMRefusal, LLMTruncated, StructuredLLM, wrap_artifact
 from .models import Finding, FilterBatch, NewIssue, PolicyResult, ThreatCheck, ThreatModel, TriageBatch
 
 SOURCE_SUFFIXES = {".py", ".js", ".ts", ".java", ".php", ".go", ".rb", ".cs"}
@@ -418,6 +418,10 @@ def scan_code(
             result.refused_files.append(f"{rel}{f' ({e.category})' if e.category else ''}")
             deferred[rel] = "the model declined to analyse this file"
             continue  # tool findings for this file stay un-triaged; the rest of the review goes on
+        except LLMTruncated:
+            result.skipped_files.append(f"{rel} (the model's answer was cut off at its output limit)")
+            deferred[rel] = "the model's answer was cut off at its output limit"
+            continue
         result.entry_points += [ep.model_dump() | {"file": rel} for ep in batch.entry_points]
         threat_checks += [(rel, c) for c in batch.threat_checks]
         for v in batch.verdicts:

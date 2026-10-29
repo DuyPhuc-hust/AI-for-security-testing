@@ -13,7 +13,7 @@ from typing import TypeVar
 import openai
 from pydantic import BaseModel, ValidationError
 
-from .llm import (DEFENSIVE_CONTEXT, LLMBadToolCall, LLMError, LLMRefusal, LLMTransient, rate_limit_error, retry_after,
+from .llm import (DEFENSIVE_CONTEXT, LLMBadToolCall, LLMError, LLMRefusal, LLMTransient, LLMTruncated, rate_limit_error, retry_after,
                   with_retry, TOTAL_WAIT)
 
 T = TypeVar("T", bound=BaseModel)
@@ -103,7 +103,7 @@ class OpenAICompatLLM:
             if choice.finish_reason == "content_filter":
                 raise LLMRefusal("content_filter")
             if choice.finish_reason == "length":
-                raise LLMError("Output hit the token limit - split the input into smaller batches")
+                raise LLMTruncated("Output hit the token limit - split the input into smaller batches")
             content = _strip_fences(message.content or "")
             if not content:
                 raise LLMError("Model returned no content")

@@ -70,6 +70,11 @@ class LLMTransient(LLMError):
         self.retry_after = retry_after
 
 
+class LLMTruncated(LLMError):
+    """The answer was cut off at the output limit (a reasoning model can spend it all thinking). One item may be
+    skipped for this; the rest of a long run goes on."""
+
+
 class LLMBadToolCall(LLMError):
     """The provider itself rejected the model's tool call (malformed arguments / schema mismatch). The model
     can fix it if told why, so the agent loop feeds the message back instead of aborting the run."""
@@ -217,7 +222,7 @@ class LLM:
                 details = getattr(response, "stop_details", None)
                 raise LLMRefusal(getattr(details, "category", None))
             if response.stop_reason == "max_tokens":
-                raise LLMError("Output hit max_tokens - split the input into smaller batches")
+                raise LLMTruncated("Output hit max_tokens - split the input into smaller batches")
             text = "".join(block.text for block in response.content if block.type == "text")
             try:
                 return schema.model_validate_json(text)
