@@ -228,9 +228,11 @@ def test_design_run_uses_snapshot_of_selected_policies(make_client):
 
 def test_recommend_filters_unknown_ids(make_client):
     def handler(user, schema):
-        assert schema is PolicySelection and "POL-14" in user and "design.md" not in user.split("<artifact")[0]
-        return PolicySelection(selected=[SelectedPolicy(policy_id="POL-14", reason="uses JWT"),
-                                         SelectedPolicy(policy_id="POL-14", reason="dup"),
+        # POL-14 (JWT) is selected by code from the design text, so the model is only asked about the rest
+        assert schema is PolicySelection and "POL-14" not in user and "POL-30" in user
+        return PolicySelection(selected=[SelectedPolicy(policy_id="POL-30", reason="resets exist"),
+                                         SelectedPolicy(policy_id="POL-30", reason="dup"),
+                                         SelectedPolicy(policy_id="POL-14", reason="already chosen by code"),
                                          SelectedPolicy(policy_id="POL-999", reason="invented")])
 
     client = make_client(handler)
@@ -241,7 +243,10 @@ def test_recommend_filters_unknown_ids(make_client):
     client.post(f"/api/projects/{pid}/design", data={"text": "Tokens are JWTs signed with HS256."}, headers=H)
     run = client.post(f"/api/projects/{pid}/runs", json={"module": "recommend"}, headers=H).json()
     done = client.get(f"/api/runs/{run['id']}").json()
-    assert [s["policy_id"] for s in done["data"]["selected"]] == ["POL-14"]
+    chosen = {s["policy_id"]: s["reason"] for s in done["data"]["selected"]}
+    assert len(done["data"]["selected"]) == len(chosen)                      # no duplicates
+    assert chosen["POL-14"].startswith("Automatic: detected jwt") and chosen["POL-30"] == "resets exist"
+    assert "POL-999" not in chosen
 
 
 def test_review_without_llm_then_policy_filtered_tests_need_matching_findings(make_client):

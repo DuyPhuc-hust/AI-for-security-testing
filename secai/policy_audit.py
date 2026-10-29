@@ -44,7 +44,7 @@ _VAGUE = re.compile(r"\b(appropriate(ly)?|adequate(ly)?|sufficient(ly)?|reasonab
 _ANCHOR_CASE = re.compile(r"\b[A-Z]{2,}[A-Za-z0-9-]*\b")                          # acronyms: HTTPS, CSRF, TLS1.2
 _ANCHOR = re.compile(r"\d|[A-Za-z]+[=_][A-Za-z]+|`|\b(bcrypt|scrypt|argon2|pbkdf2|aes|hmac|sha-?\d+|tls|https|hsts|csrf|"
                      r"samesite|httponly|jwt|oauth|cors|csp|rfc)\b", re.I)
-_ASVS_REF = re.compile(r"^ASVS\s+(?:(5\.0\.0)\s+)?(\d+\.\d+\.\d+)$", re.I)
+_ASVS_REF = re.compile(r"^ASVS\s+(?:(\d+\.\d+\.\d+)\s+)?(\d+\.\d+\.\d+)$", re.I)   # "ASVS [4.0.3] 2.4.1"
 _STOP = set("a an the of to and or in on for with is are be by that this it as at from any all must not shall".split())
 
 
@@ -77,7 +77,8 @@ def audit_policy(p: Policy, standard_ids: set[str] | None = None) -> dict[str, s
     if unversioned:
         out["versioned_reference"] = "; ".join(unversioned) + " (4.0 and 5.0 number the same topic differently)"
     if standard_ids is not None:
-        missing = [r for r in asvs if (m := _ASVS_REF.match(r.strip())) and m.group(1) and f"ASVS-{m.group(2)}" not in standard_ids]
+        missing = [r for r in asvs if (m := _ASVS_REF.match(r.strip())) and m.group(1) == "5.0.0"
+                   and f"ASVS-{m.group(2)}" not in standard_ids]
         if missing:
             out["known_reference"] = "; ".join(missing)
     if not p.cwe:
@@ -115,7 +116,7 @@ def traceability_rows(policies: list[Policy], standard: list[Policy]) -> list[li
         for c in p.cwe:
             by_cwe[c].add(p.id)
         for r in p.references:
-            if (m := _ASVS_REF.match(r.strip())) and m.group(1):
+            if (m := _ASVS_REF.match(r.strip())) and m.group(1) == "5.0.0":
                 cited[f"ASVS-{m.group(2)}"].add(p.id)
     return [sorted(set().union(*(by_cwe.get(c, set()) for c in s.cwe)) | cited.get(s.id, set())) for s in standard]
 
@@ -129,7 +130,7 @@ def traceability(policies: list[Policy], standard: list[Policy], level: int = 1)
         for c in p.cwe:
             by_cwe[c].add(p.id)
         for r in p.references:
-            if (m := _ASVS_REF.match(r.strip())) and m.group(1):
+            if (m := _ASVS_REF.match(r.strip())) and m.group(1) == "5.0.0":
                 cited[f"ASVS-{m.group(2)}"].add(p.id)
     rows, per_chapter = [], defaultdict(lambda: {"items": 0, "covered": 0, "gap": 0, "unmappable": 0})
     for s in items:

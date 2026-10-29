@@ -42,6 +42,7 @@ class RunError(RuntimeError):
 _AGENT_OPTIONS = {"max_steps": (1, 200), "max_agent_tokens": (10_000, 5_000_000)}
 _NUMERIC_OPTIONS: dict[str, dict[str, tuple[int, int]]] = {
     **{m: dict(_AGENT_OPTIONS) for m in ("recommend", "design", "threats", "review", "pr")},
+    "recommend": {"level": (1, 3), **_AGENT_OPTIONS},
     "test": {"max_requests": (1, 100_000), **_AGENT_OPTIONS},
     "scan": {"max_requests": (1, 100_000), "max_probes": (1, 10_000), "max_probes_per_entry": (1, 1_000),
             "rounds": (1, 8), **_AGENT_OPTIONS},
@@ -222,7 +223,11 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
             selected, run = agents.agent_recommend(project_summary(files), policies, llm, workdir=workdir, **lim)
             runs.append(run)
         else:
-            selected = recommend_policies(project_summary(files), policies, llm)
+            from .applicability import detect_profile
+            profile = detect_profile(files.design if files.design.exists() else None,
+                                     files.source if files.source.exists() else None)
+            selected = recommend_policies(project_summary(files), policies, llm, profile=profile,
+                                          level=int(options["level"]) if options.get("level") else None)
         by_id = {p.id: p for p in policies}
         md = ["# Recommended policies", "", f"{len(selected)} of {len(policies)} policies apply to this project.", "",
               "| Policy | Title | Why |", "|---|---|---|"]

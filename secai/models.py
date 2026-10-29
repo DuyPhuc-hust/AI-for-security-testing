@@ -426,6 +426,11 @@ class Policy(BaseModel):
                           "cryptography, secrets, files, api, logging, configuration, data-protection, "
                           "error-handling, architecture, dependencies, business-logic, ai")
     tags: list[str] = Field(default_factory=list, description="short lowercase keywords, e.g. jwt, owasp-a01")
+    level: Optional[int] = Field(default=None, ge=1, le=3, description="ASVS-style level (1 = every application, 3 = "
+                                 "high assurance; cumulative). Unset: derived from severity (see applicability.effective_level)")
+    requires_any: list[str] = Field(default_factory=list, description="project features (secai/applicability.py) any "
+                                    "one of which makes this policy apply; empty = applies to every project")
+    system_types: list[str] = Field(default_factory=list, description="web, api, mobile, cli: empty = every kind of system")
 
 
 class Evidence(BaseModel):

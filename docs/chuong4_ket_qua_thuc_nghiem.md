@@ -26,7 +26,7 @@ này chỉ cỡ 59%, nên đây là **cảnh báo để đọc, không phải k�
 | Một nghĩa vụ mỗi yêu cầu | 67% (16 policy có 2 "must") | 97% |
 | Không từ mơ hồ | 92% | 95% |
 | Nêu được thứ kiểm chứng (số, thuật toán, header, chuẩn) | **43%** | 51% |
-| Tham chiếu ASVS có ghi phiên bản | **4%** (47/49 dùng đánh số 4.0, không ghi) | 100% |
+| Tham chiếu ASVS có ghi phiên bản | 100% (trước khi sửa: **4%**, 47/49 dùng đánh số 4.0 mà không ghi; nay ghi `ASVS 4.0.3 x.y.z`) | 100% |
 | Có mã CWE | 100% | 59% |
 
 Truy vết với ASVS 5.0 mức L1 (70 mục): 36 mục được phủ qua mã CWE chung hoặc tham chiếu tường minh, **16 mục có CWE
@@ -35,6 +35,15 @@ phần đối chiếu được: **69%**. 7 policy không truy vết được t�
 
 Hạn chế: đối chiếu theo CWE là xấp xỉ (một policy có thể phủ một phần mục); các cảnh báo từ ngữ là heuristic;
 đây chỉ đo chất lượng của **văn bản** policy.
+
+**Chọn policy tất định trước, AI sau (`secai/applicability.py`).** Mỗi policy khai báo `requires_any` (đặc điểm
+dự án, ví dụ jwt, file_upload), `system_types` và mức (`level`, suy từ severity nếu để trống: cao/nghiêm trọng = 1,
+trung bình = 2, thấp = 3; mức cộng dồn như ASVS). Bộ phát hiện quét **toàn bộ** tài liệu thiết kế và mọi file mã
+(từ điển từ khoá, ghi lại đoạn trích làm bằng chứng). Policy có đặc điểm được tìm thấy thì được chọn kèm bằng chứng;
+policy đòi đặc điểm không tìm thấy là "chưa chắc" và mới được hỏi AI (không còn gì để hỏi thì không gọi AI).
+Trên `vuln_shop`: 32 policy chọn tất định, 17 chưa chắc, và khi đặt mức L1 còn 16 chọn + 10 chưa chắc. Bộ phát hiện
+là từ điển từ khoá nên có thể bỏ sót hoặc nhận nhầm (ví dụ "token" xuất hiện ở nhiều nơi); **độ chính xác của lựa
+chọn này CHƯA ĐO** so với đáp án chuẩn.
 
 **CHƯA ĐO:** độ chính xác của bước AI chọn policy và chất lượng policy do AI soạn. Cần đáp án chuẩn: 10-15 dự án
 công khai, hai người chấm độc lập từng policy là áp dụng hay không (xem kế hoạch trong phần nghiên cứu).
@@ -129,7 +138,7 @@ phí token và tỷ lệ bằng chứng hợp lệ.
 
 ## 4.8 Kiểm thử chính hệ thống
 
-377 test tự động (LLM giả lập, không tốn API), CI mô phỏng không có thư mục `targets/`; gói `pip install` được kiểm
+385 test tự động (LLM giả lập, không tốn API), CI mô phỏng không có thư mục `targets/`; gói `pip install` được kiểm
 bằng cách giải nén wheel ở nơi không có repo (`scripts/check_wheel.py`); giao diện web được mở và thao tác bằng
 Chrome headless, phát hiện và sửa lỗi CSP chặn style nội tuyến. Hai workflow GitHub (test, PR review) **chưa chạy
 thật trên GitHub**.

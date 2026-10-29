@@ -1,5 +1,7 @@
-# Built-in library of security policy templates. Nothing here is "always on":
+# Built-in library of security policy templates. ASVS references use ASVS 4.0.3 numbering (stated in each id). Nothing here is "always on":
 # a scan uses only the policies the user selects (by preset, filter or AI recommendation).
+# requires_any = project features (secai/applicability.py), any one of which makes the policy apply; empty = every project.
+# system_types = web / api / mobile / cli; empty = every kind of system. Level derives from severity unless `level` is set.
 # cwe = weakness ids whose presence in a finding counts as evidence of a violation.
 policies:
   # ---------------- authentication ----------------
@@ -10,8 +12,9 @@ policies:
     severity: high
     category: authentication
     tags: [passwords, hashing, owasp-a02]
-    references: [ASVS 2.4.1]
+    references: [ASVS 4.0.3 2.4.1]
     cwe: [CWE-327, CWE-328, CWE-916, CWE-759]
+    requires_any: [passwords]
   - id: POL-12
     title: Brute-force protection
     requirement: Login must be rate limited or lock out after repeated failures.
@@ -19,8 +22,9 @@ policies:
     severity: medium
     category: authentication
     tags: [login, rate-limit, owasp-a07]
-    references: [ASVS 2.2.1]
+    references: [ASVS 4.0.3 2.2.1]
     cwe: [CWE-307]
+    requires_any: [login]
   - id: POL-14
     title: JWT authorization
     requirement: JWTs must be signed with a strong key held in a secret manager, carry exp/iss/aud claims that are verified on every request, reject alg=none and algorithm confusion, and authorization decisions must be re-checked server-side rather than trusted from client-supplied claims alone.
@@ -28,8 +32,9 @@ policies:
     severity: high
     category: authentication
     tags: [jwt, tokens, owasp-a07]
-    references: [ASVS 3.5.3, RFC 8725]
+    references: [ASVS 4.0.3 3.5.3, RFC 8725]
     cwe: [CWE-347, CWE-345, CWE-613, CWE-287]
+    requires_any: [jwt]
   - id: POL-28
     title: Strong credentials and MFA for privileged accounts
     requirement: Passwords must meet a minimum length of 12 characters without composition tricks, be checked against known-breached lists, and administrative accounts must require multi-factor authentication.
@@ -37,8 +42,9 @@ policies:
     severity: medium
     category: authentication
     tags: [passwords, mfa, admin]
-    references: [ASVS 2.1.1, ASVS 2.8.1]
+    references: [ASVS 4.0.3 2.1.1, ASVS 4.0.3 2.8.1]
     cwe: [CWE-521, CWE-308]
+    requires_any: [login, passwords]
   - id: POL-29
     title: No account enumeration
     requirement: Login, registration and password reset must return the same response and similar timing whether or not the account exists.
@@ -46,8 +52,9 @@ policies:
     severity: low
     category: authentication
     tags: [login, owasp-a07]
-    references: [ASVS 2.2.1]
+    references: [ASVS 4.0.3 2.2.1]
     cwe: [CWE-204, CWE-203]
+    requires_any: [login]
   - id: POL-30
     title: Secure password reset
     requirement: Password reset tokens must be random, single-use, expire within one hour, be bound to the account, and never be sent or logged in a way an attacker can read; resetting must invalidate existing sessions.
@@ -55,8 +62,9 @@ policies:
     severity: high
     category: authentication
     tags: [password-reset]
-    references: [ASVS 2.5.1, ASVS 2.5.2]
+    references: [ASVS 4.0.3 2.5.1, ASVS 4.0.3 2.5.2]
     cwe: [CWE-640, CWE-620]
+    requires_any: [password_reset]
   # ---------------- session ----------------
   - id: POL-11
     title: Session tokens expire and are protected
@@ -65,8 +73,9 @@ policies:
     severity: medium
     category: session
     tags: [sessions, jwt, owasp-a07]
-    references: [ASVS 3.3.1, ASVS 3.4.1]
+    references: [ASVS 4.0.3 3.3.1, ASVS 4.0.3 3.4.1]
     cwe: [CWE-613, CWE-922]
+    requires_any: [sessions, jwt, cookies]
   - id: POL-17
     title: CSRF protection
     requirement: State-changing requests authenticated by cookies must be protected with anti-CSRF tokens or SameSite cookies plus origin checks.
@@ -74,8 +83,10 @@ policies:
     severity: medium
     category: session
     tags: [csrf, web]
-    references: [ASVS 4.2.2]
+    references: [ASVS 4.0.3 4.2.2]
     cwe: [CWE-352]
+    requires_any: [cookies, sessions, web_forms]
+    system_types: [web]
   - id: POL-26
     title: Cookie security attributes
     requirement: Session cookies must set Secure, HttpOnly and an appropriate SameSite attribute and use a restrictive Path and Domain.
@@ -83,8 +94,9 @@ policies:
     severity: medium
     category: session
     tags: [cookies, web]
-    references: [ASVS 3.4.1, ASVS 3.4.2]
+    references: [ASVS 4.0.3 3.4.1, ASVS 4.0.3 3.4.2]
     cwe: [CWE-614, CWE-1004, CWE-1275]
+    requires_any: [cookies, sessions]
   - id: POL-27
     title: Session lifecycle
     requirement: A new session identifier must be issued on login and privilege change, and sessions must be invalidated server-side on logout and password change.
@@ -92,8 +104,9 @@ policies:
     severity: medium
     category: session
     tags: [sessions]
-    references: [ASVS 3.2.1, ASVS 3.3.1]
+    references: [ASVS 4.0.3 3.2.1, ASVS 4.0.3 3.3.1]
     cwe: [CWE-384, CWE-613]
+    requires_any: [sessions]
   # ---------------- access control ----------------
   - id: POL-06
     title: Authorisation on every privileged endpoint
@@ -102,7 +115,7 @@ policies:
     severity: critical
     category: access-control
     tags: [authz, idor, owasp-a01]
-    references: [ASVS 4.1.1, ASVS 4.2.1]
+    references: [ASVS 4.0.3 4.1.1, ASVS 4.0.3 4.2.1]
     cwe: [CWE-862, CWE-863, CWE-639, CWE-285]
   - id: POL-47
     title: Deny by default, enforce server-side
@@ -111,7 +124,7 @@ policies:
     severity: high
     category: access-control
     tags: [authz, owasp-a01]
-    references: [ASVS 4.1.2, ASVS 4.1.3]
+    references: [ASVS 4.0.3 4.1.2, ASVS 4.0.3 4.1.3]
     cwe: [CWE-602, CWE-276, CWE-284]
   - id: POL-42
     title: Administrative interfaces isolated
@@ -120,8 +133,9 @@ policies:
     severity: high
     category: access-control
     tags: [admin, architecture]
-    references: [ASVS 1.4.1, ASVS 4.3.1]
+    references: [ASVS 4.0.3 1.4.1, ASVS 4.0.3 4.3.1]
     cwe: [CWE-749, CWE-284]
+    requires_any: [admin]
   # ---------------- input validation ----------------
   - id: POL-03
     title: Database queries are parameterised
@@ -130,8 +144,9 @@ policies:
     severity: critical
     category: input-validation
     tags: [sqli, injection, owasp-a03]
-    references: [ASVS 5.3.4]
+    references: [ASVS 4.0.3 5.3.4]
     cwe: [CWE-89]
+    requires_any: [database]
   - id: POL-04
     title: No OS command execution with user input
     requirement: User-controlled data must never reach a shell. Use argument lists without shell=True and allow-list any user-supplied values.
@@ -139,8 +154,9 @@ policies:
     severity: critical
     category: input-validation
     tags: [command-injection, injection, owasp-a03]
-    references: [ASVS 5.3.8]
+    references: [ASVS 4.0.3 5.3.8]
     cwe: [CWE-78, CWE-77]
+    requires_any: [os_commands]
   - id: POL-05
     title: Safe deserialisation
     requirement: Untrusted data must not be deserialised with native formats such as pickle or yaml.load; use JSON with schema validation.
@@ -148,8 +164,9 @@ policies:
     severity: critical
     category: input-validation
     tags: [deserialization, owasp-a08]
-    references: [ASVS 5.5.3]
+    references: [ASVS 4.0.3 5.5.3]
     cwe: [CWE-502]
+    requires_any: [deserialization]
   - id: POL-16
     title: Output encoding against XSS
     requirement: Data rendered into HTML, attributes, JavaScript or URLs must be contextually encoded by the framework or an encoder; raw HTML insertion of user data (innerHTML, |safe, Markup) is forbidden without sanitisation.
@@ -157,8 +174,10 @@ policies:
     severity: high
     category: input-validation
     tags: [xss, injection, owasp-a03]
-    references: [ASVS 5.3.3]
+    references: [ASVS 4.0.3 5.3.3]
     cwe: [CWE-79]
+    requires_any: [html_output]
+    system_types: [web]
   - id: POL-18
     title: SSRF prevention
     requirement: Server-side requests to user-supplied URLs must validate the scheme and resolved host against an allow-list and must block internal, loopback and cloud-metadata addresses.
@@ -166,8 +185,9 @@ policies:
     severity: high
     category: input-validation
     tags: [ssrf, owasp-a10]
-    references: [ASVS 12.6.1]
+    references: [ASVS 4.0.3 12.6.1]
     cwe: [CWE-918]
+    requires_any: [http_client]
   - id: POL-19
     title: Safe XML parsing
     requirement: XML parsers must disable external entities and DTDs when parsing untrusted input.
@@ -175,8 +195,9 @@ policies:
     severity: high
     category: input-validation
     tags: [xxe, xml]
-    references: [ASVS 5.5.2]
+    references: [ASVS 4.0.3 5.5.2]
     cwe: [CWE-611, CWE-776]
+    requires_any: [xml]
   - id: POL-20
     title: Redirect targets validated
     requirement: Redirects and forwards to user-supplied destinations must be restricted to an allow-list of relative paths or trusted hosts.
@@ -184,8 +205,9 @@ policies:
     severity: medium
     category: input-validation
     tags: [open-redirect]
-    references: [ASVS 5.1.5]
+    references: [ASVS 4.0.3 5.1.5]
     cwe: [CWE-601]
+    requires_any: [redirects]
   - id: POL-21
     title: Input validated against an allow-list
     requirement: All external input must be validated for type, length, range and format on the server using allow-lists before use.
@@ -193,7 +215,7 @@ policies:
     severity: medium
     category: input-validation
     tags: [validation, owasp-a03]
-    references: [ASVS 5.1.3]
+    references: [ASVS 4.0.3 5.1.3]
     cwe: [CWE-20]
   - id: POL-07
     title: File paths are constrained
@@ -202,8 +224,9 @@ policies:
     severity: high
     category: input-validation
     tags: [path-traversal, files, owasp-a01]
-    references: [ASVS 12.3.1]
+    references: [ASVS 4.0.3 12.3.1]
     cwe: [CWE-22, CWE-73]
+    requires_any: [file_access]
   # ---------------- api ----------------
   - id: POL-22
     title: No mass assignment
@@ -212,8 +235,9 @@ policies:
     severity: high
     category: api
     tags: [mass-assignment, owasp-a01]
-    references: [ASVS 5.1.2]
+    references: [ASVS 4.0.3 5.1.2]
     cwe: [CWE-915]
+    system_types: [web, api]
   - id: POL-23
     title: API rate limiting and quotas
     requirement: Public and authenticated API endpoints must enforce rate limits and request size limits to limit abuse and denial of service.
@@ -221,8 +245,9 @@ policies:
     severity: medium
     category: api
     tags: [rate-limit, dos]
-    references: [ASVS 11.1.4]
+    references: [ASVS 4.0.3 11.1.4]
     cwe: [CWE-770, CWE-799]
+    system_types: [web, api]
   - id: POL-24
     title: Restrictive CORS
     requirement: Cross-origin access must use an explicit allow-list of origins; wildcard origins with credentials are forbidden.
@@ -230,8 +255,10 @@ policies:
     severity: medium
     category: api
     tags: [cors, web]
-    references: [ASVS 14.5.3]
+    references: [ASVS 4.0.3 14.5.3]
     cwe: [CWE-942]
+    requires_any: [cors]
+    system_types: [web, api]
   - id: POL-49
     title: Webhook and callback authenticity
     requirement: Incoming webhooks and callbacks must verify a signature or shared secret using constant-time comparison and reject replayed messages.
@@ -239,8 +266,9 @@ policies:
     severity: medium
     category: api
     tags: [webhook, integrity]
-    references: [ASVS 13.2.1]
+    references: [ASVS 4.0.3 13.2.1]
     cwe: [CWE-345, CWE-294]
+    requires_any: [webhooks]
   # ---------------- cryptography / secrets ----------------
   - id: POL-02
     title: No secrets in source code
@@ -249,7 +277,7 @@ policies:
     severity: high
     category: secrets
     tags: [secrets, owasp-a02]
-    references: [ASVS 2.10.4, ASVS 6.4.1]
+    references: [ASVS 4.0.3 2.10.4, ASVS 4.0.3 6.4.1]
     cwe: [CWE-798, CWE-259, CWE-321]
   - id: POL-43
     title: Secret rotation and environment separation
@@ -258,8 +286,9 @@ policies:
     severity: medium
     category: secrets
     tags: [secrets, operations]
-    references: [ASVS 6.4.1]
+    references: [ASVS 4.0.3 6.4.1]
     cwe: [CWE-798, CWE-522]
+    requires_any: [secrets]
   - id: POL-31
     title: Cryptographically secure randomness
     requirement: Tokens, session ids, nonces and keys must be generated with a cryptographically secure random generator, never with general-purpose PRNGs such as random or Math.random.
@@ -267,8 +296,9 @@ policies:
     severity: high
     category: cryptography
     tags: [random, tokens]
-    references: [ASVS 6.3.1]
+    references: [ASVS 4.0.3 6.3.1]
     cwe: [CWE-330, CWE-338]
+    requires_any: [tokens, sessions, password_reset, jwt]
   - id: POL-32
     title: Approved algorithms and key sizes
     requirement: Only current algorithms may be used (AES-GCM or ChaCha20, RSA >= 2048, ECDSA P-256+, SHA-256+); ECB mode, DES, RC4, MD5 and SHA-1 for security purposes are forbidden.
@@ -276,8 +306,9 @@ policies:
     severity: high
     category: cryptography
     tags: [crypto, owasp-a02]
-    references: [ASVS 6.2.1, ASVS 6.2.5]
+    references: [ASVS 4.0.3 6.2.1, ASVS 4.0.3 6.2.5]
     cwe: [CWE-326, CWE-327]
+    requires_any: [crypto]
   - id: POL-08
     title: Encryption in transit
     requirement: All network traffic carrying credentials, tokens or personal/payment data must use TLS, including traffic between internal services.
@@ -285,7 +316,7 @@ policies:
     severity: high
     category: cryptography
     tags: [tls, transport, owasp-a02]
-    references: [ASVS 9.1.1, ASVS 9.2.2]
+    references: [ASVS 4.0.3 9.1.1, ASVS 4.0.3 9.2.2]
     cwe: [CWE-319, CWE-295]
   # ---------------- data protection ----------------
   - id: POL-33
@@ -295,8 +326,9 @@ policies:
     severity: high
     category: data-protection
     tags: [encryption, pii, owasp-a02]
-    references: [ASVS 6.1.1, ASVS 8.3.4]
+    references: [ASVS 4.0.3 6.1.1, ASVS 4.0.3 8.3.4]
     cwe: [CWE-311, CWE-312]
+    requires_any: [pii, database]
   - id: POL-34
     title: Data minimisation and retention
     requirement: Only data needed for the stated purpose may be collected, and a retention period with deletion must be defined for personal data.
@@ -304,8 +336,9 @@ policies:
     severity: low
     category: data-protection
     tags: [pii, privacy]
-    references: [ASVS 8.1.1]
+    references: [ASVS 4.0.3 8.1.1]
     cwe: [CWE-359]
+    requires_any: [pii]
   - id: POL-13
     title: Least-privilege data access
     requirement: Each service must use its own database account with only the privileges it needs; backups must not be publicly accessible.
@@ -313,8 +346,9 @@ policies:
     severity: high
     category: data-protection
     tags: [database, least-privilege, owasp-a01]
-    references: [ASVS 1.4.1]
+    references: [ASVS 4.0.3 1.4.1]
     cwe: [CWE-250, CWE-732]
+    requires_any: [database]
   - id: POL-45
     title: Backups protected
     requirement: Backups must be encrypted, stored in non-public locations with restricted access, and restore procedures must be tested.
@@ -322,8 +356,9 @@ policies:
     severity: medium
     category: data-protection
     tags: [backup, operations]
-    references: [ASVS 8.3.4]
+    references: [ASVS 4.0.3 8.3.4]
     cwe: [CWE-311, CWE-530]
+    requires_any: [backup]
   # ---------------- files ----------------
   - id: POL-15
     title: File hosting standards
@@ -332,8 +367,9 @@ policies:
     severity: high
     category: files
     tags: [uploads, storage, owasp-a05]
-    references: [ASVS 12.1.1, ASVS 12.5.1]
+    references: [ASVS 4.0.3 12.1.1, ASVS 4.0.3 12.5.1]
     cwe: [CWE-434, CWE-22, CWE-732, CWE-646]
+    requires_any: [file_upload]
   - id: POL-36
     title: Upload validation
     requirement: Uploaded files must be validated by content type and magic bytes against an allow-list, limited in size and count, and scanned for malware before being made available to other users.
@@ -341,8 +377,9 @@ policies:
     severity: high
     category: files
     tags: [uploads]
-    references: [ASVS 12.1.1, ASVS 12.2.1]
+    references: [ASVS 4.0.3 12.1.1, ASVS 4.0.3 12.2.1]
     cwe: [CWE-434, CWE-646]
+    requires_any: [file_upload]
   # ---------------- logging / errors ----------------
   - id: POL-09
     title: Sensitive data not logged
@@ -351,8 +388,9 @@ policies:
     severity: high
     category: logging
     tags: [logging, pii, owasp-a09]
-    references: [ASVS 7.1.1, PCI DSS 3.3]
+    references: [ASVS 4.0.3 7.1.1, PCI DSS 3.3]
     cwe: [CWE-532]
+    requires_any: [logging]
   - id: POL-37
     title: Security events audited
     requirement: Authentication, authorisation failures, privilege changes and administrative actions must be logged with who, what, when and from where, in tamper-resistant storage.
@@ -360,8 +398,9 @@ policies:
     severity: medium
     category: logging
     tags: [audit, owasp-a09]
-    references: [ASVS 7.2.1, ASVS 7.3.3]
+    references: [ASVS 4.0.3 7.2.1, ASVS 4.0.3 7.3.3]
     cwe: [CWE-778, CWE-223]
+    requires_any: [logging]
   - id: POL-38
     title: Log injection prevented
     requirement: User-controlled values written to logs must be encoded or sanitised so they cannot forge or split log entries.
@@ -369,8 +408,9 @@ policies:
     severity: low
     category: logging
     tags: [logging]
-    references: [ASVS 7.3.1]
+    references: [ASVS 4.0.3 7.3.1]
     cwe: [CWE-117]
+    requires_any: [logging]
   - id: POL-10
     title: Production-safe configuration
     requirement: Debug mode and stack traces must be disabled in production; errors return generic messages.
@@ -378,7 +418,7 @@ policies:
     severity: medium
     category: error-handling
     tags: [debug, config, owasp-a05]
-    references: [ASVS 7.4.1, ASVS 14.3.2]
+    references: [ASVS 4.0.3 7.4.1, ASVS 4.0.3 14.3.2]
     cwe: [CWE-489, CWE-209, CWE-215]
   - id: POL-39
     title: Fail securely
@@ -387,7 +427,7 @@ policies:
     severity: medium
     category: error-handling
     tags: [errors]
-    references: [ASVS 7.4.2]
+    references: [ASVS 4.0.3 7.4.2]
     cwe: [CWE-636, CWE-755]
   # ---------------- configuration / architecture ----------------
   - id: POL-25
@@ -397,8 +437,9 @@ policies:
     severity: low
     category: configuration
     tags: [headers, web, owasp-a05]
-    references: [ASVS 14.4.3, ASVS 14.4.4]
+    references: [ASVS 4.0.3 14.4.3, ASVS 4.0.3 14.4.4]
     cwe: [CWE-693, CWE-1021]
+    system_types: [web]
   - id: POL-46
     title: Container and runtime hardening
     requirement: Containers must run as a non-root user with a read-only filesystem where possible, minimal base images and no unnecessary capabilities or privileged mode.
@@ -408,6 +449,7 @@ policies:
     tags: [container, docker, owasp-a05]
     references: [CIS Docker 4.1]
     cwe: [CWE-250, CWE-269]
+    requires_any: [container]
   - id: POL-44
     title: Service-to-service authentication
     requirement: Internal services must authenticate each other (mTLS or signed tokens) and must not rely on network location alone for trust.
@@ -415,8 +457,9 @@ policies:
     severity: high
     category: architecture
     tags: [microservices, zero-trust]
-    references: [ASVS 1.9.1]
+    references: [ASVS 4.0.3 1.9.1]
     cwe: [CWE-306, CWE-287]
+    requires_any: [microservices]
   - id: POL-35
     title: Dependency vulnerability management
     requirement: Third-party dependencies must be pinned, scanned for known vulnerabilities on every build, and updated or mitigated within a defined time for critical issues.
@@ -424,7 +467,7 @@ policies:
     severity: medium
     category: dependencies
     tags: [sca, supply-chain, owasp-a06]
-    references: [ASVS 14.2.1]
+    references: [ASVS 4.0.3 14.2.1]
     cwe: [CWE-1104, CWE-937]
   # ---------------- business logic ----------------
   - id: POL-40
@@ -434,8 +477,9 @@ policies:
     severity: high
     category: business-logic
     tags: [business-logic, payments, owasp-a04]
-    references: [ASVS 11.1.1, ASVS 11.1.2]
+    references: [ASVS 4.0.3 11.1.1, ASVS 4.0.3 11.1.2]
     cwe: [CWE-840, CWE-602]
+    requires_any: [payments, business_logic]
   - id: POL-41
     title: Race conditions and idempotency
     requirement: Operations that move money, stock or credits must be atomic and idempotent and protected against concurrent double-submission.
@@ -443,8 +487,9 @@ policies:
     severity: medium
     category: business-logic
     tags: [race-condition, payments]
-    references: [ASVS 11.1.6]
+    references: [ASVS 4.0.3 11.1.6]
     cwe: [CWE-362, CWE-367]
+    requires_any: [payments, business_logic]
   # ---------------- AI features ----------------
   - id: POL-50
     title: LLM output and tools treated as untrusted
@@ -455,3 +500,4 @@ policies:
     tags: [llm, prompt-injection, owasp-llm01]
     references: [OWASP LLM Top 10 LLM01, LLM05, LLM06]
     cwe: [CWE-1427, CWE-94]
+    requires_any: [llm]

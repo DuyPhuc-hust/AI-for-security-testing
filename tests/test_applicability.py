@@ -1,0 +1,93 @@
+"""Applicability decided by code first: detect project features, classify policies, call the LLM only for the rest."""
+
+from secai.applicability import Profile, classify, classify_all, detect_profile, effective_level
+from secai.models import Policy, PolicySelection, SelectedPolicy
+from secai.requirements import recommend_policies
+
+
+def _p(i, requires=(), types=(), severity="high", level=None, tags=()):
+    return Policy(id=i, title=f"title {i}", requirement="Something must hold for the system.", applies_to=["code"],
+                  severity=severity, requires_any=list(requires), system_types=list(types), level=level, tags=list(tags))
+
+
+def test_profile_is_detected_from_every_source_file_with_evidence(tmp_path):
+    (tmp_path / "a.py").write_text("from flask import Flask\napp = Flask(__name__)\n")
+    (tmp_path / "b.py").write_text("import jwt\ntoken = jwt.encode(payload, key)\n")
+    for i in range(20):                                           # a feature in the 21st file is still found
+        (tmp_path / f"filler{i}.py").write_text("x = 1\n")
+    (tmp_path / "z_last.py").write_text("import pickle\nobj = pickle.loads(data)\n")
+    pr = detect_profile(None, tmp_path)
+    assert {"jwt", "deserialization"} <= set(pr.features) and "web" in pr.system_types
+    assert pr.features["deserialization"][0].startswith("z_last.py:")
+
+
+def test_design_text_counts_too(tmp_path):
+    d = tmp_path / "design.md"
+    d.write_text("Users upload documents through a multipart form; payments go through a card gateway.")
+    pr = detect_profile(d, None)
+    assert {"file_upload", "payments"} <= set(pr.features)
+
+
+def test_classification_applicable_uncertain_excluded():
+    pr = Profile(features={"jwt": ["app.py: ...jwt..."]}, system_types={"web"})
+    assert classify(_p("A"), pr)[0] == "applicable" and "every project" in classify(_p("A"), pr)[1]
+    status, why = classify(_p("B", requires=["jwt", "sessions"]), pr)
+    assert status == "applicable" and "jwt" in why and "app.py" in why
+    status, why = classify(_p("C", requires=["xml"]), pr)
+    assert status == "uncertain" and "xml" in why
+    assert classify(_p("D", types=["mobile"]), pr)[0] == "excluded"
+    assert classify(_p("E", types=["web", "api"]), pr)[0] == "applicable"
+    assert classify(_p("F", types=["mobile"]), Profile())[0] == "applicable"      # nothing detected: do not exclude on type
+
+
+def test_levels_are_cumulative_and_default_from_severity():
+    assert [effective_level(_p("x", severity=s)) for s in ("critical", "high", "medium", "low")] == [1, 1, 2, 3]
+    assert effective_level(_p("x", severity="low", tags=("asvs-l2",))) == 2
+    assert effective_level(_p("x", severity="low", level=1)) == 1
+    pol = [_p("L1", severity="high"), _p("L2", severity="medium"), _p("L3", severity="low")]
+    got = classify_all(pol, Profile(), level=2)
+    assert [p.id for p, _ in got["applicable"]] == ["L1", "L2"] and [p.id for p, _ in got["excluded"]] == ["L3"]
+
+
+class Stub:
+    def __init__(self, picks):
+        self.picks, self.calls, self.user = picks, 0, ""
+
+    def structured(self, system, user, schema):
+        assert schema is PolicySelection
+        self.calls += 1
+        self.user = user
+        return PolicySelection(selected=[SelectedPolicy(policy_id=i, reason="model") for i in self.picks])
+
+
+def test_the_llm_sees_only_the_uncertain_policies_and_cannot_invent_ids():
+    lib = [_p("ALWAYS"), _p("HAS_JWT", requires=["jwt"]), _p("NEEDS_XML", requires=["xml"]), _p("MOBILE", types=["mobile"])]
+    pr = Profile(features={"jwt": ["a.py: ...jwt..."]}, system_types={"web"})
+    llm = Stub(["NEEDS_XML", "INVENTED", "ALWAYS"])
+    out = recommend_policies("summary", lib, llm, profile=pr)
+    assert llm.calls == 1 and "NEEDS_XML" in llm.user and "HAS_JWT" not in llm.user and "MOBILE" not in llm.user
+    assert [s.policy_id for s in out] == ["ALWAYS", "HAS_JWT", "NEEDS_XML"]      # ALWAYS not duplicated; INVENTED dropped
+    assert out[1].reason.startswith("Automatic: detected jwt")
+
+
+def test_no_llm_call_when_nothing_is_uncertain():
+    lib = [_p("A"), _p("B", requires=["jwt"])]
+    llm = Stub([])
+    out = recommend_policies("s", lib, llm, profile=Profile(features={"jwt": ["x"]}))
+    assert llm.calls == 0 and [s.policy_id for s in out] == ["A", "B"]
+
+
+def test_without_a_profile_the_llm_chooses_from_the_whole_library_as_before():
+    lib = [_p("A"), _p("B", requires=["jwt"])]
+    llm = Stub(["B"])
+    out = recommend_policies("s", lib, llm)
+    assert llm.calls == 1 and "A" in llm.user and [s.policy_id for s in out] == ["B"]
+
+
+def test_the_shipped_catalog_declares_applicability_and_loads():
+    from pathlib import Path
+    from secai.policy import load_policies
+    cat = load_policies(Path(__file__).resolve().parent.parent / "policies" / "catalog.yaml")
+    assert len(cat) == 49 and sum(1 for p in cat if p.requires_any) >= 30
+    from secai.applicability import FEATURES
+    assert {f for p in cat for f in p.requires_any} <= set(FEATURES)               # every declared feature is detectable

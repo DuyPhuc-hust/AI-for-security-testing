@@ -1,0 +1,150 @@
+"""Which policies apply to a project - decided by code first, by the LLM only where code cannot say.
+
+A policy may declare `requires_any` (project features, any one of which makes it apply), `system_types` and a `level`.
+`detect_profile` reads the design text and ALL source files (not the short excerpt the LLM sees) and records which
+features occur, with a snippet of evidence. `classify` then sorts every policy into:
+
+- applicable: needs nothing, or a required feature was found (the reason cites the evidence);
+- uncertain:  it requires a feature the detector did not find - the detector is a keyword lexicon, so this is
+              "ask the LLM", not "does not apply";
+- excluded:   above the target level, or for another kind of system.
+
+This makes the selection reproducible and explainable, and spends LLM tokens only on the uncertain remainder (none at
+all when nothing is uncertain). ASVS levels are cumulative: targeting level 2 keeps level 1 and 2 policies.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .models import Policy
+
+# feature -> regex over source code, config and design prose. Deliberately plain; a miss falls to the LLM.
+FEATURES: dict[str, str] = {
+    "login": r"\b(log[- ]?in|sign[- ]?in|authenticate|authentication|credentials?)\b",
+    "passwords": r"\b(password|passwd|pwd|bcrypt|argon2|pbkdf2|scrypt)\b",
+    "password_reset": r"\b(reset[_ -]?(password|token|link)|forgot[_ -]?password|password[_ -]?reset)\b",
+    "jwt": r"\b(jwt|json web token|jsonwebtoken|pyjwt)\b",
+    "sessions": r"\b(session|set[_-]cookie|session_id|sessionid|flask_login|express-session)\b",
+    "cookies": r"\b(cookie|set_cookie|set-cookie|httponly|samesite)\b",
+    "web_forms": r"<form\b|\bcsrf|render_template|\bhtml\b",
+    "html_output": r"render_template|innerhtml|text/html|<html|jinja|\btemplate\b|markup\(",
+    "database": r"\b(sql|sqlite|mysql|postgres|psycopg|sqlalchemy|select\s+.+\s+from|insert\s+into|cursor\(|mongodb|orm)\b",
+    "os_commands": r"\b(os\.system|subprocess|popen|shell=true|child_process|exec\(|runtime\.exec)\b",
+    "deserialization": r"\b(pickle|yaml\.load|marshal|objectinputstream|unserialize|jsonpickle|readobject)\b",
+    "xml": r"\b(xml|lxml|etree|saxparser|documentbuilder|xxe)\b",
+    "http_client": r"\b(requests\.(get|post)|urllib|httpx|axios|fetch\(|http\.client|urlopen|webclient)\b",
+    "redirects": r"\b(redirect|location:|sendredirect|next=|return_to|returnurl)\b",
+    "file_access": r"\b(open\(|send_file|send_from_directory|readfile|file_get_contents|os\.path|pathlib|fileinputstream)\b",
+    "file_upload": r"\b(upload|multipart|request\.files|filestorage|secure_filename|multer)\b",
+    "cors": r"\b(cors|access-control-allow)\b",
+    "webhooks": r"\b(webhook|callback url|hmac|x-signature|signature header)\b",
+    "payments": r"\b(payment|checkout|invoice|refund|charge|credit card|card number|order total|balance|wallet|coupon)\b",
+    "business_logic": r"\b(workflow|approval|discount|quota|inventory|transfer|withdraw|order|cart)\b",
+    "pii": r"\b(email|phone|address|date of birth|ssn|passport|personal data|pii|gdpr|medical|health)\b",
+    "logging": r"\b(logging|logger|log\.(info|warn|error)|console\.log|audit log|syslog)\b",
+    "secrets": r"\b(api[_-]?key|secret|token|private[_ -]?key|vault|\.env|credentials?)\b",
+    "crypto": r"\b(encrypt|decrypt|cipher|aes|rsa|hashlib|hmac|crypto|sha-?\d+|md5|ecdsa)\b",
+    "tokens": r"\b(token|nonce|otp|csrf[_-]?token|reset[_-]?code|random|secrets\.token|uuid)\b",
+    "container": r"\b(dockerfile|docker-compose|kubernetes|k8s|helm|container|from\s+python|from\s+node)\b",
+    "microservices": r"\b(microservice|service mesh|grpc|message queue|rabbitmq|kafka|inter-service|service-to-service)\b",
+    "backup": r"\b(backup|restore|snapshot|dump)\b",
+    "admin": r"\b(admin|administrator|superuser|back[- ]?office|/admin)\b",
+    "llm": r"\b(llm|openai|anthropic|gpt|prompt|langchain|chatbot|embedding|rag)\b",
+}
+
+SYSTEM_TYPES: dict[str, str] = {
+    "web": r"\b(flask|django|fastapi|express|spring|rails|laravel|html|template|browser|frontend|web (app|application|site))\b",
+    "api": r"\b(rest(ful)?|api|endpoint|openapi|swagger|json|graphql|@app\.route|router\.)\b",
+    "mobile": r"\b(android|ios|swift|kotlin|react native|flutter|mobile app)\b",
+    "cli": r"\b(argparse|click|argv|command[- ]line|cli tool|getopt)\b",
+}
+
+def _plural(rx: str) -> str:
+    """`\\b(a|b)\\b` also matches "as" / "bs": a word list written in the singular finds the plural too."""
+    return rx[:-3] + r")s?\b" if rx.endswith(r")\b") else rx
+
+
+FEATURES = {k: _plural(v) for k, v in FEATURES.items()}
+SYSTEM_TYPES = {k: _plural(v) for k, v in SYSTEM_TYPES.items()}
+
+_CONTEXT = 50
+_SKIP_NAMES = {"package-lock.json", "yarn.lock", "poetry.lock"}
+
+
+@dataclass
+class Profile:
+    features: dict[str, list[str]] = field(default_factory=dict)     # feature -> up to 2 evidence snippets
+    system_types: set[str] = field(default_factory=set)
+
+    def evidence(self, names: list[str]) -> str:
+        found = [f"{n} ({self.features[n][0]})" for n in names if n in self.features]
+        return "; ".join(found)
+
+
+def _scan(text: str, label: str, profile: Profile) -> None:
+    for name, rx in {**FEATURES}.items():
+        if len(profile.features.get(name, [])) >= 2:
+            continue
+        m = re.search(rx, text, re.I)
+        if m:
+            start, end = max(m.start() - _CONTEXT // 2, 0), min(m.end() + _CONTEXT // 2, len(text))
+            snippet = " ".join(text[start:end].split())
+            profile.features.setdefault(name, []).append(f"{label}: ...{snippet}...")
+    for name, rx in SYSTEM_TYPES.items():
+        if name not in profile.system_types and re.search(rx, text, re.I):
+            profile.system_types.add(name)
+
+
+def detect_profile(design: Path | None = None, source: Path | None = None, max_file_chars: int = 200_000) -> Profile:
+    """Features and system types found in the design document and in every source/config file of the project."""
+    from .code_scan import iter_source_files
+    profile = Profile()
+    if design and design.is_file():
+        _scan(design.read_text(encoding="utf-8", errors="replace"), design.name, profile)
+    if source and source.exists():
+        root = source if source.is_dir() else source.parent
+        files = list(iter_source_files(source)) if source.is_dir() else [source]
+        for dep in ("requirements.txt", "package.json", "pom.xml", "go.mod", "Gemfile", "composer.json", "Dockerfile"):
+            if (root / dep).is_file():
+                files.append(root / dep)
+        for path in files:
+            if path.name in _SKIP_NAMES:
+                continue
+            _scan(path.read_text(encoding="utf-8", errors="replace")[:max_file_chars], path.name, profile)
+    return profile
+
+
+def effective_level(p: Policy) -> int:
+    """Explicit level, else an ASVS tag (asvs-l2), else the convention the ASVS import uses: high/critical -> 1,
+    medium -> 2, low -> 3."""
+    if p.level:
+        return p.level
+    for t in p.tags:
+        if re.fullmatch(r"asvs-l[123]", t):
+            return int(t[-1])
+    return {"critical": 1, "high": 1, "medium": 2, "low": 3}.get(p.severity, 2)
+
+
+def classify(p: Policy, profile: Profile, level: int | None = None) -> tuple[str, str]:
+    """(status, reason): applicable | uncertain | excluded."""
+    if level is not None and effective_level(p) > level:
+        return "excluded", f"level {effective_level(p)} is above the target level {level}"
+    if p.system_types and profile.system_types and not (set(p.system_types) & profile.system_types):
+        return "excluded", f"for {'/'.join(p.system_types)} systems; this project looks like {'/'.join(sorted(profile.system_types))}"
+    if not p.requires_any:
+        return "applicable", "applies to every project"
+    hit = [f for f in p.requires_any if f in profile.features]
+    if hit:
+        return "applicable", "detected " + profile.evidence(hit)
+    return "uncertain", "not detected in the project text: " + ", ".join(p.requires_any)
+
+
+def classify_all(policies: list[Policy], profile: Profile, level: int | None = None) -> dict[str, list[tuple[Policy, str]]]:
+    out: dict[str, list[tuple[Policy, str]]] = {"applicable": [], "uncertain": [], "excluded": []}
+    for p in policies:
+        status, reason = classify(p, profile, level)
+        out[status].append((p, reason))
+    return out

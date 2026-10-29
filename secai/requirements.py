@@ -119,13 +119,28 @@ def generate_policies(brief: str, llm: StructuredLLM, existing: list[Policy], co
     return out[:count]
 
 
-def recommend_policies(project_summary: str, library: list[Policy], llm: StructuredLLM) -> list:
-    """Ask the model which library policies apply; ids not in the library are dropped."""
-    catalog = [{"id": p.id, "title": p.title, "category": p.category, "tags": p.tags, "applies_to": p.applies_to}
-               for p in library]
+def recommend_policies(project_summary: str, library: list[Policy], llm: StructuredLLM | None, profile=None,
+                       level: int | None = None) -> list:
+    """Which library policies apply. With a `profile` (applicability.detect_profile) the choice is made by code first:
+    policies whose required feature was found are selected with the evidence quoted, ones above `level` or for another
+    kind of system are dropped, and the LLM sees only the remainder (policies requiring a feature the keyword detector
+    did not find); with nothing left to judge, no LLM call is made. Without a profile the LLM chooses from the whole
+    library, as before. Ids the model invents are dropped."""
+    from .applicability import classify_all
+    from .models import SelectedPolicy
+    out: list = []
+    candidates = library
+    if profile is not None:
+        groups = classify_all(library, profile, level)
+        out = [SelectedPolicy(policy_id=p.id, reason=f"Automatic: {why}") for p, why in groups["applicable"]]
+        candidates = [p for p, _ in groups["uncertain"]]
+        if not candidates or llm is None:
+            return out
+    catalog = [{"id": p.id, "title": p.title, "category": p.category, "tags": p.tags, "applies_to": p.applies_to,
+                **({"requires_any": p.requires_any} if p.requires_any else {})} for p in candidates]
     user = f"# Policy library\n{json.dumps(catalog)}\n\n" + wrap_artifact("project", project_summary)
-    valid = {p.id for p in library}
-    seen, out = set(), []
+    valid = {p.id for p in candidates}
+    seen = {s.policy_id for s in out}
     for s in llm.structured(RECOMMEND_SYSTEM, user, PolicySelection).selected:
         if s.policy_id in valid and s.policy_id not in seen:
             seen.add(s.policy_id)
