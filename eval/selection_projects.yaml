@@ -1,0 +1,15 @@
+# Public projects for the policy-selection gold standard (eval/selection_kit.py). Chosen to differ in KIND, so that a
+# selector that says "everything applies" is visibly wrong somewhere. Most are deliberately vulnerable training
+# apps: read them, never run them. Caveat to report: these are well known and may sit in an LLM's training data, which
+# can flatter an LLM selector on them (contamination); a non-famous project or two would be a useful addition.
+projects:
+  - {name: pygoat,        kind: web,     stack: python/django,  url: https://github.com/adeyosemanputra/pygoat}
+  - {name: vulpy,         kind: web,     stack: python/flask,   url: https://github.com/fportantier/vulpy}
+  - {name: NodeGoat,      kind: web,     stack: node/express,   url: https://github.com/OWASP/NodeGoat}
+  - {name: DVWA,          kind: web,     stack: php,            url: https://github.com/digininja/DVWA}
+  - {name: WebGoat,       kind: web,     stack: java/spring,    url: https://github.com/WebGoat/WebGoat}
+  - {name: juice-shop,    kind: web+api, stack: node/angular,   url: https://github.com/juice-shop/juice-shop}
+  - {name: vapi,          kind: api,     stack: php,            url: https://github.com/roottusk/vapi}
+  - {name: InsecureBankv2, kind: mobile, stack: android/java,   url: https://github.com/dineshshetty/Android-InsecureBankv2}
+  - {name: httpie,        kind: cli,     stack: python,         url: https://github.com/httpie/cli}
+  - {name: dvla,          kind: llm,     stack: python,         url: https://github.com/WithSecureLabs/damn-vulnerable-llm-agent}

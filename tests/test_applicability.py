@@ -91,3 +91,15 @@ def test_the_shipped_catalog_declares_applicability_and_loads():
     assert len(cat) == 49 and sum(1 for p in cat if p.requires_any) >= 30
     from secai.applicability import FEATURES
     assert {f for p in cat for f in p.requires_any} <= set(FEATURES)               # every declared feature is detectable
+
+
+def test_ambiguous_words_do_not_trigger_features(tmp_path):
+    # found on httpie (a command-line tool): each of these used to fire a feature it does not have
+    (tmp_path / "t.py").write_text("subprocess.run(['git', 'checkout', branch])\njson.dump(people, fh)\n"
+                                   "# keep the order they are listed in\nuser_prompt = 'Enter value'\n"
+                                   "print('<html> docs')\n")
+    pr = detect_profile(None, tmp_path)
+    assert not {"payments", "backup", "business_logic", "llm", "web_forms"} & set(pr.features)
+    assert "web" not in pr.system_types
+    (tmp_path / "shop.py").write_text("def refund(payment): ...\nrun_backup()\nimport openai\n")
+    assert {"payments", "backup", "llm"} <= set(detect_profile(None, tmp_path).features)

@@ -45,6 +45,14 @@ Trên `vuln_shop`: 32 policy chọn tất định, 17 chưa chắc, và khi đ�
 là từ điển từ khoá nên có thể bỏ sót hoặc nhận nhầm (ví dụ "token" xuất hiện ở nhiều nơi); **độ chính xác của lựa
 chọn này CHƯA ĐO** so với đáp án chuẩn.
 
+**Kiểm tra bộ phát hiện trên 4 dự án công khai** (pygoat, vulpy, httpie, damn-vulnerable-llm-agent; chưa có đáp án,
+chỉ xem bằng chứng): bản đầu chọn tất định 41-47 trên 49 policy, kể cả cho `httpie` (công cụ dòng lệnh), vì từ khoá mơ
+hồ ("dump" khớp `json.dump` nên có "backup", "checkout" khớp `git checkout` nên có "payments", "html", "prompt", "order");
+đã bỏ các từ đó. Sau khi sửa vẫn còn rộng (httpie 30, vulpy 36, pygoat 46, dvla 20 trên 49): bộ phát hiện chọn nhiều
+hơn cần thiết, và **chưa chỉnh thêm vì chưa có đáp án chuẩn để đo** (chỉnh khi không có số đo là đoán mò). Bộ công cụ
+đáp án chuẩn: `eval/selection_kit.py` (10 dự án khác loại, bảng chấm không hiện kết quả của secai để tránh thiên lệch,
+hệ số Cohen's kappa giữa hai người chấm, precision/recall/F2 so với đường cơ sở "chọn hết" và "chỉ bước tất định").
+
 **CHƯA ĐO:** độ chính xác của bước AI chọn policy và chất lượng policy do AI soạn. Cần đáp án chuẩn: 10-15 dự án
 công khai, hai người chấm độc lập từng policy là áp dụng hay không (xem kế hoạch trong phần nghiên cứu).
 
@@ -138,7 +146,7 @@ phí token và tỷ lệ bằng chứng hợp lệ.
 
 ## 4.8 Kiểm thử chính hệ thống
 
-385 test tự động (LLM giả lập, không tốn API), CI mô phỏng không có thư mục `targets/`; gói `pip install` được kiểm
+392 test tự động (LLM giả lập, không tốn API), CI mô phỏng không có thư mục `targets/`; gói `pip install` được kiểm
 bằng cách giải nén wheel ở nơi không có repo (`scripts/check_wheel.py`); giao diện web được mở và thao tác bằng
 Chrome headless, phát hiện và sửa lỗi CSP chặn style nội tuyến. Hai workflow GitHub (test, PR review) **chưa chạy
 thật trên GitHub**.

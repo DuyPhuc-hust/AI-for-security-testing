@@ -29,8 +29,8 @@ FEATURES: dict[str, str] = {
     "jwt": r"\b(jwt|json web token|jsonwebtoken|pyjwt)\b",
     "sessions": r"\b(session|set[_-]cookie|session_id|sessionid|flask_login|express-session)\b",
     "cookies": r"\b(cookie|set_cookie|set-cookie|httponly|samesite)\b",
-    "web_forms": r"<form\b|\bcsrf|render_template|\bhtml\b",
-    "html_output": r"render_template|innerhtml|text/html|<html|jinja|\btemplate\b|markup\(",
+    "web_forms": r"<form\b|\bcsrf|render_template|csrf_token",
+    "html_output": r"render_template|innerhtml|text/html|<html|jinja2?\b|markup\(|mark_safe|v-html|dangerouslysetinnerhtml",
     "database": r"\b(sql|sqlite|mysql|postgres|psycopg|sqlalchemy|select\s+.+\s+from|insert\s+into|cursor\(|mongodb|orm)\b",
     "os_commands": r"\b(os\.system|subprocess|popen|shell=true|child_process|exec\(|runtime\.exec)\b",
     "deserialization": r"\b(pickle|yaml\.load|marshal|objectinputstream|unserialize|jsonpickle|readobject)\b",
@@ -41,26 +41,27 @@ FEATURES: dict[str, str] = {
     "file_upload": r"\b(upload|multipart|request\.files|filestorage|secure_filename|multer)\b",
     "cors": r"\b(cors|access-control-allow)\b",
     "webhooks": r"\b(webhook|callback url|hmac|x-signature|signature header)\b",
-    "payments": r"\b(payment|checkout|invoice|refund|charge|credit card|card number|order total|balance|wallet|coupon)\b",
-    "business_logic": r"\b(workflow|approval|discount|quota|inventory|transfer|withdraw|order|cart)\b",
-    "pii": r"\b(email|phone|address|date of birth|ssn|passport|personal data|pii|gdpr|medical|health)\b",
+    "payments": r"\b(payment|invoice|refund|credit card|card number|stripe|paypal|billing|wallet|coupon)\b",
+    "business_logic": r"\b(discount|coupon|inventory|withdraw(al)?|transfer funds|shopping cart|approval workflow|loyalty points)\b",
+    "pii": r"\b(personal data|pii|gdpr|ssn|date of birth|passport|medical record|health record|phone number|email address|home address)\b",
     "logging": r"\b(logging|logger|log\.(info|warn|error)|console\.log|audit log|syslog)\b",
     "secrets": r"\b(api[_-]?key|secret|token|private[_ -]?key|vault|\.env|credentials?)\b",
     "crypto": r"\b(encrypt|decrypt|cipher|aes|rsa|hashlib|hmac|crypto|sha-?\d+|md5|ecdsa)\b",
     "tokens": r"\b(token|nonce|otp|csrf[_-]?token|reset[_-]?code|random|secrets\.token|uuid)\b",
     "container": r"\b(dockerfile|docker-compose|kubernetes|k8s|helm|container|from\s+python|from\s+node)\b",
     "microservices": r"\b(microservice|service mesh|grpc|message queue|rabbitmq|kafka|inter-service|service-to-service)\b",
-    "backup": r"\b(backup|restore|snapshot|dump)\b",
+    "backup": r"\b(backups?|db[_ ]dump|pg_dump|mysqldump|disaster recovery)\b",
     "admin": r"\b(admin|administrator|superuser|back[- ]?office|/admin)\b",
-    "llm": r"\b(llm|openai|anthropic|gpt|prompt|langchain|chatbot|embedding|rag)\b",
+    "llm": r"\b(llm|openai|anthropic|gpt-?\d|langchain|chatbot|embedding|large language model|system prompt|prompt injection|llama)\b",
 }
 
 SYSTEM_TYPES: dict[str, str] = {
-    "web": r"\b(flask|django|fastapi|express|spring|rails|laravel|html|template|browser|frontend|web (app|application|site))\b",
-    "api": r"\b(rest(ful)?|api|endpoint|openapi|swagger|json|graphql|@app\.route|router\.)\b",
+    "web": r"\b(flask|django|fastapi|express|spring|rails|laravel|web (app|application|site|server)|frontend|@app\.route|routes?\.)\b",
+    "api": r"\b(rest(ful)?|openapi|swagger|graphql|@app\.route|endpoints?|api gateway)\b",
     "mobile": r"\b(android|ios|swift|kotlin|react native|flutter|mobile app)\b",
     "cli": r"\b(argparse|click|argv|command[- ]line|cli tool|getopt)\b",
 }
+
 
 def _plural(rx: str) -> str:
     """`\\b(a|b)\\b` also matches "as" / "bs": a word list written in the singular finds the plural too."""
