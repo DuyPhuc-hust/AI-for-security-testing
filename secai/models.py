@@ -61,6 +61,19 @@ class ThreatModel(BaseModel):
     trust_boundaries: list[str] = Field(default_factory=list, description="e.g. internet | DMZ, DMZ | internal")
     assumptions: list[str] = Field(description="Things the design does not state that the analysis assumed")
     threats: list[Threat]
+    unaddressed: list[str] = Field(
+        default_factory=list, description="components / flows still without a threat or a stated reason after the "
+        "completeness pass (filled by secai, not by the model)")
+
+
+class NotApplicable(BaseModel):
+    element: str = Field(description="exactly one of the listed elements")
+    reason: str = Field(description="why no STRIDE threat applies to it in THIS design")
+
+
+class ThreatCompletion(BaseModel):
+    threats: list[Threat] = Field(description="threats for the listed elements only")
+    not_applicable: list[NotApplicable] = Field(default_factory=list)
 
 
 # --------------------------------------------------------------------------

@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from .llm import NOISE_RULES, UNTRUSTED_NOTE, StructuredLLM, wrap_artifact
-from .models import SEVERITY_ORDER, DesignReview, Policy, PolicyResult, ThreatModel
+from .models import SEVERITY_ORDER, DesignReview, Policy, PolicyResult, ThreatCompletion, ThreatModel
 
 DESIGN_SYSTEM = f"""You are a senior application security architect reviewing a
 design document BEFORE any code is written. Find design-level security flaws:
@@ -74,10 +74,61 @@ def review_design(design_path: Path, llm: StructuredLLM, requirements: list[Poli
     return review
 
 
-def threat_model(design_path: Path, llm: StructuredLLM, catalog: bool = False) -> ThreatModel:
+COMPLETE_SYSTEM = f"""You are a senior application security architect finishing a STRIDE threat model. A first pass
+left some components and data flows without any threat. For EACH listed element do one of two things:
+- add the STRIDE threats that follow from the design text (cite it in design_evidence; `component` is that ONE element), or
+- list it in not_applicable with the concrete reason no threat applies in THIS design.
+Do not repeat threats already in the model, and do not pad: a missing element with nothing to say is not_applicable.
+Number new threats from the id given.
+
+{UNTRUSTED_NOTE}"""
+
+
+def uncovered_elements(tm: ThreatModel) -> list[str]:
+    """Components and trust-boundary-crossing flows that no threat names, and no assumption has already ruled out."""
+    said = " ".join(t.component.lower() for t in tm.threats)
+    ruled_out = " ".join(a.lower() for a in tm.assumptions if a.lower().startswith("no threat identified for "))
+    left = [c.name for c in tm.components
+            if c.name.lower() not in said and f"no threat identified for {c.name.lower()}" not in ruled_out]
+    for f in tm.data_flows:
+        label = f"{f.source} -> {f.destination}"
+        both = lambda text: f.source.lower() in text and f.destination.lower() in text
+        if f.crosses_trust_boundary and not any(both(t.component.lower()) for t in tm.threats) \
+                and f"no threat identified for {label.lower()}" not in ruled_out:
+            left.append(label)
+    return left
+
+
+def complete_threat_model(tm: ThreatModel, text: str, llm: StructuredLLM, doc_name: str = "design") -> ThreatModel:
+    """One extra call for the elements the first pass skipped (the dominant failure of single-shot threat models);
+    everything the model adds is merged under new ids, and what is still unaddressed is recorded, not hidden."""
+    todo = uncovered_elements(tm)
+    if todo:
+        known = {(t.component.lower(), t.stride) for t in tm.threats}
+        user = (f"Elements without a threat: {json.dumps(todo)}\nNew threat ids start at T{len(tm.threats) + 1:02d}.\n"
+                f"Components: {json.dumps([c.model_dump() for c in tm.components])}\n"
+                f"Data flows: {json.dumps([f.model_dump() for f in tm.data_flows])}\n"
+                f"Threats so far (id, component, STRIDE): "
+                f"{json.dumps([[t.id, t.component, t.stride] for t in tm.threats])}\n\n" + wrap_artifact(doc_name, text))
+        extra = llm.structured(COMPLETE_SYSTEM, user, ThreatCompletion)
+        for t in extra.threats:
+            if (t.component.lower(), t.stride) not in known:
+                known.add((t.component.lower(), t.stride))
+                t.id = f"T{len(tm.threats) + 1:02d}"
+                tm.threats.append(t)
+        valid = set(todo)
+        tm.assumptions += [f"No threat identified for {n.element}: {n.reason}"
+                           for n in extra.not_applicable if n.element in valid]
+    tm.unaddressed = uncovered_elements(tm)
+    return tm
+
+
+def threat_model(design_path: Path, llm: StructuredLLM, catalog: bool = False, complete: bool = False) -> ThreatModel:
     from .threatlib import catalog_block
     user = (catalog_block() if catalog else "") + "Build a STRIDE threat model of this design document.\n\n" + wrap_artifact(
         design_path.name, design_path.read_text(encoding="utf-8"))
     model = llm.structured(THREAT_SYSTEM, user, ThreatModel)
+    if complete:
+        model = complete_threat_model(model, design_path.read_text(encoding="utf-8"), llm, design_path.name)
     model.threats.sort(key=lambda t: SEVERITY_ORDER[t.severity])
     return model

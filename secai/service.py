@@ -226,7 +226,7 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
         if agent:
             tm, run = agents.agent_threats(design, llm, catalog=catalog, **lim)
         else:
-            tm, run = threat_model(design, llm, catalog=catalog), None
+            tm, run = threat_model(design, llm, catalog=catalog, complete=bool(options.get("complete"))), None
         gaps = library_gaps(tm)
         res = Result(report.threats_markdown(tm, design.name, gaps), tm.model_dump() | {"library_gaps": gaps})
         return _with_trace(res, run) if run else res

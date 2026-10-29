@@ -376,7 +376,8 @@ function renderRun() {
     const sel = (name, label, choices) => { opt[name] = h("select", {}, ...choices.map(([v, t]) => h("option", { value: v }, t))); return h("label", { class: "field" }, label, opt[name]); };
     const extras = {
       design: () => [cb("guides", "Add per-domain rules (web/auth, client side, AI/LLM, data isolation, cloud) for what the design mentions")],
-      threats: () => [cb("catalog", "Show the model a reference threat catalog (OWASP pytm). The catalog-gap report is always produced")],
+      threats: () => [cb("catalog", "Show the model a reference threat catalog (OWASP pytm). The catalog-gap report is always produced"),
+        cb("complete", "Completeness pass: one extra call for components and flows left without a threat (adds threats or says why none applies)")],
       review: () => [
         cb("verify", "Adversarial verifier: a fresh AI call tries to disprove each finding (confirmed / needs validation / rejected; one extra call each)"),
         sel("hunt", "Specialist hunters (one extra pass per attack class per file)", [["", "Off"], ["all", "All six classes"],

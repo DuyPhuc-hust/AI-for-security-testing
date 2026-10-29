@@ -114,6 +114,8 @@ def threats_markdown(tm: ThreatModel, source: str, gaps: list[dict] | None = Non
     if tm.components:
         out += ["", "## STRIDE coverage", "Threats found per component and category (· = none). "
                 "A row with no threats is not proof of safety: ask whether the analysis missed it."] + stride_coverage(tm)
+    if tm.unaddressed:
+        out += ["", "**Still unaddressed after the completeness pass:** " + "; ".join(tm.unaddressed)]
     out += ["", "## Threats", "| ID | Risk (1-9) | Severity | STRIDE | Component | Title |", "|---|---|---|---|---|---|"]
     out += [f"| {t.id} | {risk_score(t)} | {t.severity} | {t.stride} | {_cell(t.component)} | {_cell(t.title)} |"
             for t in tm.threats]

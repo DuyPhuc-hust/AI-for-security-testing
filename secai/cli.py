@@ -109,7 +109,7 @@ def _threats(args, llm) -> ThreatModel:
         tm, run = agents.agent_threats(args.design, llm, catalog=getattr(args, "catalog", False), **_limits(args))
         _save_trace(args, "threat_model", run)
     else:
-        tm = threat_model(args.design, llm, catalog=getattr(args, "catalog", False))
+        tm = threat_model(args.design, llm, catalog=getattr(args, "catalog", False), complete=getattr(args, "complete", False))
     gaps = library_gaps(tm)
     paths = report.write(args.out, "threat_model", report.threats_markdown(tm, args.design.name, gaps),
                          tm.model_dump() | {"library_gaps": gaps})
@@ -272,6 +272,9 @@ def main(argv: list[str] | None = None) -> int:
         if name == "threats":
             d.add_argument("--catalog", action="store_true", help="show the model a reference list of high-severity "
                            "catalog threats (OWASP pytm) per element type; the gap report is produced either way")
+            d.add_argument("--complete", action="store_true", help="completeness pass: one extra call for every "
+                           "component / boundary-crossing flow the first pass left without a threat; the model adds "
+                           "threats or states why none applies, and what stays unaddressed is listed in the report")
 
     sv = sub.add_parser("serve", help="start the web app")
     sv.add_argument("--host", default="127.0.0.1", help="bind address (there is no login: keep it local)")
