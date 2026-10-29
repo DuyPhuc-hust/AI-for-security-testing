@@ -82,6 +82,21 @@ def _requirements(args, llm):
         save(drafted, target)
         print(f"[requirements] drafted {len(drafted)} requirements -> {target} (review, then merge into your policy file)")
         return
+    if args.audit:
+        from .policy_audit import audit, audit_markdown
+        everything = load_policies(args.requirements)
+        standard = load_policies(args.standard) if args.standard and args.standard.exists() else None
+        if standard and args.requirements.resolve() == args.standard.resolve():
+            standard = None                      # auditing the standard itself: nothing to trace it to
+        result = audit(everything, standard, level=args.level)
+        paths = report.write(args.out, "policy_audit", audit_markdown(result, str(args.requirements)), result)
+        worst = sorted(result["checks"].items(), key=lambda kv: kv[1]["pass_rate"] if kv[1]["pass_rate"] is not None else 1)[:3]
+        tr = result.get("traceability")
+        print(f"[requirements] audit of {result['policies']} policies: weakest checks "
+              + ", ".join(f"{k} {v['pass_rate']:.0%}" for k, v in worst)
+              + (f"; {tr['total']['covered']}/{tr['total']['items']} L{tr['level']} items of the standard covered" if tr else "")
+              + f" -> {paths[0]}")
+        return
     policies = _policies(args)
     problems = validate(policies)
     paths = report.write(args.out, "requirements", report.requirements_markdown(policies, problems),
@@ -262,6 +277,11 @@ def main(argv: list[str] | None = None) -> int:
 
     q = sub.add_parser("requirements", help="1. validate requirements, or --draft them from a standard")
     q.add_argument("--draft", type=Path, help="prose security standard to turn into requirements (uses the LLM)")
+    q.add_argument("--audit", action="store_true", help="mechanical audit of the policy file (no LLM): wording smells, "
+                   "references, near-duplicates, and which items of --standard it covers")
+    q.add_argument("--standard", type=Path, default=Path("policies/asvs_5.0.yaml"),
+                   help="reference standard for the audit's traceability matrix (default: ASVS 5.0)")
+    q.add_argument("--level", type=int, choices=[1, 2, 3], default=1, help="ASVS level for the traceability matrix")
     for name, helptext in (("design", "2. design review against the requirements"),
                            ("threats", "3. STRIDE threat model")):
         d = sub.add_parser(name, help=helptext)

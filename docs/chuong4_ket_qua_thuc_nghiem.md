@@ -15,9 +15,29 @@ Mỗi mục có lệnh tái hiện để người đọc kiểm lại.
 - Hạn chế chung cần nêu: (1) đáp án vuln_shop do chính nhóm viết; (2) mẫu nhỏ; (3) chưa lặp nhiều lần để đo độ dao
   động của LLM.
 
-## 4.2 RQ0 - Chọn chính sách
+## 4.2 RQ0 - Chọn chính sách và chất lượng bộ chính sách
 
-**CHƯA ĐO.** Cần bộ chọn tay của chuyên gia để so precision/recall của việc chọn chính sách.
+**Phần đo được (cơ học, không LLM):** `secai requirements --audit` (`secai/policy_audit.py`). Heuristic về từ ngữ lấy từ
+tài liệu chất lượng yêu cầu (ISO 29148, requirement smells của Femmer và cộng sự; độ chính xác của loại bộ phát hiện
+này chỉ cỡ 59%, nên đây là **cảnh báo để đọc, không phải kết luận**).
+
+| Kiểm tra | 49 policy tay (`catalog.yaml`) | 345 mục ASVS 5.0 (nguyên văn) |
+|---|---|---|
+| Một nghĩa vụ mỗi yêu cầu | 67% (16 policy có 2 "must") | 97% |
+| Không từ mơ hồ | 92% | 95% |
+| Nêu được thứ kiểm chứng (số, thuật toán, header, chuẩn) | **43%** | 51% |
+| Tham chiếu ASVS có ghi phiên bản | **4%** (47/49 dùng đánh số 4.0, không ghi) | 100% |
+| Có mã CWE | 100% | 59% |
+
+Truy vết với ASVS 5.0 mức L1 (70 mục): 36 mục được phủ qua mã CWE chung hoặc tham chiếu tường minh, **16 mục có CWE
+nhưng chưa policy nào khớp**, 18 mục không có CWE nên không đối chiếu được bằng CWE (cần tham chiếu tay). Độ phủ trên
+phần đối chiếu được: **69%**. 7 policy không truy vết được tới mục ASVS nào. Không có cặp gần trùng nào trong 49 policy.
+
+Hạn chế: đối chiếu theo CWE là xấp xỉ (một policy có thể phủ một phần mục); các cảnh báo từ ngữ là heuristic;
+đây chỉ đo chất lượng của **văn bản** policy.
+
+**CHƯA ĐO:** độ chính xác của bước AI chọn policy và chất lượng policy do AI soạn. Cần đáp án chuẩn: 10-15 dự án
+công khai, hai người chấm độc lập từng policy là áp dụng hay không (xem kế hoạch trong phần nghiên cứu).
 
 ## 4.3 RQ1 - Design review và threat model (đã đo)
 
@@ -109,7 +129,7 @@ phí token và tỷ lệ bằng chứng hợp lệ.
 
 ## 4.8 Kiểm thử chính hệ thống
 
-370 test tự động (LLM giả lập, không tốn API), CI mô phỏng không có thư mục `targets/`; gói `pip install` được kiểm
+377 test tự động (LLM giả lập, không tốn API), CI mô phỏng không có thư mục `targets/`; gói `pip install` được kiểm
 bằng cách giải nén wheel ở nơi không có repo (`scripts/check_wheel.py`); giao diện web được mở và thao tác bằng
 Chrome headless, phát hiện và sửa lỗi CSP chặn style nội tuyến. Hai workflow GitHub (test, PR review) **chưa chạy
 thật trên GitHub**.
