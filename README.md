@@ -73,6 +73,7 @@ Vòng nghiên cứu thứ ba (Cloudflare, OpenAI Codex Security, Anthropic — x
 | 2 | Luật "cái gì được tính là lỗi" theo miền (web/auth, client, AI/LLM, cô lập dữ liệu, cloud) cho đúng phần thiết kế nhắc tới | `design --guides` | Cloudflare security-audit-skill (MIT) |
 | 3 | **Báo cáo khoảng trống catalog**: threat mức cao trong 113 mẫu pytm mà mô hình sinh ra chưa phủ (xác định, không LLM); tùy chọn đưa danh mục vào prompt | `threats --catalog` (báo cáo luôn có) | OWASP pytm (MIT) |
 | 3 | **Xuất Threat Dragon**: mô hình đe dọa ghi thêm thành `threat_model.tdmodel.json` (thành phần, luồng dữ liệu, threat gắn đúng thành phần; kiểm tra với schema v2 chính thức của Threat Dragon, không LLM) | `threats` (luôn có) | OWASP Threat Dragon (Apache-2.0) |
+| 4b | **Second look cho review PR**: một lượt gọi riêng cho từng comment thử bác bỏ nó (trace nguồn→đích phải khớp mã thật), loại nhiễu đã biết; không phán được thì "chưa kiểm chứng", không đủ để chặn PR. Đo 37 PR (Gemini flash-lite, 1 lần): báo nhầm trên PR sạch 0,65 → 0,41, recall giữ 0,76; chưa đủ để khẳng định | `pr --verify --exclusions` | claude-code-security-review (MIT), PR-Agent (MIT) |
 | 5b | **Playbook Strix cho dò quét động**: với mỗi loại lỗi, planner nhận *cách kiểm thử* và judge nhận *thế nào là bằng chứng đủ* + *cần loại trừ gì* (29 skill của Strix, đọc nguyên văn làm tham khảo; probe vẫn chỉ là dữ liệu, trần request/sandbox không đổi). Thêm ~700 token mỗi lượt lập kế hoạch, ~1.500 token cho judge. **Chưa đo giá trị** (cần API key) | `scan --skills` (+ `--specialize`), ô chọn trên web | usestrix/strix (Apache-2.0) |
 | 4a | **222 luật secret của Gitleaks** (keywords, entropy, allowlist), secret luôn được che | mặc định bật, `--no-secrets` | Gitleaks (MIT) |
 | 4a | **Thợ săn theo loại lỗi** (injection, access control, file, crypto, business logic, feature abuse, chained), mỗi loại một lượt/file | `review --hunt [classes]` | Cloudflare (MIT) |
@@ -171,7 +172,7 @@ samples/vuln_shop/          app Flask có 10 lỗi gài sẵn — CHỈ để ki
 samples/vuln_shop_fixed/    cùng app đã vá hết lỗi
 samples/design/             tài liệu thiết kế mẫu có điểm yếu
 eval/                       ground truth, test tham chiếu do người viết, script đánh giá
-tests/                      329 test (LLM giả lập, không tốn API)
+tests/                      347 test (LLM giả lập, không tốn API)
 docs/de_cuong.md            đề cương báo cáo + kế hoạch
 ```
 

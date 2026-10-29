@@ -162,12 +162,25 @@ def pr_markdown(review: PRReview, change, known_by_id: dict) -> str:
         out += ["", "**Reviewed from the changed hunks only (file too large to send whole):** " + ", ".join(sorted(change.large))]
     if change.skipped:
         out += ["", "**Not reviewed (the changes alone are too large):** " + ", ".join(change.skipped)]
+    if review.refinement:
+        r = review.refinement
+        out += ["", "_Second look at each comment: " + f"{r.get('confirmed', 0)} confirmed, "
+                f"{r.get('needs_validation', 0)} need validation, {r.get('unverified', 0)} not verified, "
+                f"{r.get('rejected', 0) + r.get('excluded', 0)} dropped ({r.get('rejected', 0)} disproved, "
+                f"{r.get('excluded', 0)} known noise)._"]
     out += ["", f"## Comments ({len(review.comments)})"]
     for c in sorted(review.comments, key=lambda c: (SEVERITY_ORDER[c.severity], c.file, c.line)):
         where = (f"`{c.file}:{c.line}`" + ("" if comment_on_diff(change, c.file, c.line) else " *(not on a changed line)*")
                  + (" *(quoted code not found)*" if c.evidence_verified is False else ""))
         meta = " · ".join(x for x in (c.severity, c.cwe or "", ", ".join(c.policy_ids)) if x)
         out += ["", f"### {where} — {meta}", c.comment, "", f"**Suggestion:** {c.suggestion}"]
+        if c.verification and review.refinement:
+            out += ["", {"confirmed": "**Verified:** a separate check traced it end to end. ",
+                         "needs_validation": "**Needs validation:** "}.get(c.verification, "") + c.verification_reason[:300]]
+    if review.dropped_comments:
+        out += ["", f"<details><summary>{len(review.dropped_comments)} comment(s) dropped after a second look</summary>", ""]
+        out += [f"- `{c.file}:{c.line}` {c.comment[:120]} — {c.verification_reason[:160]}" for c in review.dropped_comments]
+        out += ["", "</details>"]
     return "\n".join(out) + "\n"
 
 

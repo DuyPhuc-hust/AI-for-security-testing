@@ -474,6 +474,9 @@ class PRComment(BaseModel):
     suggestion: str = Field(description="Concrete replacement code or change")
     evidence: str = Field(description="The exact changed line of code, copied verbatim, that this comment is about")
     evidence_verified: Optional[bool] = Field(default=None, description="Set by the tool, leave null")
+    verification: Optional[Literal["confirmed", "needs_validation", "rejected"]] = Field(
+        default=None, description="Set by the tool, leave null")
+    verification_reason: str = Field(default="", description="Set by the tool, leave empty")
 
 
 class PRReview(BaseModel):
@@ -482,6 +485,8 @@ class PRReview(BaseModel):
     comments: list[PRComment]
     fixed_finding_ids: list[str] = Field(description="Known findings (by id) this change fixes")
     remaining_finding_ids: list[str] = Field(description="Known findings in touched files still unfixed")
+    dropped_comments: list[PRComment] = Field(default_factory=list, description="Set by the tool, leave empty")
+    refinement: dict[str, int] = Field(default_factory=dict, description="Set by the tool, leave empty")
 
 
 class SelectedPolicy(BaseModel):

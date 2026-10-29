@@ -61,8 +61,27 @@ Lệnh tái hiện: `scripts/fetch_targets.sh`, `eval/make_benchmark_truth.py`, 
 | Finding đã vá được nhận ra | recall 0,80 (8/10), precision 1,00 |
 | Recall theo CWE | 0,0 ở 22 (0,11), 79, 90, 501, 601, 611, 643 |
 
-Reviewer LLM: **CHƯA ĐO** (`eval/run_pr_eval.py --reviewer llm --benchmark --sample 40`). Quy đổi chi phí ước tính
-nằm ở README.
+#### Reviewer LLM (đã đo một lần, mẫu nhỏ)
+
+Gemini 3.1-flash-lite (gói miễn phí), 37 PR được chấm ở cả ba cấu hình (mẫu phân tầng 40 PR, seed 42; 3 PR lỗi do giới
+hạn tốc độ hoặc sai schema nên **không được chấm**, không tính là "không tìm thấy"). Một lần chạy mỗi cấu hình.
+
+| Chỉ số | SAST | LLM một lượt | LLM + `--verify --exclusions` |
+|---|---|---|---|
+| Lỗi tìm được | 15/29 (0,52) | 22/29 (0,76) | 22/29 (0,76) |
+| Precision grounded | 0,33 | 0,54 | **0,69** (0,51–0,82) |
+| PR sạch bị báo | 6/17 (0,35) | 11/17 (0,65) | **7/17 (0,41)** |
+| Verdict chấp nhận được | 0,76 | 0,70 | **0,81** |
+| Token vào / ra | - | 160k / 11k | 261k / 27k (~1,6x) |
+
+Kết luận có điều kiện: bước phản chứng riêng cho từng comment giữ nguyên recall và giảm báo nhầm trên PR sạch từ 0,65
+xuống 0,41, với chi phí token ~1,6 lần. **Chưa đủ để khẳng định**: 37 PR, khoảng tin cậy chồng lấn, một lần chạy, verifier
+là chính model nhỏ đó. Cả ba cấu hình đều sót CWE-307, 639, 862 (lỗi logic và phân quyền). Một lần chạy 10 PR trước đó
+cho precision 0,79 cho LLM một lượt, **sai lệch so với 0,54 ở mẫu 37 PR**: mẫu nhỏ cho kết luận sai.
+
+Agent loop (`--agent`, 10 PR, cùng model): recall 0,79 bằng chế độ một lượt, nhưng báo nhầm 5/5 PR sạch, ~2,4 lần token
+và ~2,5 lần thời gian; tác tử chỉ dùng trung bình 4,3 bước theo một đường cố định, `read_file` 1 lần trong 10 PR (xem 4.7).
+Chế độ agent **chưa được đo cùng bước kiểm chứng**.
 
 ## 4.5 RQ3 - Security testing
 
@@ -82,7 +101,7 @@ verifier đối nghịch, loại trừ nhiễu, hunter chuyên biệt, coverage 
 
 ## 4.7 RQ5 - Chế độ agent
 
-**CHƯA ĐO.** Đã có: một lần `--agent review` trên vuln_shop (4 bước, ~22k token, 3 lỗi logic có bằng chứng xác
+**Mới có phép thử sơ bộ, chưa đủ kết luận** (10 PR, một lần, model nhỏ): trên review PR agent không hơn chế độ một lượt (cùng recall, báo nhầm 5/5 PR sạch, ~2,4x token); xem 4.4.3. Ngoài ra: một lần `--agent review` trên vuln_shop (4 bước, ~22k token, 3 lỗi logic có bằng chứng xác
 minh đúng dòng) - đó là ví dụ minh hoạ, **không** phải phép đo. `--agent scan` chạy tới 21 bước nhưng chưa lần nào
 nộp được báo cáo đầy đủ vì hết hạn mức gói miễn phí. Các lỗi rút ra từ lần chạy dở (retry, hết quota, schema sai,
 lịch sử phình) đã có test. Thiết kế phép đo đề xuất: cùng mẫu, so một lượt gọi với agent về số lỗi tìm được, chi
@@ -90,7 +109,7 @@ phí token và tỷ lệ bằng chứng hợp lệ.
 
 ## 4.8 Kiểm thử chính hệ thống
 
-329 test tự động (LLM giả lập, không tốn API), CI mô phỏng không có thư mục `targets/`; gói `pip install` được kiểm
+347 test tự động (LLM giả lập, không tốn API), CI mô phỏng không có thư mục `targets/`; gói `pip install` được kiểm
 bằng cách giải nén wheel ở nơi không có repo (`scripts/check_wheel.py`); giao diện web được mở và thao tác bằng
 Chrome headless, phát hiện và sửa lỗi CSP chặn style nội tuyến. Hai workflow GitHub (test, PR review) **chưa chạy
 thật trên GitHub**.

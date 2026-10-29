@@ -268,10 +268,12 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
         repo = _make_pr_repo(files, workdir)
         known = _known_findings(latest.get("review"))
         if agent:
-            review, change, run = agents.agent_pr(repo, "main", "pr", llm, policies, known, **lim)
+            review, change, run = agents.agent_pr(repo, "main", "pr", llm, policies, known, verify=bool(options.get("verify")),
+                                                  exclusions=options.get("exclusions") or None, **lim)
             runs.append(run)
         else:
-            review, change = review_pr(repo, "main", "pr", llm, policies, known, tiered=bool(options.get("tiered")))
+            review, change = review_pr(repo, "main", "pr", llm, policies, known, tiered=bool(options.get("tiered")),
+                                       verify=bool(options.get("verify")), exclusions=options.get("exclusions") or None)
         res = Result(report.pr_markdown(review, change, {f.id: f for f in known}), review.model_dump())
         return _with_trace(res, *runs) if runs else res
 

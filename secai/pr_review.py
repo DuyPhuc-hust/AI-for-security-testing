@@ -154,7 +154,8 @@ def _request(change: Change, paths: list[str], policies: list[dict], known: list
 
 
 def review_pr(repo: Path, base: str, head: str, llm: StructuredLLM, requirements: list[Policy],
-              known: list[Finding] | None = None, tiered: bool = False) -> tuple[PRReview, Change]:
+              known: list[Finding] | None = None, tiered: bool = False, verify: bool = False,
+              exclusions: str | None = None) -> tuple[PRReview, Change]:
     """A change bigger than MAX_DIFF_CHARS is split by file into batches that are reviewed separately and merged
     (it used to be refused). `tiered` adds the specialist reviewers of the change's risk tier to every batch."""
     change = load_change(repo, base, head)
@@ -188,6 +189,9 @@ def review_pr(repo: Path, base: str, head: str, llm: StructuredLLM, requirements
             continue
         c.evidence_verified, c.line = verify_evidence(text.splitlines(), c.line, c.evidence)
 
+    if verify or exclusions:
+        from .pr_verify import refine_review
+        refine_review(review, change.files, llm, verify=verify, exclusions=exclusions)
     known_ids = {f.id for f in known or []}
     review.fixed_finding_ids = [i for i in review.fixed_finding_ids if i in known_ids]
     review.remaining_finding_ids = [i for i in review.remaining_finding_ids if i in known_ids]

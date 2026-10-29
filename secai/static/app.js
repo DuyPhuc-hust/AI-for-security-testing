@@ -389,7 +389,10 @@ function renderRun() {
       scan: () => [
         cb("specialize", "One focused planning pass per weakness class (more AI calls, same request caps)"),
         cb("skills", "Give the planner and the judge Strix's playbooks: how to test each class, what counts as proof, what to rule out")],
-      pr: () => [cb("tiered", "Scale the review to the change's risk (specialist reviewers for large or sensitive changes)")],
+      pr: () => [
+        cb("tiered", "Scale the review to the change's risk (specialist reviewers for large or sensitive changes)"),
+        cb("verify", "Second look: a fresh AI call tries to disprove each comment; disproved ones are dropped (one extra call each)"),
+        sel("exclusions", "Drop known noise (DoS, rate limits, ReDoS, tests, docs)", [["", "Off"], ["default", "Default"], ["strict", "Strict (also open redirect, SSRF)"]])],
     };
     const extraNodes = (extras[key] || (() => []))();
     const collect = () => {

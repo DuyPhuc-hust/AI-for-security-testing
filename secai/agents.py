@@ -236,7 +236,8 @@ def _pr_tools(repo: Path, change: Change) -> list[Tool]:
 
 
 def agent_pr(repo: Path, base: str, head: str, llm, requirements: list[Policy],
-             known: list[Finding] | None = None, **limits) -> tuple[PRReview, Change, AgentRun]:
+             known: list[Finding] | None = None, verify: bool = False, exclusions: str | None = None,
+             **limits) -> tuple[PRReview, Change, AgentRun]:
     change = load_change(repo, base, head)          # a big change is fine here: the agent reads it file by file
     policies = [p for p in requirements if "code" in p.applies_to]
     touched = [{"id": f.id, "file": f.file, "line": f.line, "cwe": f.cwe, "issue": f.message}
@@ -253,6 +254,9 @@ def agent_pr(repo: Path, base: str, head: str, llm, requirements: list[Policy],
             c.evidence_verified = False
             continue
         c.evidence_verified, c.line = verify_evidence(text.splitlines(), c.line, c.evidence)
+    if verify or exclusions:
+        from .pr_verify import refine_review
+        refine_review(review, change.files, llm, verify=verify, exclusions=exclusions)
     known_ids = {f.id for f in known or []}
     review.fixed_finding_ids = [i for i in review.fixed_finding_ids if i in known_ids]
     review.remaining_finding_ids = [i for i in review.remaining_finding_ids if i in known_ids]

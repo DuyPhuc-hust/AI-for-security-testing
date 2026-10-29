@@ -157,10 +157,12 @@ def _pr(args, llm):
     if args.known and args.known.exists():
         known = [Finding.model_validate(f) for f in json.loads(args.known.read_text())["findings"]]
     if args.agent:
-        pr, change, run = agents.agent_pr(args.repo, args.base, args.head, llm, _policies(args), known, **_limits(args))
+        pr, change, run = agents.agent_pr(args.repo, args.base, args.head, llm, _policies(args), known,
+                                            verify=args.verify, exclusions=args.exclusions, **_limits(args))
         _save_trace(args, "pr_review", run)
     else:
-        pr, change = review_pr(args.repo, args.base, args.head, llm, _policies(args), known, tiered=args.tiered)
+        pr, change = review_pr(args.repo, args.base, args.head, llm, _policies(args), known, tiered=args.tiered,
+                              verify=args.verify, exclusions=args.exclusions)
     md = report.pr_markdown(pr, change, {f.id: f for f in known})
     parsed = pr_state.parse_state(args.previous.read_text(encoding="utf-8")) if args.previous and args.previous.exists() \
         else pr_state.ParsedState(None, present=False, valid=True)
@@ -332,6 +334,11 @@ def main(argv: list[str] | None = None) -> int:
     pr.add_argument("repo", type=Path, help="git repository")
     pr.add_argument("--base", required=True, help="base ref (e.g. main)")
     pr.add_argument("--head", required=True, help="head ref (e.g. the PR branch)")
+    pr.add_argument("--verify", action="store_true",
+                    help="a fresh LLM call per comment tries to DISPROVE it (confirmed / needs validation / rejected); "
+                    "rejected comments are dropped and listed, and a PR is only blocked on confirmed ones")
+    pr.add_argument("--exclusions", choices=["off", "default", "strict"],
+                    help="drop known noise (DoS, rate limits, ReDoS, tests, docs) from the comments")
     pr.add_argument("--known", type=Path, help="code_review.json of the base branch, to track which findings the PR fixes")
     pr.add_argument("--previous", type=Path, help="the previous review comment (markdown) of this PR: its hidden state "
                     "marker lets this run report what is new, still open, or resolved by the latest push")
