@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from .design_input import load_design
+from .doc_retrieval import split_sections
 from .llm import NOISE_RULES, UNTRUSTED_NOTE, LLMTruncated, StructuredLLM, wrap_artifact
 from .models import SEVERITY_ORDER, DesignReview, Policy, PolicyResult, ThreatCompletion, ThreatModel
 
@@ -56,6 +57,69 @@ def domain_rules_block(text: str) -> str:
             + "\n\n".join(f"## {d}\n{core_discipline(d)}" for d in domains) + "\n\n")
 
 
+FLAW_WINDOW_CHARS = 60_000      # a design longer than this is read in parts: one call must fit the model's context
+_RANK = {"fail": 0, "pass": 1, "needs_review": 2, "not_applicable": 3}
+
+
+def design_windows(text: str, limit: int | None = None) -> list[str]:
+    """The design cut into consecutive parts of at most `limit` characters (default FLAW_WINDOW_CHARS), at section boundaries."""
+    limit = limit or FLAW_WINDOW_CHARS
+    if len(text) <= limit:
+        return [text]
+    parts, current, size = [], [], 0
+    for piece in split_sections(text):
+        if current and size + len(piece) + 2 > limit:
+            parts.append("\n\n".join(current))
+            current, size = [], 0
+        current.append(piece)
+        size += len(piece) + 2
+    if current:
+        parts.append("\n\n".join(current))
+    return parts
+
+
+def _merge_windows(reviews: list[DesignReview]) -> DesignReview:
+    """One review from the per-part reviews: a flaw titled the same is kept once, and for each requirement the most
+    decisive answer wins (fail, then pass, then needs_review, then not_applicable)."""
+    flaws, seen = [], set()
+    for r in reviews:
+        for f in r.flaws:
+            key = " ".join(f.title.lower().split())
+            if key not in seen:
+                seen.add(key)
+                flaws.append(f)
+    best: dict[str, PolicyResult] = {}
+    for r in reviews:
+        for c in r.checklist:
+            if c.policy_id not in best or _RANK[c.status] < _RANK[best[c.policy_id].status]:
+                best[c.policy_id] = c
+    summary = f"[reviewed in {len(reviews)} parts of the document] " + " ".join(r.summary for r in reviews if r.summary)
+    return DesignReview(summary=summary, flaws=flaws, checklist=list(best.values()))
+
+
+def _flaw_pass(name: str, text: str, policy_json: str, batched: bool, guides: bool, llm: StructuredLLM) -> DesignReview:
+    parts = design_windows(text)
+    reviews = []
+    for n, part in enumerate(parts, 1):
+        note = "" if len(parts) == 1 else (f"NOTE: this is part {n} of {len(parts)} of a longer design. Report only what this "
+                                           "part shows; another part is reviewed separately.\n\n")
+        user = (
+            (domain_rules_block(part) if guides else "")
+            + f"# Security requirements\n{policy_json if batched else 'none - return an empty checklist'}\n\n" + note
+            + wrap_artifact(name, part)
+        )
+        try:
+            reviews.append(llm.structured(DESIGN_SYSTEM, user, DesignReview))
+        except LLMTruncated:
+            # the flaw pass ran out of output: keep going, the per-policy judgements are separate calls
+            reviews.append(DesignReview(summary="The flaw pass was cut off at the model's token limit; no design flaws "
+                                                "were listed for this part.", flaws=[], checklist=[]))
+    review = reviews[0] if len(reviews) == 1 else _merge_windows(reviews)
+    for n, f in enumerate(sorted(review.flaws, key=lambda f: SEVERITY_ORDER[f.severity]), 1):
+        f.id = f"D{n:02d}" if len(reviews) > 1 else f.id                  # ids from different parts would collide
+    return review
+
+
 def review_design(design_path: Path, llm: StructuredLLM, requirements: list[Policy],
                   guides: bool = False) -> DesignReview:
     policies = [p for p in requirements if "design" in p.applies_to]
@@ -63,17 +127,7 @@ def review_design(design_path: Path, llm: StructuredLLM, requirements: list[Poli
     batched = [p for p in policies if not p.compliance_criteria]
     policy_json = json.dumps([{"id": p.id, "title": p.title, "requirement": p.requirement} for p in batched], indent=2)
     text = load_design(design_path)
-    user = (
-        (domain_rules_block(text) if guides else "")
-        + f"# Security requirements\n{policy_json if batched else 'none - return an empty checklist'}\n\n"
-        + wrap_artifact(design_path.name, text)
-    )
-    try:
-        review = llm.structured(DESIGN_SYSTEM, user, DesignReview)
-    except LLMTruncated:
-        # the flaw pass ran out of output: keep going, the per-policy judgements below are separate calls
-        review = DesignReview(summary="The flaw pass was cut off at the model's token limit; no design flaws were listed.",
-                              flaws=[], checklist=[])
+    review = _flaw_pass(design_path.name, text, policy_json, bool(batched), guides, llm)
     review.flaws.sort(key=lambda f: SEVERITY_ORDER[f.severity])
     got = {r.policy_id: r for r in review.checklist}
     from .criteria_judge import judge_policy

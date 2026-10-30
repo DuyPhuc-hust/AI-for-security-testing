@@ -67,3 +67,37 @@ def test_a_gullible_judge_is_exposed(tmp_path):
     # its quote is not in the mutated document, so the quote check still stops the pass: the code is the safety net
     res = me.run_design(Gullible(), "d", DOC, [policy()], tmp_path)
     assert res["base"] == {"P1": "pass"} and res["evidence_deleted"] == {"P1": "needs_review"}
+
+
+def test_results_are_written_after_each_design_and_a_resumed_run_skips_finished_ones(tmp_path, monkeypatch):
+    import argparse
+    import json
+
+    import secai.settings as settings
+    designs = tmp_path / "designs"
+    designs.mkdir()
+    (designs / "d1_a.md").write_text(DOC)
+    (designs / "d2_b.md").write_text(DOC)
+    monkeypatch.setattr(me, "DESIGNS", designs)
+    calls = []
+
+    class FakeSettings:
+        def __init__(self, **kw): pass
+        def update(self, **kw): pass
+        def make_llm(self):
+            calls.append(1)
+            return Judge()
+    monkeypatch.setattr(settings, "Settings", FakeSettings)
+    cat = tmp_path / "cat.yaml"
+    import yaml
+    cat.write_text(yaml.safe_dump({"policies": [policy().model_dump()]}))
+    out = tmp_path / "out.json"
+    args = argparse.Namespace(policies=cat, only=None, designs=["d1"], resume=False, out=out,
+                              provider="x", model=None, base_url=None)
+    me.cmd_run(args)
+    assert set(json.loads(out.read_text())["designs"]) == {"d1_a"}
+    args.designs, args.resume = None, True                # now every design, keeping d1_a untouched
+    before = json.loads(out.read_text())["designs"]["d1_a"]
+    me.cmd_run(args)
+    done = json.loads(out.read_text())["designs"]
+    assert set(done) == {"d1_a", "d2_b"} and done["d1_a"] == before

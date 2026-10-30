@@ -38,9 +38,11 @@ DEFAULT_REQUIREMENTS = CATALOG
 
 
 def _policies(args) -> list:
-    """Requirements for this run: the --preset subset of the file (default: the baseline preset of the catalog)."""
+    """Requirements for this run: the --preset subset of the file. Default for the catalog: `design-review` (every policy
+    that applies to a design, with criteria) for `design`, `baseline` for everything else."""
     policies = load_policies(args.requirements)
-    preset = args.preset or ("baseline" if args.requirements == CATALOG else None)
+    default = "design-review" if getattr(args, "cmd", None) == "design" else "baseline"
+    preset = args.preset or (default if args.requirements == CATALOG else None)
     return select_by_preset(preset, policies) if preset else policies
 
 
@@ -265,7 +267,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--effort", default=DEFAULT_EFFORT, choices=["low", "medium", "high", "xhigh", "max"])
     ap.add_argument("--requirements", type=Path, default=DEFAULT_REQUIREMENTS,
                     help="policy library or custom requirements (YAML); default: policies/catalog.yaml")
-    ap.add_argument("--preset", help="policy preset from policies/presets.yaml (default: baseline for the catalog)")
+    ap.add_argument("--preset", help="policy preset from policies/presets.yaml (default for the catalog: design-review for `design`, baseline otherwise)")
     ap.add_argument("--agent", action="store_true",
                     help="agent mode: the model decides what to read or request next through a bounded tool "
                     "loop (design, threats, review, pr, test, scan); same typed report, plus a step trace")

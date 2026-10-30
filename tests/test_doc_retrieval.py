@@ -48,3 +48,61 @@ def test_judge_sees_excerpts_but_quotes_are_checked_on_the_full_document(tmp_pat
             return CriteriaJudgement(answers=[CriterionAnswer(kind="compliant", condition="hashed", answer="yes",
                                                               quote="All passwords are hashed with argon2id and a pepper.")])
     assert judge_policy(pol, LONG, "d.md", Invents(), budget=6000).status == "needs_review"   # not in the document at all
+
+
+# ---- the flaw pass on a design longer than one call can hold ------------------------------------------------------
+
+def _flaw(id, title, severity="high"):
+    from secai.models import DesignFlaw
+    return DesignFlaw(id=id, title=title, severity=severity, description="d", design_evidence="e", recommendation="r", policy_ids=[])
+
+
+def test_a_long_design_is_read_in_parts_that_each_fit_and_cover_the_whole_text():
+    from secai.design_review import design_windows
+    text = "\n\n".join(f"## Part {i}\n" + ("word " * 300) for i in range(40))      # about 60k characters
+    parts = design_windows(text, limit=20_000)
+    assert len(parts) >= 3 and all(len(p) <= 20_000 + 2 for p in parts)
+    assert all(f"## Part {i}" in "\n".join(parts) for i in range(40))
+    assert design_windows("short", limit=20_000) == ["short"]
+
+
+def test_flaws_from_every_part_are_merged_with_unique_ids_and_the_strongest_answer_per_requirement_wins(tmp_path, monkeypatch):
+    import secai.design_review as dr
+    from secai.models import DesignReview, Policy, PolicyResult
+    monkeypatch.setattr(dr, "FLAW_WINDOW_CHARS", 3_000)
+    doc = tmp_path / "big.md"
+    doc.write_text("\n\n".join(f"## Section {i}\n" + ("text " * 150) for i in range(12)))
+    pol = Policy(id="P1", title="t", requirement="r", applies_to=["design"], severity="high", category="c", tags=[],
+                 references=[], cwe=[])
+    answers = iter([
+        DesignReview(summary="one", flaws=[_flaw("D01", "No rate limit", "medium")],
+                     checklist=[PolicyResult(policy_id="P1", status="needs_review", evidence=[], remediation="", rationale="")]),
+        DesignReview(summary="two", flaws=[_flaw("D01", "no  rate limit", "medium"), _flaw("D02", "Plaintext secrets", "critical")],
+                     checklist=[PolicyResult(policy_id="P1", status="fail", evidence=[], remediation="", rationale="x")]),
+    ] + [DesignReview(summary="more", flaws=[], checklist=[])] * 20)
+    calls = []
+
+    class LLM:
+        def structured(self, system, user, schema):
+            calls.append(user)
+            return next(answers)
+    review = dr.review_design(doc, LLM(), [pol])
+    assert len(calls) >= 2 and "part 1 of" in calls[0] and "part 2 of" in calls[1]
+    assert [f.title for f in review.flaws] == ["Plaintext secrets", "No rate limit"]      # same title, other spacing: once
+    assert [f.id for f in review.flaws] == ["D01", "D02"]
+    assert review.checklist[0].status == "fail" and review.summary.startswith("[reviewed in")
+
+
+def test_a_short_design_still_costs_one_flaw_call(tmp_path):
+    from secai.models import DesignReview
+    import secai.design_review as dr
+    doc = tmp_path / "small.md"
+    doc.write_text("# Shop\nA shop.\n")
+    seen = []
+
+    class LLM:
+        def structured(self, system, user, schema):
+            seen.append(user)
+            return DesignReview(summary="s", flaws=[], checklist=[])
+    dr.review_design(doc, LLM(), [])
+    assert len(seen) == 1 and "part 1 of" not in seen[0]

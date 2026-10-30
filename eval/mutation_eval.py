@@ -107,14 +107,22 @@ def cmd_run(args) -> None:
     s.update(provider=args.provider, model=args.model, base_url=args.base_url)
     llm = s.make_llm()
     per_design, errors = {}, {}
+    if args.resume and args.out.exists():                # designs finished by an earlier (interrupted) run are kept
+        per_design = json.loads(args.out.read_text(encoding="utf-8")).get("designs", {})
     with tempfile.TemporaryDirectory() as tmp:
         for d in sorted(DESIGNS.glob("*.md")):
             if args.designs and not any(d.stem.startswith(x) for x in args.designs):
+                continue
+            if d.stem in per_design:
+                print(f"{d.stem}: already in {args.out.name}, skipped")
                 continue
             try:
                 per_design[d.stem] = run_design(llm, d.stem, d.read_text(encoding="utf-8"), policies, Path(tmp))
             except LLMError as e:                      # a model that cannot answer is a result, not a crash
                 errors[d.stem] = str(e)[:200]
+            # written after every design: a quota that runs out midway costs one design, not the whole run
+            args.out.write_text(json.dumps({"summary": summarize(per_design), "errors": errors, "designs": per_design,
+                                            "usage": getattr(llm, "usage", None)}, indent=2), encoding="utf-8")
     report = {"summary": summarize(per_design), "errors": errors, "designs": per_design, "usage": getattr(llm, "usage", None)}
     args.out.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report["summary"], indent=2))
@@ -131,6 +139,7 @@ def main() -> None:
     r.add_argument("--out", type=Path, required=True)
     r.add_argument("--only", nargs="*", help="policy ids to test (default: every policy with criteria; ~4 reviews per design)")
     r.add_argument("--designs", nargs="*", help="design name prefixes, e.g. d1 d3 (default: all)")
+    r.add_argument("--resume", action="store_true", help="keep the designs already in --out and run only the others")
     r.add_argument("--provider", default="anthropic")
     r.add_argument("--model")
     r.add_argument("--base-url")

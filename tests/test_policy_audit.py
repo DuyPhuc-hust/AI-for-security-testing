@@ -76,3 +76,14 @@ def test_cli_audit_runs_on_the_shipped_catalog(tmp_path):
     finally:
         sys.argv = argv
     assert (tmp_path / "policy_audit.md").is_file() and (tmp_path / "policy_audit.json").is_file()
+
+
+def test_design_command_defaults_to_the_design_review_preset_and_other_commands_to_baseline():
+    import argparse
+
+    from secai.cli import CATALOG, _policies
+    design = _policies(argparse.Namespace(requirements=CATALOG, preset=None, cmd="design"))
+    other = _policies(argparse.Namespace(requirements=CATALOG, preset=None, cmd="review"))
+    assert len(design) == 44 and all("design" in p.applies_to and p.compliance_criteria for p in design)
+    assert len(other) == 15
+    assert len(_policies(argparse.Namespace(requirements=CATALOG, preset="baseline", cmd="design"))) == 15
