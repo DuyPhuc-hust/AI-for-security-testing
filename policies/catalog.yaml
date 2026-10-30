@@ -944,3 +944,61 @@ policies:
       Compliant if the design demonstrates that session tokens are verified by a trusted backend service on each request.
       Non-compliant if the design verifies tokens only in client-side code, or trusts a client-supplied session or role value without backend verification.
       Insufficient evidence if sessions are used but where tokens are verified is not described. Report needs_review and list the items that are not stated.
+  # ---------------- gaps found by mapping the 19 security design flaws (Tuma et al., arXiv 1906.01961) ----------------
+  - id: POL-59
+    title: Re-authentication before sensitive account changes
+    requirement: The application must require full re-authentication before it changes sensitive account attributes that affect authentication or recovery, such as email address, phone number or multi-factor settings.
+    applies_to: [code, design]
+    severity: medium
+    category: authentication
+    tags: [login, mfa, account]
+    references: [ASVS 5.0.0 7.5.1]
+    cwe: [CWE-306]
+    system_types: [web, api, mobile]
+    criteria_source: [ASVS-7.5.1]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      Users cannot change any authentication or recovery detail (email address, phone number, multi-factor settings) in the system, and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that the user must authenticate again, with the full login or a stronger step, before the email address, phone number, multi-factor settings or other account-recovery details can be changed.
+      Non-compliant if these details can be changed with only the existing session and no new authentication step.
+      Insufficient evidence if the design allows changing these details but does not say whether a new authentication step is required. Report needs_review and name 're-authentication before account changes' as missing.
+    requires_any: [login]
+  - id: POL-60
+    title: Access can be revoked
+    requirement: The application must be able to revoke a user's access, so all active sessions end when an account is disabled or deleted, and administrators can terminate the sessions of one user or all users.
+    applies_to: [code, design]
+    severity: medium
+    category: access-control
+    tags: [sessions, admin, revocation]
+    references: [ASVS 5.0.0 7.4.2, ASVS 5.0.0 7.4.5]
+    cwe: [CWE-613]
+    system_types: [web, api, mobile]
+    criteria_source: [ASVS-7.4.2, ASVS-7.4.5]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system has no user accounts and no sessions or tokens that outlive a single request, and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that every active session or token of a user ends when the account is disabled or deleted, and that an administrator can terminate the active sessions of one user or of all users.
+      Non-compliant if disabling or deleting an account leaves its existing sessions or tokens valid until they expire, or no way to terminate sessions exists.
+      Insufficient evidence if accounts can be disabled or removed but what happens to existing sessions or tokens is not described. Report needs_review and name 'session termination on account removal' as missing.
+    requires_any: [login, sessions, tokens]
+  - id: POL-61
+    title: No weaker authentication path around a stronger one
+    requirement: Account recovery and fallback login paths must not bypass an enabled multi-factor mechanism, and weaker methods such as phone or SMS codes must not be the only option when stronger methods can be offered.
+    applies_to: [code, design]
+    severity: medium
+    category: authentication
+    tags: [login, mfa, password-reset]
+    references: [ASVS 5.0.0 6.4.3, ASVS 5.0.0 6.6.1]
+    cwe: [CWE-287, CWE-308]
+    system_types: [web, api, mobile]
+    criteria_source: [ASVS-6.4.3, ASVS-6.6.1]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system has a single authentication method with no recovery, reset or fallback path, and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that password reset, account recovery and any fallback or legacy login path still require every multi-factor step that is enabled for the account, and that phone or SMS codes, if offered, come with a stronger alternative.
+      Non-compliant if a reset, recovery, fallback or legacy path lets a user in without the second factor, or if SMS or phone codes are the only second factor.
+      Insufficient evidence if recovery or fallback paths exist but whether they require the second factor is not described. Report needs_review and name 'second factor on recovery paths' as missing.
+    requires_any: [login, password_reset]

@@ -168,3 +168,5 @@ thật trên GitHub**.
 - Benchmark tổng hợp (OWASP) không đại diện đầy đủ cho mã thật.
 - Danh sách chạy khi có key, theo thứ tự rẻ → đắt: PR benchmark LLM (~0,2–0,4 USD ước tính), `evaluate.py` có LLM
   trên hai mẫu Benchmark, `--agent scan`/`--agent test` đầy đủ, hai workflow GitHub.
+
+**Ghi chú về số policy.** Các số đo ở trên (57 policy, 44 có tiêu chí) lấy trước khi thêm POL-59..61 (đóng 3 khoảng trống trong ánh xạ 19 lỗi thiết kế: xác thực lại, thu hồi quyền, đường xác thực yếu hơn). Catalog hiện có 60 policy, 47 có tiêu chí (chưa duyệt); độ phủ 19 lỗi của preset `design-review` là 19/19 kiểm trực tiếp (`secai --preset design-review requirements --flaw-coverage`). Ánh xạ này do nhóm tự lập, chưa người duyệt; các số chọn policy theo dự án chưa đo lại với catalog 60.

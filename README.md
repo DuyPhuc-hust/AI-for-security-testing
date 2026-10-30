@@ -6,7 +6,7 @@ Agent hỗ trợ bảo mật xuyên suốt vòng đời phát triển, theo mô 
 | # | Module | Lệnh | AI làm gì |
 |---|---|---|---|
 | 1 | **Security requirements** | `secai requirements [--draft chuan.md]` | Kiểm tra bộ chính sách của tổ chức; nhờ AI soạn chính sách từ văn bản chuẩn bảo mật |
-| 2 | **Design review** | `secai design design.md` | Tìm lỗi thiết kế trước khi viết code, đối chiếu từng chính sách. Đầu vào: một tệp hoặc thư mục (tối đa 5 tệp .md/.txt/.docx/sơ đồ Mermaid-PlantUML, giới hạn như AWS); tài liệu dài chỉ gửi các đoạn liên quan (BM25) cho từng policy, còn bước tìm lỗi thiết kế đọc tài liệu theo từng phần ≤60 000 ký tự rồi gộp; trích dẫn vẫn kiểm trên toàn văn. Mặc định `secai design` dùng preset `design-review` (44 policy có tiêu chí). Nội dung ẩn (chú thích HTML, phần tử ẩn bằng CSS, chữ ẩn của Word, ký tự vô hình) bị bỏ trước khi model đọc và được ghi vào phần tóm tắt; mỗi lỗi thiết kế có bằng chứng được kiểm trong tài liệu (lỗi trích sai bị đánh dấu ⚠) |
+| 2 | **Design review** | `secai design design.md` | Tìm lỗi thiết kế trước khi viết code, đối chiếu từng chính sách. Đầu vào: một tệp hoặc thư mục (tối đa 5 tệp .md/.txt/.docx/sơ đồ Mermaid-PlantUML, giới hạn như AWS); tài liệu dài chỉ gửi các đoạn liên quan (BM25) cho từng policy, còn bước tìm lỗi thiết kế đọc tài liệu theo từng phần ≤60 000 ký tự rồi gộp; trích dẫn vẫn kiểm trên toàn văn. Mặc định `secai design` dùng preset `design-review` (47 policy có tiêu chí). Nội dung ẩn (chú thích HTML, phần tử ẩn bằng CSS, chữ ẩn của Word, ký tự vô hình) bị bỏ trước khi model đọc và được ghi vào phần tóm tắt; mỗi lỗi thiết kế có bằng chứng được kiểm trong tài liệu (lỗi trích sai bị đánh dấu ⚠) |
 | 3 | **Threat model** | `secai threats design.md` | Mô hình hóa mối đe dọa theo STRIDE; `--complete`: thêm một lượt cho thành phần/luồng chưa có threat (thêm threat hoặc nêu lý do không áp dụng, phần còn lại được liệt kê, không giấu) — **chưa đo giá trị** |
 | 4 | **Code review** | `secai review src/` · `secai pr repo --base main --head fix` | Đọc code (SAST + LLM), hoặc review riêng một PR/diff, comment theo dòng, theo dõi lỗi đã được vá |
 | 5a | **Confirmation tests** | `secai test src/ --fixed fixed_src/ [--mode http]` | Sinh test khai thác từng lỗi *đã biết* (từ module 4); **chế độ `inprocess`** (mặc định) dùng Flask test client qua `secai_harness.py`; **chế độ `http`** khởi động app trong container riêng, mạng Docker `--internal` (không có đường ra internet), rồi test gửi HTTP thật qua client có giới hạn số request và ghi log (cần `secai_target.yaml`); chạy lại trên bản vá để kiểm tra test hợp lệ |
@@ -163,7 +163,7 @@ secai/
   code_scan.py      module 4a             security_test.py   module 5 (sinh test, kiểm tra AST, sandbox)
   llm.py            gọi Claude API (structured output, fallback, chống prompt injection)
   report.py, cli.py
-policies/catalog.yaml       57 mẫu chính sách (16 category, tag OWASP) · policies/presets.yaml: 9 preset
+policies/catalog.yaml       60 mẫu chính sách (16 category, tag OWASP) · policies/presets.yaml: 9 preset
 .github/workflows/secai-pr-review.yml   review mọi PR bằng GitHub Actions
 rules/ · docker/            luật Semgrep cục bộ · image sandbox
 samples/vuln_shop/          app Flask có 10 lỗi gài sẵn — CHỈ để kiểm thử (+ secai_harness.py)
@@ -183,7 +183,7 @@ docs/de_cuong.md            đề cương báo cáo + kế hoạch
 Luồng dùng: **1 Policies → 2 Inputs → 3 Run modules → 4 Results**.
 Tab **Settings** chọn nhà cung cấp LLM (xem dưới).
 
-1. **Policies** — thư viện 57 mẫu. Khi kiểm thử mới *chọn*: bằng preset (web-app, api, auth-and-sessions,
+1. **Policies** — thư viện 60 mẫu. Khi kiểm thử mới *chọn*: bằng preset (web-app, api, auth-and-sessions,
    data-protection, file-handling, owasp-top10, ai-features, **design-review**, full), tick tay theo bộ lọc
    (category / severity / code-design / tag / tìm kiếm), hoặc **AI recommend** (AI đọc thiết kế + code của
    dự án rồi chọn mẫu phù hợp, kèm lý do). **Cách chọn chính là preset** (một gói requirement, giống cách AWS Security Agent bật

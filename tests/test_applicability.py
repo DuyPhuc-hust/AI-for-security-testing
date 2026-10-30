@@ -88,7 +88,7 @@ def test_the_shipped_catalog_declares_applicability_and_loads():
     from pathlib import Path
     from secai.policy import load_policies
     cat = load_policies(Path(__file__).resolve().parent.parent / "policies" / "catalog.yaml")
-    assert len(cat) == 57 and sum(1 for p in cat if p.requires_any) >= 30
+    assert len(cat) == 60 and sum(1 for p in cat if p.requires_any) >= 30
     from secai.applicability import FEATURES
     assert {f for p in cat for f in p.requires_any} <= set(FEATURES)               # every declared feature is detectable
 

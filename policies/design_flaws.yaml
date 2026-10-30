@@ -8,14 +8,14 @@ flaws:
   - {id: F02, name: Authentication bypass, description: The authentication mechanism does not cover every entry point to the system., direct: [POL-47, POL-58], partial: [POL-06, POL-44]}
   - {id: F03, name: Relying on single-factor authentication, description: Authentication relies on passwords alone., direct: [POL-28], partial: []}
   - {id: F04, name: Insufficient session management, description: Sessions are not managed securely throughout their life cycle., direct: [POL-11, POL-26, POL-27], partial: [POL-17, POL-58]}
-  - {id: F05, name: Downgrade authentication, description: A user can authenticate with a weaker or obsolete mechanism., direct: [], partial: [POL-30, POL-14]}
+  - {id: F05, name: Downgrade authentication, description: A user can authenticate with a weaker or obsolete mechanism., direct: [POL-61], partial: [POL-30, POL-14]}
   - {id: F06, name: Insufficient cryptographic key management, description: Keys are not managed securely throughout their life cycle., direct: [POL-43], partial: [POL-32, POL-02]}
   - {id: F07, name: Missing authorization, description: No authorization mechanism exists in the system., direct: [POL-06, POL-47], partial: []}
   - {id: F08, name: Missing access control, description: No access control exists in the system., direct: [POL-06, POL-47, POL-42], partial: [POL-13]}
-  - {id: F09, name: No re-authentication, description: Critical operations do not require the user to authenticate again., direct: [], partial: [POL-28]}
+  - {id: F09, name: No re-authentication, description: Critical operations do not require the user to authenticate again., direct: [POL-59], partial: [POL-28]}
   - {id: F10, name: Unmonitored execution, description: Interactions with external entities can consume resources without control., direct: [POL-23], partial: []}
   - {id: F11, name: No context when authorizing, description: Access control lacks conditional checks (who, what state, which resource)., direct: [POL-40], partial: [POL-53, POL-06]}
-  - {id: F12, name: Not revoking authorization, description: There is no process for revoking a user's access., direct: [], partial: [POL-27, POL-11]}
+  - {id: F12, name: Not revoking authorization, description: There is no process for revoking a user's access., direct: [POL-60], partial: [POL-27, POL-11]}
   - {id: F13, name: Insecure data storage, description: Sensitive data is stored in clear or with weak access control., direct: [POL-33, POL-01], partial: [POL-45, POL-13]}
   - {id: F14, name: Insufficient credentials management, description: Credentials are not managed securely throughout their life cycle., direct: [POL-01, POL-30], partial: [POL-02, POL-43, POL-28]}
   - {id: F15, name: Insecure data exposure, description: Sensitive data is transported in clear text., direct: [POL-08], partial: [POL-54, POL-56]}
