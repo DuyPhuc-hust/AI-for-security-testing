@@ -21,7 +21,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from .llm import UNTRUSTED_NOTE, StructuredLLM, wrap_artifact
+from .llm import UNTRUSTED_NOTE, LLMTruncated, StructuredLLM, wrap_artifact
 from .models import Evidence, Policy, PolicyResult
 
 
@@ -107,4 +107,10 @@ def judge_policy(policy: Policy, document: str, doc_name: str, llm: StructuredLL
     user = (f"# Requirement {policy.id}: {policy.title}\n{policy.requirement}\n\n"
             f"## not_applicable_when\n{policy.not_applicable_when or '(none given)'}\n\n"
             f"## compliance_criteria\n{policy.compliance_criteria}\n\n" + wrap_artifact(doc_name, document))
-    return decide(policy, llm.structured(JUDGE_SYSTEM, user, CriteriaJudgement), document)
+    try:
+        judgement = llm.structured(JUDGE_SYSTEM, user, CriteriaJudgement)
+    except LLMTruncated:
+        # the model ran out of output before answering: no verdict is better than a guessed one
+        return PolicyResult(policy_id=policy.id, status="needs_review", evidence=[], remediation="",
+                            rationale="The model's answer was cut off at the token limit; judge this policy by hand.")
+    return decide(policy, judgement, document)

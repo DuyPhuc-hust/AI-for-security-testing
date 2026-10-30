@@ -134,3 +134,15 @@ def test_the_shipped_criteria_pass_their_own_audit():
     with_criteria = [p for p in cat if p.compliance_criteria]
     assert len(with_criteria) >= 10 and not any(p.criteria_reviewed for p in with_criteria)    # drafted, awaiting human review
     assert {p.id: audit_criteria(p, std) for p in with_criteria if audit_criteria(p, std)} == {}
+
+
+def test_truncated_answer_becomes_needs_review():
+    from secai.llm import LLMTruncated
+    from secai.policy import load_policies
+
+    class Cut:
+        def structured(self, *a, **k):
+            raise LLMTruncated("cut")
+    pol = next(p for p in load_policies(Path("policies/catalog.yaml")) if p.compliance_criteria)
+    r = judge_policy(pol, "some design", "d.md", Cut())
+    assert r.status == "needs_review"

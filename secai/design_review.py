@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from .llm import NOISE_RULES, UNTRUSTED_NOTE, StructuredLLM, wrap_artifact
+from .llm import NOISE_RULES, UNTRUSTED_NOTE, LLMTruncated, StructuredLLM, wrap_artifact
 from .models import SEVERITY_ORDER, DesignReview, Policy, PolicyResult, ThreatCompletion, ThreatModel
 
 DESIGN_SYSTEM = f"""You are a senior application security architect reviewing a
@@ -67,7 +67,12 @@ def review_design(design_path: Path, llm: StructuredLLM, requirements: list[Poli
         + f"# Security requirements\n{policy_json if batched else 'none - return an empty checklist'}\n\n"
         + wrap_artifact(design_path.name, text)
     )
-    review = llm.structured(DESIGN_SYSTEM, user, DesignReview)
+    try:
+        review = llm.structured(DESIGN_SYSTEM, user, DesignReview)
+    except LLMTruncated:
+        # the flaw pass ran out of output: keep going, the per-policy judgements below are separate calls
+        review = DesignReview(summary="The flaw pass was cut off at the model's token limit; no design flaws were listed.",
+                              flaws=[], checklist=[])
     review.flaws.sort(key=lambda f: SEVERITY_ORDER[f.severity])
     got = {r.policy_id: r for r in review.checklist}
     from .criteria_judge import judge_policy

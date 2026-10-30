@@ -23,7 +23,7 @@ CATEGORIES = {"authentication", "session", "access-control", "input-validation",
               "business-logic", "ai", "general"}
 
 CHECKS = {
-    "singular": "one obligation per requirement (a single must/shall)",
+    "singular": "one obligation per requirement (a single must/shall), or each obligation is its own criteria condition",
     "strong_modal": "uses must/shall (not only should/may/can)",
     "no_vague_terms": "no vague terms (appropriate, adequate, sufficient, as needed, if possible...)",
     "verifiable_anchor": "names something checkable (a number, algorithm, header, standard or code token)",
@@ -57,7 +57,7 @@ def audit_policy(p: Policy, standard_ids: set[str] | None = None) -> dict[str, s
     out: dict[str, str] = {}
     text = p.requirement
     n_oblig = len(_OBLIGATION.findall(text))
-    if n_oblig > 1:
+    if n_oblig > 1 and not p.compliance_criteria:      # criteria list each obligation as its own condition
         out["singular"] = f"{n_oblig} 'must/shall' in one requirement: split it?"
     if not _STRONG.search(text):
         out["strong_modal"] = "no must/shall" + (" (uses " + _WEAK.search(text).group(1) + ")" if _WEAK.search(text) else "")
@@ -158,6 +158,8 @@ def traceability_rows(policies: list[Policy], standard: list[Policy]) -> list[li
         for r in p.references:
             if (m := _ASVS_REF.match(r.strip())) and m.group(1) == "5.0.0":
                 cited[f"ASVS-{m.group(2)}"].add(p.id)
+        for sid in p.criteria_source:          # the items its criteria were written from are explicit traces too
+            cited[sid].add(p.id)
     return [sorted(set().union(*(by_cwe.get(c, set()) for c in s.cwe)) | cited.get(s.id, set())) for s in standard]
 
 
@@ -172,6 +174,8 @@ def traceability(policies: list[Policy], standard: list[Policy], level: int = 1)
         for r in p.references:
             if (m := _ASVS_REF.match(r.strip())) and m.group(1) == "5.0.0":
                 cited[f"ASVS-{m.group(2)}"].add(p.id)
+        for sid in p.criteria_source:          # the items its criteria were written from are explicit traces too
+            cited[sid].add(p.id)
     rows, per_chapter = [], defaultdict(lambda: {"items": 0, "covered": 0, "gap": 0, "unmappable": 0})
     for s in items:
         by = sorted(set().union(*(by_cwe.get(c, set()) for c in s.cwe)) | cited.get(s.id, set()))

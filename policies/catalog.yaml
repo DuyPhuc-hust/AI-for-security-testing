@@ -72,6 +72,14 @@ policies:
     tags: [passwords, mfa, admin]
     references: [ASVS 4.0.3 2.1.1, ASVS 4.0.3 2.8.1]
     cwe: [CWE-521, CWE-308]
+    criteria_source: [ASVS-6.2.1, ASVS-6.2.4, ASVS-6.2.5, ASVS-6.3.3]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system has no password-based login and the design states that authentication is delegated entirely to an external identity provider. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that user passwords must be at least 12 characters long, that passwords are checked against a list of known-breached passwords, that no composition rules (required upper case, digits or symbols) are imposed, and that administrative accounts must use multi-factor authentication.
+      Non-compliant if the design allows passwords shorter than 12 characters, imposes composition rules, or lets administrative accounts log in with a password alone.
+      Insufficient evidence if passwords are used but the length rule, the breached-password check or the multi-factor rule for administrators is not described. Report needs_review and list the items that are not stated.
     requires_any: [login, passwords]
   - id: POL-29
     title: No account enumeration
@@ -92,6 +100,14 @@ policies:
     tags: [password-reset]
     references: [ASVS 4.0.3 2.5.1, ASVS 4.0.3 2.5.2]
     cwe: [CWE-640, CWE-620]
+    criteria_source: [ASVS-6.4.3, ASVS-7.4.3]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system has no password reset or account recovery function and the design states that accounts cannot be recovered by the user. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that password reset tokens are random, usable once, expire within one hour, are bound to the account they were issued for, are not sent or logged where an attacker could read them, and that a reset invalidates the account's existing sessions.
+      Non-compliant if reset tokens are guessable or reusable, never expire, work for any account, are written to logs, or a reset leaves existing sessions valid.
+      Insufficient evidence if a reset flow exists but token generation, lifetime, binding or session invalidation is not described. Report needs_review and list the items that are not stated.
     requires_any: [password_reset]
   # ---------------- session ----------------
   - id: POL-11
@@ -151,6 +167,14 @@ policies:
     tags: [sessions]
     references: [ASVS 4.0.3 3.2.1, ASVS 4.0.3 3.3.1]
     cwe: [CWE-384, CWE-613]
+    criteria_source: [ASVS-7.4.1, ASVS-7.4.3]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system keeps no server-side or client-side session between requests and the design states how each request is authenticated instead. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that a new session identifier is issued on login and on a change of privilege, and that sessions are invalidated on the server on logout and on password change.
+      Non-compliant if the same session identifier is kept across login or privilege change, or logout and password change only delete the client-side copy while the session stays valid on the server.
+      Insufficient evidence if sessions are used but identifier renewal or server-side invalidation is not described. Report needs_review and list the items that are not stated.
     requires_any: [sessions]
   # ---------------- access control ----------------
   - id: POL-06
@@ -188,6 +212,13 @@ policies:
     tags: [admin, architecture]
     references: [ASVS 4.0.3 1.4.1, ASVS 4.0.3 4.3.1]
     cwe: [CWE-749, CWE-284]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system has no administrative functionality and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that administrative functionality is separated from the public application surface (a separate network path, a separate host, or strong additional authentication) and is not reachable from the internet by default.
+      Non-compliant if administrative functions are served on the same public surface with only the normal user login, or are reachable from the internet by default.
+      Insufficient evidence if administrative functionality exists but how it is exposed or separated is not described. Report needs_review and list the items that are not stated.
     requires_any: [admin]
   # ---------------- input validation ----------------
   - id: POL-03
@@ -248,6 +279,14 @@ policies:
     tags: [ssrf, owasp-a10]
     references: [ASVS 4.0.3 12.6.1]
     cwe: [CWE-918]
+    criteria_source: [ASVS-1.3.6, ASVS-13.2.5]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system never makes a server-side request to a URL or host that a user supplied, and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that server-side requests to user-supplied URLs validate the scheme and the resolved host against an allow-list, and block internal, loopback and cloud-metadata addresses.
+      Non-compliant if the server fetches arbitrary user-supplied URLs without an allow-list, or validates only the URL text and not the resolved host.
+      Insufficient evidence if user-supplied URLs are fetched by the server but the validation is not described. Report needs_review and list the items that are not stated.
     requires_any: [http_client]
   - id: POL-19
     title: Safe XML parsing
@@ -298,6 +337,14 @@ policies:
     tags: [mass-assignment, owasp-a01]
     references: [ASVS 4.0.3 5.1.2]
     cwe: [CWE-915]
+    criteria_source: [ASVS-15.3.3]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system accepts no client-supplied request bodies that are bound to stored objects, and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that request bodies are bound only to an explicit allow-list of fields, so that clients cannot set fields such as role, price, owner or is_admin.
+      Non-compliant if request bodies are bound to whole objects or models with no field allow-list, or the design says clients can send fields such as role, price, owner or is_admin.
+      Insufficient evidence if request bodies are bound to stored objects but the field restriction is not described. Report needs_review and list the items that are not stated.
     system_types: [web, api]
   - id: POL-23
     title: API rate limiting and quotas
@@ -357,6 +404,14 @@ policies:
     tags: [secrets, operations]
     references: [ASVS 4.0.3 6.4.1]
     cwe: [CWE-798, CWE-522]
+    criteria_source: [ASVS-13.3.1]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system uses no secrets (keys, passwords, tokens) of any kind and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that secrets are unique per environment, can be rotated without a code change, are rotated after suspected exposure, and that production secrets are not available in development or in CI logs.
+      Non-compliant if the same secret is shared across environments, secrets are compiled or committed into the code so rotation needs a code change, or production secrets are available in development or printed in CI logs.
+      Insufficient evidence if secrets are used but their separation, rotation or exposure handling is not described. Report needs_review and list the items that are not stated.
     requires_any: [secrets]
   - id: POL-31
     title: Cryptographically secure randomness
@@ -413,6 +468,13 @@ policies:
     tags: [encryption, pii, owasp-a02]
     references: [ASVS 4.0.3 6.1.1, ASVS 4.0.3 8.3.4]
     cwe: [CWE-311, CWE-312]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system stores no personal, payment or credential data and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that personal, payment and credential data are encrypted at rest with managed keys, and that sensitive fields are masked when displayed.
+      Non-compliant if such data is stored in plain text, or encrypted with keys kept next to the data or in the code, or shown unmasked.
+      Insufficient evidence if such data is stored but encryption at rest, key management or masking is not described. Report needs_review and list the items that are not stated.
     requires_any: [pii, database]
   - id: POL-34
     title: Data minimisation and retention
@@ -433,6 +495,13 @@ policies:
     tags: [database, least-privilege, owasp-a01]
     references: [ASVS 4.0.3 1.4.1]
     cwe: [CWE-250, CWE-732]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system uses no database and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that each service uses its own database account holding only the privileges it needs, and that backups are not publicly accessible.
+      Non-compliant if services share one database account, use an administrative or owner account for normal operation, or backups are publicly accessible.
+      Insufficient evidence if a database is used but account separation, privileges or backup access are not described. Report needs_review and list the items that are not stated.
     requires_any: [database]
   - id: POL-45
     title: Backups protected
@@ -443,6 +512,13 @@ policies:
     tags: [backup, operations]
     references: [ASVS 4.0.3 8.3.4]
     cwe: [CWE-311, CWE-530]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system produces no backups and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that backups are encrypted, are stored in non-public locations with restricted access, and that restores are tested.
+      Non-compliant if backups are unencrypted, stored in publicly reachable locations, or the design says restores are never tested.
+      Insufficient evidence if backups exist but their encryption, storage location, access control or restore testing is not described. Report needs_review and list the items that are not stated.
     requires_any: [backup]
   # ---------------- files ----------------
   - id: POL-15
@@ -514,6 +590,13 @@ policies:
     tags: [errors]
     references: [ASVS 4.0.3 7.4.2]
     cwe: [CWE-636, CWE-755]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The design describes no error or exception paths at all and states that none exist, for example a static page. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that on errors or exceptions the application denies access and keeps a consistent state, and that exceptions cannot bypass authentication, authorisation or validation.
+      Non-compliant if the design says that an error lets the request continue as allowed (fail-open), or that an exception skips authentication, authorisation or validation.
+      Insufficient evidence if the design does not describe what happens on errors or exceptions. Report needs_review and list the items that are not stated.
   # ---------------- configuration / architecture ----------------
   - id: POL-25
     title: Security response headers
@@ -544,6 +627,14 @@ policies:
     tags: [microservices, zero-trust]
     references: [ASVS 4.0.3 1.9.1]
     cwe: [CWE-306, CWE-287]
+    criteria_source: [ASVS-13.2.1]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system is a single deployable unit with no internal service-to-service calls and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that internal services authenticate each other with mutual TLS or signed tokens, and that trust does not rest on network location alone.
+      Non-compliant if internal services call each other with no authentication, or the design says they are trusted because they sit on the same internal network.
+      Insufficient evidence if several services communicate but how they authenticate each other is not described. Report needs_review and list the items that are not stated.
     requires_any: [microservices]
   - id: POL-35
     title: Dependency vulnerability management
@@ -564,6 +655,14 @@ policies:
     tags: [business-logic, payments, owasp-a04]
     references: [ASVS 4.0.3 11.1.1, ASVS 4.0.3 11.1.2]
     cwe: [CWE-840, CWE-602]
+    criteria_source: [ASVS-2.2.2, ASVS-8.3.1]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system has no business rules on prices, quantities, discounts, balances or workflow state, and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that prices, quantities, discounts, balances and workflow state are computed and validated on the server, and that client-supplied values are not trusted.
+      Non-compliant if the design takes prices, totals, discounts or workflow state from the client and uses them as sent.
+      Insufficient evidence if such business values exist but where they are computed and validated is not described. Report needs_review and list the items that are not stated.
     requires_any: [payments, business_logic]
   - id: POL-41
     title: Race conditions and idempotency
@@ -586,3 +685,156 @@ policies:
     references: [OWASP LLM Top 10 LLM01, LLM05, LLM06]
     cwe: [CWE-1427, CWE-94]
     requires_any: [llm]
+  - id: POL-51
+    title: Context-aware output encoding
+    requirement: Untrusted data placed into an HTML, attribute, URL, CSS, XML or HTTP header context must be encoded for that context, and untrusted HTML from rich-text editors must be sanitised with a well-known sanitisation library.
+    applies_to: [code, design]
+    severity: high
+    level: 1
+    category: input-validation
+    tags: [xss, encoding]
+    references: [ASVS 5.0.0 1.2.1, ASVS 5.0.0 1.2.2, ASVS 5.0.0 1.3.1]
+    cwe: [CWE-116, CWE-79]
+    requires_any: [html_output, web_forms]
+    criteria_source: [ASVS-1.2.1, ASVS-1.2.2, ASVS-1.3.1]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system produces no HTML, XML or URLs from user-supplied data and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that untrusted data is encoded for the context it is output into (HTML element, attribute, URL, CSS or header), and that HTML from rich-text editors is sanitised with a well-known sanitisation library.
+      Non-compliant if the design inserts user data into pages or URLs without encoding, builds markup by string concatenation of user input, or allows javascript: or data: URLs from users.
+      Insufficient evidence if user data is rendered but the encoding or sanitisation is not described. Report needs_review and list the items that are not stated.
+  - id: POL-52
+    title: No dynamic code execution on user input
+    requirement: The application must not use eval() or other dynamic code execution features on data that includes user input; where there is no alternative the input must be sanitised first.
+    applies_to: [code, design]
+    severity: high
+    level: 1
+    category: input-validation
+    tags: [injection, eval]
+    references: [ASVS 5.0.0 1.3.2]
+    cwe: [CWE-95, CWE-94]
+    requires_any: [os_commands]
+    criteria_source: [ASVS-1.3.2]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The design states that the system uses no eval, expression language or other dynamic code execution. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that no dynamic code execution (eval, an expression language) is applied to user input, or that the input is sanitised before such execution where there is no alternative.
+      Non-compliant if the design evaluates user-supplied expressions, templates or code without sanitising them.
+      Insufficient evidence if dynamic evaluation features are used but the handling of user input is not described. Report needs_review and list the items that are not stated.
+  - id: POL-53
+    title: Business flow steps enforced in order
+    requirement: The application must process a business flow for the same user only in the expected sequential step order, without skipping steps.
+    applies_to: [code, design]
+    severity: medium
+    level: 1
+    category: business-logic
+    tags: [workflow, logic]
+    references: [ASVS 5.0.0 2.3.1]
+    cwe: [CWE-841]
+    requires_any: [business_logic, payments]
+    criteria_source: [ASVS-2.3.1]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system has no multi-step business flow (for example checkout, approval or onboarding) and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that the server tracks the state of a multi-step flow and refuses a step that is out of the expected order.
+      Non-compliant if the design lets a user call a later step directly, or trusts a client-supplied step or status value to decide what is allowed next.
+      Insufficient evidence if a multi-step flow exists but how the order is enforced is not described. Report needs_review and list the items that are not stated.
+  - id: POL-54
+    title: HSTS on all responses
+    requirement: A Strict-Transport-Security header must be included on all responses with a maximum age of at least 1 year.
+    applies_to: [code, design]
+    severity: medium
+    level: 1
+    category: configuration
+    tags: [hsts, tls, headers]
+    references: [ASVS 5.0.0 3.4.1]
+    cwe: [CWE-523]
+    requires_any: [web_forms, html_output, cookies]
+    system_types: [web, api]
+    criteria_source: [ASVS-3.4.1]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system is not served over HTTP at all (for example a command-line tool or a purely internal batch job) and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that every HTTP response carries a Strict-Transport-Security header with a maximum age of at least 1 year.
+      Non-compliant if the design serves content over plain HTTP, or sets a Strict-Transport-Security maximum age below 1 year.
+      Insufficient evidence if the application is served over HTTP but security headers are not described. Report needs_review and list the items that are not stated.
+  - id: POL-55
+    title: CORS restricted to trusted origins
+    requirement: The Access-Control-Allow-Origin header must be a fixed value or be checked against an allow-list of trusted origins, and sensitive functionality must not rely on the CORS preflight alone to block cross-origin use.
+    applies_to: [code, design]
+    severity: high
+    level: 1
+    category: api
+    tags: [cors]
+    references: [ASVS 5.0.0 3.4.2, ASVS 5.0.0 3.5.2]
+    cwe: [CWE-183, CWE-346]
+    requires_any: [cors]
+    criteria_source: [ASVS-3.4.2, ASVS-3.5.2]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The design states that the application sends no CORS headers and is not called from other origins. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that Access-Control-Allow-Origin is a fixed value or is validated against an allow-list of trusted origins, and that sensitive functions do not depend on the CORS preflight alone.
+      Non-compliant if the design reflects any Origin header value, allows all origins together with credentials, or relies only on the preflight to protect sensitive functionality.
+      Insufficient evidence if cross-origin calls are made but the origin handling is not described. Report needs_review and list the items that are not stated.
+  - id: POL-56
+    title: Sensitive data kept out of URLs
+    requirement: Sensitive data such as API keys and session tokens must be sent to the server only in the HTTP message body or header fields, never in the URL or query string.
+    applies_to: [code, design]
+    severity: medium
+    level: 1
+    category: data-protection
+    tags: [url, secrets]
+    references: [ASVS 5.0.0 14.2.1]
+    cwe: [CWE-598]
+    requires_any: [secrets, sessions, login]
+    criteria_source: []
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system handles no sensitive data such as keys, tokens, credentials or personal data in requests, and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that sensitive values (API keys, session tokens, credentials) travel only in the request body or headers and not in the URL or query string.
+      Non-compliant if the design passes API keys, session tokens, reset tokens or credentials in the URL or query string.
+      Insufficient evidence if sensitive values are sent to the server but how they are carried is not described. Report needs_review and list the items that are not stated.
+  - id: POL-57
+    title: Upload size limits and no execution of uploads
+    requirement: The application must accept only files of a size it can process without loss of performance or denial of service, and files uploaded or generated from untrusted input and stored in a public folder must not be executed as server-side code.
+    applies_to: [code, design]
+    severity: high
+    level: 1
+    category: files
+    tags: [upload, dos]
+    references: [ASVS 5.0.0 5.2.1, ASVS 5.0.0 5.3.1]
+    cwe: [CWE-400, CWE-552]
+    requires_any: [file_upload]
+    criteria_source: [ASVS-5.2.1, ASVS-5.3.1]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system accepts no file uploads and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that a maximum upload size is enforced, and that uploaded files stored in a public folder are not executed as server-side code.
+      Non-compliant if uploads have no size limit, or uploaded files are stored in an executable location where the server runs them as code.
+      Insufficient evidence if uploads are accepted but the size limit or the storage location is not described. Report needs_review and list the items that are not stated.
+  - id: POL-58
+    title: Session tokens verified by a trusted backend
+    requirement: All session token verification must be performed by a trusted backend service, not by the client.
+    applies_to: [code, design]
+    severity: high
+    level: 1
+    category: session
+    tags: [session, tokens]
+    references: [ASVS 5.0.0 7.2.1]
+    cwe: [CWE-603]
+    requires_any: [sessions, jwt]
+    criteria_source: [ASVS-7.2.1]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system keeps no session between requests and the design states how each request is authenticated instead. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that session tokens are verified by a trusted backend service on each request.
+      Non-compliant if the design verifies tokens only in client-side code, or trusts a client-supplied session or role value without backend verification.
+      Insufficient evidence if sessions are used but where tokens are verified is not described. Report needs_review and list the items that are not stated.

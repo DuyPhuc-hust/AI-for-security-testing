@@ -162,7 +162,7 @@ secai/
   code_scan.py      module 4a             security_test.py   module 5 (sinh test, kiểm tra AST, sandbox)
   llm.py            gọi Claude API (structured output, fallback, chống prompt injection)
   report.py, cli.py
-policies/catalog.yaml       49 mẫu chính sách (16 category, tag OWASP) · policies/presets.yaml: 9 preset
+policies/catalog.yaml       57 mẫu chính sách (16 category, tag OWASP) · policies/presets.yaml: 9 preset
 .github/workflows/secai-pr-review.yml   review mọi PR bằng GitHub Actions
 rules/ · docker/            luật Semgrep cục bộ · image sandbox
 samples/vuln_shop/          app Flask có 10 lỗi gài sẵn — CHỈ để kiểm thử (+ secai_harness.py)
@@ -182,7 +182,7 @@ docs/de_cuong.md            đề cương báo cáo + kế hoạch
 Luồng dùng: **1 Policies → 2 Inputs → 3 Run modules → 4 Results**.
 Tab **Settings** chọn nhà cung cấp LLM (xem dưới).
 
-1. **Policies** — thư viện 49 mẫu. Khi kiểm thử mới *chọn*: bằng preset (web-app, api, auth-and-sessions,
+1. **Policies** — thư viện 57 mẫu. Khi kiểm thử mới *chọn*: bằng preset (web-app, api, auth-and-sessions,
    data-protection, file-handling, owasp-top10, ai-features, full), tick tay theo bộ lọc
    (category / severity / code-design / tag / tìm kiếm), hoặc **AI recommend** (AI đọc thiết kế + code của
    dự án rồi chọn mẫu phù hợp, kèm lý do). Có thể **Generate with AI** để sinh thêm hàng chục mẫu từ một chủ đề
