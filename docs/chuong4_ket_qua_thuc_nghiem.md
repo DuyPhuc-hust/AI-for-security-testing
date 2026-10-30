@@ -46,8 +46,8 @@ chọn này CHƯA ĐO** so với đáp án chuẩn.
 **Kiểm tra bộ phát hiện trên 4 dự án công khai** (pygoat, vulpy, httpie, damn-vulnerable-llm-agent; chưa có đáp án,
 chỉ xem bằng chứng): bản đầu chọn tất định 41-47 trên 49 policy, kể cả cho `httpie` (công cụ dòng lệnh), vì từ khoá mơ
 hồ ("dump" khớp `json.dump` nên có "backup", "checkout" khớp `git checkout` nên có "payments", "html", "prompt", "order");
-đã bỏ các từ đó. Sau khi sửa vẫn còn rộng (httpie 30, vulpy 36, pygoat 46, dvla 20 trên 49): bộ phát hiện chọn nhiều
-hơn cần thiết, và **chưa chỉnh thêm vì chưa có đáp án chuẩn để đo** (chỉnh khi không có số đo là đoán mò). Bộ công cụ
+đã bỏ các từ đó. Sau các lần sửa (bỏ từ mơ hồ; bỏ mã bên thứ ba, test, docs; bỏ chú thích; tính năng và loại hệ thống phải có ở ít nhất 2 file; bỏ qua câu phủ định) trên 57 policy còn: httpie 23, vulpy 38, pygoat 47, dvla 20, NodeGoat 33, DVWA 44, WebGoat 52, juice-shop 53, vapi 34, InsecureBankv2 18; độ rộng vẫn lớn (nhiều dự án luyện tập cố ý cài đủ lỗi nên có thể là đúng; không biết khi chưa có nhãn). Cũ: 41-47 trên 49: bộ phát hiện chọn nhiều
+hơn cần thiết, và **chưa chỉnh thêm vì chưa có đáp án chuẩn để đo**. Định hướng: *preset* (một gói requirement, như AWS Security Agent) là cách chọn chính; gợi ý tự động là phần mở rộng, **chưa đánh giá độ chính xác** (chỉnh khi không có số đo là đoán mò). Bộ công cụ
 đáp án chuẩn: `eval/selection_kit.py` (10 dự án khác loại, bảng chấm không hiện kết quả của secai để tránh thiên lệch,
 hệ số Cohen's kappa giữa hai người chấm, precision/recall/F2 so với đường cơ sở "chọn hết" và "chỉ bước tất định").
 

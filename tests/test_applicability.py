@@ -206,3 +206,11 @@ def test_python_code_patterns_survive_comment_stripping(tmp_path):
     (tmp_path / "b.py").write_text("import subprocess\nsubprocess.run(c, shell=True)\nrequests.post(u)\nyaml.load(g)\n")
     pr = detect_profile(None, tmp_path)
     assert pr.present("os_commands", 2) and pr.present("deserialization", 2) and pr.present("http_client", 2)
+
+
+def test_design_review_preset_is_every_design_policy_and_each_has_criteria():
+    from secai.library import load_catalog, select_by_preset
+    chosen = select_by_preset("design-review")
+    assert chosen and all("design" in p.applies_to for p in chosen)
+    assert {p.id for p in chosen} == {p.id for p in load_catalog() if "design" in p.applies_to}
+    assert all(p.compliance_criteria for p in chosen)            # the pack is judged by criteria, not by a one-line requirement

@@ -183,9 +183,11 @@ Luồng dùng: **1 Policies → 2 Inputs → 3 Run modules → 4 Results**.
 Tab **Settings** chọn nhà cung cấp LLM (xem dưới).
 
 1. **Policies** — thư viện 57 mẫu. Khi kiểm thử mới *chọn*: bằng preset (web-app, api, auth-and-sessions,
-   data-protection, file-handling, owasp-top10, ai-features, full), tick tay theo bộ lọc
+   data-protection, file-handling, owasp-top10, ai-features, **design-review**, full), tick tay theo bộ lọc
    (category / severity / code-design / tag / tìm kiếm), hoặc **AI recommend** (AI đọc thiết kế + code của
-   dự án rồi chọn mẫu phù hợp, kèm lý do). Có thể **Generate with AI** để sinh thêm hàng chục mẫu từ một chủ đề
+   dự án rồi chọn mẫu phù hợp, kèm lý do). **Cách chọn chính là preset** (một gói requirement, giống cách AWS Security Agent bật
+   gói); *recommend* là tính năng phụ, **chưa đo độ chính xác** (chưa có đáp án chuẩn của người). Preset `design-review` = mọi
+   policy áp dụng cho thiết kế (đều có tiêu chí đạt/không đạt): `secai design d.md --preset design-review`. Có thể **Generate with AI** để sinh thêm hàng chục mẫu từ một chủ đề
    hoặc đoạn chuẩn bảo mật: mẫu AI sinh là *draft*, phải duyệt (Approve) mới chọn được. Lưu lựa chọn thành *policy set*.
 2. **Inputs** — tài liệu thiết kế (file hoặc dán), zip mã nguồn, zip bản vá/PR (tùy chọn).
 3. **Run modules** — recommend, design review, threat model, code review, PR review, security tests.

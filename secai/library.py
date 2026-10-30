@@ -35,7 +35,8 @@ def resolve_preset(preset: dict, policies: list[Policy]) -> list[str]:
     if preset.get("all"):
         return [p.id for p in policies]
     ids, cats, tags = set(preset.get("ids", [])), set(preset.get("categories", [])), set(preset.get("tags", []))
-    return [p.id for p in policies if p.id in ids or p.category in cats or tags & set(p.tags)]
+    scopes = set(preset.get("applies_to", []))
+    return [p.id for p in policies if p.id in ids or p.category in cats or tags & set(p.tags) or scopes & set(p.applies_to)]
 
 
 def select_by_preset(preset_id: str, policies: list[Policy] | None = None) -> list[Policy]:
