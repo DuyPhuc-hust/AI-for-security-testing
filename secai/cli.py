@@ -84,6 +84,25 @@ def _requirements(args, llm):
         save(drafted, target)
         print(f"[requirements] drafted {len(drafted)} requirements -> {target} (review, then merge into your policy file)")
         return
+    if args.flaw_coverage:
+        from .design_flaws import coverage, coverage_markdown
+        cov = coverage(_policies(args))
+        paths = report.write(args.out, "design_flaw_coverage", coverage_markdown(cov, args.preset or ""), cov)
+        print(f"[requirements] {cov['checked']}/{cov['total']} design flaws checked, {cov['touched']} touched, "
+              f"{cov['gaps']} gaps -> {paths[0]}")
+        return
+    if args.oscal:
+        import json as _json
+        from .design_flaws import oscal_catalog, oscal_profile
+        args.out.mkdir(parents=True, exist_ok=True)
+        (args.out / "catalog.oscal.json").write_text(_json.dumps(oscal_catalog(load_policies(args.requirements)), indent=2), encoding="utf-8")
+        written = ["catalog.oscal.json"]
+        if args.preset:
+            (args.out / f"profile_{args.preset}.oscal.json").write_text(
+                _json.dumps(oscal_profile(args.preset, _policies(args)), indent=2), encoding="utf-8")
+            written.append(f"profile_{args.preset}.oscal.json")
+        print(f"[requirements] OSCAL -> {', '.join(str(args.out / w) for w in written)}")
+        return
     if args.audit:
         from .policy_audit import audit, audit_markdown
         everything = load_policies(args.requirements)
@@ -281,6 +300,10 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("--draft", type=Path, help="prose security standard to turn into requirements (uses the LLM)")
     q.add_argument("--audit", action="store_true", help="mechanical audit of the policy file (no LLM): wording smells, "
                    "references, near-duplicates, and which items of --standard it covers")
+    q.add_argument("--flaw-coverage", action="store_true", help="which of the 19 security design flaws (Tuma et al.) the "
+                   "selected policies check, touch or leave as a gap (no LLM)")
+    q.add_argument("--oscal", action="store_true", help="export the policy file as an OSCAL catalog and the --preset as an "
+                   "OSCAL profile into --out (no LLM)")
     q.add_argument("--standard", type=Path, default=Path("policies/asvs_5.0.yaml"),
                    help="reference standard for the audit's traceability matrix (default: ASVS 5.0)")
     q.add_argument("--level", type=int, choices=[1, 2, 3], default=1, help="ASVS level for the traceability matrix")
