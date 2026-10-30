@@ -49,10 +49,10 @@ FEATURES: dict[str, str] = {
     "crypto": r"\b(encrypt|decrypt|cipher|aes|rsa|hashlib|hmac|crypto|sha-?\d+|md5|ecdsa)\b",
     "tokens": r"\b(token|nonce|otp|csrf[_-]?token|reset[_-]?code|random|secrets\.token|uuid)\b",
     "container": r"\b(dockerfile|docker-compose|kubernetes|k8s|helm|container|from\s+python|from\s+node)\b",
-    "microservices": r"\b(microservice|service mesh|grpc|message queue|rabbitmq|kafka|inter-service|service-to-service)\b",
+    "microservices": r"\b(microservice|service mesh|grpc|message queue|rabbitmq|apache kafka|kafka[- ]?(consumer|producer|topic|broker)|inter-service|service-to-service)\b",
     "backup": r"\b(backups?|db[_ ]dump|pg_dump|mysqldump|disaster recovery)\b",
     "admin": r"\b(admin|administrator|superuser|back[- ]?office|/admin)\b",
-    "llm": r"\b(llm|openai|anthropic|gpt-?\d|langchain|chatbot|embedding|large language model|system prompt|prompt injection|llama)\b",
+    "llm": r"\b(llm|openai|anthropic|gpt-?\d|langchain|chatbot|embedding|large language model|system prompt|prompt injection|llama-?\d|ollama)\b",
 }
 
 SYSTEM_TYPES: dict[str, str] = {
@@ -79,6 +79,13 @@ _SKIP_NAMES = {"package-lock.json", "yarn.lock", "poetry.lock"}
 class Profile:
     features: dict[str, list[str]] = field(default_factory=dict)     # feature -> up to 2 evidence snippets
     system_types: set[str] = field(default_factory=set)
+    files: dict[str, set[str]] = field(default_factory=dict)         # feature -> labels of the files it occurs in
+
+    def present(self, name: str, min_files: int = 1) -> bool:
+        """Found in at least `min_files` files (a design document counts as two: it is written about the system)."""
+        if not self.files:                                   # a hand-built profile carries no file information
+            return name in self.features
+        return len(self.files.get(name, ())) >= min_files
 
     def evidence(self, names: list[str]) -> str:
         found = [f"{n} ({self.features[n][0]})" for n in names if n in self.features]
@@ -105,10 +112,11 @@ def _scan(text: str, label: str, profile: Profile) -> None:
     # identifiers carry meaning (run_backup, refund_payment): also look at the text with underscores read as spaces
     for variant in (text, text.replace("_", " ")):
         for name, rx in FEATURES.items():
-            if len(profile.features.get(name, [])) >= 2:
-                continue
             m = _first_present(rx, variant)
-            if m:
+            if not m:
+                continue
+            profile.files.setdefault(name, set()).add(label)
+            if len(profile.features.get(name, [])) < 2:
                 start, end = max(m.start() - _CONTEXT // 2, 0), min(m.end() + _CONTEXT // 2, len(variant))
                 snippet = " ".join(variant[start:end].split())
                 if not any(snippet == e.split(": ...", 1)[-1].rstrip(".") for e in profile.features.get(name, [])):
@@ -118,12 +126,18 @@ def _scan(text: str, label: str, profile: Profile) -> None:
                 profile.system_types.add(name)
 
 
+_TEST_DIRS = {"test", "tests", "spec", "specs", "__tests__", "docs", "doc", "examples", "example", "samples", "fixtures"}
+
+
 def detect_profile(design: Path | None = None, source: Path | None = None, max_file_chars: int = 200_000) -> Profile:
-    """Features and system types found in the design document and in every source/config file of the project."""
+    """Features and system types found in the design document and in the project's own source/config files
+    (tests, docs and examples are left out: they mention things the product does not do)."""
     from .code_scan import iter_source_files
     profile = Profile()
     if design and design.is_file():
         _scan(design.read_text(encoding="utf-8", errors="replace"), design.name, profile)
+        for labels in profile.files.values():
+            labels.add(design.name + " (design)")              # a design is written about the system: counts as two files
     if source and source.exists():
         root = source if source.is_dir() else source.parent
         files = list(iter_source_files(source)) if source.is_dir() else [source]
@@ -131,9 +145,10 @@ def detect_profile(design: Path | None = None, source: Path | None = None, max_f
             if (root / dep).is_file():
                 files.append(root / dep)
         for path in files:
-            if path.name in _SKIP_NAMES:
+            rel = path.relative_to(root) if root in path.parents else Path(path.name)
+            if path.name in _SKIP_NAMES or (_TEST_DIRS & {part.lower() for part in rel.parts[:-1]}):
                 continue
-            _scan(path.read_text(encoding="utf-8", errors="replace")[:max_file_chars], path.name, profile)
+            _scan(path.read_text(encoding="utf-8", errors="replace")[:max_file_chars], str(rel), profile)
     return profile
 
 
@@ -148,7 +163,12 @@ def effective_level(p: Policy) -> int:
     return {"critical": 1, "high": 1, "medium": 2, "low": 3}.get(p.severity, 2)
 
 
-def classify(p: Policy, profile: Profile, level: int | None = None) -> tuple[str, str]:
+# A single mention in one file is weak evidence (a comment, a sample string, a constant). A feature must show up in at
+# least this many of the project's own files to count; below that the policy is "uncertain" and goes to the LLM.
+MIN_FILES = 2
+
+
+def classify(p: Policy, profile: Profile, level: int | None = None, min_files: int = MIN_FILES) -> tuple[str, str]:
     """(status, reason): applicable | uncertain | excluded."""
     if level is not None and effective_level(p) > level:
         return "excluded", f"level {effective_level(p)} is above the target level {level}"
@@ -156,15 +176,16 @@ def classify(p: Policy, profile: Profile, level: int | None = None) -> tuple[str
         return "excluded", f"for {'/'.join(p.system_types)} systems; this project looks like {'/'.join(sorted(profile.system_types))}"
     if not p.requires_any:
         return "applicable", "applies to every project"
-    hit = [f for f in p.requires_any if f in profile.features]
+    hit = [f for f in p.requires_any if profile.present(f, min_files)]
     if hit:
         return "applicable", "detected " + profile.evidence(hit)
-    return "uncertain", "not detected in the project text: " + ", ".join(p.requires_any)
+    return "uncertain", "not found in enough of the project text: " + ", ".join(p.requires_any)
 
 
-def classify_all(policies: list[Policy], profile: Profile, level: int | None = None) -> dict[str, list[tuple[Policy, str]]]:
+def classify_all(policies: list[Policy], profile: Profile, level: int | None = None,
+                 min_files: int = MIN_FILES) -> dict[str, list[tuple[Policy, str]]]:
     out: dict[str, list[tuple[Policy, str]]] = {"applicable": [], "uncertain": [], "excluded": []}
     for p in policies:
-        status, reason = classify(p, profile, level)
+        status, reason = classify(p, profile, level, min_files)
         out[status].append((p, reason))
     return out

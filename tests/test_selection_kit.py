@@ -66,6 +66,7 @@ def test_baselines_run_on_a_project_directory(tmp_path):
     proj = tmp_path / "demo"
     proj.mkdir()
     (proj / "app.py").write_text("import jwt\nfrom flask import Flask\napp = Flask(__name__)\n")
+    (proj / "auth.py").write_text("import jwt\ndef verify(t): return jwt.decode(t)\n")      # a feature needs two files to count
     policies = load_policies(Path(__file__).resolve().parent.parent / "policies" / "catalog.yaml")
     b = kit.baselines([{"name": "demo"}, {"name": "not-fetched"}], policies, tmp_path)
     assert b["select_all"]["demo"] == {p.id for p in policies} and "not-fetched" not in b["select_all"]

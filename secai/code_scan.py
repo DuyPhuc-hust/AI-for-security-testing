@@ -28,7 +28,9 @@ from .llm import NOISE_RULES, UNTRUSTED_NOTE, LLMRefusal, LLMTruncated, Structur
 from .models import Finding, FilterBatch, NewIssue, PolicyResult, ThreatCheck, ThreatModel, TriageBatch
 
 SOURCE_SUFFIXES = {".py", ".js", ".ts", ".java", ".php", ".go", ".rb", ".cs"}
-SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", "dist", "build"}
+# third-party code is not the project's own: dependencies (vendor/, composer, bower) and installed packages
+SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", "dist", "build", "vendor", "third_party",
+             "bower_components", "site-packages"}
 MAX_FILE_CHARS = 60_000  # larger files are reported as skipped, never truncated
 HARNESS_FILE = "secai_harness.py"  # test harness shipped with a target, not part of the review
 INFRA_FILES = {HARNESS_FILE, "secai_target_start.py"}  # secai's own test-infra files, never reviewed

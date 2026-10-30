@@ -127,3 +127,24 @@ def test_negation_does_not_reach_across_sentences(tmp_path):
     d.write_text("There is nothing special here. Login is required for every page.\n")
     from secai.applicability import detect_profile
     assert "login" in detect_profile(d, None).features
+
+
+def test_one_mention_is_weak_evidence_but_two_files_count(tmp_path):
+    from secai.applicability import classify, detect_profile
+    (tmp_path / "a.py").write_text("# TODO maybe add a webhook later\n")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "t.py").write_text("def test_webhook(): pass\n")          # tests are not the product
+    pr = detect_profile(None, tmp_path)
+    assert pr.present("webhook" if False else "webhooks", 1) and not pr.present("webhooks", 2)
+    pol = _p("W", requires=["webhooks"])
+    assert classify(pol, pr)[0] == "uncertain" and classify(pol, pr, min_files=1)[0] == "applicable"
+    (tmp_path / "b.py").write_text("def handle_webhook(req): verify hmac\n")
+    assert classify(pol, detect_profile(None, tmp_path))[0] == "applicable"
+
+
+def test_third_party_code_is_not_the_project(tmp_path):
+    from secai.applicability import detect_profile
+    (tmp_path / "vendor" / "faker").mkdir(parents=True)
+    (tmp_path / "vendor" / "faker" / "names.php").write_text("$names = ['Kafka', 'Llama'];\nPayment provider mysqldump\n")
+    (tmp_path / "app.py").write_text("print('hello')\n")
+    assert detect_profile(None, tmp_path).features == {}
