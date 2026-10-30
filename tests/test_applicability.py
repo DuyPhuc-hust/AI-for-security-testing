@@ -12,7 +12,7 @@ def _p(i, requires=(), types=(), severity="high", level=None, tags=()):
 
 def test_profile_is_detected_from_every_source_file_with_evidence(tmp_path):
     (tmp_path / "a.py").write_text("from flask import Flask\napp = Flask(__name__)\n")
-    (tmp_path / "b.py").write_text("import jwt\ntoken = jwt.encode(payload, key)\n")
+    (tmp_path / "b.py").write_text("import jwt\nfrom flask import request\ntoken = jwt.encode(payload, key)\n")   # a type needs two files
     for i in range(20):                                           # a feature in the 21st file is still found
         (tmp_path / f"filler{i}.py").write_text("x = 1\n")
     (tmp_path / "z_last.py").write_text("import pickle\nobj = pickle.loads(data)\n")

@@ -55,11 +55,16 @@ FEATURES: dict[str, str] = {
     "llm": r"\b(llm|openai|anthropic|gpt-?\d|langchain|chatbot|embedding|large language model|system prompt|prompt injection|llama-?\d|ollama)\b",
 }
 
+# A system type needs evidence that the project IS that kind of system (it serves requests, it is run from a shell), not
+# that it mentions one: an HTTP client such as httpie is full of "request", "session" and "cookie" and is not a server.
 SYSTEM_TYPES: dict[str, str] = {
-    "web": r"\b(flask|django|fastapi|express|spring|rails|laravel|web (app|application|site|server)|frontend|@app\.route|routes?\.)\b",
-    "api": r"\b(rest(ful)?|openapi|swagger|graphql|@app\.route|endpoints?|api gateway)\b",
-    "mobile": r"\b(android|ios|swift|kotlin|react native|flutter|mobile app)\b",
-    "cli": r"\b(argparse|click|argv|command[- ]line|cli tool|getopt)\b",
+    "web": r"(\bflask\(|\bimport flask|\bfrom flask\b|\bdjango\b|\bfastapi\b|require\(['\"]express['\"]\)|\bexpress\(\)|"
+           r"\bspringframework\b|@(request|get|post)mapping|\blaravel\b|\bcreateserver\b|@app\.route|\bweb (app|application|site|server)\b|"
+           r"\bwsgi\b|\bhttpservlet\b)",
+    "api": r"(\bopenapi\b|\bswagger\b|\bgraphql\b|@app\.route|@restcontroller|\bapirouter\b|\brest_framework\b|"
+           r"express\.router|\bREST(ful)? API\b)",
+    "mobile": r"(\bandroid\.|\bandroidx?\b|\bUIKit\b|\bSwiftUI\b|\bkotlin\b|\breact[- ]native\b|\bflutter\b|\bmobile app\b)",
+    "cli": r"(\bargparse\b|\bclick\.command|\bsys\.argv\b|\bgetopt\b|command[- ]line (tool|interface|app)|\bcli tool\b)",
 }
 
 
@@ -80,6 +85,7 @@ class Profile:
     features: dict[str, list[str]] = field(default_factory=dict)     # feature -> up to 2 evidence snippets
     system_types: set[str] = field(default_factory=set)
     files: dict[str, set[str]] = field(default_factory=dict)         # feature -> labels of the files it occurs in
+    type_files: dict[str, set[str]] = field(default_factory=dict)    # system type -> labels of the files it occurs in
 
     def present(self, name: str, min_files: int = 1) -> bool:
         """Found in at least `min_files` files (a design document counts as two: it is written about the system)."""
@@ -122,8 +128,8 @@ def _scan(text: str, label: str, profile: Profile) -> None:
                 if not any(snippet == e.split(": ...", 1)[-1].rstrip(".") for e in profile.features.get(name, [])):
                     profile.features.setdefault(name, []).append(f"{label}: ...{snippet}...")
         for name, rx in SYSTEM_TYPES.items():
-            if name not in profile.system_types and re.search(rx, variant, re.I):
-                profile.system_types.add(name)
+            if re.search(rx, variant, re.I):
+                profile.type_files.setdefault(name, set()).add(label)
 
 
 _TEST_DIRS = {"test", "tests", "spec", "specs", "__tests__", "docs", "doc", "examples", "example", "samples", "fixtures"}
@@ -136,7 +142,7 @@ def detect_profile(design: Path | None = None, source: Path | None = None, max_f
     profile = Profile()
     if design and design.is_file():
         _scan(design.read_text(encoding="utf-8", errors="replace"), design.name, profile)
-        for labels in profile.files.values():
+        for labels in [*profile.files.values(), *profile.type_files.values()]:
             labels.add(design.name + " (design)")              # a design is written about the system: counts as two files
     if source and source.exists():
         root = source if source.is_dir() else source.parent
@@ -149,6 +155,7 @@ def detect_profile(design: Path | None = None, source: Path | None = None, max_f
             if path.name in _SKIP_NAMES or (_TEST_DIRS & {part.lower() for part in rel.parts[:-1]}):
                 continue
             _scan(path.read_text(encoding="utf-8", errors="replace")[:max_file_chars], str(rel), profile)
+    profile.system_types = {t for t, labels in profile.type_files.items() if len(labels) >= MIN_FILES}
     return profile
 
 
