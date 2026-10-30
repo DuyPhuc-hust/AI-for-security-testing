@@ -208,6 +208,14 @@ policies:
     tags: [authz, owasp-a01]
     references: [ASVS 4.0.3 4.1.2, ASVS 4.0.3 4.1.3]
     cwe: [CWE-602, CWE-276, CWE-284]
+    criteria_source: [ASVS-8.3.1, ASVS-2.2.2]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system has no access control at all (every visitor may do everything) and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that access control is enforced on the server for every request with deny-by-default behaviour, and that hidden UI elements and client-supplied roles or flags are not relied on.
+      Non-compliant if the design relies on hiding UI elements, or trusts a role or flag supplied by the client, or allows requests that no rule explicitly permits.
+      Insufficient evidence if the design has protected functions but does not say where access is checked. Report needs_review and list the items that are not stated.
   - id: POL-42
     title: Administrative interfaces isolated
     requirement: Administrative functionality must be separated from the public application surface (separate network path, host or strong additional authentication) and must not be reachable from the internet by default.
@@ -360,6 +368,13 @@ policies:
     tags: [rate-limit, dos]
     references: [ASVS 4.0.3 11.1.4]
     cwe: [CWE-770, CWE-799]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system exposes no API endpoints to users or other systems and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that public and authenticated API endpoints enforce rate limits and request size limits.
+      Non-compliant if the design states that endpoints have no rate limit or no request size limit.
+      Insufficient evidence if API endpoints exist but rate limits or request size limits are not described. Report needs_review and list the items that are not stated.
     system_types: [web, api]
   - id: POL-24
     title: Restrictive CORS
@@ -381,6 +396,14 @@ policies:
     tags: [webhook, integrity]
     references: [ASVS 4.0.3 13.2.1]
     cwe: [CWE-345, CWE-294]
+    criteria_source: [ASVS-4.1.5, ASVS-9.1.1]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system receives no webhooks or callbacks and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that incoming webhooks and callbacks verify a signature or shared secret using constant-time comparison, and that replayed messages are rejected.
+      Non-compliant if incoming webhooks or callbacks are accepted without verifying who sent them, or the design shows no protection against replayed messages.
+      Insufficient evidence if webhooks or callbacks are received but the sender verification or replay handling is not described. Report needs_review and list the items that are not stated.
     requires_any: [webhooks]
   # ---------------- cryptography / secrets ----------------
   - id: POL-02
@@ -490,6 +513,13 @@ policies:
     tags: [pii, privacy]
     references: [ASVS 4.0.3 8.1.1]
     cwe: [CWE-359]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system collects and stores no personal data and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that only data needed for the stated purpose is collected, and that a retention period with deletion is defined for personal data.
+      Non-compliant if the design collects personal data with no stated purpose, or keeps personal data indefinitely with no deletion.
+      Insufficient evidence if personal data is stored but its purpose or retention period is not described. Report needs_review and list the items that are not stated.
     requires_any: [pii]
   - id: POL-13
     title: Least-privilege data access
@@ -535,6 +565,14 @@ policies:
     tags: [uploads, storage, owasp-a05]
     references: [ASVS 4.0.3 12.1.1, ASVS 4.0.3 12.5.1]
     cwe: [CWE-434, CWE-22, CWE-732, CWE-646]
+    criteria_source: [ASVS-5.2.2, ASVS-13.2.4]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system neither stores nor serves any user-uploaded or user-requested files and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that files are served only from a dedicated storage location outside the application code, with allow-listed types, size limits, randomised server-side names, Content-Disposition and nosniff headers, and no public listing or public-read buckets.
+      Non-compliant if uploaded files are stored inside the application code directory, keep the client-supplied name, or are served from a publicly listable or public-read location.
+      Insufficient evidence if files are stored or served but the storage location, naming or serving headers are not described. Report needs_review and list the items that are not stated.
     requires_any: [file_upload]
   - id: POL-36
     title: Upload validation
@@ -556,6 +594,14 @@ policies:
     tags: [logging, pii, owasp-a09]
     references: [ASVS 4.0.3 7.1.1, PCI DSS 3.3]
     cwe: [CWE-532]
+    criteria_source: [ASVS-16.2.5]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system writes no logs at all and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that passwords, tokens, full card numbers and CVV are never written to logs.
+      Non-compliant if the design logs request bodies, headers or payment data without excluding passwords, tokens, full card numbers or CVV.
+      Insufficient evidence if logs are written but what they contain is not described. Report needs_review and list the items that are not stated.
     requires_any: [logging]
   - id: POL-37
     title: Security events audited
@@ -566,6 +612,14 @@ policies:
     tags: [audit, owasp-a09]
     references: [ASVS 4.0.3 7.2.1, ASVS 4.0.3 7.3.3]
     cwe: [CWE-778, CWE-223]
+    criteria_source: [ASVS-16.1.1, ASVS-16.2.1, ASVS-16.3.1]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system has no authentication, authorisation or administrative actions to audit and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that authentication and authorisation failures, privilege changes and administrative actions are logged with who, what, when and from where, in tamper-resistant storage.
+      Non-compliant if the design shows that such security events are not logged, or logs can be altered or deleted by the actors being audited.
+      Insufficient evidence if security events are mentioned but what is logged or how the logs are protected is not described. Report needs_review and list the items that are not stated.
     requires_any: [logging]
   - id: POL-38
     title: Log injection prevented
@@ -586,6 +640,13 @@ policies:
     tags: [debug, config, owasp-a05]
     references: [ASVS 4.0.3 7.4.1, ASVS 4.0.3 14.3.2]
     cwe: [CWE-489, CWE-209, CWE-215]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system has no production deployment (it is only run locally for development) and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that debug mode and stack traces are disabled in production and that errors return generic messages.
+      Non-compliant if the design enables debug mode in production, or returns stack traces or internal error details to users.
+      Insufficient evidence if the production configuration or error handling is not described. Report needs_review and list the items that are not stated.
   - id: POL-39
     title: Fail securely
     requirement: On errors or exceptions the application must deny access and keep a consistent state; exceptions must not bypass authentication, authorisation or validation.
@@ -612,6 +673,14 @@ policies:
     tags: [headers, web, owasp-a05]
     references: [ASVS 4.0.3 14.4.3, ASVS 4.0.3 14.4.4]
     cwe: [CWE-693, CWE-1021]
+    criteria_source: [ASVS-3.4.6]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system serves no HTTP responses to browsers or API clients and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that responses set Content-Security-Policy, X-Content-Type-Options, frame protections and Strict-Transport-Security appropriate to the application.
+      Non-compliant if the design states that these headers are not set, or are deliberately disabled.
+      Insufficient evidence if the application serves responses but its security headers are not described. Report needs_review and list the items that are not stated.
     system_types: [web]
   - id: POL-46
     title: Container and runtime hardening
@@ -622,6 +691,13 @@ policies:
     tags: [container, docker, owasp-a05]
     references: [CIS Docker 4.1]
     cwe: [CWE-250, CWE-269]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system does not run in containers and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that containers run as a non-root user, use minimal base images, and have no unnecessary capabilities or privileged mode, with a read-only filesystem where possible.
+      Non-compliant if containers run as root, in privileged mode, or with capabilities they do not need.
+      Insufficient evidence if containers are used but the user, privileges or base image are not described. Report needs_review and list the items that are not stated.
     requires_any: [container]
   - id: POL-44
     title: Service-to-service authentication
@@ -650,6 +726,13 @@ policies:
     tags: [sca, supply-chain, owasp-a06]
     references: [ASVS 4.0.3 14.2.1]
     cwe: [CWE-1104, CWE-937]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system has no third-party dependencies and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that third-party dependencies are pinned, scanned for known vulnerabilities on every build, and that critical issues are updated or mitigated within a defined time.
+      Non-compliant if the design shows unpinned dependencies, no vulnerability scanning, or no time limit for fixing critical issues.
+      Insufficient evidence if dependencies are used but pinning, scanning or the fix time are not described. Report needs_review and list the items that are not stated.
   # ---------------- business logic ----------------
   - id: POL-40
     title: Business rules enforced server-side
@@ -678,6 +761,14 @@ policies:
     tags: [race-condition, payments]
     references: [ASVS 4.0.3 11.1.6]
     cwe: [CWE-362, CWE-367]
+    criteria_source: [ASVS-15.4.1, ASVS-15.4.2]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system never moves money, stock or credits and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that operations moving money, stock or credits are atomic and idempotent and protected against concurrent double-submission.
+      Non-compliant if the design shows such an operation split into separate unprotected steps, retried without an idempotency key, or open to double-submission.
+      Insufficient evidence if such operations exist but atomicity, idempotency or concurrency handling is not described. Report needs_review and list the items that are not stated.
     requires_any: [payments, business_logic]
   # ---------------- AI features ----------------
   - id: POL-50
@@ -689,6 +780,14 @@ policies:
     tags: [llm, prompt-injection, owasp-llm01]
     references: [OWASP LLM Top 10 LLM01, LLM05, LLM06]
     cwe: [CWE-1427, CWE-94]
+    criteria_source: [ASVS-1.3.5, ASVS-1.3.7]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system does not call any LLM and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that model output is treated as untrusted input and never executed or rendered unsanitised, that untrusted content is kept separate from instructions, and that tools get least-privilege access with human approval for destructive actions.
+      Non-compliant if model output is executed or rendered without sanitising, untrusted content is mixed into instructions, or tools run destructive actions without approval or with broad privileges.
+      Insufficient evidence if an LLM is used but output handling, instruction separation or tool permissions are not described. Report needs_review and list the items that are not stated.
     requires_any: [llm]
   - id: POL-51
     title: Context-aware output encoding

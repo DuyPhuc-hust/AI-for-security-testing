@@ -29,7 +29,7 @@ này chỉ cỡ 59%, nên đây là **cảnh báo để đọc, không phải k�
 | Tham chiếu ASVS có ghi phiên bản | 100% (trước khi sửa: **4%**, 47/49 dùng đánh số 4.0 mà không ghi; nay ghi `ASVS 4.0.3 x.y.z`) | 100% |
 | Có mã CWE | 100% | 59% |
 
-Truy vết với ASVS 5.0 mức L1 (70 mục): 50 mục được phủ qua mã CWE chung, tham chiếu tường minh hoặc `criteria_source`, **3 mục có CWE nhưng chưa policy nào khớp** (3.5.3 phương thức HTTP, 4.1.1 Content-Type, 6.2.6 ô nhập mật khẩu; để ngoài phạm vi vì là chi tiết giao diện/giao thức), 17 mục không có CWE nên không đối chiếu được bằng CWE (cần tham chiếu tay). Độ phủ trên phần đối chiếu được: **94%** (trước: 36/70, 69%; 8 policy mới POL-51..58 đóng 13 lỗ hổng, `criteria_source` tính là truy vết). Cảnh báo: 8 policy mới và 13 bộ tiêu chí mới chưa ai duyệt (`criteria_reviewed: false`); 31 policy có tiêu chí, 0 được duyệt.
+Truy vết với ASVS 5.0 mức L1 (70 mục): 50 mục được phủ qua mã CWE chung, tham chiếu tường minh hoặc `criteria_source`, **3 mục có CWE nhưng chưa policy nào khớp** (3.5.3 phương thức HTTP, 4.1.1 Content-Type, 6.2.6 ô nhập mật khẩu; để ngoài phạm vi vì là chi tiết giao diện/giao thức), 17 mục không có CWE nên không đối chiếu được bằng CWE (cần tham chiếu tay). Độ phủ trên phần đối chiếu được: **94%** (trước: 36/70, 69%; 8 policy mới POL-51..58 đóng 13 lỗ hổng, `criteria_source` tính là truy vết). Cảnh báo: 44 policy có tiêu chí (mọi policy có phạm vi thiết kế; 13 policy chỉ dành cho code không cần vì tiêu chí chỉ dùng trong design review), cả 44 chưa ai duyệt (`criteria_reviewed: false`).
 
 Hạn chế: đối chiếu theo CWE là xấp xỉ (một policy có thể phủ một phần mục); các cảnh báo từ ngữ là heuristic;
 đây chỉ đo chất lượng của **văn bản** policy.
