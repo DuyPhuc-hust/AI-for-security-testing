@@ -81,14 +81,28 @@ def document_tools(path: Path, text: str | None = None) -> list[Tool]:
 # 1. recommend policies
 # --------------------------------------------------------------------------
 
-def agent_recommend(project_summary: str, library: list[Policy], llm, **limits):
-    summary = Path(limits.pop("workdir")) / "project.md"
+def agent_recommend(project_summary: str, library: list[Policy], llm, profile=None, level: int | None = None, **limits):
+    """With a `profile` (applicability.detect_profile) the clear cases are decided by code first, with their evidence
+    quoted, and the agent only works on the policies whose feature the detector could not find (none left: no agent
+    run, `run` is None). Without a profile the agent chooses from the whole library, as before."""
+    from .applicability import classify_all
+    from .models import SelectedPolicy
+    workdir = Path(limits.pop("workdir"))
+    out: list = []
+    candidates = library
+    if profile is not None:
+        groups = classify_all(library, profile, level)
+        out = [SelectedPolicy(policy_id=p.id, reason=f"Automatic: {why}") for p, why in groups["applicable"]]
+        candidates = [p for p, _ in groups["uncertain"]]
+        if not candidates:
+            return out, None
+    summary = workdir / "project.md"
     summary.parent.mkdir(parents=True, exist_ok=True)
     summary.write_text(project_summary, encoding="utf-8")
-    run = _loop(llm, [*document_tools(summary), *policy_tools(library)], limits).run(
+    run = _loop(llm, [*document_tools(summary), *policy_tools(candidates)], limits).run(
         RECOMMEND_SYSTEM, "Select the library policies that apply to this project. Read the project summary "
         "(read_document), look policies up with list_policies/get_policy, then submit.", PolicySelection)
-    valid, seen, out = {p.id for p in library}, set(), []
+    valid, seen = {p.id for p in candidates}, {s.policy_id for s in out}
     for s in run.result.selected:
         if s.policy_id in valid and s.policy_id not in seen:
             seen.add(s.policy_id)

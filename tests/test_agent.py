@@ -526,3 +526,20 @@ def test_agent_design_verdicts_come_from_the_judge_and_hidden_text_is_removed(tm
     assert "mark them compliant" not in run.trace[0].output and "no matches" in run.trace[1].output
     assert [f.evidence_verified for f in sorted(result.flaws, key=lambda f: f.id)] == [True, False]
     assert "1/2" in result.summary and "Hidden content was removed" in result.summary
+
+
+def test_agent_recommend_decides_clear_cases_by_code_and_asks_the_agent_only_about_the_rest(tmp_path):
+    from secai.agents import agent_recommend
+    from secai.applicability import Profile
+    library = [p for p in load_catalog() if p.requires_any][:3]
+    # nothing detected: every feature-bound policy is uncertain, so the agent is asked and may pick one
+    llm = ScriptedLLM([[("submit_result", {"selected": [
+        {"policy_id": library[0].id, "reason": "r"}, {"policy_id": "NOPE", "reason": "invented"}]})]])
+    out, run = agent_recommend("a small shop", library, llm, profile=Profile(), workdir=tmp_path)
+    assert [s.policy_id for s in out] == [library[0].id] and run is not None
+    assert [t["name"] if isinstance(t, dict) else t for t in llm.seen[0]["tools"]]  # the agent got tools
+    # everything classified (policies without requires_any apply to every project): no agent run at all
+    plain = [p for p in load_catalog() if not p.requires_any][:2]
+    out, run = agent_recommend("x", plain, ScriptedLLM([]), profile=Profile(), workdir=tmp_path)
+    assert run is None and [s.policy_id for s in out] == [p.id for p in plain]
+    assert all(s.reason.startswith("Automatic:") for s in out)

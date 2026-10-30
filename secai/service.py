@@ -219,13 +219,15 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
     runs: list[AgentRun] = []
 
     if module == "recommend":
+        from .applicability import detect_profile
+        profile = detect_profile(files.design if files.design.exists() else None,
+                                 files.source if files.source.exists() else None)
         if agent:
-            selected, run = agents.agent_recommend(project_summary(files), policies, llm, workdir=workdir, **lim)
-            runs.append(run)
+            selected, run = agents.agent_recommend(project_summary(files), policies, llm, profile=profile, workdir=workdir,
+                                                   level=int(options["level"]) if options.get("level") else None, **lim)
+            if run is not None:
+                runs.append(run)
         else:
-            from .applicability import detect_profile
-            profile = detect_profile(files.design if files.design.exists() else None,
-                                     files.source if files.source.exists() else None)
             selected = recommend_policies(project_summary(files), policies, llm, profile=profile,
                                           level=int(options["level"]) if options.get("level") else None)
         by_id = {p.id: p for p in policies}
