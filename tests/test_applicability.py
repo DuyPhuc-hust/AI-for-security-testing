@@ -214,3 +214,26 @@ def test_design_review_preset_is_every_design_policy_and_each_has_criteria():
     assert chosen and all("design" in p.applies_to for p in chosen)
     assert {p.id for p in chosen} == {p.id for p in load_catalog() if "design" in p.applies_to}
     assert all(p.compliance_criteria for p in chosen)            # the pack is judged by criteria, not by a one-line requirement
+
+
+# ---- system types from direct evidence ---------------------------------------------------------------------------
+
+def test_one_flask_file_next_to_an_android_client_is_a_web_system(tmp_path):
+    (tmp_path / "server").mkdir()
+    (tmp_path / "server" / "app.py").write_text("from flask import Flask\napp = Flask(__name__)\n")
+    (tmp_path / "client").mkdir()
+    for name in ("A.java", "B.java", "C.java"):
+        (tmp_path / "client" / name).write_text("import android.app.Activity;\nclass X extends Activity {}\n")
+    assert detect_profile(None, tmp_path).system_types == {"web", "mobile"}
+
+
+def test_a_browser_sniffing_string_does_not_make_a_system_mobile(tmp_path):
+    for name in ("a.js", "b.js"):
+        (tmp_path / name).write_text('var ua = "Android Browser"; exports.isAndroid = ua.indexOf("Android") >= 0;\n')
+    assert "mobile" not in detect_profile(None, tmp_path).system_types
+
+
+def test_minified_bundles_are_not_read_as_the_project(tmp_path):
+    (tmp_path / "lib.min.js").write_text("import android.x; from flask import Flask; " * 3)
+    (tmp_path / "wide.js").write_text("var a=1;" * 1000)        # one 8000-character line: minified
+    assert detect_profile(None, tmp_path).system_types == set()

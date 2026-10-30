@@ -63,8 +63,19 @@ SYSTEM_TYPES: dict[str, str] = {
            r"\bwsgi\b|\bhttpservlet\b)",
     "api": r"(\bopenapi\b|\bswagger\b|\bgraphql\b|@app\.route|@restcontroller|\bapirouter\b|\brest_framework\b|"
            r"express\.router|\bREST(ful)? API\b)",
-    "mobile": r"(\bandroid\.|\bandroidx?\b|\bUIKit\b|\bSwiftUI\b|\bkotlin\b|\breact[- ]native\b|\bflutter\b|\bmobile app\b)",
+    "mobile": r"(\bandroidx?\.|\bandroidmanifest\b|\bcom\.android\b|\bUIKit\b|\bSwiftUI\b|\bkotlin\b|\breact[- ]native\b|\bflutter\b|\bmobile app\b)",
     "cli": r"(\bargparse\b|\bclick\.command|\bsys\.argv\b|\bgetopt\b|command[- ]line (tool|interface|app)|\bcli tool\b)",
+}
+
+
+# A framework import or a route declaration is direct evidence that this kind of system is here, so ONE file is enough
+# (a Flask backend can be a single app.py next to an Android client). Looser words ("web server", "android.") are
+# only counted when they occur in MIN_FILES files, which keeps a stray mention from deciding what the system is.
+STRONG_TYPES: dict[str, str] = {
+    "web": r"(\bfrom flask\b|\bimport flask\b|\bfrom django\b|\bimport django\b|\bfrom fastapi\b|require\(['\"]express['\"]\)|"
+           r"\bfrom ['\"]express['\"]|\borg\.springframework\b|@app\.route\(|@(Request|Get|Post)Mapping\b|Illuminate\\|"
+           r"\bhttp\.ListenAndServe\b)",
+    "mobile": r"(\bimport android\.|\bimport androidx\.|\bimport UIKit\b|\bimport SwiftUI\b|\breact-native\b)",
 }
 
 
@@ -104,6 +115,7 @@ class Profile:
     system_types: set[str] = field(default_factory=set)
     files: dict[str, set[str]] = field(default_factory=dict)         # feature -> labels of the files it occurs in
     type_files: dict[str, set[str]] = field(default_factory=dict)    # system type -> labels of the files it occurs in
+    strong_types: set[str] = field(default_factory=set)              # types shown by a framework import or a route
 
     def present(self, name: str, min_files: int = 1) -> bool:
         """Found in at least `min_files` files (a design document counts as two: it is written about the system)."""
@@ -149,6 +161,18 @@ def _scan(text: str, label: str, profile: Profile, prose: bool = False) -> None:
         for name, rx in (_PROSE_TYPES if prose else SYSTEM_TYPES).items():
             if re.search(rx, variant, re.I):
                 profile.type_files.setdefault(name, set()).add(label)
+        if not prose:
+            for name, rx in STRONG_TYPES.items():
+                if re.search(rx, variant):
+                    profile.strong_types.add(name)
+                    profile.type_files.setdefault(name, set()).add(label)
+
+
+def _minified(path: Path, code: str) -> bool:
+    """Bundled or minified code (modernizr.min.js, a vendored editor): it names every platform it can run on."""
+    if path.name.endswith((".min.js", ".min.css", ".bundle.js")):
+        return True
+    return len(code) > 4000 and len(code) / (code.count("\n") + 1) > 300
 
 
 def _strip_comments(text: str, suffix: str) -> str:
@@ -200,8 +224,10 @@ def detect_profile(design: Path | None = None, source: Path | None = None, max_f
             if path.name in _SKIP_NAMES or (_TEST_DIRS & {part.lower() for part in rel.parts[:-1]}):
                 continue
             code = path.read_text(encoding="utf-8", errors="replace")[:max_file_chars]
+            if _minified(path, code):
+                continue
             _scan(_strip_comments(code, path.suffix), str(rel), profile)
-    profile.system_types = {t for t, labels in profile.type_files.items() if len(labels) >= MIN_FILES}
+    profile.system_types = {t for t, labels in profile.type_files.items() if len(labels) >= MIN_FILES} | profile.strong_types
     return profile
 
 
