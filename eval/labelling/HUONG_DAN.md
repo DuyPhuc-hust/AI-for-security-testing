@@ -19,3 +19,8 @@ insufficient (thiết kế không nói đủ để kết luận). QUY TẮC: đi
 Để tính độ đồng thuận giữa hai người, nhờ người thứ hai điền độc lập ít nhất 30 dòng trên bản sao (đổi tên thành criteria_labels_B.csv).
 Khi có key: `python eval/criteria_eval.py run --out crit.json --repeat 3` rồi `score --a eval/labelling/criteria_labels_A.csv crit.json`.
 Các thiết kế do nhóm tự viết: coi đây là thí điểm.
+
+## Bản nháp do AI điền (đọc trước khi dùng)
+- `criteria_review.csv`: các cột q1-q4 và `notes` đã được AI điền ("AI suggests: yes" / "fix before approving" kèm lý do). Cột `approve` CỐ Ý để trống: chỉ bạn gõ `yes`, vì `criteria_reviewed: true` nghĩa là người đã duyệt.
+- `criteria_labels_A_ai_draft.csv`: nhãn do AI điền cho 188 ô, nguyên tắc: `compliant` chỉ khi thiết kế nêu đủ mọi điều kiện; `non_compliant` khi thiết kế nêu điều trái; `not_applicable` khi các câu thiết kế nêu ra buộc điều kiện NA phải đúng; còn lại `insufficient`. Ô nào đáng ngờ có `B:` trong `notes` (13 ô): xem trước.
+- Nhãn AI KHÔNG phải nhãn chuẩn độc lập. Nếu dùng chính một model để điền rồi chấm model, số đo bị vòng tròn (cùng một kiểu suy luận, cùng thiên lệch). Cách dùng đúng: bạn duyệt từng ô (sửa chỗ sai, nhất là 13 ô `B:`), đổi tên thành `criteria_labels_A.csv`, và ghi trong luận văn rằng nhãn là "AI soạn nháp, người duyệt". Số đo chỉ đáng tin sau khi người sửa.
