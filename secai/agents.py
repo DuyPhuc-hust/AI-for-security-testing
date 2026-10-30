@@ -19,7 +19,9 @@ from .agent import (DEFAULT_MAX_STEPS, DEFAULT_MAX_TOKENS, DEFAULT_TIMEOUT, Agen
                     _schema, docker_transport, file_tools, policy_tools, shell_tool)
 from .code_scan import (INFRA_FILES, iter_source_files, THREAT_NOTE, TRIAGE_SYSTEM, ScanResult, _norm_cwe, _snippet, dedupe, scan_code,
                         summarize_threat_checks, threats_block)
-from .design_review import DESIGN_SYSTEM, THREAT_SYSTEM
+from .criteria_judge import judge_policy
+from .design_input import load_design_checked
+from .design_review import DESIGN_SYSTEM, THREAT_SYSTEM, flaw_quality, verify_flaws
 from .dynamic_scan import DEFAULT_MAX_REQUESTS, JUDGE_SYSTEM
 from .evidence import verify_evidence
 from .http_target import load_manifest, running_target
@@ -53,9 +55,10 @@ def _unread(wanted: list[str], opened: set[str], cap: int = 10) -> str:
     return ", ".join(left[:cap]) + (f" (+{len(left) - cap} more)" if len(left) > cap else "")
 
 
-def document_tools(path: Path) -> list[Tool]:
-    """read_document / search_document for one text file (design doc, project summary)."""
-    lines = path.read_text(encoding="utf-8").splitlines()
+def document_tools(path: Path, text: str | None = None) -> list[Tool]:
+    """read_document / search_document for one text file (design doc, project summary). `text` is the document as the
+    reviewer may see it (hidden content already removed); without it the file is read as UTF-8 text."""
+    lines = (path.read_text(encoding="utf-8") if text is None else text).splitlines()
 
     def read(args: dict) -> str:
         start = max(int(args.get("start", 1)), 1)
@@ -97,15 +100,46 @@ def agent_recommend(project_summary: str, library: list[Policy], llm, **limits):
 # 2 + 3. design review and threat model
 # --------------------------------------------------------------------------
 
+def judge_tool(policies: list[Policy], text: str, name: str, llm, results: dict[str, PolicyResult]) -> Tool:
+    """judge_requirement: the agent asks for a requirement to be checked; the verdict comes from the criteria judge
+    (code-derived, quotes verified in the document), never from the agent's own say-so."""
+    by_id = {p.id: p for p in policies if p.compliance_criteria}
+
+    def judge(args: dict) -> str:
+        p = by_id.get(str(args.get("id")))
+        if p is None:
+            raise KeyError(f"no requirement with criteria {args.get('id')!r}")
+        results[p.id] = r = judge_policy(p, text, name, llm)
+        return json.dumps(r.model_dump())
+
+    return Tool("judge_requirement", "Check one requirement against the design with its criteria. Returns the verified "
+                "verdict (pass/fail/not_applicable/needs_review) and its evidence; it cannot be overridden.",
+                _schema(id={"type": "string"}), judge)
+
+
 def agent_design(design_path: Path, llm, requirements: list[Policy], **limits) -> tuple[DesignReview, AgentRun]:
+    """The agent reads the design and hunts for flaws on its own. Requirements with criteria are judged by the criteria
+    judge (the agent may ask for any of them while it works; the rest are judged afterwards), so a verdict is never the
+    agent's word. Hidden content is removed before the agent sees the document, and flaw evidence is verified."""
     policies = [p for p in requirements if "design" in p.applies_to]
-    run = _loop(llm, [*document_tools(design_path), *policy_tools(policies)], limits).run(
+    text, input_notes = load_design_checked(design_path)
+    judged: dict[str, PolicyResult] = {}
+    run = _loop(llm, [*document_tools(design_path, text), *policy_tools(policies),
+                      judge_tool(policies, text, design_path.name, llm, judged)], limits).run(
         DESIGN_SYSTEM, f"Review the design document {design_path.name}. Read all of it (read_document), "
-        "check each requirement (list_policies/get_policy), then submit one checklist entry per requirement id.",
-        DesignReview)
+        "check each requirement (list_policies/get_policy; judge_requirement for the ones with criteria), then submit "
+        "one checklist entry per requirement id.", DesignReview)
     review = run.result
     review.flaws.sort(key=lambda f: SEVERITY_ORDER[f.severity])
+    verify_flaws(review, text)
+    if review.flaws:
+        review.summary += f" [Flaw evidence found verbatim in the design: {flaw_quality(review)['evidence_verified']}/{len(review.flaws)}.]"
+    if input_notes:
+        review.summary += " [Hidden content was removed before review: " + "; ".join(input_notes) + ".]"
     got = {r.policy_id: r for r in review.checklist}
+    for p in policies:
+        if p.compliance_criteria:
+            got[p.id] = judged.get(p.id) or judge_policy(p, text, design_path.name, llm)
     review.checklist = [got.get(p.id) or PolicyResult(
         policy_id=p.id, status="needs_review", evidence=[], remediation="",
         rationale="The agent returned no result for this requirement.") for p in policies]
@@ -114,7 +148,8 @@ def agent_design(design_path: Path, llm, requirements: list[Policy], **limits) -
 
 def agent_threats(design_path: Path, llm, catalog: bool = False, **limits) -> tuple[ThreatModel, AgentRun]:
     from .threatlib import catalog_block
-    run = _loop(llm, document_tools(design_path), limits).run(
+    text, _ = load_design_checked(design_path)
+    run = _loop(llm, document_tools(design_path, text), limits).run(
         THREAT_SYSTEM, (catalog_block() if catalog else "") + f"Build a STRIDE threat model of {design_path.name}. Read all of it (read_document) "
         "before you submit; use search_document to find every mention of a component or data flow.", ThreatModel)
     run.result.threats.sort(key=lambda t: SEVERITY_ORDER[t.severity])
