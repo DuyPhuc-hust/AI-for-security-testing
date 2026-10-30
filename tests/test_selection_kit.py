@@ -72,3 +72,22 @@ def test_baselines_run_on_a_project_directory(tmp_path):
     assert b["select_all"]["demo"] == {p.id for p in policies} and "not-fetched" not in b["select_all"]
     assert "POL-14" in b["deterministic_applicable"]["demo"]                    # JWT detected
     assert b["deterministic_applicable"]["demo"] <= b["deterministic_plus_uncertain"]["demo"]
+
+
+def test_pabak_and_split_are_deterministic_and_disjoint():
+    a = {("p", "1"): "applicable", ("p", "2"): "applicable", ("p", "3"): "not_applicable", ("p", "4"): "unsure"}
+    b = {("p", "1"): "applicable", ("p", "2"): "applicable", ("p", "3"): "applicable", ("p", "4"): "applicable"}
+    assert kit.pabak(a, b) == round(2 * 2 / 3 - 1, 3) and kit.pabak({}, {}) is None
+    projects = [{"name": f"p{i}"} for i in range(10)]
+    tune, test = kit.split_projects(projects)
+    assert len(tune) == len(test) == 5 and not set(tune) & set(test) and (tune, test) == kit.split_projects(projects)
+
+
+def test_bootstrap_resamples_projects_and_a_perfect_selector_has_a_tight_interval():
+    gold = {(f"p{i}", pid): pid in ("A", "B") for i in range(6) for pid in ("A", "B", "C")}
+    perfect = {f"p{i}": {"A", "B"} for i in range(6)}
+    ci = kit.bootstrap_by_project(perfect, gold, {})
+    assert ci["recall"] == [1.0, 1.0] and ci["precision"] == [1.0, 1.0]
+    everything = {f"p{i}": {"A", "B", "C"} for i in range(6)}
+    assert kit.bootstrap_by_project(everything, gold, {})["precision"][1] < 0.7
+    assert kit.bootstrap_by_project(perfect, {("only", "A"): True}, {}) == {}

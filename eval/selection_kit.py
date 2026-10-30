@@ -79,6 +79,56 @@ def agreed_gold(a: dict, b: dict | None) -> tuple[dict, list[tuple[str, str]], i
     return gold, sorted(disagree), unsure
 
 
+def pabak(a: dict, b: dict) -> float | None:
+    """Prevalence-adjusted bias-adjusted kappa = 2*agreement - 1. Cohen's kappa collapses when almost every item has the
+    same label (most policies are 'applicable'); report this next to it. Items marked unsure are excluded."""
+    keys = [k for k in a if k in b and a[k] != "unsure" and b[k] != "unsure"]
+    if not keys:
+        return None
+    return round(2 * sum(a[k] == b[k] for k in keys) / len(keys) - 1, 3)
+
+
+def split_projects(projects: list[dict], seed: int = 20260101) -> tuple[list[str], list[str]]:
+    """Fixed tune/test halves BY PROJECT (the pairs inside one project are correlated, so splitting pairs would leak).
+    Decide thresholds on `tune`, report on `test`, and fix the seed before looking at any result."""
+    import hashlib
+    ordered = sorted((p["name"] for p in projects), key=lambda n: hashlib.sha256(f"{seed}:{n}".encode()).hexdigest())
+    half = len(ordered) // 2
+    return sorted(ordered[:half]), sorted(ordered[half:])
+
+
+def bootstrap_by_project(selection: dict[str, set], gold: dict, categories: dict[str, str], n: int = 1000,
+                         seed: int = 7) -> dict:
+    """95% intervals for recall / precision / F2, resampling whole PROJECTS with replacement."""
+    import random
+    projects = sorted({proj for proj, _ in gold})
+    if len(projects) < 2:
+        return {}
+    rng = random.Random(seed)
+    draws = {"precision": [], "recall": [], "f2": []}
+    for _ in range(n):
+        picked = [rng.choice(projects) for _ in projects]
+        sel, truth = set(), set()
+        for i, proj in enumerate(picked):                 # a project drawn twice counts twice: tag the copies
+            for (pr, pid), applicable in gold.items():
+                if pr != proj:
+                    continue
+                if pid in selection.get(proj, set()):
+                    sel.add((i, pid))
+                if applicable:
+                    truth.add((i, pid))
+        m = prf(sel, truth)
+        for k in draws:
+            if m[k] is not None:
+                draws[k].append(m[k])
+    out = {}
+    for k, v in draws.items():
+        if v:
+            v.sort()
+            out[k] = [round(v[int(0.025 * (len(v) - 1))], 3), round(v[int(0.975 * (len(v) - 1))], 3)]
+    return out
+
+
 def prf(selected: set, truth: set) -> dict:
     tp, fp, fn = len(selected & truth), len(selected - truth), len(truth - selected)
     p = tp / (tp + fp) if tp + fp else None
@@ -100,6 +150,7 @@ def score_method(selection: dict[str, set], gold: dict, categories: dict[str, st
             by_cat[categories.get(pid, "?")][1] += 1
             by_cat[categories.get(pid, "?")][0] += chosen
     out = prf(sel, truth)
+    out["ci95_bootstrap_by_project"] = bootstrap_by_project(selection, gold, categories)
     out["recall_by_category"] = {c: round(h / n, 2) for c, (h, n) in sorted(by_cat.items())}
     return out
 
@@ -160,6 +211,13 @@ def cmd_score(args) -> None:
     if b is not None:
         kappa, n = cohen_kappa(a, b)
         report["cohen_kappa"], report["kappa_items"] = kappa, n
+        report["pabak"] = pabak(a, b)
+    tune, test = split_projects(load_projects())
+    report["split"] = {"tune": tune, "test": test}
+    if args.split:                                         # score on one half only: tune thresholds on `tune`, report `test`
+        keep = set(tune if args.split == "tune" else test)
+        gold = {k: v for k, v in gold.items() if k[0] in keep}
+        report["labelled_pairs"], report["applicable"] = len(gold), sum(gold.values())
     methods = baselines(load_projects(), policies, args.root)
     for path in args.selection or []:
         methods[path.stem] = {proj: set(ids) for proj, ids in json.loads(path.read_text()).items()}
@@ -187,6 +245,7 @@ def main() -> None:
     c.add_argument("--a", type=Path, required=True)
     c.add_argument("--b", type=Path)
     c.add_argument("--selection", type=Path, nargs="*", help='JSON {"project": ["POL-01", ...]} per method to score')
+    c.add_argument("--split", choices=["tune", "test"], help="score only the tune or the test half of the projects")
     c.add_argument("--out", type=Path, default=Path("selection_scores.json"))
     args = ap.parse_args()
     {"fetch": cmd_fetch, "sheet": cmd_sheet, "score": cmd_score}[args.cmd](args)

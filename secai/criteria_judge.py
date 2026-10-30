@@ -59,15 +59,44 @@ def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[`*_>#|-]", " ", text)).strip().lower()
 
 
+# Words that flip or weaken what a sentence claims. A quote that differs from the document in one of these is NOT the
+# same claim, however many other characters match ("does not use MFA" vs "does use MFA" share ~90% of their letters).
+POLARITY = {"not", "no", "never", "none", "nor", "without", "cannot", "n't", "nothing", "neither", "disabled", "disable",
+            "optional", "only", "except", "unless", "plaintext", "unencrypted", "unauthenticated", "may", "might", "can",
+            "should", "must", "always", "all", "any", "every", "before", "after", "allow", "allows", "deny", "denies",
+            "enabled", "enable", "required", "require", "requires"}
+_TOKEN = re.compile(r"\d+(?:\.\d+)*|[a-z]+(?:'[a-z]+)?")
+
+
+def _tokens(text: str) -> list[str]:
+    return [t.replace("n't", "n't") for t in _TOKEN.findall(_norm(text))]
+
+
+def _polarity(tokens: list[str]) -> list[str]:
+    return sorted(t for t in tokens if t in POLARITY or t.endswith("n't"))
+
+
 def quote_in(document: str, quote: str) -> bool:
-    """The quote is in the document (whitespace/markdown-insensitive), allowing for a few changed characters."""
+    """The quote is in the document: exactly (whitespace/markdown-insensitive), or with small differences that do not
+    change the claim. A near match is accepted only if at least 90% of its words align with ONE stretch of the document
+    AND that stretch holds the same polarity words (not, no, only, may, must ...) and every number of the quote."""
     q, d = _norm(quote), _norm(document)
     if len(q) < 8:
         return False
     if q in d:
         return True
-    m = SequenceMatcher(None, d, q, autojunk=False).find_longest_match(0, len(d), 0, len(q))
-    return m.size >= 0.9 * len(q)
+    qt, dt = _tokens(quote), _tokens(document)
+    if len(qt) < 3:
+        return False
+    blocks = [b for b in SequenceMatcher(None, dt, qt, autojunk=False).get_matching_blocks() if b.size]
+    if not blocks or sum(b.size for b in blocks) < 0.9 * len(qt):
+        return False
+    span = dt[blocks[0].a:blocks[-1].a + blocks[-1].size]
+    if len(span) > 1.5 * len(qt) + 2:                       # the matches are scattered over the document, not one stretch
+        return False
+    if _polarity(qt) != _polarity(span):
+        return False
+    return all(t in span for t in qt if t[0].isdigit())
 
 
 def decide(policy: Policy, judgement: CriteriaJudgement, document: str) -> PolicyResult:

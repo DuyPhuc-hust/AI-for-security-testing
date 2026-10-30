@@ -132,6 +132,32 @@ def _scan(text: str, label: str, profile: Profile) -> None:
                 profile.type_files.setdefault(name, set()).add(label)
 
 
+def _strip_comments(text: str, suffix: str) -> str:
+    """Source without its comments: "# TODO add jwt later" is not evidence that the project uses JWT. String literals stay
+    (SQL and HTML live in them)."""
+    if suffix == ".py":
+        import io
+        import tokenize
+        try:
+            kept = [t for t in tokenize.generate_tokens(io.StringIO(text).readline) if t.type != tokenize.COMMENT]
+            lines: dict[int, str] = {}
+            for t in kept:                                   # rebuild line by line so offsets are not needed
+                if t.type in (tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, tokenize.ENDMARKER):
+                    continue
+                lines[t.start[0]] = lines.get(t.start[0], "") + " " + t.string
+            return "\n".join(lines[i] for i in sorted(lines))
+        except (tokenize.TokenError, IndentationError, SyntaxError):
+            return re.sub(r"(?m)^\s*#.*$", "", text)
+    if suffix in {".js", ".ts", ".java", ".go", ".cs", ".php"}:
+        text = re.sub(r"/\*.*?\*/", " ", text, flags=re.S)
+        text = re.sub(r"(?<![:\"'])//[^\n]*", " ", text)
+        if suffix == ".php":
+            text = re.sub(r"(?m)^\s*#.*$", "", text)
+    elif suffix == ".rb":
+        text = re.sub(r"(?m)^\s*#.*$", "", text)
+    return text
+
+
 _TEST_DIRS = {"test", "tests", "spec", "specs", "__tests__", "docs", "doc", "examples", "example", "samples", "fixtures"}
 
 
@@ -154,7 +180,8 @@ def detect_profile(design: Path | None = None, source: Path | None = None, max_f
             rel = path.relative_to(root) if root in path.parents else Path(path.name)
             if path.name in _SKIP_NAMES or (_TEST_DIRS & {part.lower() for part in rel.parts[:-1]}):
                 continue
-            _scan(path.read_text(encoding="utf-8", errors="replace")[:max_file_chars], str(rel), profile)
+            code = path.read_text(encoding="utf-8", errors="replace")[:max_file_chars]
+            _scan(_strip_comments(code, path.suffix), str(rel), profile)
     profile.system_types = {t for t, labels in profile.type_files.items() if len(labels) >= MIN_FILES}
     return profile
 

@@ -146,3 +146,32 @@ def test_truncated_answer_becomes_needs_review():
     pol = next(p for p in load_policies(Path("policies/catalog.yaml")) if p.compliance_criteria)
     r = judge_policy(pol, "some design", "d.md", Cut())
     assert r.status == "needs_review"
+
+
+DOC_NEG = ("Passwords are stored using bcrypt with a work factor of 12. The service does not log session tokens anywhere. "
+           "Administrators must use multi-factor authentication. TLS 1.2 or newer is required for every connection.")
+
+
+def test_quote_check_rejects_a_flipped_negation_even_in_a_long_quote():
+    from secai.criteria_judge import quote_in
+    assert quote_in(DOC_NEG, "The service does not log session tokens anywhere.")
+    assert not quote_in(DOC_NEG, "The service does log session tokens anywhere.")
+    long_doc = "Intro. " + " ".join(f"The component number {i} writes its audit records to the central store." for i in range(8)) \
+        + " The platform does not store card numbers after authorisation completes and removes them from every cache. End."
+    assert quote_in(long_doc, "The platform does not store card numbers after authorisation completes and removes them from every cache.")
+    assert not quote_in(long_doc, "The platform does store card numbers after authorisation completes and removes them from every cache.")
+
+
+def test_quote_check_rejects_changed_numbers_and_modals_but_accepts_cosmetic_differences():
+    from secai.criteria_judge import quote_in
+    assert not quote_in(DOC_NEG, "TLS 1.0 or newer is required for every connection.")
+    assert not quote_in(DOC_NEG, "Administrators may use multi-factor authentication.")
+    assert not quote_in(DOC_NEG, "Administrators must use multi factor authentication only.")
+    assert quote_in(DOC_NEG, "administrators MUST use multi-factor   authentication")            # case, spacing, hyphen
+    assert quote_in(DOC_NEG, "Passwords are stored using bcrypt, with a work-factor of 12.")      # punctuation only
+
+
+def test_quote_check_rejects_scattered_and_too_short_quotes():
+    from secai.criteria_judge import quote_in
+    assert not quote_in(DOC_NEG, "bcrypt must be required")
+    assert not quote_in(DOC_NEG, "not log")

@@ -131,14 +131,14 @@ def test_negation_does_not_reach_across_sentences(tmp_path):
 
 def test_one_mention_is_weak_evidence_but_two_files_count(tmp_path):
     from secai.applicability import classify, detect_profile
-    (tmp_path / "a.py").write_text("# TODO maybe add a webhook later\n")
+    (tmp_path / "a.py").write_text("NOTE = 'maybe add a webhook later'\n")
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests" / "t.py").write_text("def test_webhook(): pass\n")          # tests are not the product
     pr = detect_profile(None, tmp_path)
     assert pr.present("webhook" if False else "webhooks", 1) and not pr.present("webhooks", 2)
     pol = _p("W", requires=["webhooks"])
     assert classify(pol, pr)[0] == "uncertain" and classify(pol, pr, min_files=1)[0] == "applicable"
-    (tmp_path / "b.py").write_text("def handle_webhook(req): verify hmac\n")
+    (tmp_path / "b.py").write_text("def handle_webhook(req): return verify_hmac(req)\n")
     assert classify(pol, detect_profile(None, tmp_path))[0] == "applicable"
 
 
@@ -148,3 +148,52 @@ def test_third_party_code_is_not_the_project(tmp_path):
     (tmp_path / "vendor" / "faker" / "names.php").write_text("$names = ['Kafka', 'Llama'];\nPayment provider mysqldump\n")
     (tmp_path / "app.py").write_text("print('hello')\n")
     assert detect_profile(None, tmp_path).features == {}
+
+
+def test_removing_a_feature_from_a_design_never_adds_policies_and_drops_its_own(tmp_path):
+    """Metamorphic check on the sample designs: delete every sentence that mentions one feature. Selection must be
+    monotone (nothing new becomes applicable) and a policy that needs only that feature must stop being applicable."""
+    import re
+    from pathlib import Path
+    from secai.applicability import FEATURES, classify_all, detect_profile
+    from secai.policy import load_policies
+    root = Path(__file__).resolve().parent.parent
+    cat = load_policies(root / "policies" / "catalog.yaml")
+    checked = 0
+    for design in sorted((root / "eval" / "design_samples").glob("*.md")):
+        text = design.read_text(encoding="utf-8")
+        before = {p.id for p, _ in classify_all(cat, detect_profile(design, None))["applicable"]}
+        for feature in detect_profile(design, None).features:
+            sentences = re.split(r"(?<=[.!?\n])\s+", text)
+            kept = [s for s in sentences if not re.search(FEATURES[feature], s, re.I)
+                    and not re.search(FEATURES[feature], s.replace("_", " "), re.I)]
+            mutant = tmp_path / "m.md"
+            mutant.write_text(" ".join(kept))
+            after = {p.id for p, _ in classify_all(cat, detect_profile(mutant, None))["applicable"]}
+            assert after <= before, f"{design.stem} -{feature}: gained {sorted(after - before)}"
+            only = {p.id for p in cat if p.requires_any and set(p.requires_any) == {feature}}
+            assert not (only & before & after), f"{design.stem} -{feature}: {sorted(only & before & after)} stayed applicable"
+            checked += 1
+    assert checked >= 10
+
+
+def test_comments_are_not_evidence(tmp_path):
+    from secai.applicability import detect_profile
+    (tmp_path / "a.py").write_text("# TODO add jwt and webhooks later\nx = 1  # maybe use pickle\n")
+    (tmp_path / "b.js").write_text("// TODO: jwt login\n/* webhook handler goes here */\nvar a = 1;\n")
+    (tmp_path / "c.php").write_text("<?php\n# todo xml upload\n$a = 1;\n")
+    assert detect_profile(None, tmp_path).features == {}
+
+
+def test_code_and_string_literals_still_count_after_comment_stripping(tmp_path):
+    from secai.applicability import detect_profile
+    (tmp_path / "a.py").write_text("import jwt\nq = 'SELECT name FROM users WHERE id = %s'\n")
+    (tmp_path / "b.py").write_text("import jwt  # tokens\ndef f(t): return jwt.decode(t)\n")
+    f = detect_profile(None, tmp_path)
+    assert f.present("jwt", 2) and "database" in f.features
+
+
+def test_a_python_file_that_does_not_tokenize_falls_back_to_dropping_comment_lines(tmp_path):
+    from secai.applicability import detect_profile
+    (tmp_path / "a.py").write_text("def broken(:\n# jwt only in a comment\n  pickle.loads(data)\n")
+    assert "jwt" not in detect_profile(None, tmp_path).features

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from .design_input import load_design
 from .llm import NOISE_RULES, UNTRUSTED_NOTE, LLMTruncated, StructuredLLM, wrap_artifact
 from .models import SEVERITY_ORDER, DesignReview, Policy, PolicyResult, ThreatCompletion, ThreatModel
 
@@ -61,7 +62,7 @@ def review_design(design_path: Path, llm: StructuredLLM, requirements: list[Poli
     judged = [p for p in policies if p.compliance_criteria]       # these get one criteria-based call each (criteria_judge)
     batched = [p for p in policies if not p.compliance_criteria]
     policy_json = json.dumps([{"id": p.id, "title": p.title, "requirement": p.requirement} for p in batched], indent=2)
-    text = design_path.read_text(encoding="utf-8")
+    text = load_design(design_path)
     user = (
         (domain_rules_block(text) if guides else "")
         + f"# Security requirements\n{policy_json if batched else 'none - return an empty checklist'}\n\n"
@@ -136,9 +137,9 @@ def complete_threat_model(tm: ThreatModel, text: str, llm: StructuredLLM, doc_na
 def threat_model(design_path: Path, llm: StructuredLLM, catalog: bool = False, complete: bool = False) -> ThreatModel:
     from .threatlib import catalog_block
     user = (catalog_block() if catalog else "") + "Build a STRIDE threat model of this design document.\n\n" + wrap_artifact(
-        design_path.name, design_path.read_text(encoding="utf-8"))
+        design_path.name, load_design(design_path))
     model = llm.structured(THREAT_SYSTEM, user, ThreatModel)
     if complete:
-        model = complete_threat_model(model, design_path.read_text(encoding="utf-8"), llm, design_path.name)
+        model = complete_threat_model(model, load_design(design_path), llm, design_path.name)
     model.threats.sort(key=lambda t: SEVERITY_ORDER[t.severity])
     return model
