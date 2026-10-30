@@ -21,6 +21,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from .doc_retrieval import DEFAULT_BUDGET, select_excerpts
 from .llm import UNTRUSTED_NOTE, LLMTruncated, StructuredLLM, wrap_artifact
 from .models import Evidence, Policy, PolicyResult
 
@@ -132,14 +133,20 @@ def decide(policy: Policy, judgement: CriteriaJudgement, document: str) -> Polic
                         rationale=why)
 
 
-def judge_policy(policy: Policy, document: str, doc_name: str, llm: StructuredLLM) -> PolicyResult:
+LONG_NOTE = ("NOTE: the document is longer than shown. These are the sections most relevant to this requirement; the quote "
+             "check runs on the full document. If a condition is not covered in the sections shown, answer not_stated.\n\n")
+
+
+def judge_policy(policy: Policy, document: str, doc_name: str, llm: StructuredLLM, budget: int = DEFAULT_BUDGET) -> PolicyResult:
+    view, shortened = select_excerpts(document, f"{policy.title} {policy.requirement} {policy.compliance_criteria}", budget)
     user = (f"# Requirement {policy.id}: {policy.title}\n{policy.requirement}\n\n"
             f"## not_applicable_when\n{policy.not_applicable_when or '(none given)'}\n\n"
-            f"## compliance_criteria\n{policy.compliance_criteria}\n\n" + wrap_artifact(doc_name, document))
+            f"## compliance_criteria\n{policy.compliance_criteria}\n\n" + (LONG_NOTE if shortened else "")
+            + wrap_artifact(doc_name, view))
     try:
         judgement = llm.structured(JUDGE_SYSTEM, user, CriteriaJudgement)
     except LLMTruncated:
         # the model ran out of output before answering: no verdict is better than a guessed one
         return PolicyResult(policy_id=policy.id, status="needs_review", evidence=[], remediation="",
                             rationale="The model's answer was cut off at the token limit; judge this policy by hand.")
-    return decide(policy, judgement, document)
+    return decide(policy, judgement, document)               # quotes are checked against the WHOLE document

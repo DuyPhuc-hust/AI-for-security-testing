@@ -23,11 +23,11 @@ from .models import Policy
 
 # feature -> regex over source code, config and design prose. Deliberately plain; a miss falls to the LLM.
 FEATURES: dict[str, str] = {
-    "login": r"\b(log[- ]?in|sign[- ]?in|authenticate|authentication|credentials?)\b",
+    "login": r"\b(log[- ]?in|sign[- ]?in|authenticate|authenticated|login_required|logon)\b",
     "passwords": r"\b(password|passwd|pwd|bcrypt|argon2|pbkdf2|scrypt)\b",
     "password_reset": r"\b(reset[_ -]?(password|token|link)|forgot[_ -]?password|password[_ -]?reset)\b",
     "jwt": r"\b(jwt|json web token|jsonwebtoken|pyjwt)\b",
-    "sessions": r"\b(session|set[_-]cookie|session_id|sessionid|flask_login|express-session)\b",
+    "sessions": r"(\bsession[_-]?start|\bsession[_-]?id|\bsessionid|\bset[_-]cookie|\bflask_login|\bexpress-session|\$_SESSION|\bsession\[|\b(req|request|ctx)\.session|\bsession_regenerate_id|\bhttpsession|\bsessionstore|\bsession (cookie|fixation|token))",
     "cookies": r"\b(cookie|set_cookie|set-cookie|httponly|samesite)\b",
     "web_forms": r"<form\b|\bcsrf|render_template|csrf_token",
     "html_output": r"render_template|innerhtml|text/html|<html|jinja2?\b|markup\(|mark_safe|v-html|dangerouslysetinnerhtml",
@@ -36,7 +36,7 @@ FEATURES: dict[str, str] = {
     "deserialization": r"\b(pickle|yaml\.load|marshal|objectinputstream|unserialize|jsonpickle|readobject)\b",
     "xml": r"\b(xml|lxml|etree|saxparser|documentbuilder|xxe)\b",
     "http_client": r"\b(requests\.(get|post)|urllib|httpx|axios|fetch\(|http\.client|urlopen|webclient)\b",
-    "redirects": r"\b(redirect|location:|sendredirect|next=|return_to|returnurl)\b",
+    "redirects": r"\b(redirect\(|sendredirect|redirect_to|redirect_uri|redirecturl|location:|return_to|returnurl|next=)",
     "file_access": r"\b(open\(|send_file|send_from_directory|readfile|file_get_contents|os\.path|pathlib|fileinputstream)\b",
     "file_upload": r"\b(upload|multipart|request\.files|filestorage|secure_filename|multer)\b",
     "cors": r"\b(cors|access-control-allow)\b",
@@ -45,9 +45,9 @@ FEATURES: dict[str, str] = {
     "business_logic": r"\b(discount|coupon|inventory|withdraw(al)?|transfer funds|shopping cart|approval workflow|loyalty points)\b",
     "pii": r"\b(personal data|pii|gdpr|ssn|date of birth|passport|medical record|health record|phone number|email address|home address)\b",
     "logging": r"\b(logging|logger|log\.(info|warn|error)|console\.log|audit log|syslog)\b",
-    "secrets": r"\b(api[_-]?key|secret|token|private[_ -]?key|vault|\.env|credentials?)\b",
-    "crypto": r"\b(encrypt|decrypt|cipher|aes|rsa|hashlib|hmac|crypto|sha-?\d+|md5|ecdsa)\b",
-    "tokens": r"\b(token|nonce|otp|csrf[_-]?token|reset[_-]?code|random|secrets\.token|uuid)\b",
+    "secrets": r"\b(api[_-]?key|secret[_-]?key|client[_-]?secret|private[_ -]?key|access[_-]?token|vault|\.env|dotenv|os\.environ|getenv|hardcoded (password|secret))\b",
+    "crypto": r"\b(encrypt\w*|decrypt\w*|cipher\w*|aes|rsa|hashlib|hmac|md5|sha-?\d+|ecdsa|bcrypt|pbkdf2|scrypt|argon2)\b",
+    "tokens": r"\b(nonce|otp|csrf[_-]?token|reset[_-]?code|secrets\.token\w*|token_(hex|urlsafe|bytes)|generate_token|random_bytes|randombytes|securerandom|random\.(random|randint|choice|seed)|math\.random|mt_rand)\b",
     "container": r"\b(dockerfile|docker-compose|kubernetes|k8s|helm|container|from\s+python|from\s+node)\b",
     "microservices": r"\b(microservice|service mesh|grpc|message queue|rabbitmq|apache kafka|kafka[- ]?(consumer|producer|topic|broker)|inter-service|service-to-service)\b",
     "backup": r"\b(backups?|db[_ ]dump|pg_dump|mysqldump|disaster recovery)\b",
@@ -73,6 +73,17 @@ def _plural(rx: str) -> str:
     return rx[:-3] + r")s?\b" if rx.endswith(r")\b") else rx
 
 
+# A design document is prose: "Sessions expire after 30 minutes" names the feature in plain words. Source code is read
+# with the stricter patterns above (a bare "session" is Streamlit state, "secret" a sample record name, "crypto" a lab title).
+_PROSE_WORDS: dict[str, str] = {
+    "login": r"\b(log[- ]?in|sign[- ]?in|authenticate|authentication|credentials?)\b",
+    "sessions": r"\b(session|set[_-]cookie|session_id|sessionid|flask_login|express-session)\b",
+    "secrets": r"\b(api[_-]?key|secret|token|private[_ -]?key|vault|\.env|credentials?)\b",
+    "tokens": r"\b(token|nonce|otp|csrf[_-]?token|reset[_-]?code|random|secrets\.token|uuid)\b",
+    "crypto": r"\b(encrypt|decrypt|cipher|aes|rsa|hashlib|hmac|crypto|sha-?\d+|md5|ecdsa)\b",
+    "redirects": r"\b(redirect|location:|sendredirect|next=|return_to|returnurl)\b",
+}
+PROSE_FEATURES = {k: _plural(_PROSE_WORDS.get(k, v)) for k, v in FEATURES.items()}
 FEATURES = {k: _plural(v) for k, v in FEATURES.items()}
 SYSTEM_TYPES = {k: _plural(v) for k, v in SYSTEM_TYPES.items()}
 
@@ -114,10 +125,11 @@ def _first_present(rx: str, text: str):
     return next((m for m in re.finditer(rx, text, re.I) if not _negated(text, m.start())), None)
 
 
-def _scan(text: str, label: str, profile: Profile) -> None:
+def _scan(text: str, label: str, profile: Profile, prose: bool = False) -> None:
     # identifiers carry meaning (run_backup, refund_payment): also look at the text with underscores read as spaces
+    lexicon = PROSE_FEATURES if prose else FEATURES
     for variant in (text, text.replace("_", " ")):
-        for name, rx in FEATURES.items():
+        for name, rx in lexicon.items():
             m = _first_present(rx, variant)
             if not m:
                 continue
@@ -139,13 +151,13 @@ def _strip_comments(text: str, suffix: str) -> str:
         import io
         import tokenize
         try:
-            kept = [t for t in tokenize.generate_tokens(io.StringIO(text).readline) if t.type != tokenize.COMMENT]
-            lines: dict[int, str] = {}
-            for t in kept:                                   # rebuild line by line so offsets are not needed
-                if t.type in (tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, tokenize.ENDMARKER):
-                    continue
-                lines[t.start[0]] = lines.get(t.start[0], "") + " " + t.string
-            return "\n".join(lines[i] for i in sorted(lines))
+            lines = text.splitlines(keepends=True)
+            for tok in tokenize.generate_tokens(io.StringIO(text).readline):
+                if tok.type == tokenize.COMMENT:                 # blank the comment in place: everything else is untouched
+                    row, col = tok.start[0] - 1, tok.start[1]
+                    lines[row] = lines[row][:col] + " " * (len(lines[row]) - col - len(lines[row].rstrip("\n"))) \
+                        + ("\n" if lines[row].endswith("\n") else "")
+            return "".join(lines)
         except (tokenize.TokenError, IndentationError, SyntaxError):
             return re.sub(r"(?m)^\s*#.*$", "", text)
     if suffix in {".js", ".ts", ".java", ".go", ".cs", ".php"}:
@@ -167,7 +179,7 @@ def detect_profile(design: Path | None = None, source: Path | None = None, max_f
     from .code_scan import iter_source_files
     profile = Profile()
     if design and design.is_file():
-        _scan(design.read_text(encoding="utf-8", errors="replace"), design.name, profile)
+        _scan(design.read_text(encoding="utf-8", errors="replace"), design.name, profile, prose=True)
         for labels in [*profile.files.values(), *profile.type_files.values()]:
             labels.add(design.name + " (design)")              # a design is written about the system: counts as two files
     if source and source.exists():

@@ -155,7 +155,7 @@ def test_removing_a_feature_from_a_design_never_adds_policies_and_drops_its_own(
     monotone (nothing new becomes applicable) and a policy that needs only that feature must stop being applicable."""
     import re
     from pathlib import Path
-    from secai.applicability import FEATURES, classify_all, detect_profile
+    from secai.applicability import PROSE_FEATURES as FEATURES, classify_all, detect_profile
     from secai.policy import load_policies
     root = Path(__file__).resolve().parent.parent
     cat = load_policies(root / "policies" / "catalog.yaml")
@@ -197,3 +197,12 @@ def test_a_python_file_that_does_not_tokenize_falls_back_to_dropping_comment_lin
     from secai.applicability import detect_profile
     (tmp_path / "a.py").write_text("def broken(:\n# jwt only in a comment\n  pickle.loads(data)\n")
     assert "jwt" not in detect_profile(None, tmp_path).features
+
+
+def test_python_code_patterns_survive_comment_stripping(tmp_path):
+    # regression: stripping comments once rebuilt the file from tokens ("os . system ( cmd )") and broke these patterns
+    from secai.applicability import detect_profile
+    (tmp_path / "a.py").write_text("import os, yaml, requests\nos.system(cmd)  # run\ndata = yaml.load(f)\nr = requests.get(url)\n")
+    (tmp_path / "b.py").write_text("import subprocess\nsubprocess.run(c, shell=True)\nrequests.post(u)\nyaml.load(g)\n")
+    pr = detect_profile(None, tmp_path)
+    assert pr.present("os_commands", 2) and pr.present("deserialization", 2) and pr.present("http_client", 2)
