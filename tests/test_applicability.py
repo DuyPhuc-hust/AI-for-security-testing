@@ -103,3 +103,27 @@ def test_ambiguous_words_do_not_trigger_features(tmp_path):
     assert "web" not in pr.system_types
     (tmp_path / "shop.py").write_text("def refund(payment): ...\nrun_backup()\nimport openai\n")
     assert {"payments", "backup", "llm"} <= set(detect_profile(None, tmp_path).features)
+
+
+def test_negated_mentions_do_not_trigger_features(tmp_path):
+    # found on the sample designs: a design that says it has NO login / cookies / secrets was given those policies
+    d = tmp_path / "d.md"
+    d.write_text("The tool has no users, no login and no network access. It does not create or read any secrets.\n"
+                 "It does not use cookies; every call carries a header. The service stores no credentials.\n")
+    from secai.applicability import detect_profile
+    assert detect_profile(d, None).features == {}
+
+
+def test_a_present_feature_after_a_negated_one_is_still_found(tmp_path):
+    d = tmp_path / "d.md"
+    d.write_text("There is no admin console. Users log in with a password and receive a session cookie.\n")
+    from secai.applicability import detect_profile
+    f = detect_profile(d, None).features
+    assert "admin" not in f and {"login", "passwords", "cookies", "sessions"} <= set(f)
+
+
+def test_negation_does_not_reach_across_sentences(tmp_path):
+    d = tmp_path / "d.md"
+    d.write_text("There is nothing special here. Login is required for every page.\n")
+    from secai.applicability import detect_profile
+    assert "login" in detect_profile(d, None).features

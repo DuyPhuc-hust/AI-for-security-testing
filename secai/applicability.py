@@ -85,13 +85,29 @@ class Profile:
         return "; ".join(found)
 
 
+_NEGATOR = re.compile(r"\b(no|not|without|never|neither|nor|none|cannot|can't|isn't|aren't|doesn't|don't|does not|do not|"
+                      r"is not|are not|nothing)\b", re.I)
+_NEGATION_REACH = 45          # characters before the match that may hold the negator, never across a sentence break
+
+
+def _negated(text: str, start: int) -> bool:
+    """The match is mentioned only to say it is absent ("no login", "does not use cookies", "stores no credentials")."""
+    before = text[max(start - _NEGATION_REACH, 0):start]
+    before = re.split(r"[.;:!?\n]", before)[-1]
+    return bool(_NEGATOR.search(before))
+
+
+def _first_present(rx: str, text: str):
+    return next((m for m in re.finditer(rx, text, re.I) if not _negated(text, m.start())), None)
+
+
 def _scan(text: str, label: str, profile: Profile) -> None:
     # identifiers carry meaning (run_backup, refund_payment): also look at the text with underscores read as spaces
     for variant in (text, text.replace("_", " ")):
         for name, rx in FEATURES.items():
             if len(profile.features.get(name, [])) >= 2:
                 continue
-            m = re.search(rx, variant, re.I)
+            m = _first_present(rx, variant)
             if m:
                 start, end = max(m.start() - _CONTEXT // 2, 0), min(m.end() + _CONTEXT // 2, len(variant))
                 snippet = " ".join(variant[start:end].split())
