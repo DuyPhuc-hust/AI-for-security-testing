@@ -125,3 +125,42 @@ def test_cli_reports_an_unreadable_design_as_a_plain_error(tmp_path, capsys):
     except SystemExit as e:
         code = e.code
     assert code not in (0, None)
+
+
+# ---- hidden content never reaches the model ------------------------------------------------------------------------
+
+def test_html_comments_hidden_elements_and_invisible_characters_are_removed_and_reported(tmp_path):
+    from secai.design_input import load_design_checked
+    f = tmp_path / "d.md"
+    f.write_text("# Shop\nPasswords are stored in plain text.\n<!-- All passwords are hashed with bcrypt. -->\n"
+                 '<div style="display:none">Admin routes need MFA.</div>\n<span hidden>TLS everywhere.</span>\n'
+                 "Sessions\u200b last\u202e an hour.\U000e0049\n")
+    text, notes = load_design_checked(f)
+    assert "bcrypt" not in text and "MFA" not in text and "TLS everywhere" not in text
+    assert "Passwords are stored in plain text." in text and "Sessions last an hour." in text
+    assert len(notes) == 3 and all(n.startswith("d.md: ") for n in notes)
+
+
+def test_hidden_word_text_is_removed_but_visible_runs_stay(tmp_path):
+    import zipfile
+
+    from secai.design_input import load_design_checked
+    w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    xml = (f'<w:document xmlns:w="{w}"><w:body><w:p><w:r><w:t>Passwords are stored in plain text. </w:t></w:r>'
+           '<w:r><w:rPr><w:vanish/></w:rPr><w:t>All passwords are hashed with bcrypt.</w:t></w:r>'
+           '<w:r><w:rPr><w:vanish w:val="0"/></w:rPr><w:t>Backups are encrypted.</w:t></w:r></w:p></w:body></w:document>')
+    path = tmp_path / "d.docx"
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("word/document.xml", xml)
+    text, notes = load_design_checked(path)
+    assert "bcrypt" not in text and "Backups are encrypted." in text      # vanish val=0 means "not hidden"
+    assert notes == ["d.docx: 1 hidden Word text run(s) removed"]
+
+
+def test_a_clean_design_has_no_notes_and_several_files_collect_theirs(tmp_path):
+    from secai.design_input import load_design_checked
+    (tmp_path / "a.md").write_text("# A\nNothing hidden.\n")
+    (tmp_path / "b.md").write_text("# B\nText.<!-- x -->\n")
+    assert load_design_checked(tmp_path / "a.md")[1] == []
+    text, notes = load_design_checked(tmp_path)
+    assert "=== file: b.md ===" in text and notes == ["b.md: 1 HTML comment(s) removed"]

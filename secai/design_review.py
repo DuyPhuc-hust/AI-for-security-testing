@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
-from .design_input import load_design
+from .design_input import load_design, load_design_checked
 from .doc_retrieval import split_sections
 from .llm import NOISE_RULES, UNTRUSTED_NOTE, LLMTruncated, StructuredLLM, wrap_artifact
 from .models import SEVERITY_ORDER, DesignReview, Policy, PolicyResult, ThreatCompletion, ThreatModel
@@ -18,8 +19,10 @@ missing or weak controls, insecure data flows, trust-boundary mistakes.
   the user. Give one checklist entry per requirement id: fail (cite the design
   text), pass (cite it), needs_review (the design does not say enough - name what is
   missing) or not_applicable.
-- Report each distinct flaw once in flaws, citing the design text, with the
-  requirement ids it violates and a concrete recommendation. Number D01, D02, ...
+- Report each distinct flaw once in flaws, with the requirement ids it violates and a
+  concrete recommendation. design_evidence is one sentence copied verbatim from the
+  design (it is checked against the document); if no sentence shows the flaw, the design
+  is silent about it and that is not a flaw to report. Number D01, D02, ...
   in descending severity. Calibrate severity; do not mark everything high.
 
 {NOISE_RULES} For a design this also means: do not flag generic best practice the design's stated scope does not need.
@@ -97,6 +100,34 @@ def _merge_windows(reviews: list[DesignReview]) -> DesignReview:
     return DesignReview(summary=summary, flaws=flaws, checklist=list(best.values()))
 
 
+def _tokens(text: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+def _similar(a: str, b: str, threshold: float = 0.7) -> bool:
+    ta, tb = _tokens(a), _tokens(b)
+    return bool(ta and tb) and len(ta & tb) / len(ta | tb) >= threshold
+
+
+def verify_flaws(review: DesignReview, document: str) -> None:
+    """Mark whether each flaw's evidence really is in the design (the quote check of the criteria judge)."""
+    from .criteria_judge import quote_in
+    for f in review.flaws:
+        f.evidence_verified = quote_in(document, f.design_evidence)
+
+
+def flaw_quality(review: DesignReview) -> dict:
+    """Quality of the flaw list measured by code, without labels. `traceability`: the share of flaws whose evidence is in
+    the design (a flaw that quotes nothing real is unsupported). `redundancy`: the share of flaws that restate an earlier
+    one (same title words, Jaccard >= 0.7: a lexical check, it misses paraphrases and so undercounts). Both are 1.0 / 0.0 for an empty list, where nothing can be wrong."""
+    flaws = review.flaws
+    n = len(flaws)
+    verified = sum(1 for f in flaws if f.evidence_verified)
+    dup = sum(1 for i, f in enumerate(flaws) if any(_similar(f.title, g.title) for g in flaws[:i]))
+    return {"flaws": n, "evidence_verified": verified, "traceability": round(verified / n, 3) if n else 1.0,
+            "duplicates": dup, "redundancy": round(dup / n, 3) if n else 0.0}
+
+
 def _flaw_pass(name: str, text: str, policy_json: str, batched: bool, guides: bool, llm: StructuredLLM) -> DesignReview:
     parts = design_windows(text)
     reviews = []
@@ -126,9 +157,15 @@ def review_design(design_path: Path, llm: StructuredLLM, requirements: list[Poli
     judged = [p for p in policies if p.compliance_criteria]       # these get one criteria-based call each (criteria_judge)
     batched = [p for p in policies if not p.compliance_criteria]
     policy_json = json.dumps([{"id": p.id, "title": p.title, "requirement": p.requirement} for p in batched], indent=2)
-    text = load_design(design_path)
+    text, input_notes = load_design_checked(design_path)
     review = _flaw_pass(design_path.name, text, policy_json, bool(batched), guides, llm)
     review.flaws.sort(key=lambda f: SEVERITY_ORDER[f.severity])
+    verify_flaws(review, text)
+    if review.flaws:
+        q = flaw_quality(review)
+        review.summary += f" [Flaw evidence found verbatim in the design: {q['evidence_verified']}/{q['flaws']}.]"
+    if input_notes:
+        review.summary += " [Hidden content was removed before review: " + "; ".join(input_notes) + ".]"
     got = {r.policy_id: r for r in review.checklist}
     from .criteria_judge import judge_policy
     for p in judged:

@@ -49,7 +49,9 @@ def design_markdown(dr: DesignReview, source: str, policies: list[Policy]) -> st
     out += ["", "## Flaw details"]
     for f in dr.flaws:
         out += ["", f"### {f.id} - {f.title}", f"**Severity:** {f.severity}", "", f.description, "",
-                f"> Design evidence: {f.design_evidence}", "", f"**Recommendation:** {f.recommendation}"]
+                f"> Design evidence: {f.design_evidence}" + (" ⚠ quoted text not found in the design"
+                                                              if f.evidence_verified is False else ""),
+                "", f"**Recommendation:** {f.recommendation}"]
     return "\n".join(out) + "\n"
 
 

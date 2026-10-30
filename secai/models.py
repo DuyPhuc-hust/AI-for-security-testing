@@ -474,9 +474,10 @@ class DesignFlaw(BaseModel):
     title: str
     severity: Severity
     description: str
-    design_evidence: str = Field(description="Quote or paraphrase of the design text")
+    design_evidence: str = Field(description="One sentence copied VERBATIM from the design that shows the flaw")
     recommendation: str
     policy_ids: list[str] = Field(description="Requirement ids this flaw violates, may be empty")
+    evidence_verified: Optional[bool] = Field(default=None, description="Set by the tool, leave null")
 
 
 class DesignReview(BaseModel):

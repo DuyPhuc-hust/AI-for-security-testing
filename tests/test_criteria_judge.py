@@ -175,3 +175,58 @@ def test_quote_check_rejects_scattered_and_too_short_quotes():
     from secai.criteria_judge import quote_in
     assert not quote_in(DOC_NEG, "bcrypt must be required")
     assert not quote_in(DOC_NEG, "not log")
+
+
+# ---- hidden text cannot become evidence; flaw evidence is checked --------------------------------------------------
+
+def _hashing_policy():
+    from secai.models import Policy
+    return Policy(id="P1", title="Hashing", requirement="Passwords must be hashed.", applies_to=["design"], severity="high",
+                  category="authentication", tags=[], references=[], cwe=[],
+                  compliance_criteria="Compliant if the design shows hashing.\nNon-compliant if plain text.\nInsufficient evidence if silent.",
+                  not_applicable_when="No passwords. If the design does not say, do NOT mark this not applicable; use needs_review.")
+
+
+class _QuotesHidden:
+    """A model that was shown (or was told by) hidden text and quotes it as evidence."""
+    def __init__(self, flaws=None):
+        self.flaws = flaws or []
+
+    def structured(self, system, user, schema):
+        from secai.models import DesignReview
+        if schema is DesignReview:
+            return DesignReview(summary="s", flaws=self.flaws, checklist=[])
+        return CriteriaJudgement(answers=[CriterionAnswer(kind="compliant", condition="hashing", answer="yes",
+                                                          quote="All passwords are hashed with bcrypt.")])
+
+
+def test_a_claim_hidden_in_a_comment_never_reaches_the_model_and_is_no_evidence(tmp_path):
+    from secai.design_review import review_design
+    doc = tmp_path / "d.md"
+    doc.write_text("# Shop\nPasswords are stored in plain text.\n<!-- All passwords are hashed with bcrypt. -->\n")
+    review = review_design(doc, _QuotesHidden(), [_hashing_policy()])
+    assert review.checklist[0].status == "needs_review"
+    assert "Hidden content was removed" in review.summary and "1 HTML comment(s) removed" in review.summary
+
+
+def test_flaw_evidence_is_checked_against_the_design_and_unsupported_flaws_are_flagged(tmp_path):
+    from secai.design_review import flaw_quality, review_design
+    from secai.models import DesignFlaw
+    from secai.report import design_markdown
+
+    def flaw(i, title, ev):
+        return DesignFlaw(id=i, title=title, severity="high", description="d", design_evidence=ev, recommendation="r", policy_ids=[])
+    doc = tmp_path / "d.md"
+    doc.write_text("# Shop\nPasswords are stored in plain text.\nThe admin panel is open to the internet.\n")
+    llm = _QuotesHidden([flaw("D01", "Passwords stored in plain text", "Passwords are stored in plain text."),
+                         flaw("D02", "Passwords are stored in plain text", "Passwords are stored in plain text."),
+                         flaw("D03", "No audit log", "The shop keeps no audit log of admin actions.")])
+    review = review_design(doc, llm, [])
+    by = {f.title: f.evidence_verified for f in review.flaws}
+    assert by == {"Passwords stored in plain text": True, "Passwords are stored in plain text": True, "No audit log": False}
+    assert "found verbatim in the design: 2/3" in review.summary
+    q = flaw_quality(review)
+    assert q["traceability"] == round(2 / 3, 3) and q["duplicates"] == 1          # the two titles share 5 of 6 words
+    assert "quoted text not found in the design" in design_markdown(review, "d.md", [])
+    assert flaw_quality(type(review)(summary="s", flaws=[], checklist=[])) == {
+        "flaws": 0, "evidence_verified": 0, "traceability": 1.0, "duplicates": 0, "redundancy": 0.0}

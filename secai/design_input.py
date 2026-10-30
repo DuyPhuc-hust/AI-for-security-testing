@@ -8,6 +8,11 @@ judge then runs on the whole text, and a quote can be traced back to its file.
 Extraction never guesses: a file that cannot be read as text (a scanned PDF, an unsupported format, a missing PDF
 library) raises DesignInputError with the reason, and the caller reports it instead of reviewing a half-read design.
 Word files are read with the standard library only (a .docx is a zip of XML). PDF needs the optional `pypdf`.
+
+Hidden content is removed before anything reads the text, and the caller is told what was removed. A human reviewer sees
+the rendered design; the model reads raw text, so an HTML comment, hidden Word text, an element styled `display:none` or an
+invisible Unicode character could carry an instruction or a claim ("passwords are hashed with bcrypt") that no person
+approved - and the quote check would accept it as evidence. Hidden text in a PDF cannot be told apart from visible text here.
 """
 
 from __future__ import annotations
@@ -29,21 +34,46 @@ class DesignInputError(ValueError):
     """The design could not be read; the message says why and what to do."""
 
 
-def _docx_text(path: Path) -> str:
+_INVISIBLE = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\U000e0000-\U000e007f]")
+_HIDDEN_ELEMENT = re.compile(r"<(\w+)\b[^>]*(?:\bhidden\b|display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0)"
+                             r"[^>]*>.*?</\1\s*>", re.S | re.I)
+
+
+def sanitize(text: str) -> tuple[str, list[str]]:
+    """The text without what a reader of the rendered design cannot see, and a note for each kind removed."""
+    notes = []
+    for rx, what in ((re.compile(r"<!--.*?-->", re.S), "HTML comment(s)"),
+                     (_HIDDEN_ELEMENT, "element(s) hidden with HTML/CSS"),
+                     (_INVISIBLE, "invisible character(s) (zero-width, bidirectional or tag characters)")):
+        text, n = rx.subn("", text)
+        if n:
+            notes.append(f"{n} {what} removed")
+    return text, notes
+
+
+def _docx_text(path: Path) -> tuple[str, list[str]]:
     try:
         with zipfile.ZipFile(path) as z:
             root = ElementTree.fromstring(z.read("word/document.xml"))
     except (zipfile.BadZipFile, KeyError, ElementTree.ParseError) as e:
         raise DesignInputError(f"{path.name}: not a readable .docx ({e})") from e
     ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
-    paragraphs = []
+    paragraphs, hidden = [], 0
     for p in root.iter(f"{ns}p"):
-        text = "".join(t.text or "" for t in p.iter(f"{ns}t"))
+        parts = []
+        for r in p.iter(f"{ns}r"):
+            text = "".join(t.text or "" for t in r.iter(f"{ns}t"))
+            vanish = r.find(f"{ns}rPr/{ns}vanish")
+            if vanish is not None and vanish.get(f"{ns}val", "true").lower() not in ("0", "false", "off"):
+                hidden += bool(text.strip())              # Word's "Hidden" font effect: not shown, not printed
+                continue
+            parts.append(text)
+        text = "".join(parts)
         if text.strip():
             paragraphs.append(text)
     if not paragraphs:
         raise DesignInputError(f"{path.name}: the .docx has no text (images only?); export it as text or markdown")
-    return "\n".join(paragraphs)
+    return "\n".join(paragraphs), ([f"{hidden} hidden Word text run(s) removed"] if hidden else [])
 
 
 def _pdf_text(path: Path) -> str:
@@ -61,7 +91,8 @@ def _pdf_text(path: Path) -> str:
     return text
 
 
-def read_design_file(path: Path) -> str:
+def read_design_file_checked(path: Path) -> tuple[str, list[str]]:
+    """The visible text of one design file and the notes about hidden content that was removed from it."""
     suffix = path.suffix.lower()
     if suffix not in SUPPORTED:
         raise DesignInputError(f"{path.name}: unsupported format {suffix or '(none)'}; use one of {', '.join(sorted(SUPPORTED))}")
@@ -70,10 +101,17 @@ def read_design_file(path: Path) -> str:
     if size > limit:
         raise DesignInputError(f"{path.name}: {size} bytes is over the {limit}-byte limit for {suffix} files")
     if suffix == ".docx":
-        return _docx_text(path)
-    if suffix == ".pdf":
-        return _pdf_text(path)
-    return path.read_text(encoding="utf-8", errors="replace")
+        text, notes = _docx_text(path)
+    elif suffix == ".pdf":
+        text, notes = _pdf_text(path), []
+    else:
+        text, notes = path.read_text(encoding="utf-8", errors="replace"), []
+    text, more = sanitize(text)
+    return text, [f"{path.name}: {n}" for n in notes + more]
+
+
+def read_design_file(path: Path) -> str:
+    return read_design_file_checked(path)[0]
 
 
 def design_files(path: Path) -> list[Path]:
@@ -90,16 +128,22 @@ def design_files(path: Path) -> list[Path]:
     return files
 
 
-def load_design(path: Path) -> str:
-    """The full text of the design. A single file is returned as it is; several are joined with file headers."""
+def load_design_checked(path: Path) -> tuple[str, list[str]]:
+    """(text, notes): the visible text of the design, and what hidden content was removed from it. A single file is
+    returned as it is; several are joined with file headers."""
     files = design_files(path)
     total = sum(f.stat().st_size for f in files)
     if total > MAX_TOTAL_BYTES:
         raise DesignInputError(f"{path}: {total} bytes in total is over the {MAX_TOTAL_BYTES}-byte limit")
-    texts = [read_design_file(f) for f in files]
+    read = [read_design_file_checked(f) for f in files]
+    notes = [n for _, ns in read for n in ns]
     if len(files) == 1 and path.is_file():
-        return texts[0]
-    return "\n\n".join(f"=== file: {f.name} ===\n{t}" for f, t in zip(files, texts))
+        return read[0][0], notes
+    return "\n\n".join(f"=== file: {f.name} ===\n{t}" for f, (t, _) in zip(files, read)), notes
+
+
+def load_design(path: Path) -> str:
+    return load_design_checked(path)[0]
 
 
 # ---- diagrams written as text -------------------------------------------------------------------------------------
