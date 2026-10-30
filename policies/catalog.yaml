@@ -60,7 +60,7 @@ policies:
     not_applicable_when: >-
       The system neither issues nor accepts JWTs or other self-contained tokens, and the design states how sessions or API calls are authenticated instead. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
-      Compliant if the design demonstrates that JWTs are signed with a strong key held in a secret manager, that the exp, iss and aud claims are verified on every request, and that only an allowlist of algorithms is accepted, excluding alg=none.
+      Compliant if the design demonstrates that JWTs are signed with a strong key held in a secret manager, that the exp, iss and aud claims are verified on every request, and that only an allowlist of algorithms is accepted, excluding alg=none. A service that only verifies tokens issued by another party (an identity provider) need not show how the signing key is stored: it must show that the verification keys come from the issuer's trusted published keys.
       Non-compliant if the design accepts unsigned tokens or alg=none, takes the verification key from the token itself, skips expiry or audience checks, keeps the signing key in source code, or trusts client-supplied claims alone for authorization decisions.
       Insufficient evidence if JWTs are used but signing, verification or algorithm handling is not described. Report needs_review and list the items that are not stated.
     requires_any: [jwt]
@@ -368,6 +368,7 @@ policies:
     tags: [rate-limit, dos]
     references: [ASVS 4.0.3 11.1.4]
     cwe: [CWE-770, CWE-799]
+    criteria_source: [ASVS-2.4.1, ASVS-5.2.1, ASVS-15.2.2]
     criteria_reviewed: false
     not_applicable_when: >-
       The system exposes no API endpoints to users or other systems and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
@@ -496,6 +497,7 @@ policies:
     tags: [encryption, pii, owasp-a02]
     references: [ASVS 4.0.3 6.1.1, ASVS 4.0.3 8.3.4]
     cwe: [CWE-311, CWE-312]
+    criteria_source: [ASVS-14.1.2, ASVS-14.2.4]
     criteria_reviewed: false
     not_applicable_when: >-
       The system stores no personal, payment or credential data and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
@@ -513,6 +515,7 @@ policies:
     tags: [pii, privacy]
     references: [ASVS 4.0.3 8.1.1]
     cwe: [CWE-359]
+    criteria_source: [ASVS-14.1.2, ASVS-14.2.4]
     criteria_reviewed: false
     not_applicable_when: >-
       The system collects and stores no personal data and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
@@ -523,20 +526,21 @@ policies:
     requires_any: [pii]
   - id: POL-13
     title: Least-privilege data access
-    requirement: Each service must use its own database account with only the privileges it needs; backups must not be publicly accessible.
+    requirement: Each service must use its own database account with only the privileges it needs.
     applies_to: [design]
     severity: high
     category: data-protection
     tags: [database, least-privilege, owasp-a01]
     references: [ASVS 4.0.3 1.4.1]
     cwe: [CWE-250, CWE-732]
+    criteria_source: [ASVS-13.2.2]
     criteria_reviewed: false
     not_applicable_when: >-
       The system uses no database and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
-      Compliant if the design demonstrates that each service uses its own database account holding only the privileges it needs, and that backups are not publicly accessible.
-      Non-compliant if services share one database account, use an administrative or owner account for normal operation, or backups are publicly accessible.
-      Insufficient evidence if a database is used but account separation, privileges or backup access are not described. Report needs_review and list the items that are not stated.
+      Compliant if the design demonstrates that each service uses its own database account holding only the privileges it needs.
+      Non-compliant if services share one database account, use an administrative or owner account for normal operation.
+      Insufficient evidence if a database is used but account separation or privileges are not described. Report needs_review and list the items that are not stated.
     requires_any: [database]
   - id: POL-45
     title: Backups protected
@@ -640,6 +644,7 @@ policies:
     tags: [debug, config, owasp-a05]
     references: [ASVS 4.0.3 7.4.1, ASVS 4.0.3 14.3.2]
     cwe: [CWE-489, CWE-209, CWE-215]
+    criteria_source: [ASVS-13.4.2, ASVS-16.5.1]
     criteria_reviewed: false
     not_applicable_when: >-
       The system has no production deployment (it is only run locally for development) and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
@@ -656,6 +661,7 @@ policies:
     tags: [errors]
     references: [ASVS 4.0.3 7.4.2]
     cwe: [CWE-636, CWE-755]
+    criteria_source: [ASVS-16.5.3]
     criteria_reviewed: false
     not_applicable_when: >-
       The design describes no error or exception paths at all and states that none exist, for example a static page. If the design does not say, do NOT mark this not applicable; use needs_review.
@@ -726,6 +732,7 @@ policies:
     tags: [sca, supply-chain, owasp-a06]
     references: [ASVS 4.0.3 14.2.1]
     cwe: [CWE-1104, CWE-937]
+    criteria_source: [ASVS-15.1.1]
     criteria_reviewed: false
     not_applicable_when: >-
       The system has no third-party dependencies and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
@@ -780,7 +787,6 @@ policies:
     tags: [llm, prompt-injection, owasp-llm01]
     references: [OWASP LLM Top 10 LLM01, LLM05, LLM06]
     cwe: [CWE-1427, CWE-94]
-    criteria_source: [ASVS-1.3.5, ASVS-1.3.7]
     criteria_reviewed: false
     not_applicable_when: >-
       The system does not call any LLM and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
@@ -897,7 +903,7 @@ policies:
     references: [ASVS 5.0.0 14.2.1]
     cwe: [CWE-598]
     requires_any: [secrets, sessions, login]
-    criteria_source: []
+    criteria_source: [ASVS-14.2.1]
     criteria_reviewed: false
     not_applicable_when: >-
       The system handles no sensitive data such as keys, tokens, credentials or personal data in requests, and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
