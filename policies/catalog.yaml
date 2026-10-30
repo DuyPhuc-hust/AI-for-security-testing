@@ -145,7 +145,7 @@ policies:
   - id: POL-26
     title: Cookie security attributes
     requirement: Session cookies must set Secure, HttpOnly and an appropriate SameSite attribute and use a restrictive Path and Domain.
-    applies_to: [code]
+    applies_to: [code, design]
     severity: medium
     category: session
     tags: [cookies, web]
@@ -165,7 +165,7 @@ policies:
   - id: POL-27
     title: Session lifecycle
     requirement: A new session identifier must be issued on login and privilege change, and sessions must be invalidated server-side on logout and password change.
-    applies_to: [code]
+    applies_to: [code, design]
     severity: medium
     category: session
     tags: [sessions]
@@ -237,7 +237,7 @@ policies:
   - id: POL-03
     title: Database queries are parameterised
     requirement: All SQL must use parameterised queries or an ORM; user input must never be concatenated or formatted into SQL.
-    applies_to: [code]
+    applies_to: [code, design]
     severity: critical
     category: input-validation
     tags: [sqli, injection, owasp-a03]
@@ -344,7 +344,7 @@ policies:
   - id: POL-22
     title: No mass assignment
     requirement: Request bodies must be bound to explicit allow-listed fields; clients must not be able to set fields such as role, price, owner or is_admin.
-    applies_to: [code]
+    applies_to: [code, design]
     severity: high
     category: api
     tags: [mass-assignment, owasp-a01]
@@ -650,7 +650,7 @@ policies:
   - id: POL-39
     title: Fail securely
     requirement: On errors or exceptions the application must deny access and keep a consistent state; exceptions must not bypass authentication, authorisation or validation.
-    applies_to: [code]
+    applies_to: [code, design]
     severity: medium
     category: error-handling
     tags: [errors]

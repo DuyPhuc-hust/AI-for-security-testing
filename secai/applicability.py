@@ -76,12 +76,19 @@ def _plural(rx: str) -> str:
 # A design document is prose: "Sessions expire after 30 minutes" names the feature in plain words. Source code is read
 # with the stricter patterns above (a bare "session" is Streamlit state, "secret" a sample record name, "crypto" a lab title).
 _PROSE_WORDS: dict[str, str] = {
-    "login": r"\b(log[- ]?in|sign[- ]?in|authenticate|authentication|credentials?)\b",
+    "login": r"\b(log(s|ged|ging)?[- ]?in|sign(s|ed|ing)?[- ]?in|authenticate|authentication|user accounts?)\b",
     "sessions": r"\b(session|set[_-]cookie|session_id|sessionid|flask_login|express-session)\b",
     "secrets": r"\b(api[_-]?key|secret|token|private[_ -]?key|vault|\.env|credentials?)\b",
     "tokens": r"\b(token|nonce|otp|csrf[_-]?token|reset[_-]?code|random|secrets\.token|uuid)\b",
     "crypto": r"\b(encrypt|decrypt|cipher|aes|rsa|hashlib|hmac|crypto|sha-?\d+|md5|ecdsa)\b",
     "redirects": r"\b(redirect|location:|sendredirect|next=|return_to|returnurl)\b",
+}
+_PROSE_TYPES: dict[str, str] = {
+    "web": r"\b(flask|django|fastapi|express(\.js)?|spring( boot)?|rails|laravel|symfony|asp\.net|web (app|application|site|server|shop)|"
+           r"storefront|website|frontend)\b",
+    "api": r"\b(rest(ful)? apis?|openapi|swagger|graphql|api gateway|json api|public api|endpoints?)\b",
+    "mobile": r"\b(android|ios|swift|kotlin|react native|flutter|mobile app)\b",
+    "cli": r"\b(command[- ]line|cli tool|batch (job|tool)|argparse|scheduled job)\b",
 }
 PROSE_FEATURES = {k: _plural(_PROSE_WORDS.get(k, v)) for k, v in FEATURES.items()}
 FEATURES = {k: _plural(v) for k, v in FEATURES.items()}
@@ -139,7 +146,7 @@ def _scan(text: str, label: str, profile: Profile, prose: bool = False) -> None:
                 snippet = " ".join(variant[start:end].split())
                 if not any(snippet == e.split(": ...", 1)[-1].rstrip(".") for e in profile.features.get(name, [])):
                     profile.features.setdefault(name, []).append(f"{label}: ...{snippet}...")
-        for name, rx in SYSTEM_TYPES.items():
+        for name, rx in (_PROSE_TYPES if prose else SYSTEM_TYPES).items():
             if re.search(rx, variant, re.I):
                 profile.type_files.setdefault(name, set()).add(label)
 
