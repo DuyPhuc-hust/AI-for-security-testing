@@ -84,6 +84,6 @@ def test_design_command_defaults_to_the_design_review_preset_and_other_commands_
     from secai.cli import CATALOG, _policies
     design = _policies(argparse.Namespace(requirements=CATALOG, preset=None, cmd="design"))
     other = _policies(argparse.Namespace(requirements=CATALOG, preset=None, cmd="review"))
-    assert len(design) == 47 and all("design" in p.applies_to and p.compliance_criteria for p in design)
+    assert len(design) == 48 and all("design" in p.applies_to and p.compliance_criteria for p in design)
     assert len(other) == 15
     assert len(_policies(argparse.Namespace(requirements=CATALOG, preset="baseline", cmd="design"))) == 15

@@ -510,7 +510,7 @@ policies:
   # ---------------- data protection ----------------
   - id: POL-33
     title: Sensitive data encrypted at rest
-    requirement: Personal, payment and credential data must be encrypted at rest with managed keys, and sensitive fields must be masked when displayed.
+    requirement: Personal, payment and credential data must be encrypted at rest, with keys held in a managed key store and not next to the data or in the code.
     applies_to: [design, code]
     severity: high
     category: data-protection
@@ -518,13 +518,31 @@ policies:
     references: [ASVS 4.0.3 6.1.1, ASVS 4.0.3 8.3.4]
     cwe: [CWE-311, CWE-312]
     criteria_source: [ASVS-14.1.2, ASVS-14.2.4]
-    criteria_reviewed: false
+    criteria_reviewed: true
+    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
     not_applicable_when: >-
       The system stores no personal, payment or credential data and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
-      Compliant if the design demonstrates that personal, payment and credential data are encrypted at rest with managed keys, and that sensitive fields are masked when displayed.
-      Non-compliant if such data is stored in plain text, or encrypted with keys kept next to the data or in the code, or shown unmasked.
-      Insufficient evidence if such data is stored but encryption at rest, key management or masking is not described. Report needs_review and list the items that are not stated.
+      Compliant if the design demonstrates that personal, payment and credential data are encrypted at rest, with keys held in a managed key store and not next to the data or in the code.
+      Non-compliant if such data is stored in plain text, or encrypted with keys kept next to the data or in the code.
+      Insufficient evidence if such data is stored but encryption at rest or key management is not described. Report needs_review and list the items that are not stated.
+    requires_any: [pii, database]
+  - id: POL-62
+    title: Sensitive data masked when displayed
+    requirement: Sensitive fields such as card numbers, national ids and credentials must be masked or truncated when displayed, so that a screen or response shows the full value only where the user needs it.
+    applies_to: [design, code]
+    severity: low
+    category: data-protection
+    tags: [pii, masking]
+    references: [PCI DSS 3.4]
+    cwe: [CWE-200]
+    criteria_reviewed: false
+    not_applicable_when: >-
+      The system displays no card numbers, national ids, credentials or similar sensitive fields and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
+    compliance_criteria: |-
+      Compliant if the design demonstrates that sensitive fields such as card numbers, national ids and credentials are masked or truncated when displayed, with the full value shown only where the user needs it.
+      Non-compliant if the design shows such fields in full on screens, in responses or in exports to users who do not need the full value.
+      Insufficient evidence if such fields are displayed but masking is not described. Report needs_review and list the fields that are not stated.
     requires_any: [pii, database]
   - id: POL-34
     title: Data minimisation and retention
@@ -585,21 +603,23 @@ policies:
   # ---------------- files ----------------
   - id: POL-15
     title: File hosting standards
-    requirement: User-uploaded or user-requested files must be served only from a dedicated storage location outside the application code, with allow-listed types, size limits, randomised server-side names, Content-Disposition/nosniff headers, and no public listing or public-read buckets.
+    requirement: User-uploaded files must be stored in a dedicated location outside the application code, under server-generated names, with no public listing or public-read access, and be served with Content-Disposition and nosniff headers.
     applies_to: [code, design]
     severity: high
     category: files
     tags: [uploads, storage, owasp-a05]
     references: [ASVS 4.0.3 12.1.1, ASVS 4.0.3 12.5.1]
     cwe: [CWE-434, CWE-22, CWE-732, CWE-646]
-    criteria_source: [ASVS-5.2.2, ASVS-13.2.4]
-    criteria_reviewed: false
+    criteria_source: [ASVS-5.3.1, ASVS-5.3.2, ASVS-5.4.1, ASVS-13.4.3]
+    criteria_reviewed: true
+    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
     not_applicable_when: >-
       The system neither stores nor serves any user-uploaded or user-requested files and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
-      Compliant if the design demonstrates that files are served only from a dedicated storage location outside the application code, with allow-listed types, size limits, randomised server-side names, Content-Disposition and nosniff headers, and no public listing or public-read buckets.
+      Compliant if the design demonstrates that uploaded files are stored in a dedicated location outside the application code, under server-generated names, with no public listing or public-read access, and are served with Content-Disposition and nosniff headers.
       Non-compliant if uploaded files are stored inside the application code directory, keep the client-supplied name, or are served from a publicly listable or public-read location.
-      Insufficient evidence if files are stored or served but the storage location, naming or serving headers are not described. Report needs_review and list the items that are not stated.
+      Insufficient evidence if files are stored or served but the storage location, naming, access or serving headers are not described. Report needs_review and list the items that are not stated.
+      Type allow-lists, size limits and malware scanning belong to the upload validation requirement, not to this one.
     requires_any: [file_upload]
   - id: POL-36
     title: Upload validation
@@ -699,21 +719,22 @@ policies:
   # ---------------- configuration / architecture ----------------
   - id: POL-25
     title: Security response headers
-    requirement: Responses must set Content-Security-Policy, X-Content-Type-Options, frame protections and Strict-Transport-Security appropriate to the application.
+    requirement: Responses must set a Content-Security-Policy, X-Content-Type-Options nosniff, the frame-ancestors directive and Strict-Transport-Security.
     applies_to: [code, design]
     severity: low
     category: configuration
     tags: [headers, web, owasp-a05]
     references: [ASVS 4.0.3 14.4.3, ASVS 4.0.3 14.4.4]
     cwe: [CWE-693, CWE-1021]
-    criteria_source: [ASVS-3.4.6]
-    criteria_reviewed: false
+    criteria_source: [ASVS-3.4.1, ASVS-3.4.3, ASVS-3.4.4, ASVS-3.4.6]
+    criteria_reviewed: true
+    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
     not_applicable_when: >-
       The system serves no HTTP responses to browsers or API clients and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
-      Compliant if the design demonstrates that responses set Content-Security-Policy, X-Content-Type-Options, frame protections and Strict-Transport-Security appropriate to the application.
-      Non-compliant if the design states that these headers are not set, or are deliberately disabled.
-      Insufficient evidence if the application serves responses but its security headers are not described. Report needs_review and list the items that are not stated.
+      Compliant if the design demonstrates that responses set a Content-Security-Policy, X-Content-Type-Options nosniff, the frame-ancestors directive and Strict-Transport-Security.
+      Non-compliant if the design states that any of these headers is not set, or is deliberately disabled.
+      Insufficient evidence if the application serves responses but its security headers are not described. Report needs_review and list the headers that are not stated.
     system_types: [web]
   - id: POL-46
     title: Container and runtime hardening
