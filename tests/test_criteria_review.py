@@ -30,3 +30,16 @@ def test_reviewer_is_recorded_next_to_the_flag(tmp_path):
     sheet.write_text("policy_id,approve\nPOL-01,yes\n", encoding="utf-8")
     apply(sheet, cat, "AI (Claude), 2026-10-31")
     assert "criteria_reviewed: true\n    criteria_reviewer: AI (Claude), 2026-10-31\n    tags: []" in cat.read_text(encoding="utf-8")
+
+
+def test_every_decided_label_quotes_the_design_and_cites_a_source_column():
+    import csv
+    from pathlib import Path
+    from secai.criteria_judge import quote_in
+    root = Path(__file__).resolve().parent.parent / "eval"
+    rows = list(csv.DictReader((root / "labelling" / "criteria_labels_A.csv").open(encoding="utf-8")))
+    assert len(rows) == 192 and all("standard_ref" in r for r in rows)
+    for r in rows:
+        if r["label"] != "insufficient":
+            text = (root / "design_samples" / f"{r['design']}.md").read_text()
+            assert quote_in(text, r["design_quote"]), (r["design"], r["policy_id"])
