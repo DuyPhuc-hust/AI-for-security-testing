@@ -77,6 +77,30 @@ def _polarity(tokens: list[str]) -> list[str]:
     return sorted(t for t in tokens if t in POLARITY or t.endswith("n't"))
 
 
+# Words that turn a claim into its opposite or narrow it. A quote found inside a clause that holds one of them which the
+# quote itself does not is the tail of a different claim ("does not hash passwords with bcrypt" vs "hash passwords with bcrypt").
+_FLIP = {"not", "no", "never", "none", "nor", "without", "cannot", "nothing", "neither", "disabled", "disable", "optional",
+         "only", "except", "unless", "plaintext", "unencrypted", "unauthenticated", "may", "might"}
+_CLAUSE_END = re.compile(r"(?:[.;:!?,](?:\s|$)|\s(?:and|but|while|whereas)\s)")
+
+
+def _flips(text: str) -> list[str]:
+    return sorted(t for t in _TOKEN.findall(text) if t in _FLIP or t.endswith("n't"))
+
+
+def _exact_claim(d: str, q: str) -> bool:
+    """Some occurrence of the (normalised) quote sits on word boundaries and in a clause whose flipping words are exactly the
+    quote's own."""
+    q = q.rstrip(".;:!? ")
+    for m in re.finditer(r"(?<![a-z0-9])" + re.escape(q) + r"(?![a-z0-9])", d):
+        left = _CLAUSE_END.split(d[:m.start()])[-1]
+        tail = _CLAUSE_END.search(d, m.end())
+        right = d[m.end():tail.start() if tail else len(d)]
+        if _flips(left + " " + q + " " + right) == _flips(q):
+            return True
+    return False
+
+
 def quote_in(document: str, quote: str) -> bool:
     """The quote is in the document: exactly (whitespace/markdown-insensitive), or with small differences that do not
     change the claim. A near match is accepted only if at least 90% of its words align with ONE stretch of the document
@@ -85,7 +109,7 @@ def quote_in(document: str, quote: str) -> bool:
     if len(q) < 8:
         return False
     if q in d:
-        return True
+        return _exact_claim(d, q)
     qt, dt = _tokens(quote), _tokens(document)
     if len(qt) < 3:
         return False

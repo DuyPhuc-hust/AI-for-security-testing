@@ -3,7 +3,7 @@ checks, which it only touches, and which no policy checks at all. Also the OSCAL
 
 OSCAL (NIST's Open Security Controls Assessment Language) is the machine-readable format that compliance tools exchange:
 the catalog is a `catalog` document, a preset is a `profile` that imports it and includes the preset's controls. The
-documents follow the OSCAL 1.1.2 JSON layout; they are not validated against NIST's schema here (no network, no tool).
+documents follow the OSCAL 1.1.2 JSON layout; checked 2026-10-31 against NIST's oscal_catalog_schema.json and oscal_profile_schema.json (v1.1.2, draft-07; the Unicode letter class in two patterns approximated as Latin letters): 0 errors.
 Ids are deterministic (uuid5), so exporting twice gives the same file.
 """
 
@@ -79,17 +79,20 @@ def oscal_catalog(policies: list[Policy], title: str = "secai policy catalog", v
     groups: dict[str, list[dict]] = {}
     for p in policies:
         groups.setdefault(p.category, []).append(_control(p))
-    return {"catalog": {
-        "uuid": _id("catalog", title),
-        "metadata": {"title": title, "last-modified": "2026-01-01T00:00:00Z", "version": version,
-                     "oscal-version": OSCAL_VERSION},
-        "groups": [{"id": cat, "title": cat.replace("-", " ").title(), "controls": ctrls}
-                   for cat, ctrls in sorted(groups.items())]}}
+    doc = {"uuid": _id("catalog", title),
+           "metadata": {"title": title, "last-modified": "2026-01-01T00:00:00Z", "version": version,
+                        "oscal-version": OSCAL_VERSION}}
+    if groups:                                    # OSCAL requires at least one group when the key is present
+        doc["groups"] = [{"id": cat, "title": cat.replace("-", " ").title(), "controls": ctrls}
+                         for cat, ctrls in sorted(groups.items())]
+    return {"catalog": doc}
 
 
 def oscal_profile(preset_id: str, selected: list[Policy], catalog_href: str = "catalog.oscal.json",
                   catalog_title: str = "secai policy catalog") -> dict:
     """An OSCAL profile: imports the catalog and keeps only the preset's controls."""
+    if not selected:
+        raise ValueError("an OSCAL profile needs at least one control; the preset selects none")
     return {"profile": {
         "uuid": _id("profile", preset_id),
         "metadata": {"title": f"secai preset {preset_id}", "last-modified": "2026-01-01T00:00:00Z", "version": "1",

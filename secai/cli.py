@@ -90,7 +90,6 @@ def _requirements(args, llm):
         paths = report.write(args.out, "design_flaw_coverage", coverage_markdown(cov, args.preset or ""), cov)
         print(f"[requirements] {cov['checked']}/{cov['total']} design flaws checked, {cov['touched']} touched, "
               f"{cov['gaps']} gaps -> {paths[0]}")
-        return
     if args.oscal:
         import json as _json
         from .design_flaws import oscal_catalog, oscal_profile
@@ -102,6 +101,7 @@ def _requirements(args, llm):
                 _json.dumps(oscal_profile(args.preset, _policies(args)), indent=2), encoding="utf-8")
             written.append(f"profile_{args.preset}.oscal.json")
         print(f"[requirements] OSCAL -> {', '.join(str(args.out / w) for w in written)}")
+    if args.flaw_coverage or args.oscal:
         return
     if args.audit:
         from .policy_audit import audit, audit_markdown

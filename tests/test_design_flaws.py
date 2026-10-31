@@ -33,3 +33,11 @@ def test_oscal_catalog_and_profile_are_consistent_and_deterministic():
     preset = select_by_preset("design-review", policies)
     prof = oscal_profile("design-review", preset)["profile"]
     assert set(prof["imports"][0]["include-controls"][0]["with-ids"]) == {p.id for p in preset} <= {c["id"] for c in controls}
+
+
+def test_oscal_is_valid_for_an_empty_selection():
+    import pytest
+    from secai.design_flaws import oscal_catalog, oscal_profile
+    assert "groups" not in oscal_catalog([])["catalog"]
+    with pytest.raises(ValueError):
+        oscal_profile("x", [])

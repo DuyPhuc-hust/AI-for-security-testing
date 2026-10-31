@@ -237,3 +237,17 @@ def test_minified_bundles_are_not_read_as_the_project(tmp_path):
     (tmp_path / "lib.min.js").write_text("import android.x; from flask import Flask; " * 3)
     (tmp_path / "wide.js").write_text("var a=1;" * 1000)        # one 8000-character line: minified
     assert detect_profile(None, tmp_path).system_types == set()
+
+
+def test_a_single_page_application_is_a_web_system(tmp_path):
+    from secai.applicability import detect_profile
+    d = tmp_path / "d.md"
+    d.write_text("Staff use a single-page application backed by a REST API to read reports.")
+    assert {"web", "api"} <= set(detect_profile(design=d).type_files)
+
+
+def test_an_unlisted_web_framework_is_not_mistaken_for_a_cli_tool(tmp_path):
+    from secai.applicability import detect_profile
+    (tmp_path / "app.py").write_text("import argparse\nfrom aiohttp import web\napp = web.Application()\n")
+    (tmp_path / "run.py").write_text("import argparse\n")
+    assert "web" in detect_profile(source=tmp_path).system_types

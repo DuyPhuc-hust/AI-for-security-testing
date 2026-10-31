@@ -74,7 +74,10 @@ SYSTEM_TYPES: dict[str, str] = {
 STRONG_TYPES: dict[str, str] = {
     "web": r"(\bfrom flask\b|\bimport flask\b|\bfrom django\b|\bimport django\b|\bfrom fastapi\b|require\(['\"]express['\"]\)|"
            r"\bfrom ['\"]express['\"]|\borg\.springframework\b|@app\.route\(|@(Request|Get|Post)Mapping\b|Illuminate\\|"
-           r"\bhttp\.ListenAndServe\b)",
+           r"\bhttp\.ListenAndServe\b|\bfrom aiohttp\b|\bimport aiohttp\b|\bfrom tornado\b|\bimport tornado\b|\bfrom bottle\b|"
+           r"\bimport bottle\b|\bfrom pyramid\b|\bfrom starlette\b|\bfrom sanic\b|\bimport sanic\b|\bfrom quart\b|\bfrom falcon\b|"
+           r"\bimport falcon\b|\bimport cherrypy\b|require\(['\"](koa|hapi|@hapi/hapi|fastify|restify)['\"]\)|"
+           r"\bgin\.(Default|New)\(\)|\becho\.New\(\))",
     "mobile": r"(\bimport android\.|\bimport androidx\.|\bimport UIKit\b|\bimport SwiftUI\b|\breact-native\b)",
 }
 
@@ -96,7 +99,7 @@ _PROSE_WORDS: dict[str, str] = {
 }
 _PROSE_TYPES: dict[str, str] = {
     "web": r"\b(flask|django|fastapi|express(\.js)?|spring( boot)?|rails|laravel|symfony|asp\.net|web (app|application|site|server|shop)|"
-           r"storefront|website|frontend)\b",
+           r"storefront|website|frontend|single[- ]page (app|application)s?|spa)\b",
     "api": r"\b(rest(ful)? apis?|openapi|swagger|graphql|api gateway|json api|public api|endpoints?)\b",
     "mobile": r"\b(android|ios|swift|kotlin|react native|flutter|mobile app)\b",
     "cli": r"\b(command[- ]line|cli tool|batch (job|tool)|argparse|scheduled job)\b",
@@ -247,11 +250,19 @@ def effective_level(p: Policy) -> int:
 MIN_FILES = 2
 
 
+def _serves_clients(profile: Profile) -> bool:
+    """A project that looks like a command-line tool but shows sessions, cookies, CORS, HTML output or JWTs is not
+    excluded from web/API policies: the type words are a short list, and a miss must go to the judge, not be dropped."""
+    return profile.system_types <= {"cli"} and any(profile.present(f) for f in
+                                                   ("sessions", "cookies", "cors", "html_output", "web_forms", "jwt"))
+
+
 def classify(p: Policy, profile: Profile, level: int | None = None, min_files: int = MIN_FILES) -> tuple[str, str]:
     """(status, reason): applicable | uncertain | excluded."""
     if level is not None and effective_level(p) > level:
         return "excluded", f"level {effective_level(p)} is above the target level {level}"
-    if p.system_types and profile.system_types and not (set(p.system_types) & profile.system_types):
+    if p.system_types and profile.system_types and not (set(p.system_types) & profile.system_types) \
+            and not _serves_clients(profile):
         return "excluded", f"for {'/'.join(p.system_types)} systems; this project looks like {'/'.join(sorted(profile.system_types))}"
     if not p.requires_any:
         return "applicable", "applies to every project"

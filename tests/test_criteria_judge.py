@@ -230,3 +230,13 @@ def test_flaw_evidence_is_checked_against_the_design_and_unsupported_flaws_are_f
     assert "quoted text not found in the design" in design_markdown(review, "d.md", [])
     assert flaw_quality(type(review)(summary="s", flaws=[], checklist=[])) == {
         "flaws": 0, "evidence_verified": 0, "traceability": 1.0, "duplicates": 0, "redundancy": 0.0}
+
+
+def test_a_quote_cut_from_a_negated_or_qualified_clause_is_not_the_claim():
+    from secai.criteria_judge import quote_in
+    assert not quote_in("The service does not hash passwords with bcrypt; they are stored in plaintext.",
+                        "hash passwords with bcrypt")
+    assert not quote_in("We never store passwords with bcrypt.", "store passwords with bcrypt")
+    assert not quote_in("Passwords are hashed with bcrypt only for staff accounts.", "Passwords are hashed with bcrypt")
+    assert quote_in("Passwords are hashed with bcrypt. Admin is not exposed.", "Passwords are hashed with bcrypt.")
+    assert quote_in("Use TLS 1.2 only.", "TLS 1.2 only")

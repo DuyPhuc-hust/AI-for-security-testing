@@ -34,20 +34,48 @@ class DesignInputError(ValueError):
     """The design could not be read; the message says why and what to do."""
 
 
-_INVISIBLE = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\U000e0000-\U000e007f]")
-_HIDDEN_ELEMENT = re.compile(r"<(\w+)\b[^>]*(?:\bhidden\b|display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0)"
-                             r"[^>]*>.*?</\1\s*>", re.S | re.I)
+_INVISIBLE = re.compile("[\u00ad\u115f\u1160\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\u3164\ufeff\uffa0"
+                        "\U000e0000-\U000e007f]")
+_HIDDEN_OPEN = re.compile(
+    r"<(\w+)\b(?=[^>]*(?:\shidden(?:\s*=\s*[^\s>]+)?(?=[\s>/])|aria-hidden\s*=\s*[\"']?true|display\s*:\s*none|"
+    r"visibility\s*:\s*hidden|font-size\s*:\s*0|opacity\s*:\s*0(?![.\d])|(?:left|top|text-indent)\s*:\s*-\d{3,}))[^>]*>", re.I)
+_COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.S)                  # an unterminated comment hides the rest of the file
+_MD_COMMENT = re.compile(r"^[ \t]*\[(?://|comment)\]:\s*#.*$", re.M | re.I)
+
+
+def _remove_hidden_elements(text: str) -> tuple[str, int]:
+    """Remove each element hidden with HTML/CSS together with everything inside it, nested elements of the same tag included."""
+    removed = 0
+    while True:
+        m = _HIDDEN_OPEN.search(text)
+        if not m:
+            return text, removed
+        tag, depth, pos = m.group(1), 1, m.end()
+        tags = re.compile(rf"<(/?){tag}\b[^>]*>", re.I)
+        end = len(text)                                             # an element never closed hides the rest
+        for t in tags.finditer(text, pos):
+            depth += -1 if t.group(1) else (0 if t.group(0).endswith("/>") else 1)
+            if depth == 0:
+                end = t.end()
+                break
+        text = text[:m.start()] + text[end:]
+        removed += 1
 
 
 def sanitize(text: str) -> tuple[str, list[str]]:
-    """The text without what a reader of the rendered design cannot see, and a note for each kind removed."""
+    """The text without what a reader of the rendered design cannot see, and a note for each kind removed. Invisible
+    characters go first: they can split a comment marker ("<!\u200b--") that re-forms once they are gone."""
     notes = []
-    for rx, what in ((re.compile(r"<!--.*?-->", re.S), "HTML comment(s)"),
-                     (_HIDDEN_ELEMENT, "element(s) hidden with HTML/CSS"),
-                     (_INVISIBLE, "invisible character(s) (zero-width, bidirectional or tag characters)")):
+    text, n = _INVISIBLE.subn("", text)
+    if n:
+        notes.append(f"{n} invisible character(s) (zero-width, bidirectional, tag or filler characters) removed")
+    for rx, what in ((_COMMENT, "HTML comment(s)"), (_MD_COMMENT, "Markdown comment(s)")):
         text, n = rx.subn("", text)
         if n:
             notes.append(f"{n} {what} removed")
+    text, n = _remove_hidden_elements(text)
+    if n:
+        notes.append(f"{n} element(s) hidden with HTML/CSS removed")
     return text, notes
 
 
