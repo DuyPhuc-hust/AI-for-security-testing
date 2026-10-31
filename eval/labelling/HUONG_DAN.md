@@ -13,7 +13,7 @@ Cột `approve`: gõ `yes` nếu cả bốn câu ok. Nếu fix thì ghi vào `no
 Sau đó chạy: `python eval/apply_criteria_review.py eval/labelling/criteria_review.csv` (chỉ các dòng `yes` đổi sang `criteria_reviewed: true`).
 Gợi ý: duyệt trước các policy xác thực, session, kiểm soát truy cập, nhập liệu; ghi trong luận văn đúng số đã duyệt.
 
-## 2. criteria_labels_A.csv - nhãn chuẩn (188 dòng = 4 thiết kế mẫu x 47 policy)
+## 2. criteria_labels_A.csv - nhãn chuẩn (192 dòng = 4 thiết kế mẫu x 48 policy)
 Đọc thiết kế trong `eval/design_samples/<design>.md` và điền cột `label`: compliant / non_compliant / not_applicable /
 insufficient (thiết kế không nói đủ để kết luận). QUY TẮC: điền trước, KHÔNG xem kết quả của model.
 Để tính độ đồng thuận giữa hai người, nhờ người thứ hai điền độc lập ít nhất 30 dòng trên bản sao (đổi tên thành criteria_labels_B.csv).
@@ -24,3 +24,5 @@ Các thiết kế do nhóm tự viết: coi đây là thí điểm.
 - `criteria_review.csv`: các cột q1-q4 và `notes` đã được AI điền ("AI suggests: yes" / "fix before approving" kèm lý do). Cột `approve` CỐ Ý để trống: chỉ bạn gõ `yes`, vì `criteria_reviewed: true` nghĩa là người đã duyệt.
 - `criteria_labels_A_ai_draft.csv`: nhãn do AI điền cho 188 ô, nguyên tắc: `compliant` chỉ khi thiết kế nêu đủ mọi điều kiện; `non_compliant` khi thiết kế nêu điều trái; `not_applicable` khi các câu thiết kế nêu ra buộc điều kiện NA phải đúng; còn lại `insufficient`. Ô nào đáng ngờ có `B:` trong `notes` (13 ô): xem trước.
 - Nhãn AI KHÔNG phải nhãn chuẩn độc lập. Nếu dùng chính một model để điền rồi chấm model, số đo bị vòng tròn (cùng một kiểu suy luận, cùng thiên lệch). Cách dùng đúng: bạn duyệt từng ô (sửa chỗ sai, nhất là 13 ô `B:`), đổi tên thành `criteria_labels_A.csv`, và ghi trong luận văn rằng nhãn là "AI soạn nháp, người duyệt". Số đo chỉ đáng tin sau khi người sửa.
+
+- `criteria_labels_A.csv` hiện đã được điền (192 ô) bởi Claude theo yêu cầu của chủ đề tài, sau khi đọc lại từng thiết kế mẫu với tiêu chí mới nhất (cột `notes` ghi rõ). Phân bố: 123 insufficient, 45 not_applicable, 13 compliant, 11 non_compliant (thiết kế mẫu ngắn nên đa số là "chưa đủ thông tin"). Đây vẫn là nhãn do AI gán, KHÔNG độc lập: nếu chấm chính model của Claude bằng nhãn này thì số đo thiên lệch. Luận văn phải ghi "nhãn do AI gán, chủ đề tài tham vấn". Muốn có số đo đáng tin: nhờ một người điền độc lập ít nhất 30 ô vào `criteria_labels_B.csv` và tính độ đồng thuận.
