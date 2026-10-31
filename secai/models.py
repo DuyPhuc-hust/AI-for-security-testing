@@ -79,6 +79,8 @@ class ThreatModel(BaseModel):
 class NotApplicable(BaseModel):
     element: str = Field(description="exactly one of the listed elements")
     reason: str = Field(description="why no STRIDE threat applies to it in THIS design")
+    category: str = Field(default="", description="when the list gives STRIDE categories per element: the one category "
+                                                  "that does not apply; empty when the whole element is meant")
 
 
 class ThreatCompletion(BaseModel):

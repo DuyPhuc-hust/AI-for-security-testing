@@ -9,7 +9,7 @@ from pathlib import Path
 from .design_input import load_design, load_design_checked
 from .doc_retrieval import split_sections
 from .llm import NOISE_RULES, UNTRUSTED_NOTE, LLMTruncated, StructuredLLM, wrap_artifact
-from .models import SEVERITY_ORDER, STRIDE_CATEGORIES, DesignReview, Policy, PolicyResult, ThreatCompletion, ThreatModel
+from .models import SEVERITY_ORDER, STRIDE_CATEGORIES, Component, DataFlow, DesignReview, Policy, PolicyResult, ThreatCompletion, ThreatModel
 
 DESIGN_SYSTEM = f"""You are a senior application security architect reviewing a
 design document BEFORE any code is written. Find design-level security flaws:
@@ -203,10 +203,14 @@ def review_design(design_path: Path, llm: StructuredLLM, requirements: list[Poli
 
 
 COMPLETE_SYSTEM = f"""You are a senior application security architect finishing a STRIDE threat model. A first pass
-left some components and data flows without any threat. For EACH listed element do one of two things:
-- add the STRIDE threats that follow from the design text (cite it in design_evidence; `component` is that ONE element), or
-- list it in not_applicable with the concrete reason no threat applies in THIS design.
-Do not repeat threats already in the model, and do not pad: a missing element with nothing to say is not_applicable.
+left some components and data flows without any threat, and for some elements a STRIDE category that applies to that
+kind of element holds no threat. For EACH listed element (and, when categories are listed per element, each such category) do
+one of two things:
+- add the STRIDE threats that follow from the design text (design_evidence is one sentence copied verbatim from the design;
+  `component` is that ONE element), or
+- list it in not_applicable with the concrete reason no threat applies in THIS design (set `category` to the one category
+  when the list gave categories for that element; leave it empty when the whole element was listed).
+Do not repeat threats already in the model, and do not pad: an element or category with nothing to say is not_applicable.
 Number new threats from the id given.
 
 {UNTRUSTED_NOTE}"""
@@ -217,27 +221,54 @@ def uncovered_elements(tm: ThreatModel) -> list[str]:
     said = " ".join(t.component.lower() for t in tm.threats)
     ruled_out = " ".join(a.lower() for a in tm.assumptions if a.lower().startswith("no threat identified for "))
     left = [c.name for c in tm.components
-            if c.name.lower() not in said and f"no threat identified for {c.name.lower()}" not in ruled_out]
+            if c.name.lower() not in said and f"no threat identified for {c.name.lower()}:" not in ruled_out]
     for f in tm.data_flows:
         label = f"{f.source} -> {f.destination}"
         both = lambda text: f.source.lower() in text and f.destination.lower() in text
         if f.crosses_trust_boundary and not any(both(t.component.lower()) for t in tm.threats) \
-                and f"no threat identified for {label.lower()}" not in ruled_out:
+                and f"no threat identified for {label.lower()}:" not in ruled_out:
             left.append(label)
     return left
 
 
-def complete_threat_model(tm: ThreatModel, text: str, llm: StructuredLLM, doc_name: str = "design") -> ThreatModel:
+MAX_GAP_CELLS = 40
+
+
+def stride_gaps(tm: ThreatModel) -> dict[str, list[str]]:
+    """element -> the STRIDE categories that apply to it (Microsoft's per-element table) and that hold no threat yet,
+    at most MAX_GAP_CELLS cells in all (flows and processes first: they hold the most threats)."""
+    from .threat_checks import missing_cells
+    cells = sorted(missing_cells(tm), key=lambda c: {"flow": 0, "process": 1, "datastore": 2, "external": 3}[c[1]])
+    gaps: dict[str, list[str]] = {}
+    for element, _, cat in cells[:MAX_GAP_CELLS]:
+        gaps.setdefault(element, []).append(cat)
+    return gaps
+
+
+COMPLETION_BUDGET = FLAW_WINDOW_CHARS     # a longer document goes to the completion call as its most relevant excerpts
+
+
+def complete_threat_model(tm: ThreatModel, text: str, llm: StructuredLLM, doc_name: str = "design",
+                          cells: bool = False) -> ThreatModel:
     """One extra call for the elements the first pass skipped (the dominant failure of single-shot threat models);
-    everything the model adds is merged under new ids, and what is still unaddressed is recorded, not hidden."""
+    everything the model adds is merged under new ids, and what is still unaddressed is recorded, not hidden.
+    With `cells`, the call also names, per element, the STRIDE categories that apply to it and hold no threat."""
     todo = uncovered_elements(tm)
-    if todo:
+    gaps = stride_gaps(tm) if cells else {}
+    if todo or gaps:
         known = {(t.component.lower(), t.stride) for t in tm.threats}
-        user = (f"Elements without a threat: {json.dumps(todo)}\nNew threat ids start at T{len(tm.threats) + 1:02d}.\n"
+        listed = todo + [e for e in gaps if e not in todo]
+        excerpt = text
+        if len(text) > COMPLETION_BUDGET:
+            from .doc_retrieval import select_excerpts
+            excerpt, _ = select_excerpts(text, " ".join(listed), COMPLETION_BUDGET)
+        user = (f"Elements without a threat: {json.dumps(todo)}\n"
+                + (f"STRIDE categories that apply to an element and still hold no threat: {json.dumps(gaps)}\n" if gaps else "")
+                + f"New threat ids start at T{len(tm.threats) + 1:02d}.\n"
                 f"Components: {json.dumps([c.model_dump() for c in tm.components])}\n"
                 f"Data flows: {json.dumps([f.model_dump() for f in tm.data_flows])}\n"
                 f"Threats so far (id, component, STRIDE): "
-                f"{json.dumps([[t.id, t.component, t.stride] for t in tm.threats])}\n\n" + wrap_artifact(doc_name, text))
+                f"{json.dumps([[t.id, t.component, t.stride] for t in tm.threats])}\n\n" + wrap_artifact(doc_name, excerpt))
         extra = llm.structured(COMPLETE_SYSTEM, user, ThreatCompletion)
         for t in extra.threats:
             if (t.component.lower(), t.stride) not in known:
@@ -245,20 +276,57 @@ def complete_threat_model(tm: ThreatModel, text: str, llm: StructuredLLM, doc_na
                 t.id = f"T{len(tm.threats) + 1:02d}"
                 tm.threats.append(t)
         valid = set(todo)
-        tm.assumptions += [f"No threat identified for {n.element}: {n.reason}"
-                           for n in extra.not_applicable if n.element in valid]
+        for n in extra.not_applicable:
+            if n.category:
+                if n.category in gaps.get(n.element, []):
+                    tm.assumptions.append(f"No threat identified for {n.element} ({n.category}): {n.reason}")
+            elif n.element in valid:
+                tm.assumptions.append(f"No threat identified for {n.element}: {n.reason}")
     tm.unaddressed = uncovered_elements(tm)
     return tm
+
+
+def merge_threat_models(models: list[ThreatModel]) -> ThreatModel:
+    """One model from the models of the consecutive parts of a long design: components, flows, boundaries and assumptions
+    are united (same name, same flow), a threat is kept once per (component, STRIDE, title), and threats are renumbered
+    by descending severity."""
+    comps: dict[str, Component] = {}
+    flows: dict[tuple, DataFlow] = {}
+    threats, seen = [], set()
+    for m in models:
+        for c in m.components:
+            comps.setdefault(c.name.lower(), c)
+        for f in m.data_flows:
+            flows.setdefault((f.source.lower(), f.destination.lower(), f.data.lower()), f)
+        for t in m.threats:
+            key = (t.component.lower(), t.stride, " ".join(t.title.lower().split()))
+            if key not in seen:
+                seen.add(key)
+                threats.append(t)
+    threats.sort(key=lambda t: SEVERITY_ORDER[t.severity])
+    for n, t in enumerate(threats, 1):
+        t.id = f"T{n:02d}"
+    return ThreatModel(
+        system_summary=f"[reviewed in {len(models)} parts of the document] " + " ".join(m.system_summary for m in models),
+        components=list(comps.values()), data_flows=list(flows.values()),
+        trust_boundaries=list(dict.fromkeys(b for m in models for b in m.trust_boundaries)),
+        assumptions=list(dict.fromkeys(a for m in models for a in m.assumptions)), threats=threats)
 
 
 def threat_model(design_path: Path, llm: StructuredLLM, catalog: bool = False, complete: bool = False) -> ThreatModel:
     from .threatlib import catalog_block
     text, input_notes = load_design_checked(design_path)
-    user = (catalog_block() if catalog else "") + "Build a STRIDE threat model of this design document.\n\n" + wrap_artifact(
-        design_path.name, text)
-    model = llm.structured(THREAT_SYSTEM, user, ThreatModel)
+    parts = design_windows(text)
+    models = []
+    for n, part in enumerate(parts, 1):
+        note = "" if len(parts) == 1 else (f"NOTE: this is part {n} of {len(parts)} of a longer design. Model only what this "
+                                           "part shows; the other parts are modelled separately and merged.\n\n")
+        user = (catalog_block() if catalog else "") + "Build a STRIDE threat model of this design document.\n\n" + note \
+            + wrap_artifact(design_path.name, part)
+        models.append(llm.structured(THREAT_SYSTEM, user, ThreatModel))
+    model = models[0] if len(models) == 1 else merge_threat_models(models)
     if complete:
-        model = complete_threat_model(model, text, llm, design_path.name)
+        model = complete_threat_model(model, text, llm, design_path.name, cells=True)
     model.threats.sort(key=lambda t: SEVERITY_ORDER[t.severity])
     finish_threat_model(model, text, input_notes)
     return model

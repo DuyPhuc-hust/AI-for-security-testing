@@ -71,9 +71,12 @@ def _mentions(threat_component: str, element: str) -> bool:
 
 
 def missing_cells(tm: ThreatModel) -> list[tuple[str, str, str]]:
-    """The applicable (element, type, category) cells with no threat of that category naming the element."""
+    """The applicable (element, type, category) cells with no threat of that category naming the element and no stated
+    reason ("No threat identified for <element> (<category>): ...") in the assumptions."""
+    ruled_out = " ".join(a.lower() for a in tm.assumptions if a.lower().startswith("no threat identified for "))
     return [(e, k, cat) for e, k, cat in expected_cells(tm)
-            if not any(t.stride == cat and _mentions(t.component, e) for t in tm.threats)]
+            if not any(t.stride == cat and _mentions(t.component, e) for t in tm.threats)
+            and f"no threat identified for {e.lower()} ({cat.lower()}):" not in ruled_out]
 
 
 def _has(tm: ThreatModel, element: str, *categories: str) -> bool:

@@ -335,7 +335,7 @@ def test_threat_run_can_be_downloaded_for_threat_dragon(make_client):
                      threats=[Threat(id="T01", title="Tamper", stride="Tampering", component="API", description="d",
                                      design_evidence="e", likelihood="high", impact="high", severity="high",
                                      mitigation="m", references=[])])
-    client = make_client(lambda user, schema: tm)
+    client = make_client(lambda user, schema: tm if schema is ThreatModel else schema(threats=[]))
     pid = new_project(client)
     client.post(f"/api/projects/{pid}/design", data={"text": "design text"}, headers=H)
     run = client.post(f"/api/projects/{pid}/runs", json={"module": "threats"}, headers=H).json()
