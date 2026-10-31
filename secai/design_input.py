@@ -38,9 +38,12 @@ _INVISIBLE = re.compile("[\u00ad\u115f\u1160\u180e\u200b-\u200f\u202a-\u202e\u20
                         "\U000e0000-\U000e007f]")
 _HIDDEN_OPEN = re.compile(
     r"<(\w+)\b(?=[^>]*(?:\shidden(?:\s*=\s*[^\s>]+)?(?=[\s>/])|aria-hidden\s*=\s*[\"']?true|display\s*:\s*none|"
-    r"visibility\s*:\s*hidden|font-size\s*:\s*0|opacity\s*:\s*0(?![.\d])|(?:left|top|text-indent)\s*:\s*-\d{3,}))[^>]*>", re.I)
+    r"visibility\s*:\s*hidden|font-size\s*:\s*0|opacity\s*:\s*0(?:\.0*)?(?![.\d])|(?:left|top|text-indent)\s*:\s*-\d{3,}))[^>]*>", re.I)
 _COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.S)                  # an unterminated comment hides the rest of the file
-_MD_COMMENT = re.compile(r"^[ \t]*\[(?://|comment)\]:\s*#.*$", re.M | re.I)
+_NEVER_RENDERED = re.compile(r"<(script|style|template|noscript)\b[^>]*>.*?</\1\s*>", re.S | re.I)
+_HIDDEN_INPUT = re.compile(r"<input\b[^>]*\btype\s*=\s*[\"']?hidden\b[^>]*>", re.I)
+_DATA_ATTR = re.compile(r"""\sdata-[\w-]+\s*=\s*(?:"[^"]*"|'[^']*')""", re.I)
+_MD_COMMENT = re.compile(r"^[ \t]*\[(?://|comment)\]:\s*(?:#|<>).*$", re.M | re.I)
 
 
 def _remove_hidden_elements(text: str) -> tuple[str, int]:
@@ -62,6 +65,27 @@ def _remove_hidden_elements(text: str) -> tuple[str, int]:
         removed += 1
 
 
+def _in_code(text: str, pos: int) -> bool:
+    """Position inside a Markdown code span (odd number of backticks earlier on its line) or a fenced block."""
+    if text[:pos].count("```") % 2:
+        return True
+    line = text[text.rfind("\n", 0, pos) + 1:pos]
+    return line.count("`") % 2 == 1
+
+
+def _subn_outside_code(rx: re.Pattern, text: str) -> tuple[str, int]:
+    """Like rx.subn(""), except that matches written inside code (a design that talks ABOUT <script>) stay."""
+    count = 0
+
+    def drop(m: re.Match) -> str:
+        nonlocal count
+        if _in_code(text, m.start()):
+            return m.group(0)
+        count += 1
+        return ""
+    return rx.sub(drop, text), count
+
+
 def sanitize(text: str) -> tuple[str, list[str]]:
     """The text without what a reader of the rendered design cannot see, and a note for each kind removed. Invisible
     characters go first: they can split a comment marker ("<!\u200b--") that re-forms once they are gone."""
@@ -71,6 +95,11 @@ def sanitize(text: str) -> tuple[str, list[str]]:
         notes.append(f"{n} invisible character(s) (zero-width, bidirectional, tag or filler characters) removed")
     for rx, what in ((_COMMENT, "HTML comment(s)"), (_MD_COMMENT, "Markdown comment(s)")):
         text, n = rx.subn("", text)
+        if n:
+            notes.append(f"{n} {what} removed")
+    for rx, what in ((_NEVER_RENDERED, "script/style/template element(s)"), (_HIDDEN_INPUT, "hidden form input(s)"),
+                     (_DATA_ATTR, "data-* attribute(s)")):
+        text, n = _subn_outside_code(rx, text)
         if n:
             notes.append(f"{n} {what} removed")
     text, n = _remove_hidden_elements(text)
@@ -83,16 +112,29 @@ def _docx_text(path: Path) -> tuple[str, list[str]]:
     try:
         with zipfile.ZipFile(path) as z:
             root = ElementTree.fromstring(z.read("word/document.xml"))
+            styles = ElementTree.fromstring(z.read("word/styles.xml")) if "word/styles.xml" in z.namelist() else None
     except (zipfile.BadZipFile, KeyError, ElementTree.ParseError) as e:
         raise DesignInputError(f"{path.name}: not a readable .docx ({e})") from e
     ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    def vanishes(props) -> bool:
+        v = props.find(f"{ns}vanish") if props is not None else None
+        return v is not None and v.get(f"{ns}val", "true").lower() not in ("0", "false", "off")
+
+    # a style can carry the Hidden effect too: every run or paragraph that uses it is hidden
+    hidden_styles = set()
+    if styles is not None:
+        for st in styles.iter(f"{ns}style"):
+            if vanishes(st.find(f"{ns}rPr")):
+                hidden_styles.add(st.get(f"{ns}styleId"))
     paragraphs, hidden = [], 0
     for p in root.iter(f"{ns}p"):
         parts = []
+        pstyle = p.find(f"{ns}pPr/{ns}pStyle")
+        para_hidden = pstyle is not None and pstyle.get(f"{ns}val") in hidden_styles
         for r in p.iter(f"{ns}r"):
             text = "".join(t.text or "" for t in r.iter(f"{ns}t"))
-            vanish = r.find(f"{ns}rPr/{ns}vanish")
-            if vanish is not None and vanish.get(f"{ns}val", "true").lower() not in ("0", "false", "off"):
+            rstyle = r.find(f"{ns}rPr/{ns}rStyle")
+            if para_hidden or vanishes(r.find(f"{ns}rPr")) or (rstyle is not None and rstyle.get(f"{ns}val") in hidden_styles):
                 hidden += bool(text.strip())              # Word's "Hidden" font effect: not shown, not printed
                 continue
             parts.append(text)

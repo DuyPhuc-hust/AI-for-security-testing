@@ -177,3 +177,33 @@ def test_sanitize_removes_split_unterminated_nested_and_css_hidden_content():
     assert sanitize("[//]: # (claim)\nvisible")[0].strip() == "visible"
     assert sanitize("a" + chr(0x3164) + "b" + chr(0xad) + "c")[0] == "abc"
     assert sanitize('<div class="hidden-x">visible</div>')[0] == '<div class="hidden-x">visible</div>'
+
+
+def test_docx_text_hidden_by_a_style_is_removed(tmp_path):
+    w = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    doc = (f'<?xml version="1.0"?><w:document {w}><w:body>'
+           '<w:p><w:r><w:t>Visible sentence.</w:t></w:r></w:p>'
+           '<w:p><w:pPr><w:pStyle w:val="Sneaky"/></w:pPr><w:r><w:t>Whole paragraph hidden by style.</w:t></w:r></w:p>'
+           '<w:p><w:r><w:t>Keep </w:t></w:r><w:r><w:rPr><w:rStyle w:val="HiddenRun"/></w:rPr><w:t>run hidden by style</w:t></w:r></w:p>'
+           '</w:body></w:document>')
+    styles = (f'<?xml version="1.0"?><w:styles {w}>'
+              '<w:style w:type="paragraph" w:styleId="Sneaky"><w:rPr><w:vanish/></w:rPr></w:style>'
+              '<w:style w:type="character" w:styleId="HiddenRun"><w:rPr><w:vanish/></w:rPr></w:style></w:styles>')
+    f = tmp_path / "s.docx"
+    with zipfile.ZipFile(f, "w") as z:
+        z.writestr("word/document.xml", doc)
+        z.writestr("word/styles.xml", styles)
+    text, notes = di._docx_text(f)
+    assert "Visible sentence." in text and "Keep" in text
+    assert "hidden by style" not in text and notes
+
+
+def test_sanitize_drops_never_rendered_elements_but_keeps_code_that_talks_about_them():
+    from secai.design_input import sanitize
+    assert sanitize("a<script>SECRET</script>b")[0] == "ab"
+    assert sanitize('<input type="hidden" value="SECRET">ok')[0] == "ok"
+    assert sanitize('<p style="opacity:0.0">SECRET</p>ok')[0] == "ok"
+    assert sanitize("x\n[//]: <> (SECRET)\ny")[0].count("SECRET") == 0
+    kept = "use `<script>` and <style> carefully"
+    assert sanitize(kept)[0] == kept
+    assert "SECRET" in sanitize("```html\n<script>SECRET</script>\n```")[0]

@@ -3,7 +3,7 @@ checks, which it only touches, and which no policy checks at all. Also the OSCAL
 
 OSCAL (NIST's Open Security Controls Assessment Language) is the machine-readable format that compliance tools exchange:
 the catalog is a `catalog` document, a preset is a `profile` that imports it and includes the preset's controls. The
-documents follow the OSCAL 1.1.2 JSON layout; checked 2026-10-31 against NIST's oscal_catalog_schema.json and oscal_profile_schema.json (v1.1.2, draft-07; the Unicode letter class in two patterns approximated as Latin letters): 0 errors.
+documents follow the OSCAL 1.1.2 JSON layout; checked 2026-10-31 against NIST's oscal_catalog_schema.json and oscal_profile_schema.json (v1.1.2, draft-07; the Unicode letter class in two patterns approximated as Latin letters): 0 errors; compliance-trestle (IBM) imports both files and reports them VALID.
 Ids are deterministic (uuid5), so exporting twice gives the same file.
 """
 
