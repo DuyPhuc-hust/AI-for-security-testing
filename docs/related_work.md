@@ -174,3 +174,30 @@ offline với LLM giả lập, nên chưa thể khẳng định chúng tăng đ�
 **Cập nhật (vòng 4):** coverage ledger cho code review đã làm ([ledger.py](../secai/ledger.py), chuyển mã từ Cloudflare); trạng thái finding
 qua các lần push ([pr_state.py](../secai/pr_state.py), dẫn xuất từ PR-Agent); `confirmed` phải có trace hợp lệ
 ([trace_check.py](../secai/trace_check.py), chuyển mã từ Cloudflare). Chi tiết: THIRD_PARTY_NOTICES.md.
+
+## 12. Vòng nghiên cứu cho module 3 (threat model), 2026-10-31
+
+Đọc từ nguồn gốc, không dùng bài tổng hợp; giấy phép lấy từ tệp LICENSE đã tải về (xem THIRD_PARTY_NOTICES.md).
+
+**Tài liệu học thuật.** Chỉ tìm được **một** benchmark chấm threat model do LLM sinh ra cho cả thiết kế:
+Munshi và cs. (Amazon), *ACSE-Eval*, arXiv:2505.11565 (100 kịch bản AWS, 115 threat, hai kỹ sư bảo mật viết đáp án;
+độ phủ khung STRIDE/ATT&CK/OWASP, ROUGE-L, cosine embedding, độ phủ CWE; trung bình ± SE trên 3 lần chạy, nhiệt độ 0; STRIDE tốt nhất 98,7%,
+ATT&CK 49,9%, CWE 39,1%; **không** báo cáo precision hay F1). Bộ dữ liệu công khai trên Hugging Face, giấy phép dữ liệu không nêu trong bài
+(mã đánh giá MIT) nên **không tải về**. Mbaka và Tuma, ESEM 2024 (arXiv:2408.07537), thí nghiệm 2×2: LLM giúp tìm nhiều threat thật hơn nhưng
+cũng thêm nhiều dương tính giả (khoảng 7,4 so với 3,1 trên mỗi người, bản chạy thử 41 sinh viên); sơ đồ luồng dữ liệu không cải thiện có ý nghĩa.
+Các bài phân loại STRIDE cho 5G (arXiv:2505.04101, 2605.10808) báo độ chính xác tối đa 72% và hiện tượng bịa. **Không tìm thấy** bài nào đo ablation
+của nhiều lượt, truy xuất catalog, DFD trước hay tự phản biện cho việc sinh threat (chưa kiểm chứng là không tồn tại): ablation của đồ án là mới, không trùng.
+**Không tìm thấy** định nghĩa citable cho độ chất lượng không nhãn; các chỉ số của secai (truy vết bằng chứng, trùng lặp, ô STRIDE còn trống,
+id tồn tại) là định nghĩa của nhóm.
+
+**Dự án mã nguồn mở đã đọc:** awslabs/threat-composer (Apache-2.0; schema và thiết kế đánh giá), RedHat agentic-threat-modeling (Apache-2.0),
+threat-model-cookbook (CC BY 4.0), argus-tm, hai repo MIT nhỏ (llm-threat-modeling-agents, llm-threat-modeling), threatspec (MIT, đã ngừng).
+Bẫy giấy phép: kho OWASP LLM Top 10 là **CC BY-SA 4.0**, kho OWASP AI Security and Privacy Guide **không có LICENSE**, repo CSA MAESTRO chỉ có dòng "MIT" trong README
+và không phải bản thân khung MAESTRO: cả ba chỉ trích dẫn id, không chép.
+
+**Quyết định (đã làm):** (1) bảng STRIDE theo loại phần tử của Microsoft SDL 2006, viết lại 4 dòng + trích dẫn; (2) năm luật cấu trúc theo id và CWE của Threagile (MIT),
+**viết lại** theo schema của secai, không chép mã; (3) bảng id CWE/CAPEC (điều khoản MITRE: giữ bản quyền và giấy phép) và ATLAS (Apache-2.0) trích từ dữ liệu gốc
+để kiểm id trong `references` offline: kiểm tra này loại được id bịa, **không** chứng minh id đúng ngữ cảnh; (4) bằng chứng threat phải là câu nguyên văn,
+kiểm bằng code như bước design review; (5) công cụ chấm `eval/evaluate_design.py` nhận nhiều lần chạy và in độ chồng lấn giữa các lần.
+**Không làm:** xuất thêm định dạng threat-composer (đã có Threat Dragon), tải ACSE-Eval, nhúng văn bản OWASP LLM Top 10.
+Còn mở: ánh xạ STRIDE-CAPEC không có nguồn chính thức (XML của CAPEC không có từ "STRIDE"), nên không khẳng định có.

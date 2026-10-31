@@ -1,0 +1,11 @@
+Identifier tables derived from MITRE data (see scripts/import_mitre_ids.py), downloaded 2026-10-31:
+
+* CWE (cwe.mitre.org/data/xml/cwec_latest.xml.zip) and CAPEC (capec.mitre.org/data/xml/capec_latest.xml):
+  Copyright (c) The MITRE Corporation. CWE and CAPEC are free to use for research, development and commercial
+  purposes. MITRE grants a non-exclusive, royalty-free license to use them; any copy is authorized on the condition
+  that MITRE's copyright designation and this license are reproduced in it (https://cwe.mitre.org/about/termsofuse.html,
+  https://capec.mitre.org/about/termsofuse.html). CWE and CAPEC are trademarks of The MITRE Corporation.
+  Only identifiers, names and (CAPEC) status are kept here, not descriptions.
+
+* MITRE ATLAS (github.com/mitre-atlas/atlas-data, dist/ATLAS.yaml, version in ids.json): Copyright 2021-2026 MITRE,
+  Apache License 2.0 (ATLAS-LICENSE.txt). Only technique ids and names are kept here.

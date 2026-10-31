@@ -21,7 +21,7 @@ from .code_scan import (INFRA_FILES, iter_source_files, THREAT_NOTE, TRIAGE_SYST
                         summarize_threat_checks, threats_block)
 from .criteria_judge import judge_policy
 from .design_input import load_design_checked
-from .design_review import DESIGN_SYSTEM, THREAT_SYSTEM, flaw_quality, verify_flaws
+from .design_review import DESIGN_SYSTEM, THREAT_SYSTEM, finish_threat_model, flaw_quality, verify_flaws
 from .dynamic_scan import DEFAULT_MAX_REQUESTS, JUDGE_SYSTEM
 from .evidence import verify_evidence
 from .http_target import load_manifest, running_target
@@ -162,11 +162,12 @@ def agent_design(design_path: Path, llm, requirements: list[Policy], **limits) -
 
 def agent_threats(design_path: Path, llm, catalog: bool = False, **limits) -> tuple[ThreatModel, AgentRun]:
     from .threatlib import catalog_block
-    text, _ = load_design_checked(design_path)
+    text, input_notes = load_design_checked(design_path)
     run = _loop(llm, document_tools(design_path, text), limits).run(
         THREAT_SYSTEM, (catalog_block() if catalog else "") + f"Build a STRIDE threat model of {design_path.name}. Read all of it (read_document) "
         "before you submit; use search_document to find every mention of a component or data flow.", ThreatModel)
     run.result.threats.sort(key=lambda t: SEVERITY_ORDER[t.severity])
+    finish_threat_model(run.result, text, input_notes)
     return run.result, run
 
 

@@ -42,3 +42,13 @@ def test_score_recall_and_unmatched_reported():
     r = _score(truth, reported, ("title", "description"))
     assert r["recall"] == 0.5 and r["found"] == ["G1"] and r["missed"] == ["G2"]
     assert [f["id"] for f in r["unmatched_reported"]] == ["M2"]
+
+
+def test_label_free_checks_are_read_from_the_report(capsys):
+    from evaluate_design import _label_free
+    _label_free({"threats": [{"evidence_verified": True}, {"evidence_verified": False}],
+                 "checks": {"stride_cells": {"expected": 10, "missing": [["a", "process", "Spoofing"]]},
+                            "rules": [{"met": True}, {"met": False}],
+                            "references": {"checked": 4, "unknown": [["T01", "CWE-99999"]]}}})
+    out = capsys.readouterr().out
+    assert "1/2" in out and "9/10" in out and "1/2" in out and "3/4" in out

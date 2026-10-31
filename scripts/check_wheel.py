@@ -26,6 +26,7 @@ assert not (p._CHECKOUT / "policies").exists(), "a repository checkout is visibl
 from secai.library import load_catalog, load_asvs, select_by_preset
 from secai.secrets import load_rules
 from secai.threatlib import load_catalog as threats
+from secai.threat_checks import _tables
 from secai.guides import attack_class_text, core_discipline
 from secai.code_scan import LOCAL_RULES, CANDIDATE_RULES
 from secai.security_test import DOCKERFILE
@@ -33,9 +34,9 @@ from secai.http_target import TARGET_DOCKERFILE_TEMPLATE
 from secai.dynamic_scan import load_category_hints
 import secai.web, secai.cli
 checks = {
-    "policies": len(load_catalog()) == 49, "asvs": len(load_asvs()) == 345,
+    "policies": len(load_catalog()) == 61, "asvs": len(load_asvs()) == 345,
     "baseline preset": len(select_by_preset("baseline")) == 15, "gitleaks rules": len(load_rules().rules) >= 220,
-    "pytm threats": len(threats()) >= 100, "attack-class guide": len(attack_class_text("injection")) > 100,
+    "pytm threats": len(threats()) >= 100, "mitre ids": len(_tables()["cwe"]) > 900 and len(_tables()["atlas"]) > 100, "attack-class guide": len(attack_class_text("injection")) > 100,
     "domain guide": len(core_discipline("web-auth")) > 100, "default semgrep rules": any(LOCAL_RULES.glob("*.yaml")),
     "candidate semgrep rules": any(CANDIDATE_RULES.glob("*.yaml")), "runner Dockerfile": DOCKERFILE.is_file(),
     "target Dockerfile template": TARGET_DOCKERFILE_TEMPLATE.is_file(), "scan categories": len(load_category_hints()) == 12,

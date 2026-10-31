@@ -24,6 +24,10 @@ class Component(BaseModel):
     trust_zone: str = Field(description="e.g. internet, DMZ, internal, third-party")
 
 
+STRIDE_CATEGORIES = ("Spoofing", "Tampering", "Repudiation", "Information Disclosure", "Denial of Service",
+                     "Elevation of Privilege")
+
+
 class Threat(BaseModel):
     id: str = Field(description="Short id such as T01")
     title: str
@@ -37,7 +41,9 @@ class Threat(BaseModel):
     ]
     component: str = Field(description="Affected component or data flow")
     description: str = Field(description="How the threat arises from the design")
-    design_evidence: str = Field(description="Quote or paraphrase of the design text that causes it")
+    design_evidence: str = Field(description="One sentence copied verbatim from the design that causes it (it is checked "
+                                             "against the document; if no sentence shows it, put the guess in assumptions)")
+    evidence_verified: Optional[bool] = Field(default=None, description="Set by the tool, leave null")
     likelihood: Literal["high", "medium", "low"]
     impact: Literal["high", "medium", "low"]
     severity: Severity
@@ -61,6 +67,10 @@ class ThreatModel(BaseModel):
     trust_boundaries: list[str] = Field(default_factory=list, description="e.g. internet | DMZ, DMZ | internal")
     assumptions: list[str] = Field(description="Things the design does not state that the analysis assumed")
     threats: list[Threat]
+    checks: dict = Field(default_factory=dict, description="deterministic completeness and validity checks "
+                                                           "(secai.threat_checks), filled by secai, not by the model")
+    input_notes: list[str] = Field(default_factory=list, description="what secai removed from the design before the "
+                                                                     "model read it (filled by secai, not by the model)")
     unaddressed: list[str] = Field(
         default_factory=list, description="components / flows still without a threat or a stated reason after the "
         "completeness pass (filled by secai, not by the model)")

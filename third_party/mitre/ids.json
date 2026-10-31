@@ -1,0 +1,6575 @@
+{
+"atlas": {
+"AML.T0000": "Search Open Technical Databases",
+"AML.T0000.000": "Journals and Conference Proceedings",
+"AML.T0000.001": "Pre-Print Repositories",
+"AML.T0000.002": "Technical Blogs",
+"AML.T0001": "Search Open AI Vulnerability Analysis",
+"AML.T0002": "Acquire Public AI Artifacts",
+"AML.T0002.000": "Datasets",
+"AML.T0002.001": "Models",
+"AML.T0002.002": "AI Agent Configuration",
+"AML.T0003": "Search Victim-Owned Websites",
+"AML.T0004": "Search Application Repositories",
+"AML.T0005": "Create Proxy AI Model",
+"AML.T0005.000": "Train Proxy via Gathered AI Artifacts",
+"AML.T0005.001": "Train Proxy via Replication",
+"AML.T0005.002": "Use Pre-Trained Model",
+"AML.T0006": "Active Scanning",
+"AML.T0007": "Discover AI Artifacts",
+"AML.T0008": "Acquire Infrastructure",
+"AML.T0008.000": "AI Development Workspaces",
+"AML.T0008.001": "Consumer Hardware",
+"AML.T0008.002": "Domains",
+"AML.T0008.003": "Physical Countermeasures",
+"AML.T0008.004": "Serverless",
+"AML.T0008.005": "AI Service Proxies",
+"AML.T0010": "AI Supply Chain Compromise",
+"AML.T0010.000": "Hardware",
+"AML.T0010.001": "AI Software",
+"AML.T0010.002": "Data",
+"AML.T0010.003": "Model",
+"AML.T0010.004": "Container Registry",
+"AML.T0010.005": "AI Agent Tool",
+"AML.T0011": "User Execution",
+"AML.T0011.000": "Unsafe AI Artifacts",
+"AML.T0011.001": "Malicious Package",
+"AML.T0011.002": "Poisoned AI Agent Tool",
+"AML.T0011.003": "Malicious Link",
+"AML.T0012": "Valid Accounts",
+"AML.T0013": "Discover AI Model Ontology",
+"AML.T0014": "Discover AI Model Family",
+"AML.T0015": "Evade AI Model",
+"AML.T0016": "Obtain Capabilities",
+"AML.T0016.000": "Adversarial AI Attack Implementations",
+"AML.T0016.001": "Software Tools",
+"AML.T0016.002": "Generative AI",
+"AML.T0017": "Develop Capabilities",
+"AML.T0017.000": "Adversarial AI Attacks",
+"AML.T0018": "Manipulate AI Model",
+"AML.T0018.000": "Poison AI Model",
+"AML.T0018.001": "Modify AI Model Architecture",
+"AML.T0018.002": "Embed Malware",
+"AML.T0019": "Publish Poisoned Datasets",
+"AML.T0020": "Poison Training Data",
+"AML.T0021": "Establish Accounts",
+"AML.T0024": "Exfiltration via AI Inference API",
+"AML.T0024.000": "Infer Training Data Membership",
+"AML.T0024.001": "Invert AI Model",
+"AML.T0024.002": "Extract AI Model",
+"AML.T0025": "Exfiltration via Cyber Means",
+"AML.T0029": "Denial of AI Service",
+"AML.T0031": "Erode AI Model Integrity",
+"AML.T0034": "Cost Harvesting",
+"AML.T0034.000": "Excessive Queries",
+"AML.T0034.001": "Resource-Intensive Queries",
+"AML.T0034.002": "Agentic Resource Consumption",
+"AML.T0035": "AI Artifact Collection",
+"AML.T0036": "Data from Information Repositories",
+"AML.T0037": "Data from Local System",
+"AML.T0040": "AI Model Inference API Access",
+"AML.T0041": "Physical Environment Access",
+"AML.T0042": "Verify Attack",
+"AML.T0043": "Craft Adversarial Data",
+"AML.T0043.000": "White-Box Optimization",
+"AML.T0043.001": "Black-Box Optimization",
+"AML.T0043.002": "Black-Box Transfer",
+"AML.T0043.003": "Manual Modification",
+"AML.T0043.004": "Insert Backdoor Trigger",
+"AML.T0044": "Full AI Model Access",
+"AML.T0046": "Spamming AI System with Chaff Data",
+"AML.T0047": "AI-Enabled Product or Service",
+"AML.T0048": "External Harms",
+"AML.T0048.000": "Financial Harm",
+"AML.T0048.001": "Reputational Harm",
+"AML.T0048.002": "Societal Harm",
+"AML.T0048.003": "User Harm",
+"AML.T0048.004": "AI Intellectual Property Theft",
+"AML.T0049": "Exploit Public-Facing Application",
+"AML.T0050": "Command and Scripting Interpreter",
+"AML.T0051": "LLM Prompt Injection",
+"AML.T0051.000": "Direct",
+"AML.T0051.001": "Indirect",
+"AML.T0051.002": "Triggered",
+"AML.T0052": "Phishing",
+"AML.T0052.000": "Spearphishing via Social Engineering LLM",
+"AML.T0052.001": "Deepfake-Assisted Phishing",
+"AML.T0053": "AI Agent Tool Invocation",
+"AML.T0054": "LLM Jailbreak",
+"AML.T0055": "Unsecured Credentials",
+"AML.T0056": "Extract LLM System Prompt",
+"AML.T0057": "LLM Data Leakage",
+"AML.T0058": "Publish Poisoned Models",
+"AML.T0059": "Erode Dataset Integrity",
+"AML.T0060": "Publish Hallucinated Entities",
+"AML.T0061": "LLM Prompt Self-Replication",
+"AML.T0062": "Discover LLM Hallucinations",
+"AML.T0063": "Discover AI Model Outputs",
+"AML.T0064": "Gather RAG-Indexed Targets",
+"AML.T0065": "LLM Prompt Crafting",
+"AML.T0066": "Retrieval Content Crafting",
+"AML.T0067": "LLM Trusted Output Components Manipulation",
+"AML.T0067.000": "Citations",
+"AML.T0068": "LLM Prompt Obfuscation",
+"AML.T0069": "Discover LLM System Information",
+"AML.T0069.000": "Special Character Sets",
+"AML.T0069.001": "System Instruction Keywords",
+"AML.T0069.002": "System Prompt",
+"AML.T0070": "RAG Poisoning",
+"AML.T0071": "False RAG Entry Injection",
+"AML.T0072": "Reverse Shell",
+"AML.T0073": "Impersonation",
+"AML.T0074": "Masquerading",
+"AML.T0075": "Cloud Service Discovery",
+"AML.T0076": "Corrupt AI Model",
+"AML.T0077": "LLM Response Rendering",
+"AML.T0078": "Drive-by Compromise",
+"AML.T0079": "Stage Capabilities",
+"AML.T0080": "AI Agent Context Poisoning",
+"AML.T0080.000": "Memory",
+"AML.T0080.001": "Thread",
+"AML.T0081": "Modify AI Agent Configuration",
+"AML.T0082": "RAG Credential Harvesting",
+"AML.T0083": "Credentials from AI Agent Configuration",
+"AML.T0084": "Discover AI Agent Configuration",
+"AML.T0084.000": "Embedded Knowledge",
+"AML.T0084.001": "Tool Definitions",
+"AML.T0084.002": "Activation Triggers",
+"AML.T0084.003": "Call Chains",
+"AML.T0085": "Data from AI Services",
+"AML.T0085.000": "RAG Databases",
+"AML.T0085.001": "AI Agent Tools",
+"AML.T0086": "Exfiltration via AI Agent Tool Invocation",
+"AML.T0087": "Gather Victim Identity Information",
+"AML.T0088": "Generate Deepfakes",
+"AML.T0089": "Process Discovery",
+"AML.T0090": "OS Credential Dumping",
+"AML.T0091": "Use Alternate Authentication Material",
+"AML.T0091.000": "Application Access Token",
+"AML.T0092": "Manipulate User LLM Chat History",
+"AML.T0093": "Prompt Infiltration via Public-Facing Application",
+"AML.T0094": "Delay Execution of LLM Instructions",
+"AML.T0095": "Search Open Websites/Domains",
+"AML.T0095.000": "Code Repositories",
+"AML.T0096": "AI Service API",
+"AML.T0097": "Virtualization/Sandbox Evasion",
+"AML.T0098": "AI Agent Tool Credential Harvesting",
+"AML.T0099": "AI Agent Tool Data Poisoning",
+"AML.T0100": "AI Agent Clickbait",
+"AML.T0101": "Data Destruction via AI Agent Tool Invocation",
+"AML.T0102": "Generate Malicious Commands",
+"AML.T0103": "Deploy AI Agent",
+"AML.T0104": "Publish Poisoned AI Agent Tool",
+"AML.T0105": "Escape to Host",
+"AML.T0106": "Exploitation for Credential Access",
+"AML.T0107": "Exploitation for Defense Evasion",
+"AML.T0108": "AI Agent",
+"AML.T0109": "AI Supply Chain Rug Pull",
+"AML.T0110": "AI Agent Tool Poisoning",
+"AML.T0111": "AI Supply Chain Reputation Inflation",
+"AML.T0112": "Machine Compromise",
+"AML.T0112.000": "Local AI Agent",
+"AML.T0112.001": "AI Artifacts"
+},
+"atlas_version": "5.6.0",
+"capec": {
+"1": {
+"name": "Accessing Functionality Not Properly Constrained by ACLs",
+"status": "Draft"
+},
+"10": {
+"name": "Buffer Overflow via Environment Variables",
+"status": "Draft"
+},
+"100": {
+"name": "Overflow Buffers",
+"status": "Draft"
+},
+"101": {
+"name": "Server Side Include (SSI) Injection",
+"status": "Draft"
+},
+"102": {
+"name": "Session Sidejacking",
+"status": "Draft"
+},
+"103": {
+"name": "Clickjacking",
+"status": "Draft"
+},
+"104": {
+"name": "Cross Zone Scripting",
+"status": "Draft"
+},
+"105": {
+"name": "HTTP Request Splitting",
+"status": "Stable"
+},
+"106": {
+"name": "DEPRECATED: XSS through Log Files",
+"status": "Deprecated"
+},
+"107": {
+"name": "Cross Site Tracing",
+"status": "Draft"
+},
+"108": {
+"name": "Command Line Execution through SQL Injection",
+"status": "Draft"
+},
+"109": {
+"name": "Object Relational Mapping Injection",
+"status": "Draft"
+},
+"11": {
+"name": "Cause Web Server Misclassification",
+"status": "Draft"
+},
+"110": {
+"name": "SQL Injection through SOAP Parameter Tampering",
+"status": "Draft"
+},
+"111": {
+"name": "JSON Hijacking (aka JavaScript Hijacking)",
+"status": "Draft"
+},
+"112": {
+"name": "Brute Force",
+"status": "Draft"
+},
+"113": {
+"name": "Interface Manipulation",
+"status": "Draft"
+},
+"114": {
+"name": "Authentication Abuse",
+"status": "Draft"
+},
+"115": {
+"name": "Authentication Bypass",
+"status": "Draft"
+},
+"116": {
+"name": "Excavation",
+"status": "Stable"
+},
+"117": {
+"name": "Interception",
+"status": "Stable"
+},
+"12": {
+"name": "Choosing Message Identifier",
+"status": "Draft"
+},
+"120": {
+"name": "Double Encoding",
+"status": "Draft"
+},
+"121": {
+"name": "Exploit Non-Production Interfaces",
+"status": "Stable"
+},
+"122": {
+"name": "Privilege Abuse",
+"status": "Draft"
+},
+"123": {
+"name": "Buffer Manipulation",
+"status": "Draft"
+},
+"124": {
+"name": "Shared Resource Manipulation",
+"status": "Draft"
+},
+"125": {
+"name": "Flooding",
+"status": "Stable"
+},
+"126": {
+"name": "Path Traversal",
+"status": "Draft"
+},
+"127": {
+"name": "Directory Indexing",
+"status": "Draft"
+},
+"128": {
+"name": "Integer Attacks",
+"status": "Draft"
+},
+"129": {
+"name": "Pointer Manipulation",
+"status": "Draft"
+},
+"13": {
+"name": "Subverting Environment Variable Values",
+"status": "Stable"
+},
+"130": {
+"name": "Excessive Allocation",
+"status": "Stable"
+},
+"131": {
+"name": "Resource Leak Exposure",
+"status": "Stable"
+},
+"132": {
+"name": "Symlink Attack",
+"status": "Draft"
+},
+"133": {
+"name": "Try All Common Switches",
+"status": "Draft"
+},
+"134": {
+"name": "Email Injection",
+"status": "Draft"
+},
+"135": {
+"name": "Format String Injection",
+"status": "Draft"
+},
+"136": {
+"name": "LDAP Injection",
+"status": "Draft"
+},
+"137": {
+"name": "Parameter Injection",
+"status": "Stable"
+},
+"138": {
+"name": "Reflection Injection",
+"status": "Draft"
+},
+"139": {
+"name": "Relative Path Traversal",
+"status": "Draft"
+},
+"14": {
+"name": "Client-side Injection-induced Buffer Overflow",
+"status": "Draft"
+},
+"140": {
+"name": "Bypassing of Intermediate Forms in Multiple-Form Sets",
+"status": "Draft"
+},
+"141": {
+"name": "Cache Poisoning",
+"status": "Draft"
+},
+"142": {
+"name": "DNS Cache Poisoning",
+"status": "Draft"
+},
+"143": {
+"name": "Detect Unpublicized Web Pages",
+"status": "Draft"
+},
+"144": {
+"name": "Detect Unpublicized Web Services",
+"status": "Draft"
+},
+"145": {
+"name": "Checksum Spoofing",
+"status": "Draft"
+},
+"146": {
+"name": "XML Schema Poisoning",
+"status": "Stable"
+},
+"147": {
+"name": "XML Ping of the Death",
+"status": "Draft"
+},
+"148": {
+"name": "Content Spoofing",
+"status": "Stable"
+},
+"149": {
+"name": "Explore for Predictable Temporary File Names",
+"status": "Draft"
+},
+"15": {
+"name": "Command Delimiters",
+"status": "Draft"
+},
+"150": {
+"name": "Collect Data from Common Resource Locations",
+"status": "Draft"
+},
+"151": {
+"name": "Identity Spoofing",
+"status": "Stable"
+},
+"153": {
+"name": "Input Data Manipulation",
+"status": "Draft"
+},
+"154": {
+"name": "Resource Location Spoofing",
+"status": "Stable"
+},
+"155": {
+"name": "Screen Temporary Files for Sensitive Information",
+"status": "Draft"
+},
+"157": {
+"name": "Sniffing Attacks",
+"status": "Draft"
+},
+"158": {
+"name": "Sniffing Network Traffic",
+"status": "Draft"
+},
+"159": {
+"name": "Redirect Access to Libraries",
+"status": "Stable"
+},
+"16": {
+"name": "Dictionary-based Password Attack",
+"status": "Draft"
+},
+"160": {
+"name": "Exploit Script-Based APIs",
+"status": "Draft"
+},
+"161": {
+"name": "Infrastructure Manipulation",
+"status": "Draft"
+},
+"162": {
+"name": "Manipulating Hidden Fields",
+"status": "Draft"
+},
+"163": {
+"name": "Spear Phishing",
+"status": "Draft"
+},
+"164": {
+"name": "Mobile Phishing",
+"status": "Stable"
+},
+"165": {
+"name": "File Manipulation",
+"status": "Draft"
+},
+"166": {
+"name": "Force the System to Reset Values",
+"status": "Draft"
+},
+"167": {
+"name": "White Box Reverse Engineering",
+"status": "Draft"
+},
+"168": {
+"name": "Windows ::DATA Alternate Data Stream",
+"status": "Draft"
+},
+"169": {
+"name": "Footprinting",
+"status": "Stable"
+},
+"17": {
+"name": "Using Malicious Files",
+"status": "Draft"
+},
+"170": {
+"name": "Web Application Fingerprinting",
+"status": "Draft"
+},
+"171": {
+"name": "DEPRECATED: Variable Manipulation",
+"status": "Deprecated"
+},
+"173": {
+"name": "Action Spoofing",
+"status": "Stable"
+},
+"174": {
+"name": "Flash Parameter Injection",
+"status": "Draft"
+},
+"175": {
+"name": "Code Inclusion",
+"status": "Stable"
+},
+"176": {
+"name": "Configuration/Environment Manipulation",
+"status": "Draft"
+},
+"177": {
+"name": "Create files with the same name as files protected with a higher classification",
+"status": "Draft"
+},
+"178": {
+"name": "Cross-Site Flashing",
+"status": "Draft"
+},
+"179": {
+"name": "Calling Micro-Services Directly",
+"status": "Draft"
+},
+"18": {
+"name": "XSS Targeting Non-Script Elements",
+"status": "Draft"
+},
+"180": {
+"name": "Exploiting Incorrectly Configured Access Control Security Levels",
+"status": "Draft"
+},
+"181": {
+"name": "Flash File Overlay",
+"status": "Draft"
+},
+"182": {
+"name": "Flash Injection",
+"status": "Draft"
+},
+"183": {
+"name": "IMAP/SMTP Command Injection",
+"status": "Draft"
+},
+"184": {
+"name": "Software Integrity Attack",
+"status": "Draft"
+},
+"185": {
+"name": "Malicious Software Download",
+"status": "Draft"
+},
+"186": {
+"name": "Malicious Software Update",
+"status": "Draft"
+},
+"187": {
+"name": "Malicious Automated Software Update via Redirection",
+"status": "Draft"
+},
+"188": {
+"name": "Reverse Engineering",
+"status": "Stable"
+},
+"189": {
+"name": "Black Box Reverse Engineering",
+"status": "Draft"
+},
+"19": {
+"name": "Embedding Scripts within Scripts",
+"status": "Stable"
+},
+"190": {
+"name": "Reverse Engineer an Executable to Expose Assumed Hidden Functionality",
+"status": "Draft"
+},
+"191": {
+"name": "Read Sensitive Constants Within an Executable",
+"status": "Draft"
+},
+"192": {
+"name": "Protocol Analysis",
+"status": "Stable"
+},
+"193": {
+"name": "PHP Remote File Inclusion",
+"status": "Draft"
+},
+"194": {
+"name": "Fake the Source of Data",
+"status": "Stable"
+},
+"195": {
+"name": "Principal Spoof",
+"status": "Draft"
+},
+"196": {
+"name": "Session Credential Falsification through Forging",
+"status": "Draft"
+},
+"197": {
+"name": "Exponential Data Expansion",
+"status": "Draft"
+},
+"198": {
+"name": "XSS Targeting Error Pages",
+"status": "Draft"
+},
+"199": {
+"name": "XSS Using Alternate Syntax",
+"status": "Draft"
+},
+"2": {
+"name": "Inducing Account Lockout",
+"status": "Draft"
+},
+"20": {
+"name": "Encryption Brute Forcing",
+"status": "Draft"
+},
+"200": {
+"name": "Removal of filters: Input filters, output filters, data masking",
+"status": "Draft"
+},
+"201": {
+"name": "Serialized Data External Linking",
+"status": "Draft"
+},
+"202": {
+"name": "Create Malicious Client",
+"status": "Draft"
+},
+"203": {
+"name": "Manipulate Registry Information",
+"status": "Stable"
+},
+"204": {
+"name": "Lifting Sensitive Data Embedded in Cache",
+"status": "Draft"
+},
+"205": {
+"name": "DEPRECATED: Lifting credential(s)/key material embedded in client distributions (thick or thin)",
+"status": "Deprecated"
+},
+"206": {
+"name": "Signing Malicious Code",
+"status": "Draft"
+},
+"207": {
+"name": "Removing Important Client Functionality",
+"status": "Draft"
+},
+"208": {
+"name": "Removing/short-circuiting 'Purse' logic: removing/mutating 'cash' decrements",
+"status": "Draft"
+},
+"209": {
+"name": "XSS Using MIME Type Mismatch",
+"status": "Draft"
+},
+"21": {
+"name": "Exploitation of Trusted Identifiers",
+"status": "Stable"
+},
+"211": {
+"name": "DEPRECATED: Leveraging web tools (e.g. Mozilla's GreaseMonkey, Firebug) to change application behavior",
+"status": "Deprecated"
+},
+"212": {
+"name": "Functionality Misuse",
+"status": "Stable"
+},
+"213": {
+"name": "DEPRECATED: Directory Traversal",
+"status": "Deprecated"
+},
+"214": {
+"name": "DEPRECATED: Fuzzing for garnering J2EE/.NET-based stack traces, for application mapping",
+"status": "Deprecated"
+},
+"215": {
+"name": "Fuzzing for application mapping",
+"status": "Draft"
+},
+"216": {
+"name": "Communication Channel Manipulation",
+"status": "Stable"
+},
+"217": {
+"name": "Exploiting Incorrectly Configured SSL/TLS",
+"status": "Draft"
+},
+"218": {
+"name": "Spoofing of UDDI/ebXML Messages",
+"status": "Draft"
+},
+"219": {
+"name": "XML Routing Detour Attacks",
+"status": "Draft"
+},
+"22": {
+"name": "Exploiting Trust in Client",
+"status": "Draft"
+},
+"220": {
+"name": "Client-Server Protocol Manipulation",
+"status": "Draft"
+},
+"221": {
+"name": "Data Serialization External Entities Blowup",
+"status": "Draft"
+},
+"222": {
+"name": "iFrame Overlay",
+"status": "Draft"
+},
+"224": {
+"name": "Fingerprinting",
+"status": "Stable"
+},
+"226": {
+"name": "Session Credential Falsification through Manipulation",
+"status": "Draft"
+},
+"227": {
+"name": "Sustained Client Engagement",
+"status": "Draft"
+},
+"228": {
+"name": "DTD Injection",
+"status": "Draft"
+},
+"229": {
+"name": "Serialized Data Parameter Blowup",
+"status": "Draft"
+},
+"23": {
+"name": "File Content Injection",
+"status": "Draft"
+},
+"230": {
+"name": "Serialized Data with Nested Payloads",
+"status": "Draft"
+},
+"231": {
+"name": "Oversized Serialized Data Payloads",
+"status": "Draft"
+},
+"233": {
+"name": "Privilege Escalation",
+"status": "Draft"
+},
+"234": {
+"name": "Hijacking a privileged process",
+"status": "Draft"
+},
+"235": {
+"name": "DEPRECATED: Implementing a callback to system routine (old AWT Queue)",
+"status": "Deprecated"
+},
+"236": {
+"name": "DEPRECATED: Catching exception throw/signal from privileged block",
+"status": "Deprecated"
+},
+"237": {
+"name": "Escaping a Sandbox by Calling Code in Another Language",
+"status": "Draft"
+},
+"238": {
+"name": "DEPRECATED: Using URL/codebase / G.A.C. (code source) to convince sandbox of privilege",
+"status": "Deprecated"
+},
+"239": {
+"name": "DEPRECATED: Subversion of Authorization Checks: Cache Filtering, Programmatic Security, etc.",
+"status": "Deprecated"
+},
+"24": {
+"name": "Filter Failure through Buffer Overflow",
+"status": "Draft"
+},
+"240": {
+"name": "Resource Injection",
+"status": "Stable"
+},
+"241": {
+"name": "DEPRECATED: Code Injection",
+"status": "Deprecated"
+},
+"242": {
+"name": "Code Injection",
+"status": "Stable"
+},
+"243": {
+"name": "XSS Targeting HTML Attributes",
+"status": "Draft"
+},
+"244": {
+"name": "XSS Targeting URI Placeholders",
+"status": "Draft"
+},
+"245": {
+"name": "XSS Using Doubled Characters",
+"status": "Draft"
+},
+"246": {
+"name": "DEPRECATED: XSS Using Flash",
+"status": "Deprecated"
+},
+"247": {
+"name": "XSS Using Invalid Characters",
+"status": "Draft"
+},
+"248": {
+"name": "Command Injection",
+"status": "Stable"
+},
+"249": {
+"name": "DEPRECATED: Linux Terminal Injection",
+"status": "Deprecated"
+},
+"25": {
+"name": "Forced Deadlock",
+"status": "Stable"
+},
+"250": {
+"name": "XML Injection",
+"status": "Draft"
+},
+"251": {
+"name": "Local Code Inclusion",
+"status": "Stable"
+},
+"252": {
+"name": "PHP Local File Inclusion",
+"status": "Draft"
+},
+"253": {
+"name": "Remote Code Inclusion",
+"status": "Draft"
+},
+"254": {
+"name": "DEPRECATED: DTD Injection in a SOAP Message",
+"status": "Deprecated"
+},
+"256": {
+"name": "SOAP Array Overflow",
+"status": "Draft"
+},
+"257": {
+"name": "DEPRECATED: Abuse of Transaction Data Structure",
+"status": "Deprecated"
+},
+"258": {
+"name": "DEPRECATED: Passively Sniffing and Capturing Application Code Bound for an Authorized Client During Dynamic Update",
+"status": "Deprecated"
+},
+"259": {
+"name": "DEPRECATED: Passively Sniffing and Capturing Application Code Bound for an Authorized Client During Patching",
+"status": "Deprecated"
+},
+"26": {
+"name": "Leveraging Race Conditions",
+"status": "Stable"
+},
+"260": {
+"name": "DEPRECATED: Passively Sniffing and Capturing Application Code Bound for an Authorized Client During Initial Distribution",
+"status": "Deprecated"
+},
+"261": {
+"name": "Fuzzing for garnering other adjacent user/sensitive data",
+"status": "Draft"
+},
+"263": {
+"name": "Force Use of Corrupted Files",
+"status": "Draft"
+},
+"264": {
+"name": "DEPRECATED: Environment Variable Manipulation",
+"status": "Deprecated"
+},
+"265": {
+"name": "DEPRECATED: Global variable manipulation",
+"status": "Deprecated"
+},
+"266": {
+"name": "DEPRECATED: Manipulate Canonicalization",
+"status": "Deprecated"
+},
+"267": {
+"name": "Leverage Alternate Encoding",
+"status": "Draft"
+},
+"268": {
+"name": "Audit Log Manipulation",
+"status": "Draft"
+},
+"269": {
+"name": "DEPRECATED: Registry Manipulation",
+"status": "Deprecated"
+},
+"27": {
+"name": "Leveraging Race Conditions via Symbolic Links",
+"status": "Draft"
+},
+"270": {
+"name": "Modification of Registry Run Keys",
+"status": "Stable"
+},
+"271": {
+"name": "Schema Poisoning",
+"status": "Draft"
+},
+"272": {
+"name": "Protocol Manipulation",
+"status": "Draft"
+},
+"273": {
+"name": "HTTP Response Smuggling",
+"status": "Stable"
+},
+"274": {
+"name": "HTTP Verb Tampering",
+"status": "Draft"
+},
+"275": {
+"name": "DNS Rebinding",
+"status": "Draft"
+},
+"276": {
+"name": "Inter-component Protocol Manipulation",
+"status": "Draft"
+},
+"277": {
+"name": "Data Interchange Protocol Manipulation",
+"status": "Draft"
+},
+"278": {
+"name": "Web Services Protocol Manipulation",
+"status": "Draft"
+},
+"279": {
+"name": "SOAP Manipulation",
+"status": "Draft"
+},
+"28": {
+"name": "Fuzzing",
+"status": "Draft"
+},
+"280": {
+"name": "DEPRECATED: SOAP Parameter Tampering",
+"status": "Deprecated"
+},
+"285": {
+"name": "ICMP Echo Request Ping",
+"status": "Stable"
+},
+"287": {
+"name": "TCP SYN Scan",
+"status": "Stable"
+},
+"288": {
+"name": "DEPRECATED: ICMP Echo Request Ping",
+"status": "Deprecated"
+},
+"289": {
+"name": "DEPRECATED: Infrastructure-based footprinting",
+"status": "Deprecated"
+},
+"29": {
+"name": "Leveraging Time-of-Check and Time-of-Use (TOCTOU) Race Conditions",
+"status": "Draft"
+},
+"290": {
+"name": "Enumerate Mail Exchange (MX) Records",
+"status": "Stable"
+},
+"291": {
+"name": "DNS Zone Transfers",
+"status": "Stable"
+},
+"292": {
+"name": "Host Discovery",
+"status": "Stable"
+},
+"293": {
+"name": "Traceroute Route Enumeration",
+"status": "Stable"
+},
+"294": {
+"name": "ICMP Address Mask Request",
+"status": "Stable"
+},
+"295": {
+"name": "Timestamp Request",
+"status": "Stable"
+},
+"296": {
+"name": "ICMP Information Request",
+"status": "Stable"
+},
+"297": {
+"name": "TCP ACK Ping",
+"status": "Stable"
+},
+"298": {
+"name": "UDP Ping",
+"status": "Stable"
+},
+"299": {
+"name": "TCP SYN Ping",
+"status": "Stable"
+},
+"3": {
+"name": "Using Leading 'Ghost' Character Sequences to Bypass Input Filters",
+"status": "Draft"
+},
+"30": {
+"name": "Hijacking a Privileged Thread of Execution",
+"status": "Draft"
+},
+"300": {
+"name": "Port Scanning",
+"status": "Stable"
+},
+"301": {
+"name": "TCP Connect Scan",
+"status": "Stable"
+},
+"302": {
+"name": "TCP FIN Scan",
+"status": "Stable"
+},
+"303": {
+"name": "TCP Xmas Scan",
+"status": "Stable"
+},
+"304": {
+"name": "TCP Null Scan",
+"status": "Stable"
+},
+"305": {
+"name": "TCP ACK Scan",
+"status": "Stable"
+},
+"306": {
+"name": "TCP Window Scan",
+"status": "Stable"
+},
+"307": {
+"name": "TCP RPC Scan",
+"status": "Stable"
+},
+"308": {
+"name": "UDP Scan",
+"status": "Stable"
+},
+"309": {
+"name": "Network Topology Mapping",
+"status": "Draft"
+},
+"31": {
+"name": "Accessing/Intercepting/Modifying HTTP Cookies",
+"status": "Draft"
+},
+"310": {
+"name": "Scanning for Vulnerable Software",
+"status": "Draft"
+},
+"311": {
+"name": "DEPRECATED: OS Fingerprinting",
+"status": "Deprecated"
+},
+"312": {
+"name": "Active OS Fingerprinting",
+"status": "Stable"
+},
+"313": {
+"name": "Passive OS Fingerprinting",
+"status": "Stable"
+},
+"314": {
+"name": "DEPRECATED: IP Fingerprinting Probes",
+"status": "Deprecated"
+},
+"315": {
+"name": "DEPRECATED: TCP/IP Fingerprinting Probes",
+"status": "Deprecated"
+},
+"316": {
+"name": "DEPRECATED: ICMP Fingerprinting Probes",
+"status": "Deprecated"
+},
+"317": {
+"name": "IP ID Sequencing Probe",
+"status": "Stable"
+},
+"318": {
+"name": "IP 'ID' Echoed Byte-Order Probe",
+"status": "Stable"
+},
+"319": {
+"name": "IP (DF) 'Don't Fragment Bit' Echoing Probe",
+"status": "Stable"
+},
+"32": {
+"name": "XSS Through HTTP Query Strings",
+"status": "Draft"
+},
+"320": {
+"name": "TCP Timestamp Probe",
+"status": "Stable"
+},
+"321": {
+"name": "TCP Sequence Number Probe",
+"status": "Stable"
+},
+"322": {
+"name": "TCP (ISN) Greatest Common Divisor Probe",
+"status": "Stable"
+},
+"323": {
+"name": "TCP (ISN) Counter Rate Probe",
+"status": "Stable"
+},
+"324": {
+"name": "TCP (ISN) Sequence Predictability Probe",
+"status": "Stable"
+},
+"325": {
+"name": "TCP Congestion Control Flag (ECN) Probe",
+"status": "Stable"
+},
+"326": {
+"name": "TCP Initial Window Size Probe",
+"status": "Stable"
+},
+"327": {
+"name": "TCP Options Probe",
+"status": "Stable"
+},
+"328": {
+"name": "TCP 'RST' Flag Checksum Probe",
+"status": "Stable"
+},
+"329": {
+"name": "ICMP Error Message Quoting Probe",
+"status": "Stable"
+},
+"33": {
+"name": "HTTP Request Smuggling",
+"status": "Stable"
+},
+"330": {
+"name": "ICMP Error Message Echoing Integrity Probe",
+"status": "Stable"
+},
+"331": {
+"name": "ICMP IP Total Length Field Probe",
+"status": "Stable"
+},
+"332": {
+"name": "ICMP IP 'ID' Field Error Message Probe",
+"status": "Stable"
+},
+"34": {
+"name": "HTTP Response Splitting",
+"status": "Stable"
+},
+"35": {
+"name": "Leverage Executable Code in Non-Executable Files",
+"status": "Draft"
+},
+"36": {
+"name": "Using Unpublished Interfaces or Functionality",
+"status": "Draft"
+},
+"37": {
+"name": "Retrieve Embedded Sensitive Data",
+"status": "Draft"
+},
+"38": {
+"name": "Leveraging/Manipulating Configuration File Search Paths",
+"status": "Draft"
+},
+"383": {
+"name": "Harvesting Information via API Event Monitoring",
+"status": "Draft"
+},
+"384": {
+"name": "Application API Message Manipulation via Man-in-the-Middle",
+"status": "Draft"
+},
+"385": {
+"name": "Transaction or Event Tampering via Application API Manipulation",
+"status": "Draft"
+},
+"386": {
+"name": "Application API Navigation Remapping",
+"status": "Draft"
+},
+"387": {
+"name": "Navigation Remapping To Propagate Malicious Content",
+"status": "Draft"
+},
+"388": {
+"name": "Application API Button Hijacking",
+"status": "Draft"
+},
+"389": {
+"name": "Content Spoofing Via Application API Manipulation",
+"status": "Draft"
+},
+"39": {
+"name": "Manipulating Opaque Client-based Data Tokens",
+"status": "Draft"
+},
+"390": {
+"name": "Bypassing Physical Security",
+"status": "Draft"
+},
+"391": {
+"name": "Bypassing Physical Locks",
+"status": "Draft"
+},
+"392": {
+"name": "Lock Bumping",
+"status": "Draft"
+},
+"393": {
+"name": "Lock Picking",
+"status": "Draft"
+},
+"394": {
+"name": "Using a Snap Gun Lock to Force a Lock",
+"status": "Draft"
+},
+"395": {
+"name": "Bypassing Electronic Locks and Access Controls",
+"status": "Draft"
+},
+"396": {
+"name": "DEPRECATED: Bypassing Card or Badge-Based Systems",
+"status": "Deprecated"
+},
+"397": {
+"name": "Cloning Magnetic Strip Cards",
+"status": "Draft"
+},
+"398": {
+"name": "Magnetic Strip Card Brute Force Attacks",
+"status": "Draft"
+},
+"399": {
+"name": "Cloning RFID Cards or Chips",
+"status": "Draft"
+},
+"4": {
+"name": "Using Alternative IP Address Encodings",
+"status": "Draft"
+},
+"40": {
+"name": "Manipulating Writeable Terminal Devices",
+"status": "Draft"
+},
+"400": {
+"name": "RFID Chip Deactivation or Destruction",
+"status": "Draft"
+},
+"401": {
+"name": "Physically Hacking Hardware",
+"status": "Stable"
+},
+"402": {
+"name": "Bypassing ATA Password Security",
+"status": "Draft"
+},
+"404": {
+"name": "DEPRECATED: Social Information Gathering Attacks",
+"status": "Deprecated"
+},
+"405": {
+"name": "DEPRECATED: Social Information Gathering via Research",
+"status": "Deprecated"
+},
+"406": {
+"name": "Dumpster Diving",
+"status": "Stable"
+},
+"407": {
+"name": "Pretexting",
+"status": "Draft"
+},
+"408": {
+"name": "DEPRECATED: Information Gathering from Traditional Sources",
+"status": "Deprecated"
+},
+"409": {
+"name": "DEPRECATED: Information Gathering from Non-Traditional Sources",
+"status": "Deprecated"
+},
+"41": {
+"name": "Using Meta-characters in E-mail Headers to Inject Malicious Payloads",
+"status": "Draft"
+},
+"410": {
+"name": "Information Elicitation",
+"status": "Draft"
+},
+"411": {
+"name": "DEPRECATED: Pretexting",
+"status": "Deprecated"
+},
+"412": {
+"name": "Pretexting via Customer Service",
+"status": "Draft"
+},
+"413": {
+"name": "Pretexting via Tech Support",
+"status": "Draft"
+},
+"414": {
+"name": "Pretexting via Delivery Person",
+"status": "Draft"
+},
+"415": {
+"name": "Pretexting via Phone",
+"status": "Draft"
+},
+"416": {
+"name": "Manipulate Human Behavior",
+"status": "Stable"
+},
+"417": {
+"name": "Influence Perception",
+"status": "Stable"
+},
+"418": {
+"name": "Influence Perception of Reciprocation",
+"status": "Draft"
+},
+"419": {
+"name": "DEPRECATED: Target Influence via Perception of Concession",
+"status": "Deprecated"
+},
+"42": {
+"name": "MIME Conversion",
+"status": "Draft"
+},
+"420": {
+"name": "Influence Perception of Scarcity",
+"status": "Stable"
+},
+"421": {
+"name": "Influence Perception of Authority",
+"status": "Stable"
+},
+"422": {
+"name": "Influence Perception of Commitment and Consistency",
+"status": "Stable"
+},
+"423": {
+"name": "Influence Perception of Liking",
+"status": "Stable"
+},
+"424": {
+"name": "Influence Perception of Consensus or Social Proof",
+"status": "Draft"
+},
+"425": {
+"name": "Target Influence via Framing",
+"status": "Draft"
+},
+"426": {
+"name": "Influence via Incentives",
+"status": "Stable"
+},
+"427": {
+"name": "Influence via Psychological Principles",
+"status": "Draft"
+},
+"428": {
+"name": "Influence via Modes of Thinking",
+"status": "Draft"
+},
+"429": {
+"name": "Target Influence via Eye Cues",
+"status": "Draft"
+},
+"43": {
+"name": "Exploiting Multiple Input Interpretation Layers",
+"status": "Draft"
+},
+"430": {
+"name": "DEPRECATED:  Target Influence via Micro-Expressions",
+"status": "Deprecated"
+},
+"431": {
+"name": "DEPRECATED:  Target Influence via Neuro-Linguistic Programming (NLP)",
+"status": "Deprecated"
+},
+"432": {
+"name": "DEPRECATED:  Target Influence via Voice in NLP",
+"status": "Deprecated"
+},
+"433": {
+"name": "Target Influence via The Human Buffer Overflow",
+"status": "Draft"
+},
+"434": {
+"name": "Target Influence via Interview and Interrogation",
+"status": "Draft"
+},
+"435": {
+"name": "Target Influence via Instant Rapport",
+"status": "Draft"
+},
+"438": {
+"name": "Modification During Manufacture",
+"status": "Draft"
+},
+"439": {
+"name": "Manipulation During Distribution",
+"status": "Draft"
+},
+"44": {
+"name": "Overflow Binary Resource File",
+"status": "Draft"
+},
+"440": {
+"name": "Hardware Integrity Attack",
+"status": "Stable"
+},
+"441": {
+"name": "Malicious Logic Insertion",
+"status": "Stable"
+},
+"442": {
+"name": "Infected Software",
+"status": "Stable"
+},
+"443": {
+"name": "Malicious Logic Inserted Into Product by Authorized Developer",
+"status": "Stable"
+},
+"444": {
+"name": "Development Alteration",
+"status": "Stable"
+},
+"445": {
+"name": "Malicious Logic Insertion into Product Software via Configuration Management Manipulation",
+"status": "Stable"
+},
+"446": {
+"name": "Malicious Logic Insertion into Product via Inclusion of Third-Party Component",
+"status": "Stable"
+},
+"447": {
+"name": "Design Alteration",
+"status": "Stable"
+},
+"448": {
+"name": "Embed Virus into DLL",
+"status": "Stable"
+},
+"449": {
+"name": "DEPRECATED: Malware Propagation via USB Stick",
+"status": "Deprecated"
+},
+"45": {
+"name": "Buffer Overflow via Symbolic Links",
+"status": "Draft"
+},
+"450": {
+"name": "DEPRECATED: Malware Propagation via USB U3 Autorun",
+"status": "Deprecated"
+},
+"451": {
+"name": "DEPRECATED: Malware Propagation via Infected Peripheral Device",
+"status": "Deprecated"
+},
+"452": {
+"name": "Infected Hardware",
+"status": "Stable"
+},
+"453": {
+"name": "DEPRECATED: Malicious Logic Insertion via Counterfeit Hardware",
+"status": "Deprecated"
+},
+"454": {
+"name": "DEPRECATED: Modification of Existing Components with Counterfeit Hardware",
+"status": "Deprecated"
+},
+"455": {
+"name": "DEPRECATED: Malicious Logic Insertion via Inclusion of Counterfeit Hardware Components",
+"status": "Deprecated"
+},
+"456": {
+"name": "Infected Memory",
+"status": "Stable"
+},
+"457": {
+"name": "USB Memory Attacks",
+"status": "Draft"
+},
+"458": {
+"name": "Flash Memory Attacks",
+"status": "Draft"
+},
+"459": {
+"name": "Creating a Rogue Certification Authority Certificate",
+"status": "Draft"
+},
+"46": {
+"name": "Overflow Variables and Tags",
+"status": "Draft"
+},
+"460": {
+"name": "HTTP Parameter Pollution (HPP)",
+"status": "Draft"
+},
+"461": {
+"name": "Web Services API Signature Forgery Leveraging Hash Function Extension Weakness",
+"status": "Draft"
+},
+"462": {
+"name": "Cross-Domain Search Timing",
+"status": "Draft"
+},
+"463": {
+"name": "Padding Oracle Crypto Attack",
+"status": "Draft"
+},
+"464": {
+"name": "Evercookie",
+"status": "Draft"
+},
+"465": {
+"name": "Transparent Proxy Abuse",
+"status": "Draft"
+},
+"466": {
+"name": "Leveraging Active Adversary in the Middle Attacks to Bypass Same Origin Policy",
+"status": "Draft"
+},
+"467": {
+"name": "Cross Site Identification",
+"status": "Draft"
+},
+"468": {
+"name": "Generic Cross-Browser Cross-Domain Theft",
+"status": "Draft"
+},
+"469": {
+"name": "HTTP DoS",
+"status": "Draft"
+},
+"47": {
+"name": "Buffer Overflow via Parameter Expansion",
+"status": "Draft"
+},
+"470": {
+"name": "Expanding Control over the Operating System from the Database",
+"status": "Draft"
+},
+"471": {
+"name": "Search Order Hijacking",
+"status": "Stable"
+},
+"472": {
+"name": "Browser Fingerprinting",
+"status": "Draft"
+},
+"473": {
+"name": "Signature Spoof",
+"status": "Draft"
+},
+"474": {
+"name": "Signature Spoofing by Key Theft",
+"status": "Draft"
+},
+"475": {
+"name": "Signature Spoofing by Improper Validation",
+"status": "Draft"
+},
+"476": {
+"name": "Signature Spoofing by Misrepresentation",
+"status": "Draft"
+},
+"477": {
+"name": "Signature Spoofing by Mixing Signed and Unsigned Content",
+"status": "Draft"
+},
+"478": {
+"name": "Modification of Windows Service Configuration",
+"status": "Usable"
+},
+"479": {
+"name": "Malicious Root Certificate",
+"status": "Stable"
+},
+"48": {
+"name": "Passing Local Filenames to Functions That Expect a URL",
+"status": "Draft"
+},
+"480": {
+"name": "Escaping Virtualization",
+"status": "Draft"
+},
+"481": {
+"name": "Contradictory Destinations in Traffic Routing Schemes",
+"status": "Draft"
+},
+"482": {
+"name": "TCP Flood",
+"status": "Draft"
+},
+"484": {
+"name": "DEPRECATED: XML Client-Side Attack",
+"status": "Deprecated"
+},
+"485": {
+"name": "Signature Spoofing by Key Recreation",
+"status": "Draft"
+},
+"486": {
+"name": "UDP Flood",
+"status": "Draft"
+},
+"487": {
+"name": "ICMP Flood",
+"status": "Draft"
+},
+"488": {
+"name": "HTTP Flood",
+"status": "Draft"
+},
+"489": {
+"name": "SSL Flood",
+"status": "Draft"
+},
+"49": {
+"name": "Password Brute Forcing",
+"status": "Draft"
+},
+"490": {
+"name": "Amplification",
+"status": "Draft"
+},
+"491": {
+"name": "Quadratic Data Expansion",
+"status": "Draft"
+},
+"492": {
+"name": "Regular Expression Exponential Blowup",
+"status": "Draft"
+},
+"493": {
+"name": "SOAP Array Blowup",
+"status": "Draft"
+},
+"494": {
+"name": "TCP Fragmentation",
+"status": "Draft"
+},
+"495": {
+"name": "UDP Fragmentation",
+"status": "Draft"
+},
+"496": {
+"name": "ICMP Fragmentation",
+"status": "Draft"
+},
+"497": {
+"name": "File Discovery",
+"status": "Draft"
+},
+"498": {
+"name": "Probe iOS Screenshots",
+"status": "Draft"
+},
+"499": {
+"name": "Android Intent Intercept",
+"status": "Draft"
+},
+"5": {
+"name": "Blue Boxing",
+"status": "Obsolete"
+},
+"50": {
+"name": "Password Recovery Exploitation",
+"status": "Draft"
+},
+"500": {
+"name": "WebView Injection",
+"status": "Draft"
+},
+"501": {
+"name": "Android Activity Hijack",
+"status": "Draft"
+},
+"502": {
+"name": "Intent Spoof",
+"status": "Draft"
+},
+"503": {
+"name": "WebView Exposure",
+"status": "Draft"
+},
+"504": {
+"name": "Task Impersonation",
+"status": "Stable"
+},
+"505": {
+"name": "Scheme Squatting",
+"status": "Draft"
+},
+"506": {
+"name": "Tapjacking",
+"status": "Draft"
+},
+"507": {
+"name": "Physical Theft",
+"status": "Draft"
+},
+"508": {
+"name": "Shoulder Surfing",
+"status": "Draft"
+},
+"509": {
+"name": "Kerberoasting",
+"status": "Stable"
+},
+"51": {
+"name": "Poison Web Service Registry",
+"status": "Draft"
+},
+"510": {
+"name": "SaaS User Request Forgery",
+"status": "Draft"
+},
+"511": {
+"name": "Infiltration of Software Development Environment",
+"status": "Draft"
+},
+"516": {
+"name": "Hardware Component Substitution During Baselining",
+"status": "Draft"
+},
+"517": {
+"name": "Documentation Alteration to Circumvent Dial-down",
+"status": "Draft"
+},
+"518": {
+"name": "Documentation Alteration to Produce Under-performing Systems",
+"status": "Draft"
+},
+"519": {
+"name": "Documentation Alteration to Cause Errors in System Design",
+"status": "Draft"
+},
+"52": {
+"name": "Embedding NULL Bytes",
+"status": "Draft"
+},
+"520": {
+"name": "Counterfeit Hardware Component Inserted During Product Assembly",
+"status": "Draft"
+},
+"521": {
+"name": "Hardware Design Specifications Are Altered",
+"status": "Draft"
+},
+"522": {
+"name": "Malicious Hardware Component Replacement",
+"status": "Draft"
+},
+"523": {
+"name": "Malicious Software Implanted",
+"status": "Draft"
+},
+"524": {
+"name": "Rogue Integration Procedures",
+"status": "Draft"
+},
+"528": {
+"name": "XML Flood",
+"status": "Draft"
+},
+"529": {
+"name": "Malware-Directed Internal Reconnaissance",
+"status": "Stable"
+},
+"53": {
+"name": "Postfix, Null Terminate, and Backslash",
+"status": "Draft"
+},
+"530": {
+"name": "Provide Counterfeit Component",
+"status": "Draft"
+},
+"531": {
+"name": "Hardware Component Substitution",
+"status": "Draft"
+},
+"532": {
+"name": "Altered Installed BIOS",
+"status": "Stable"
+},
+"533": {
+"name": "Malicious Manual Software Update",
+"status": "Draft"
+},
+"534": {
+"name": "Malicious Hardware Update",
+"status": "Stable"
+},
+"535": {
+"name": "Malicious Gray Market Hardware",
+"status": "Draft"
+},
+"536": {
+"name": "Data Injected During Configuration",
+"status": "Stable"
+},
+"537": {
+"name": "Infiltration of Hardware Development Environment",
+"status": "Draft"
+},
+"538": {
+"name": "Open-Source Library Manipulation",
+"status": "Stable"
+},
+"539": {
+"name": "ASIC With Malicious Functionality",
+"status": "Draft"
+},
+"54": {
+"name": "Query System for Information",
+"status": "Draft"
+},
+"540": {
+"name": "Overread Buffers",
+"status": "Draft"
+},
+"541": {
+"name": "Application Fingerprinting",
+"status": "Draft"
+},
+"542": {
+"name": "Targeted Malware",
+"status": "Draft"
+},
+"543": {
+"name": "Counterfeit Websites",
+"status": "Draft"
+},
+"544": {
+"name": "Counterfeit Organizations",
+"status": "Draft"
+},
+"545": {
+"name": "Pull Data from System Resources",
+"status": "Draft"
+},
+"546": {
+"name": "Incomplete Data Deletion in a Multi-Tenant Environment",
+"status": "Draft"
+},
+"547": {
+"name": "Physical Destruction of Device or Component",
+"status": "Draft"
+},
+"548": {
+"name": "Contaminate Resource",
+"status": "Draft"
+},
+"549": {
+"name": "Local Execution of Code",
+"status": "Stable"
+},
+"55": {
+"name": "Rainbow Table Password Cracking",
+"status": "Draft"
+},
+"550": {
+"name": "Install New Service",
+"status": "Draft"
+},
+"551": {
+"name": "Modify Existing Service",
+"status": "Draft"
+},
+"552": {
+"name": "Install Rootkit ",
+"status": "Draft"
+},
+"554": {
+"name": "Functionality Bypass",
+"status": "Draft"
+},
+"555": {
+"name": "Remote Services with Stolen Credentials",
+"status": "Stable"
+},
+"556": {
+"name": "Replace File Extension Handlers",
+"status": "Draft"
+},
+"557": {
+"name": "DEPRECATED: Schedule Software To Run",
+"status": "Deprecated"
+},
+"558": {
+"name": "Replace Trusted Executable",
+"status": "Stable"
+},
+"559": {
+"name": "Orbital Jamming",
+"status": "Draft"
+},
+"56": {
+"name": "DEPRECATED: Removing/short-circuiting 'guard logic'",
+"status": "Deprecated"
+},
+"560": {
+"name": "Use of Known Domain Credentials",
+"status": "Stable"
+},
+"561": {
+"name": "Windows Admin Shares with Stolen Credentials",
+"status": "Draft"
+},
+"562": {
+"name": "Modify Shared File",
+"status": "Draft"
+},
+"563": {
+"name": "Add Malicious File to Shared Webroot",
+"status": "Draft"
+},
+"564": {
+"name": "Run Software at Logon",
+"status": "Draft"
+},
+"565": {
+"name": "Password Spraying",
+"status": "Draft"
+},
+"566": {
+"name": "DEPRECATED: Dump Password Hashes",
+"status": "Deprecated"
+},
+"567": {
+"name": "DEPRECATED: Obtain Data via Utilities",
+"status": "Deprecated"
+},
+"568": {
+"name": "Capture Credentials via Keylogger",
+"status": "Draft"
+},
+"569": {
+"name": "Collect Data as Provided by Users",
+"status": "Draft"
+},
+"57": {
+"name": "Utilizing REST's Trust in the System Resource to Obtain Sensitive Data",
+"status": "Draft"
+},
+"570": {
+"name": "DEPRECATED: Signature-Based Avoidance",
+"status": "Deprecated"
+},
+"571": {
+"name": "Block Logging to Central Repository",
+"status": "Draft"
+},
+"572": {
+"name": "Artificially Inflate File Sizes",
+"status": "Draft"
+},
+"573": {
+"name": "Process Footprinting",
+"status": "Stable"
+},
+"574": {
+"name": "Services Footprinting",
+"status": "Stable"
+},
+"575": {
+"name": "Account Footprinting",
+"status": "Stable"
+},
+"576": {
+"name": "Group Permission Footprinting",
+"status": "Stable"
+},
+"577": {
+"name": "Owner Footprinting",
+"status": "Draft"
+},
+"578": {
+"name": "Disable Security Software",
+"status": "Usable"
+},
+"579": {
+"name": "Replace Winlogon Helper DLL",
+"status": "Draft"
+},
+"58": {
+"name": "Restful Privilege Elevation",
+"status": "Draft"
+},
+"580": {
+"name": "System Footprinting",
+"status": "Stable"
+},
+"581": {
+"name": "Security Software Footprinting",
+"status": "Draft"
+},
+"582": {
+"name": "Route Disabling",
+"status": "Draft"
+},
+"583": {
+"name": "Disabling Network Hardware",
+"status": "Draft"
+},
+"584": {
+"name": "BGP Route Disabling",
+"status": "Draft"
+},
+"585": {
+"name": "DNS Domain Seizure",
+"status": "Draft"
+},
+"586": {
+"name": "Object Injection",
+"status": "Draft"
+},
+"587": {
+"name": "Cross Frame Scripting (XFS)",
+"status": "Draft"
+},
+"588": {
+"name": "DOM-Based XSS",
+"status": "Stable"
+},
+"589": {
+"name": "DNS Blocking",
+"status": "Draft"
+},
+"59": {
+"name": "Session Credential Falsification through Prediction",
+"status": "Draft"
+},
+"590": {
+"name": "IP Address Blocking",
+"status": "Draft"
+},
+"591": {
+"name": "Reflected XSS",
+"status": "Stable"
+},
+"592": {
+"name": "Stored XSS",
+"status": "Stable"
+},
+"593": {
+"name": "Session Hijacking",
+"status": "Stable"
+},
+"594": {
+"name": "Traffic Injection",
+"status": "Stable"
+},
+"595": {
+"name": "Connection Reset",
+"status": "Draft"
+},
+"596": {
+"name": "TCP RST Injection",
+"status": "Draft"
+},
+"597": {
+"name": "Absolute Path Traversal",
+"status": "Draft"
+},
+"598": {
+"name": "DNS Spoofing",
+"status": "Draft"
+},
+"599": {
+"name": "Terrestrial Jamming",
+"status": "Draft"
+},
+"6": {
+"name": "Argument Injection",
+"status": "Draft"
+},
+"60": {
+"name": "Reusing Session IDs (aka Session Replay)",
+"status": "Draft"
+},
+"600": {
+"name": "Credential Stuffing",
+"status": "Stable"
+},
+"601": {
+"name": "Jamming",
+"status": "Draft"
+},
+"602": {
+"name": "DEPRECATED: Degradation",
+"status": "Deprecated"
+},
+"603": {
+"name": "Blockage",
+"status": "Draft"
+},
+"604": {
+"name": "Wi-Fi Jamming",
+"status": "Draft"
+},
+"605": {
+"name": "Cellular Jamming",
+"status": "Draft"
+},
+"606": {
+"name": "Weakening of Cellular Encryption",
+"status": "Draft"
+},
+"607": {
+"name": "Obstruction",
+"status": "Draft"
+},
+"608": {
+"name": "Cryptanalysis of Cellular Encryption",
+"status": "Draft"
+},
+"609": {
+"name": "Cellular Traffic Intercept",
+"status": "Draft"
+},
+"61": {
+"name": "Session Fixation",
+"status": "Draft"
+},
+"610": {
+"name": "Cellular Data Injection",
+"status": "Stable"
+},
+"611": {
+"name": "BitSquatting",
+"status": "Draft"
+},
+"612": {
+"name": "WiFi MAC Address Tracking",
+"status": "Draft"
+},
+"613": {
+"name": "WiFi SSID Tracking",
+"status": "Draft"
+},
+"614": {
+"name": "Rooting SIM Cards",
+"status": "Draft"
+},
+"615": {
+"name": "Evil Twin Wi-Fi Attack",
+"status": "Draft"
+},
+"616": {
+"name": "Establish Rogue Location",
+"status": "Stable"
+},
+"617": {
+"name": "Cellular Rogue Base Station",
+"status": "Draft"
+},
+"618": {
+"name": "Cellular Broadcast Message Request",
+"status": "Draft"
+},
+"619": {
+"name": "Signal Strength Tracking",
+"status": "Draft"
+},
+"62": {
+"name": "Cross Site Request Forgery",
+"status": "Draft"
+},
+"620": {
+"name": "Drop Encryption Level",
+"status": "Draft"
+},
+"621": {
+"name": "Analysis of Packet Timing and Sizes",
+"status": "Draft"
+},
+"622": {
+"name": "Electromagnetic Side-Channel Attack",
+"status": "Draft"
+},
+"623": {
+"name": "Compromising Emanations Attack",
+"status": "Draft"
+},
+"624": {
+"name": "Hardware Fault Injection",
+"status": "Stable"
+},
+"625": {
+"name": "Mobile Device Fault Injection",
+"status": "Draft"
+},
+"626": {
+"name": "Smudge Attack",
+"status": "Draft"
+},
+"627": {
+"name": "Counterfeit GPS Signals",
+"status": "Draft"
+},
+"628": {
+"name": "Carry-Off GPS Attack",
+"status": "Draft"
+},
+"629": {
+"name": "DEPRECATED: Unauthorized Use of Device Resources",
+"status": "Deprecated"
+},
+"63": {
+"name": "Cross-Site Scripting (XSS)",
+"status": "Draft"
+},
+"630": {
+"name": "TypoSquatting",
+"status": "Draft"
+},
+"631": {
+"name": "SoundSquatting",
+"status": "Draft"
+},
+"632": {
+"name": "Homograph Attack via Homoglyphs",
+"status": "Draft"
+},
+"633": {
+"name": "Token Impersonation",
+"status": "Stable"
+},
+"634": {
+"name": "Probe Audio and Video Peripherals",
+"status": "Stable"
+},
+"635": {
+"name": "Alternative Execution Due to Deceptive Filenames",
+"status": "Draft"
+},
+"636": {
+"name": "Hiding Malicious Data or Code within Files",
+"status": "Draft"
+},
+"637": {
+"name": "Collect Data from Clipboard",
+"status": "Stable"
+},
+"638": {
+"name": "Altered Component Firmware",
+"status": "Stable"
+},
+"639": {
+"name": "Probe System Files",
+"status": "Stable"
+},
+"64": {
+"name": "Using Slashes and URL Encoding Combined to Bypass Validation Logic",
+"status": "Draft"
+},
+"640": {
+"name": "Inclusion of Code in Existing Process",
+"status": "Stable"
+},
+"641": {
+"name": "DLL Side-Loading",
+"status": "Stable"
+},
+"642": {
+"name": "Replace Binaries",
+"status": "Draft"
+},
+"643": {
+"name": "Identify Shared Files/Directories on System",
+"status": "Draft"
+},
+"644": {
+"name": "Use of Captured Hashes (Pass The Hash)",
+"status": "Stable"
+},
+"645": {
+"name": "Use of Captured Tickets (Pass The Ticket)",
+"status": "Stable"
+},
+"646": {
+"name": "Peripheral Footprinting",
+"status": "Stable"
+},
+"647": {
+"name": "Collect Data from Registries",
+"status": "Draft"
+},
+"648": {
+"name": "Collect Data from Screen Capture",
+"status": "Draft"
+},
+"649": {
+"name": "Adding a Space to a File Extension",
+"status": "Draft"
+},
+"65": {
+"name": "Sniff Application Code",
+"status": "Draft"
+},
+"650": {
+"name": "Upload a Web Shell to a Web Server",
+"status": "Draft"
+},
+"651": {
+"name": "Eavesdropping",
+"status": "Draft"
+},
+"652": {
+"name": "Use of Known Kerberos Credentials",
+"status": "Draft"
+},
+"653": {
+"name": "Use of Known Operating System Credentials",
+"status": "Draft"
+},
+"654": {
+"name": "Credential Prompt Impersonation",
+"status": "Stable"
+},
+"655": {
+"name": "Avoid Security Tool Identification by Adding Data",
+"status": "Draft"
+},
+"656": {
+"name": "Voice Phishing",
+"status": "Stable"
+},
+"657": {
+"name": "Malicious Automated Software Update via Spoofing",
+"status": "Draft"
+},
+"66": {
+"name": "SQL Injection",
+"status": "Draft"
+},
+"660": {
+"name": "Root/Jailbreak Detection Evasion via Hooking",
+"status": "Stable"
+},
+"661": {
+"name": "Root/Jailbreak Detection Evasion via Debugging",
+"status": "Stable"
+},
+"662": {
+"name": "Adversary in the Browser (AiTB)",
+"status": "Stable"
+},
+"663": {
+"name": "Exploitation of Transient Instruction Execution",
+"status": "Stable"
+},
+"664": {
+"name": "Server Side Request Forgery",
+"status": "Stable"
+},
+"665": {
+"name": "Exploitation of Thunderbolt Protection Flaws",
+"status": "Stable"
+},
+"666": {
+"name": "BlueSmacking",
+"status": "Draft"
+},
+"667": {
+"name": "Bluetooth Impersonation AttackS (BIAS)",
+"status": "Draft"
+},
+"668": {
+"name": "Key Negotiation of Bluetooth Attack (KNOB)",
+"status": "Draft"
+},
+"669": {
+"name": "Alteration of a Software Update",
+"status": "Draft"
+},
+"67": {
+"name": "String Format Overflow in syslog()",
+"status": "Draft"
+},
+"670": {
+"name": "Software Development Tools Maliciously Altered",
+"status": "Draft"
+},
+"671": {
+"name": "Requirements for ASIC Functionality Maliciously Altered",
+"status": "Draft"
+},
+"672": {
+"name": "Malicious Code Implanted During Chip Programming",
+"status": "Draft"
+},
+"673": {
+"name": "Developer Signing Maliciously Altered Software",
+"status": "Draft"
+},
+"674": {
+"name": "Design for FPGA Maliciously Altered",
+"status": "Stable"
+},
+"675": {
+"name": "Retrieve Data from Decommissioned Devices",
+"status": "Stable"
+},
+"676": {
+"name": "NoSQL Injection",
+"status": "Stable"
+},
+"677": {
+"name": "Server Motherboard Compromise",
+"status": "Draft"
+},
+"678": {
+"name": "System Build Data Maliciously Altered",
+"status": "Draft"
+},
+"679": {
+"name": "Exploitation of Improperly Configured or Implemented Memory Protections",
+"status": "Draft"
+},
+"68": {
+"name": "Subvert Code-signing Facilities",
+"status": "Draft"
+},
+"680": {
+"name": "Exploitation of Improperly Controlled Registers",
+"status": "Draft"
+},
+"681": {
+"name": "Exploitation of Improperly Controlled Hardware Security Identifiers",
+"status": "Draft"
+},
+"682": {
+"name": "Exploitation of Firmware or ROM Code with Unpatchable Vulnerabilities",
+"status": "Draft"
+},
+"69": {
+"name": "Target Programs with Elevated Privileges",
+"status": "Draft"
+},
+"690": {
+"name": "Metadata Spoofing",
+"status": "Stable"
+},
+"691": {
+"name": "Spoof Open-Source Software Metadata",
+"status": "Stable"
+},
+"692": {
+"name": "Spoof Version Control System Commit Metadata",
+"status": "Stable"
+},
+"693": {
+"name": "StarJacking",
+"status": "Stable"
+},
+"694": {
+"name": "System Location Discovery",
+"status": "Stable"
+},
+"695": {
+"name": "Repo Jacking",
+"status": "Stable"
+},
+"696": {
+"name": "Load Value Injection",
+"status": "Draft"
+},
+"697": {
+"name": "DHCP Spoofing",
+"status": "Stable"
+},
+"698": {
+"name": "Install Malicious Extension",
+"status": "Stable"
+},
+"699": {
+"name": "Eavesdropping on a Monitor",
+"status": "Draft"
+},
+"7": {
+"name": "Blind SQL Injection",
+"status": "Draft"
+},
+"70": {
+"name": "Try Common or Default Usernames and Passwords",
+"status": "Draft"
+},
+"700": {
+"name": "Network Boundary Bridging",
+"status": "Draft"
+},
+"701": {
+"name": "Browser in the Middle (BiTM)",
+"status": "Draft"
+},
+"702": {
+"name": "Exploiting Incorrect Chaining or Granularity of Hardware Debug Components",
+"status": "Draft"
+},
+"71": {
+"name": "Using Unicode Encoding to Bypass Validation Logic",
+"status": "Draft"
+},
+"72": {
+"name": "URL Encoding",
+"status": "Draft"
+},
+"73": {
+"name": "User-Controlled Filename",
+"status": "Draft"
+},
+"74": {
+"name": "Manipulating State",
+"status": "Stable"
+},
+"75": {
+"name": "Manipulating Writeable Configuration Files",
+"status": "Draft"
+},
+"76": {
+"name": "Manipulating Web Input to File System Calls",
+"status": "Draft"
+},
+"77": {
+"name": "Manipulating User-Controlled Variables",
+"status": "Draft"
+},
+"78": {
+"name": "Using Escaped Slashes in Alternate Encoding",
+"status": "Draft"
+},
+"79": {
+"name": "Using Slashes in Alternate Encoding",
+"status": "Draft"
+},
+"8": {
+"name": "Buffer Overflow in an API Call",
+"status": "Draft"
+},
+"80": {
+"name": "Using UTF-8 Encoding to Bypass Validation Logic",
+"status": "Draft"
+},
+"81": {
+"name": "Web Server Logs Tampering",
+"status": "Draft"
+},
+"82": {
+"name": "DEPRECATED: Violating Implicit Assumptions Regarding XML Content (aka XML Denial of Service (XDoS))",
+"status": "Deprecated"
+},
+"83": {
+"name": "XPath Injection",
+"status": "Draft"
+},
+"84": {
+"name": "XQuery Injection",
+"status": "Draft"
+},
+"85": {
+"name": "AJAX Footprinting",
+"status": "Draft"
+},
+"86": {
+"name": "XSS Through HTTP Headers",
+"status": "Draft"
+},
+"87": {
+"name": "Forceful Browsing",
+"status": "Draft"
+},
+"88": {
+"name": "OS Command Injection",
+"status": "Draft"
+},
+"89": {
+"name": "Pharming",
+"status": "Draft"
+},
+"9": {
+"name": "Buffer Overflow in Local Command-Line Utilities",
+"status": "Draft"
+},
+"90": {
+"name": "Reflection Attack in Authentication Protocol",
+"status": "Draft"
+},
+"91": {
+"name": "DEPRECATED: XSS in IMG Tags",
+"status": "Deprecated"
+},
+"92": {
+"name": "Forced Integer Overflow",
+"status": "Draft"
+},
+"93": {
+"name": "Log Injection-Tampering-Forging",
+"status": "Draft"
+},
+"94": {
+"name": "Adversary in the Middle (AiTM)",
+"status": "Stable"
+},
+"95": {
+"name": "WSDL Scanning",
+"status": "Draft"
+},
+"96": {
+"name": "Block Access to Libraries",
+"status": "Draft"
+},
+"97": {
+"name": "Cryptanalysis",
+"status": "Draft"
+},
+"98": {
+"name": "Phishing",
+"status": "Draft"
+},
+"99": {
+"name": "DEPRECATED: XML Parser Attack",
+"status": "Deprecated"
+}
+},
+"cwe": {
+"1004": {
+"name": "Sensitive Cookie Without 'HttpOnly' Flag",
+"status": "Incomplete"
+},
+"1007": {
+"name": "Insufficient Visual Distinction of Homoglyphs Presented to User",
+"status": "Incomplete"
+},
+"102": {
+"name": "Struts: Duplicate Validation Forms",
+"status": "Incomplete"
+},
+"1021": {
+"name": "Improper Restriction of Rendered UI Layers or Frames",
+"status": "Incomplete"
+},
+"1022": {
+"name": "Use of Web Link to Untrusted Target with window.opener Access",
+"status": "Incomplete"
+},
+"1023": {
+"name": "Incomplete Comparison with Missing Factors",
+"status": "Incomplete"
+},
+"1024": {
+"name": "Comparison of Incompatible Types",
+"status": "Incomplete"
+},
+"1025": {
+"name": "Comparison Using Wrong Factors",
+"status": "Incomplete"
+},
+"103": {
+"name": "Struts: Incomplete validate() Method Definition",
+"status": "Draft"
+},
+"1037": {
+"name": "Processor Optimization Removal or Modification of Security-critical Code",
+"status": "Incomplete"
+},
+"1038": {
+"name": "Insecure Automated Optimizations",
+"status": "Draft"
+},
+"1039": {
+"name": "Inadequate Detection or Handling of Adversarial Input Perturbations in Automated Recognition Mechanism",
+"status": "Incomplete"
+},
+"104": {
+"name": "Struts: Form Bean Does Not Extend Validation Class",
+"status": "Draft"
+},
+"1041": {
+"name": "Use of Redundant Code",
+"status": "Incomplete"
+},
+"1042": {
+"name": "Static Member Data Element outside of a Singleton Class Element",
+"status": "Incomplete"
+},
+"1043": {
+"name": "Data Element Aggregating an Excessively Large Number of Non-Primitive Elements",
+"status": "Incomplete"
+},
+"1044": {
+"name": "Architecture with Number of Horizontal Layers Outside of Expected Range",
+"status": "Incomplete"
+},
+"1045": {
+"name": "Parent Class with a Virtual Destructor and a Child Class without a Virtual Destructor",
+"status": "Incomplete"
+},
+"1046": {
+"name": "Creation of Immutable Text Using String Concatenation",
+"status": "Incomplete"
+},
+"1047": {
+"name": "Modules with Circular Dependencies",
+"status": "Incomplete"
+},
+"1048": {
+"name": "Invokable Control Element with Large Number of Outward Calls",
+"status": "Incomplete"
+},
+"1049": {
+"name": "Excessive Data Query Operations in a Large Data Table",
+"status": "Incomplete"
+},
+"105": {
+"name": "Struts: Form Field Without Validator",
+"status": "Draft"
+},
+"1050": {
+"name": "Excessive Platform Resource Consumption within a Loop",
+"status": "Incomplete"
+},
+"1051": {
+"name": "Initialization with Hard-Coded Network Resource Configuration Data",
+"status": "Incomplete"
+},
+"1052": {
+"name": "Excessive Use of Hard-Coded Literals in Initialization",
+"status": "Incomplete"
+},
+"1053": {
+"name": "Missing Documentation for Design",
+"status": "Incomplete"
+},
+"1054": {
+"name": "Invocation of a Control Element at an Unnecessarily Deep Horizontal Layer",
+"status": "Incomplete"
+},
+"1055": {
+"name": "Multiple Inheritance from Concrete Classes",
+"status": "Incomplete"
+},
+"1056": {
+"name": "Invokable Control Element with Variadic Parameters",
+"status": "Incomplete"
+},
+"1057": {
+"name": "Data Access Operations Outside of Expected Data Manager Component",
+"status": "Incomplete"
+},
+"1058": {
+"name": "Invokable Control Element in Multi-Thread Context with non-Final Static Storable or Member Element",
+"status": "Incomplete"
+},
+"1059": {
+"name": "Insufficient Technical Documentation",
+"status": "Incomplete"
+},
+"106": {
+"name": "Struts: Plug-in Framework not in Use",
+"status": "Draft"
+},
+"1060": {
+"name": "Excessive Number of Inefficient Server-Side Data Accesses",
+"status": "Incomplete"
+},
+"1061": {
+"name": "Insufficient Encapsulation",
+"status": "Incomplete"
+},
+"1062": {
+"name": "Parent Class with References to Child Class",
+"status": "Incomplete"
+},
+"1063": {
+"name": "Creation of Class Instance within a Static Code Block",
+"status": "Incomplete"
+},
+"1064": {
+"name": "Invokable Control Element with Signature Containing an Excessive Number of Parameters",
+"status": "Incomplete"
+},
+"1065": {
+"name": "Runtime Resource Management Control Element in a Component Built to Run on Application Servers",
+"status": "Incomplete"
+},
+"1066": {
+"name": "Missing Serialization Control Element",
+"status": "Incomplete"
+},
+"1067": {
+"name": "Excessive Execution of Sequential Searches of Data Resource",
+"status": "Incomplete"
+},
+"1068": {
+"name": "Inconsistency Between Implementation and Documented Design",
+"status": "Incomplete"
+},
+"1069": {
+"name": "Empty Exception Block",
+"status": "Incomplete"
+},
+"107": {
+"name": "Struts: Unused Validation Form",
+"status": "Draft"
+},
+"1070": {
+"name": "Serializable Data Element Containing non-Serializable Item Elements",
+"status": "Incomplete"
+},
+"1071": {
+"name": "Empty Code Block",
+"status": "Incomplete"
+},
+"1072": {
+"name": "Data Resource Access without Use of Connection Pooling",
+"status": "Incomplete"
+},
+"1073": {
+"name": "Non-SQL Invokable Control Element with Excessive Number of Data Resource Accesses",
+"status": "Incomplete"
+},
+"1074": {
+"name": "Class with Excessively Deep Inheritance",
+"status": "Incomplete"
+},
+"1075": {
+"name": "Unconditional Control Flow Transfer outside of Switch Block",
+"status": "Incomplete"
+},
+"1076": {
+"name": "Insufficient Adherence to Expected Conventions",
+"status": "Incomplete"
+},
+"1077": {
+"name": "Floating Point Comparison with Incorrect Operator",
+"status": "Incomplete"
+},
+"1078": {
+"name": "Inappropriate Source Code Style or Formatting",
+"status": "Incomplete"
+},
+"1079": {
+"name": "Parent Class without Virtual Destructor Method",
+"status": "Incomplete"
+},
+"108": {
+"name": "Struts: Unvalidated Action Form",
+"status": "Incomplete"
+},
+"1080": {
+"name": "Source Code File with Excessive Number of Lines of Code",
+"status": "Incomplete"
+},
+"1082": {
+"name": "Class Instance Self Destruction Control Element",
+"status": "Incomplete"
+},
+"1083": {
+"name": "Data Access from Outside Expected Data Manager Component",
+"status": "Incomplete"
+},
+"1084": {
+"name": "Invokable Control Element with Excessive File or Data Access Operations",
+"status": "Incomplete"
+},
+"1085": {
+"name": "Invokable Control Element with Excessive Volume of Commented-out Code",
+"status": "Incomplete"
+},
+"1086": {
+"name": "Class with Excessive Number of Child Classes",
+"status": "Incomplete"
+},
+"1087": {
+"name": "Class with Virtual Method without a Virtual Destructor",
+"status": "Incomplete"
+},
+"1088": {
+"name": "Synchronous Access of Remote Resource without Timeout",
+"status": "Incomplete"
+},
+"1089": {
+"name": "Large Data Table with Excessive Number of Indices",
+"status": "Incomplete"
+},
+"109": {
+"name": "Struts: Validator Turned Off",
+"status": "Draft"
+},
+"1090": {
+"name": "Method Containing Access of a Member Element from Another Class",
+"status": "Incomplete"
+},
+"1091": {
+"name": "Use of Object without Invoking Destructor Method",
+"status": "Incomplete"
+},
+"1092": {
+"name": "Use of Same Invokable Control Element in Multiple Architectural Layers",
+"status": "Incomplete"
+},
+"1093": {
+"name": "Excessively Complex Data Representation",
+"status": "Incomplete"
+},
+"1094": {
+"name": "Excessive Index Range Scan for a Data Resource",
+"status": "Incomplete"
+},
+"1095": {
+"name": "Loop Condition Value Update within the Loop",
+"status": "Incomplete"
+},
+"1096": {
+"name": "Singleton Class Instance Creation without Proper Locking or Synchronization",
+"status": "Incomplete"
+},
+"1097": {
+"name": "Persistent Storable Data Element without Associated Comparison Control Element",
+"status": "Incomplete"
+},
+"1098": {
+"name": "Data Element containing Pointer Item without Proper Copy Control Element",
+"status": "Incomplete"
+},
+"1099": {
+"name": "Inconsistent Naming Conventions for Identifiers",
+"status": "Incomplete"
+},
+"11": {
+"name": "ASP.NET Misconfiguration: Creating Debug Binary",
+"status": "Draft"
+},
+"110": {
+"name": "Struts: Validator Without Form Field",
+"status": "Draft"
+},
+"1100": {
+"name": "Insufficient Isolation of System-Dependent Functions",
+"status": "Incomplete"
+},
+"1101": {
+"name": "Reliance on Runtime Component in Generated Code",
+"status": "Incomplete"
+},
+"1102": {
+"name": "Reliance on Machine-Dependent Data Representation",
+"status": "Incomplete"
+},
+"1103": {
+"name": "Use of Platform-Dependent Third Party Components",
+"status": "Incomplete"
+},
+"1104": {
+"name": "Use of Unmaintained Third Party Components",
+"status": "Incomplete"
+},
+"1105": {
+"name": "Insufficient Encapsulation of Machine-Dependent Functionality",
+"status": "Incomplete"
+},
+"1106": {
+"name": "Insufficient Use of Symbolic Constants",
+"status": "Incomplete"
+},
+"1107": {
+"name": "Insufficient Isolation of Symbolic Constant Definitions",
+"status": "Incomplete"
+},
+"1108": {
+"name": "Excessive Reliance on Global Variables",
+"status": "Incomplete"
+},
+"1109": {
+"name": "Use of Same Variable for Multiple Purposes",
+"status": "Incomplete"
+},
+"111": {
+"name": "Direct Use of Unsafe JNI",
+"status": "Draft"
+},
+"1110": {
+"name": "Incomplete Design Documentation",
+"status": "Incomplete"
+},
+"1111": {
+"name": "Incomplete I/O Documentation",
+"status": "Incomplete"
+},
+"1112": {
+"name": "Incomplete Documentation of Program Execution",
+"status": "Incomplete"
+},
+"1113": {
+"name": "Inappropriate Comment Style",
+"status": "Incomplete"
+},
+"1114": {
+"name": "Inappropriate Whitespace Style",
+"status": "Incomplete"
+},
+"1115": {
+"name": "Source Code Element without Standard Prologue",
+"status": "Incomplete"
+},
+"1116": {
+"name": "Inaccurate Source Code Comments",
+"status": "Incomplete"
+},
+"1117": {
+"name": "Callable with Insufficient Behavioral Summary",
+"status": "Incomplete"
+},
+"1118": {
+"name": "Insufficient Documentation of Error Handling Techniques",
+"status": "Incomplete"
+},
+"1119": {
+"name": "Excessive Use of Unconditional Branching",
+"status": "Incomplete"
+},
+"112": {
+"name": "Missing XML Validation",
+"status": "Draft"
+},
+"1120": {
+"name": "Excessive Code Complexity",
+"status": "Incomplete"
+},
+"1121": {
+"name": "Excessive McCabe Cyclomatic Complexity",
+"status": "Incomplete"
+},
+"1122": {
+"name": "Excessive Halstead Complexity",
+"status": "Incomplete"
+},
+"1123": {
+"name": "Excessive Use of Self-Modifying Code",
+"status": "Incomplete"
+},
+"1124": {
+"name": "Excessively Deep Nesting",
+"status": "Incomplete"
+},
+"1125": {
+"name": "Excessive Attack Surface",
+"status": "Incomplete"
+},
+"1126": {
+"name": "Declaration of Variable with Unnecessarily Wide Scope",
+"status": "Incomplete"
+},
+"1127": {
+"name": "Compilation with Insufficient Warnings or Errors",
+"status": "Incomplete"
+},
+"113": {
+"name": "Improper Neutralization of CRLF Sequences in HTTP Headers",
+"status": "Incomplete"
+},
+"114": {
+"name": "Process Control",
+"status": "Incomplete"
+},
+"115": {
+"name": "Misinterpretation of Input",
+"status": "Incomplete"
+},
+"116": {
+"name": "Improper Encoding or Escaping of Output",
+"status": "Draft"
+},
+"1164": {
+"name": "Irrelevant Code",
+"status": "Incomplete"
+},
+"117": {
+"name": "Improper Output Neutralization for Logs",
+"status": "Draft"
+},
+"1173": {
+"name": "Improper Use of Validation Framework",
+"status": "Draft"
+},
+"1174": {
+"name": "ASP.NET Misconfiguration: Improper Model Validation",
+"status": "Draft"
+},
+"1176": {
+"name": "Inefficient CPU Computation",
+"status": "Incomplete"
+},
+"1177": {
+"name": "Use of Prohibited Code",
+"status": "Incomplete"
+},
+"118": {
+"name": "Incorrect Access of Indexable Resource",
+"status": "Incomplete"
+},
+"1187": {
+"name": "DEPRECATED: Use of Uninitialized Resource",
+"status": "Deprecated"
+},
+"1188": {
+"name": "Initialization of a Resource with an Insecure Default",
+"status": "Incomplete"
+},
+"1189": {
+"name": "Improper Isolation of Shared Resources on System-on-a-Chip (SoC)",
+"status": "Stable"
+},
+"119": {
+"name": "Improper Restriction of Operations within the Bounds of a Memory Buffer",
+"status": "Stable"
+},
+"1190": {
+"name": "DMA Device Enabled Too Early in Boot Phase",
+"status": "Draft"
+},
+"1191": {
+"name": "On-Chip Debug and Test Interface With Improper Access Control",
+"status": "Stable"
+},
+"1192": {
+"name": "Improper Identifier for IP Block used in System-On-Chip (SOC)",
+"status": "Draft"
+},
+"1193": {
+"name": "Power-On of Untrusted Execution Core Before Enabling Fabric Access Control",
+"status": "Draft"
+},
+"12": {
+"name": "ASP.NET Misconfiguration: Missing Custom Error Page",
+"status": "Draft"
+},
+"120": {
+"name": "Buffer Copy without Checking Size of Input",
+"status": "Incomplete"
+},
+"1204": {
+"name": "Generation of Weak Initialization Vector (IV)",
+"status": "Incomplete"
+},
+"1209": {
+"name": "Failure to Disable Reserved Bits",
+"status": "Incomplete"
+},
+"121": {
+"name": "Stack-based Buffer Overflow",
+"status": "Draft"
+},
+"122": {
+"name": "Heap-based Buffer Overflow",
+"status": "Draft"
+},
+"1220": {
+"name": "Insufficient Granularity of Access Control",
+"status": "Incomplete"
+},
+"1221": {
+"name": "Incorrect Register Defaults or Module Parameters",
+"status": "Incomplete"
+},
+"1222": {
+"name": "Insufficient Granularity of Address Regions Protected by Register Locks",
+"status": "Incomplete"
+},
+"1223": {
+"name": "Race Condition for Write-Once Attributes",
+"status": "Incomplete"
+},
+"1224": {
+"name": "Improper Restriction of Write-Once Bit Fields",
+"status": "Incomplete"
+},
+"1229": {
+"name": "Creation of Emergent Resource",
+"status": "Incomplete"
+},
+"123": {
+"name": "Write-what-where Condition",
+"status": "Draft"
+},
+"1230": {
+"name": "Exposure of Sensitive Information Through Metadata",
+"status": "Incomplete"
+},
+"1231": {
+"name": "Improper Prevention of Lock Bit Modification",
+"status": "Stable"
+},
+"1232": {
+"name": "Improper Lock Behavior After Power State Transition",
+"status": "Incomplete"
+},
+"1233": {
+"name": "Security-Sensitive Hardware Controls with Missing Lock Bit Protection",
+"status": "Stable"
+},
+"1234": {
+"name": "Hardware Internal or Debug Modes Allow Override of Locks",
+"status": "Incomplete"
+},
+"1235": {
+"name": "Incorrect Use of Autoboxing and Unboxing for Performance Critical Operations",
+"status": "Incomplete"
+},
+"1236": {
+"name": "Improper Neutralization of Formula Elements in a CSV File",
+"status": "Incomplete"
+},
+"1239": {
+"name": "Improper Zeroization of Hardware Register",
+"status": "Draft"
+},
+"124": {
+"name": "Buffer Underwrite",
+"status": "Incomplete"
+},
+"1240": {
+"name": "Use of a Cryptographic Primitive with a Risky Implementation",
+"status": "Draft"
+},
+"1241": {
+"name": "Use of Predictable Algorithm in Random Number Generator",
+"status": "Draft"
+},
+"1242": {
+"name": "Inclusion of Undocumented Features or Chicken Bits",
+"status": "Incomplete"
+},
+"1243": {
+"name": "Sensitive Non-Volatile Information Not Protected During Debug",
+"status": "Incomplete"
+},
+"1244": {
+"name": "Internal Asset Exposed to Unsafe Debug Access Level or State",
+"status": "Stable"
+},
+"1245": {
+"name": "Improper Finite State Machines (FSMs) in Hardware Logic",
+"status": "Incomplete"
+},
+"1246": {
+"name": "Improper Write Handling in Limited-write Non-Volatile Memories",
+"status": "Incomplete"
+},
+"1247": {
+"name": "Improper Protection Against Voltage and Clock Glitches",
+"status": "Stable"
+},
+"1248": {
+"name": "Semiconductor Defects in Hardware Logic with Security-Sensitive Implications",
+"status": "Incomplete"
+},
+"1249": {
+"name": "Application-Level Admin Tool with Inconsistent View of Underlying Operating System",
+"status": "Incomplete"
+},
+"125": {
+"name": "Out-of-bounds Read",
+"status": "Draft"
+},
+"1250": {
+"name": "Improper Preservation of Consistency Between Independent Representations of Shared State",
+"status": "Incomplete"
+},
+"1251": {
+"name": "Mirrored Regions with Different Values",
+"status": "Incomplete"
+},
+"1252": {
+"name": "CPU Hardware Not Configured to Support Exclusivity of Write and Execute Operations",
+"status": "Incomplete"
+},
+"1253": {
+"name": "Incorrect Selection of Fuse Values",
+"status": "Draft"
+},
+"1254": {
+"name": "Incorrect Comparison Logic Granularity",
+"status": "Draft"
+},
+"1255": {
+"name": "Comparison Logic is Vulnerable to Power Side-Channel Attacks",
+"status": "Draft"
+},
+"1256": {
+"name": "Improper Restriction of Software Interfaces to Hardware Features",
+"status": "Stable"
+},
+"1257": {
+"name": "Improper Access Control Applied to Mirrored or Aliased Memory Regions",
+"status": "Incomplete"
+},
+"1258": {
+"name": "Exposure of Sensitive System Information Due to Uncleared Debug Information",
+"status": "Draft"
+},
+"1259": {
+"name": "Improper Restriction of Security Token Assignment",
+"status": "Incomplete"
+},
+"126": {
+"name": "Buffer Over-read",
+"status": "Draft"
+},
+"1260": {
+"name": "Improper Handling of Overlap Between Protected Memory Ranges",
+"status": "Stable"
+},
+"1261": {
+"name": "Improper Handling of Single Event Upsets",
+"status": "Draft"
+},
+"1262": {
+"name": "Improper Access Control for Register Interface",
+"status": "Stable"
+},
+"1263": {
+"name": "Improper Physical Access Control",
+"status": "Incomplete"
+},
+"1264": {
+"name": "Hardware Logic with Insecure De-Synchronization between Control and Data Channels",
+"status": "Incomplete"
+},
+"1265": {
+"name": "Unintended Reentrant Invocation of Non-reentrant Code Via Nested Calls",
+"status": "Draft"
+},
+"1266": {
+"name": "Improper Scrubbing of Sensitive Data from Decommissioned Device",
+"status": "Incomplete"
+},
+"1267": {
+"name": "Policy Uses Obsolete Encoding",
+"status": "Draft"
+},
+"1268": {
+"name": "Policy Privileges are not Assigned Consistently Between Control and Data Agents",
+"status": "Draft"
+},
+"1269": {
+"name": "Product Released in Non-Release Configuration",
+"status": "Incomplete"
+},
+"127": {
+"name": "Buffer Under-read",
+"status": "Draft"
+},
+"1270": {
+"name": "Generation of Incorrect Security Tokens",
+"status": "Incomplete"
+},
+"1271": {
+"name": "Uninitialized Value on Reset for Registers Holding Security Settings",
+"status": "Incomplete"
+},
+"1272": {
+"name": "Sensitive Information Uncleared Before Debug/Power State Transition",
+"status": "Stable"
+},
+"1273": {
+"name": "Device Unlock Credential Sharing",
+"status": "Incomplete"
+},
+"1274": {
+"name": "Improper Access Control for Volatile Memory Containing Boot Code",
+"status": "Stable"
+},
+"1275": {
+"name": "Sensitive Cookie with Improper SameSite Attribute",
+"status": "Incomplete"
+},
+"1276": {
+"name": "Hardware Child Block Incorrectly Connected to Parent System",
+"status": "Incomplete"
+},
+"1277": {
+"name": "Firmware Not Updateable",
+"status": "Draft"
+},
+"1278": {
+"name": "Missing Protection Against Hardware Reverse Engineering Using Integrated Circuit (IC) Imaging Techniques",
+"status": "Incomplete"
+},
+"1279": {
+"name": "Cryptographic Operations are Run Before Supporting Units are Ready",
+"status": "Incomplete"
+},
+"128": {
+"name": "Wrap-around Error",
+"status": "Incomplete"
+},
+"1280": {
+"name": "Access Control Check Implemented After Asset is Accessed",
+"status": "Incomplete"
+},
+"1281": {
+"name": "Sequence of Processor Instructions Leads to Unexpected Behavior",
+"status": "Incomplete"
+},
+"1282": {
+"name": "Assumed-Immutable Data is Stored in Writable Memory",
+"status": "Incomplete"
+},
+"1283": {
+"name": "Mutable Attestation or Measurement Reporting Data",
+"status": "Incomplete"
+},
+"1284": {
+"name": "Improper Validation of Specified Quantity in Input",
+"status": "Incomplete"
+},
+"1285": {
+"name": "Improper Validation of Specified Index, Position, or Offset in Input",
+"status": "Incomplete"
+},
+"1286": {
+"name": "Improper Validation of Syntactic Correctness of Input",
+"status": "Incomplete"
+},
+"1287": {
+"name": "Improper Validation of Specified Type of Input",
+"status": "Incomplete"
+},
+"1288": {
+"name": "Improper Validation of Consistency within Input",
+"status": "Incomplete"
+},
+"1289": {
+"name": "Improper Validation of Unsafe Equivalence in Input",
+"status": "Incomplete"
+},
+"129": {
+"name": "Improper Validation of Array Index",
+"status": "Draft"
+},
+"1290": {
+"name": "Incorrect Decoding of Security Identifiers",
+"status": "Incomplete"
+},
+"1291": {
+"name": "Public Key Re-Use for Signing both Debug and Production Code",
+"status": "Draft"
+},
+"1292": {
+"name": "Incorrect Conversion of Security Identifiers",
+"status": "Draft"
+},
+"1293": {
+"name": "Missing Source Correlation of Multiple Independent Data",
+"status": "Draft"
+},
+"1294": {
+"name": "Insecure Security Identifier Mechanism",
+"status": "Incomplete"
+},
+"1295": {
+"name": "Debug Messages Revealing Unnecessary Information",
+"status": "Incomplete"
+},
+"1296": {
+"name": "Incorrect Chaining or Granularity of Debug Components",
+"status": "Incomplete"
+},
+"1297": {
+"name": "Unprotected Confidential Information on Device is Accessible by OSAT Vendors",
+"status": "Incomplete"
+},
+"1298": {
+"name": "Hardware Logic Contains Race Conditions",
+"status": "Draft"
+},
+"1299": {
+"name": "Missing Protection Mechanism for Alternate Hardware Interface",
+"status": "Draft"
+},
+"13": {
+"name": "ASP.NET Misconfiguration: Password in Configuration File",
+"status": "Draft"
+},
+"130": {
+"name": "Improper Handling of Length Parameter Inconsistency",
+"status": "Incomplete"
+},
+"1300": {
+"name": "Improper Protection of Physical Side Channels",
+"status": "Stable"
+},
+"1301": {
+"name": "Insufficient or Incomplete Data Removal within Hardware Component",
+"status": "Incomplete"
+},
+"1302": {
+"name": "Missing Source Identifier in Entity Transactions on a System-On-Chip (SOC)",
+"status": "Incomplete"
+},
+"1303": {
+"name": "Non-Transparent Sharing of Microarchitectural Resources",
+"status": "Draft"
+},
+"1304": {
+"name": "Improperly Preserved Integrity of Hardware Configuration State During a Power Save/Restore Operation",
+"status": "Draft"
+},
+"131": {
+"name": "Incorrect Calculation of Buffer Size",
+"status": "Draft"
+},
+"1310": {
+"name": "Missing Ability to Patch ROM Code",
+"status": "Draft"
+},
+"1311": {
+"name": "Improper Translation of Security Attributes by Fabric Bridge",
+"status": "Draft"
+},
+"1312": {
+"name": "Missing Protection for Mirrored Regions in On-Chip Fabric Firewall",
+"status": "Draft"
+},
+"1313": {
+"name": "Hardware Allows Activation of Test or Debug Logic at Runtime",
+"status": "Draft"
+},
+"1314": {
+"name": "Missing Write Protection for Parametric Data Values",
+"status": "Draft"
+},
+"1315": {
+"name": "Improper Setting of Bus Controlling Capability in Fabric End-point",
+"status": "Incomplete"
+},
+"1316": {
+"name": "Fabric-Address Map Allows Programming of Unwarranted Overlaps of Protected and Unprotected Ranges",
+"status": "Draft"
+},
+"1317": {
+"name": "Improper Access Control in Fabric Bridge",
+"status": "Draft"
+},
+"1318": {
+"name": "Missing Support for Security Features in On-chip Fabrics or Buses",
+"status": "Incomplete"
+},
+"1319": {
+"name": "Improper Protection against Electromagnetic Fault Injection (EM-FI)",
+"status": "Incomplete"
+},
+"132": {
+"name": "DEPRECATED: Miscalculated Null Termination",
+"status": "Deprecated"
+},
+"1320": {
+"name": "Improper Protection for Outbound Error Messages and Alert Signals",
+"status": "Draft"
+},
+"1321": {
+"name": "Improperly Controlled Modification of Object Prototype Attributes",
+"status": "Incomplete"
+},
+"1322": {
+"name": "Use of Blocking Code in Single-threaded, Non-blocking Context",
+"status": "Incomplete"
+},
+"1323": {
+"name": "Improper Management of Sensitive Trace Data",
+"status": "Draft"
+},
+"1324": {
+"name": "DEPRECATED: Sensitive Information Accessible by Physical Probing of JTAG Interface",
+"status": "Deprecated"
+},
+"1325": {
+"name": "Improperly Controlled Sequential Memory Allocation",
+"status": "Incomplete"
+},
+"1326": {
+"name": "Missing Immutable Root of Trust in Hardware",
+"status": "Draft"
+},
+"1327": {
+"name": "Binding to an Unrestricted IP Address",
+"status": "Incomplete"
+},
+"1328": {
+"name": "Security Version Number Mutable to Older Versions",
+"status": "Draft"
+},
+"1329": {
+"name": "Reliance on Component That is Not Updateable",
+"status": "Incomplete"
+},
+"1330": {
+"name": "Remanent Data Readable after Memory Erase",
+"status": "Draft"
+},
+"1331": {
+"name": "Improper Isolation of Shared Resources in Network On Chip (NoC)",
+"status": "Stable"
+},
+"1332": {
+"name": "Improper Handling of Faults that Lead to Instruction Skips",
+"status": "Stable"
+},
+"1333": {
+"name": "Inefficient Regular Expression Complexity",
+"status": "Draft"
+},
+"1334": {
+"name": "Unauthorized Error Injection Can Degrade Hardware Redundancy",
+"status": "Draft"
+},
+"1335": {
+"name": "Incorrect Bitwise Shift of Integer",
+"status": "Draft"
+},
+"1336": {
+"name": "Improper Neutralization of Special Elements Used in a Template Engine",
+"status": "Incomplete"
+},
+"1338": {
+"name": "Improper Protections Against Hardware Overheating",
+"status": "Draft"
+},
+"1339": {
+"name": "Insufficient Precision or Accuracy of a Real Number",
+"status": "Draft"
+},
+"134": {
+"name": "Use of Externally-Controlled Format String",
+"status": "Draft"
+},
+"1341": {
+"name": "Multiple Releases of Same Resource or Handle",
+"status": "Incomplete"
+},
+"1342": {
+"name": "Information Exposure through Microarchitectural State after Transient Execution",
+"status": "Incomplete"
+},
+"135": {
+"name": "Incorrect Calculation of Multi-Byte String Length",
+"status": "Draft"
+},
+"1351": {
+"name": "Improper Handling of Hardware Behavior in Exceptionally Cold Environments",
+"status": "Incomplete"
+},
+"1357": {
+"name": "Reliance on Insufficiently Trustworthy Component",
+"status": "Incomplete"
+},
+"138": {
+"name": "Improper Neutralization of Special Elements",
+"status": "Draft"
+},
+"1384": {
+"name": "Improper Handling of Physical or Environmental Conditions",
+"status": "Incomplete"
+},
+"1385": {
+"name": "Missing Origin Validation in WebSockets",
+"status": "Incomplete"
+},
+"1386": {
+"name": "Insecure Operation on Windows Junction / Mount Point",
+"status": "Incomplete"
+},
+"1389": {
+"name": "Incorrect Parsing of Numbers with Different Radices",
+"status": "Incomplete"
+},
+"1390": {
+"name": "Weak Authentication",
+"status": "Incomplete"
+},
+"1391": {
+"name": "Use of Weak Credentials",
+"status": "Incomplete"
+},
+"1392": {
+"name": "Use of Default Credentials",
+"status": "Incomplete"
+},
+"1393": {
+"name": "Use of Default Password",
+"status": "Incomplete"
+},
+"1394": {
+"name": "Use of Default Cryptographic Key",
+"status": "Incomplete"
+},
+"1395": {
+"name": "Dependency on Vulnerable Third-Party Component",
+"status": "Incomplete"
+},
+"14": {
+"name": "Compiler Removal of Code to Clear Buffers",
+"status": "Draft"
+},
+"140": {
+"name": "Improper Neutralization of Delimiters",
+"status": "Draft"
+},
+"141": {
+"name": "Improper Neutralization of Parameter/Argument Delimiters",
+"status": "Draft"
+},
+"1419": {
+"name": "Incorrect Initialization of Resource",
+"status": "Incomplete"
+},
+"142": {
+"name": "Improper Neutralization of Value Delimiters",
+"status": "Draft"
+},
+"1420": {
+"name": "Exposure of Sensitive Information during Transient Execution",
+"status": "Incomplete"
+},
+"1421": {
+"name": "Exposure of Sensitive Information in Shared Microarchitectural Structures during Transient Execution",
+"status": "Incomplete"
+},
+"1422": {
+"name": "Exposure of Sensitive Information caused by Incorrect Data Forwarding during Transient Execution",
+"status": "Incomplete"
+},
+"1423": {
+"name": "Exposure of Sensitive Information caused by Shared Microarchitectural Predictor State that Influences Transient Execution",
+"status": "Incomplete"
+},
+"1426": {
+"name": "Improper Validation of Generative AI Output",
+"status": "Incomplete"
+},
+"1427": {
+"name": "Improper Neutralization of Input Used for LLM Prompting",
+"status": "Incomplete"
+},
+"1428": {
+"name": "Reliance on HTTP instead of HTTPS",
+"status": "Incomplete"
+},
+"1429": {
+"name": "Missing Security-Relevant Feedback for Unexecuted Operations in Hardware Interface",
+"status": "Incomplete"
+},
+"143": {
+"name": "Improper Neutralization of Record Delimiters",
+"status": "Draft"
+},
+"1431": {
+"name": "Driving Intermediate Cryptographic State/Results to Hardware Module Outputs",
+"status": "Incomplete"
+},
+"1434": {
+"name": "Insecure Setting of Generative AI/ML Model Inference Parameters",
+"status": "Draft"
+},
+"144": {
+"name": "Improper Neutralization of Line Delimiters",
+"status": "Draft"
+},
+"145": {
+"name": "Improper Neutralization of Section Delimiters",
+"status": "Incomplete"
+},
+"146": {
+"name": "Improper Neutralization of Expression/Command Delimiters",
+"status": "Incomplete"
+},
+"1461": {
+"name": "Hardware Simulation / Synthesis Mismatch",
+"status": "Incomplete"
+},
+"1462": {
+"name": "Improper Session Management",
+"status": "Incomplete"
+},
+"1463": {
+"name": "Insufficient Session Timeout Value",
+"status": "Incomplete"
+},
+"1464": {
+"name": "Improper Session Invalidation",
+"status": "Incomplete"
+},
+"1465": {
+"name": "Improper Session Invalidation after User Logout",
+"status": "Incomplete"
+},
+"1466": {
+"name": "Improper Session Invalidation after Authentication Credential Change",
+"status": "Incomplete"
+},
+"1467": {
+"name": "Use of Singular Authentication Artifact for Multiple User Sessions",
+"status": "Incomplete"
+},
+"1469": {
+"name": "Improper Check for Credential Expiration",
+"status": "Incomplete"
+},
+"147": {
+"name": "Improper Neutralization of Input Terminators",
+"status": "Draft"
+},
+"1470": {
+"name": "Improper External Identity Verification",
+"status": "Incomplete"
+},
+"1471": {
+"name": "Insufficiently Controlled Parser Differential",
+"status": "Incomplete"
+},
+"1472": {
+"name": "Generation of Credential with Long Expiration",
+"status": "Incomplete"
+},
+"1473": {
+"name": "Improper Expiration of Cached Data",
+"status": "Incomplete"
+},
+"1474": {
+"name": "Non-Equivalent Data Transformation",
+"status": "Incomplete"
+},
+"1475": {
+"name": "Incomplete Data/State Propagation",
+"status": "Incomplete"
+},
+"1476": {
+"name": "Improper Request Propagation before Data Reception in Write Transactions in a Bus Architecture",
+"status": "Incomplete"
+},
+"148": {
+"name": "Improper Neutralization of Input Leaders",
+"status": "Draft"
+},
+"149": {
+"name": "Improper Neutralization of Quoting Syntax",
+"status": "Draft"
+},
+"15": {
+"name": "External Control of System or Configuration Setting",
+"status": "Incomplete"
+},
+"150": {
+"name": "Improper Neutralization of Escape, Meta, or Control Sequences",
+"status": "Incomplete"
+},
+"151": {
+"name": "Improper Neutralization of Comment Delimiters",
+"status": "Draft"
+},
+"152": {
+"name": "Improper Neutralization of Macro Symbols",
+"status": "Draft"
+},
+"153": {
+"name": "Improper Neutralization of Substitution Characters",
+"status": "Draft"
+},
+"154": {
+"name": "Improper Neutralization of Variable Name Delimiters",
+"status": "Incomplete"
+},
+"155": {
+"name": "Improper Neutralization of Wildcards or Matching Symbols",
+"status": "Draft"
+},
+"156": {
+"name": "Improper Neutralization of Whitespace",
+"status": "Draft"
+},
+"157": {
+"name": "Failure to Sanitize Paired Delimiters",
+"status": "Draft"
+},
+"158": {
+"name": "Improper Neutralization of Null Byte or NUL Character",
+"status": "Incomplete"
+},
+"159": {
+"name": "Improper Handling of Invalid Use of Special Elements",
+"status": "Draft"
+},
+"160": {
+"name": "Improper Neutralization of Leading Special Elements",
+"status": "Incomplete"
+},
+"161": {
+"name": "Improper Neutralization of Multiple Leading Special Elements",
+"status": "Incomplete"
+},
+"162": {
+"name": "Improper Neutralization of Trailing Special Elements",
+"status": "Incomplete"
+},
+"163": {
+"name": "Improper Neutralization of Multiple Trailing Special Elements",
+"status": "Incomplete"
+},
+"164": {
+"name": "Improper Neutralization of Internal Special Elements",
+"status": "Incomplete"
+},
+"165": {
+"name": "Improper Neutralization of Multiple Internal Special Elements",
+"status": "Incomplete"
+},
+"166": {
+"name": "Improper Handling of Missing Special Element",
+"status": "Draft"
+},
+"167": {
+"name": "Improper Handling of Additional Special Element",
+"status": "Draft"
+},
+"168": {
+"name": "Improper Handling of Inconsistent Special Elements",
+"status": "Draft"
+},
+"170": {
+"name": "Improper Null Termination",
+"status": "Incomplete"
+},
+"172": {
+"name": "Improper Encoding or Decoding of Data",
+"status": "Draft"
+},
+"173": {
+"name": "Improper Handling of Alternate Encoding",
+"status": "Draft"
+},
+"174": {
+"name": "Double Decoding of the Same Data",
+"status": "Draft"
+},
+"175": {
+"name": "Improper Handling of Mixed Encoding",
+"status": "Draft"
+},
+"176": {
+"name": "Improper Handling of Unicode Encoding",
+"status": "Draft"
+},
+"177": {
+"name": "Improper Handling of URL Encoding (Hex Encoding)",
+"status": "Draft"
+},
+"178": {
+"name": "Improper Handling of Case Sensitivity",
+"status": "Incomplete"
+},
+"179": {
+"name": "Incorrect Behavior Order: Early Validation",
+"status": "Incomplete"
+},
+"180": {
+"name": "Incorrect Behavior Order: Validate Before Canonicalize",
+"status": "Draft"
+},
+"181": {
+"name": "Incorrect Behavior Order: Validate Before Filter",
+"status": "Draft"
+},
+"182": {
+"name": "Collapse of Data into Unsafe Value",
+"status": "Draft"
+},
+"183": {
+"name": "Permissive List of Allowed Inputs",
+"status": "Draft"
+},
+"184": {
+"name": "Incomplete List of Disallowed Inputs",
+"status": "Draft"
+},
+"185": {
+"name": "Incorrect Regular Expression",
+"status": "Draft"
+},
+"186": {
+"name": "Overly Restrictive Regular Expression",
+"status": "Draft"
+},
+"187": {
+"name": "Partial String Comparison",
+"status": "Incomplete"
+},
+"188": {
+"name": "Reliance on Data/Memory Layout",
+"status": "Draft"
+},
+"190": {
+"name": "Integer Overflow or Wraparound",
+"status": "Stable"
+},
+"191": {
+"name": "Integer Underflow (Wrap or Wraparound)",
+"status": "Draft"
+},
+"192": {
+"name": "Integer Coercion Error",
+"status": "Incomplete"
+},
+"193": {
+"name": "Off-by-one Error",
+"status": "Draft"
+},
+"194": {
+"name": "Unexpected Sign Extension",
+"status": "Incomplete"
+},
+"195": {
+"name": "Signed to Unsigned Conversion Error",
+"status": "Draft"
+},
+"196": {
+"name": "Unsigned to Signed Conversion Error",
+"status": "Draft"
+},
+"197": {
+"name": "Numeric Truncation Error",
+"status": "Incomplete"
+},
+"198": {
+"name": "Use of Incorrect Byte Ordering",
+"status": "Draft"
+},
+"20": {
+"name": "Improper Input Validation",
+"status": "Stable"
+},
+"200": {
+"name": "Exposure of Sensitive Information to an Unauthorized Actor",
+"status": "Draft"
+},
+"201": {
+"name": "Insertion of Sensitive Information Into Sent Data",
+"status": "Draft"
+},
+"202": {
+"name": "Exposure of Sensitive Information Through Data Queries",
+"status": "Draft"
+},
+"203": {
+"name": "Observable Discrepancy",
+"status": "Incomplete"
+},
+"204": {
+"name": "Observable Response Discrepancy",
+"status": "Incomplete"
+},
+"205": {
+"name": "Observable Behavioral Discrepancy",
+"status": "Incomplete"
+},
+"206": {
+"name": "Observable Internal Behavioral Discrepancy",
+"status": "Incomplete"
+},
+"207": {
+"name": "Observable Behavioral Discrepancy With Equivalent Products",
+"status": "Draft"
+},
+"208": {
+"name": "Observable Timing Discrepancy",
+"status": "Incomplete"
+},
+"209": {
+"name": "Generation of Error Message Containing Sensitive Information",
+"status": "Draft"
+},
+"210": {
+"name": "Self-generated Error Message Containing Sensitive Information",
+"status": "Draft"
+},
+"211": {
+"name": "Externally-Generated Error Message Containing Sensitive Information",
+"status": "Incomplete"
+},
+"212": {
+"name": "Improper Removal of Sensitive Information Before Storage or Transfer",
+"status": "Incomplete"
+},
+"213": {
+"name": "Exposure of Sensitive Information Due to Incompatible Policies",
+"status": "Draft"
+},
+"214": {
+"name": "Invocation of Process Using Visible Sensitive Information",
+"status": "Incomplete"
+},
+"215": {
+"name": "Insertion of Sensitive Information Into Debugging Code",
+"status": "Draft"
+},
+"216": {
+"name": "DEPRECATED: Containment Errors (Container Errors)",
+"status": "Deprecated"
+},
+"217": {
+"name": "DEPRECATED: Failure to Protect Stored Data from Modification",
+"status": "Deprecated"
+},
+"218": {
+"name": "DEPRECATED: Failure to provide confidentiality for stored data",
+"status": "Deprecated"
+},
+"219": {
+"name": "Storage of File with Sensitive Data Under Web Root",
+"status": "Draft"
+},
+"22": {
+"name": "Improper Limitation of a Pathname to a Restricted Directory",
+"status": "Stable"
+},
+"220": {
+"name": "Storage of File With Sensitive Data Under FTP Root",
+"status": "Draft"
+},
+"221": {
+"name": "Information Loss or Omission",
+"status": "Incomplete"
+},
+"222": {
+"name": "Truncation of Security-relevant Information",
+"status": "Draft"
+},
+"223": {
+"name": "Omission of Security-relevant Information",
+"status": "Draft"
+},
+"224": {
+"name": "Obscured Security-relevant Information by Alternate Name",
+"status": "Incomplete"
+},
+"225": {
+"name": "DEPRECATED: General Information Management Problems",
+"status": "Deprecated"
+},
+"226": {
+"name": "Sensitive Information in Resource Not Removed Before Reuse",
+"status": "Draft"
+},
+"228": {
+"name": "Improper Handling of Syntactically Invalid Structure",
+"status": "Incomplete"
+},
+"229": {
+"name": "Improper Handling of Values",
+"status": "Incomplete"
+},
+"23": {
+"name": "Relative Path Traversal",
+"status": "Draft"
+},
+"230": {
+"name": "Improper Handling of Missing Values",
+"status": "Draft"
+},
+"231": {
+"name": "Improper Handling of Extra Values",
+"status": "Draft"
+},
+"232": {
+"name": "Improper Handling of Undefined Values",
+"status": "Draft"
+},
+"233": {
+"name": "Improper Handling of Parameters",
+"status": "Incomplete"
+},
+"234": {
+"name": "Failure to Handle Missing Parameter",
+"status": "Incomplete"
+},
+"235": {
+"name": "Improper Handling of Extra Parameters",
+"status": "Draft"
+},
+"236": {
+"name": "Improper Handling of Undefined Parameters",
+"status": "Draft"
+},
+"237": {
+"name": "Improper Handling of Structural Elements",
+"status": "Incomplete"
+},
+"238": {
+"name": "Improper Handling of Incomplete Structural Elements",
+"status": "Draft"
+},
+"239": {
+"name": "Failure to Handle Incomplete Element",
+"status": "Draft"
+},
+"24": {
+"name": "Path Traversal: '../filedir'",
+"status": "Incomplete"
+},
+"240": {
+"name": "Improper Handling of Inconsistent Structural Elements",
+"status": "Draft"
+},
+"241": {
+"name": "Improper Handling of Unexpected Data Type",
+"status": "Draft"
+},
+"242": {
+"name": "Use of Inherently Dangerous Function",
+"status": "Draft"
+},
+"243": {
+"name": "Creation of chroot Jail Without Changing Working Directory",
+"status": "Draft"
+},
+"244": {
+"name": "Improper Clearing of Heap Memory Before Release",
+"status": "Draft"
+},
+"245": {
+"name": "J2EE Bad Practices: Direct Management of Connections",
+"status": "Draft"
+},
+"246": {
+"name": "J2EE Bad Practices: Direct Use of Sockets",
+"status": "Draft"
+},
+"247": {
+"name": "DEPRECATED: Reliance on DNS Lookups in a Security Decision",
+"status": "Deprecated"
+},
+"248": {
+"name": "Uncaught Exception",
+"status": "Draft"
+},
+"249": {
+"name": "DEPRECATED: Often Misused: Path Manipulation",
+"status": "Deprecated"
+},
+"25": {
+"name": "Path Traversal: '/../filedir'",
+"status": "Incomplete"
+},
+"250": {
+"name": "Execution with Unnecessary Privileges",
+"status": "Draft"
+},
+"252": {
+"name": "Unchecked Return Value",
+"status": "Draft"
+},
+"253": {
+"name": "Incorrect Check of Function Return Value",
+"status": "Incomplete"
+},
+"256": {
+"name": "Plaintext Storage of a Password",
+"status": "Incomplete"
+},
+"257": {
+"name": "Storing Passwords in a Recoverable Format",
+"status": "Incomplete"
+},
+"258": {
+"name": "Empty Password in Configuration File",
+"status": "Incomplete"
+},
+"259": {
+"name": "Use of Hard-coded Password",
+"status": "Draft"
+},
+"26": {
+"name": "Path Traversal: '/dir/../filename'",
+"status": "Draft"
+},
+"260": {
+"name": "Password in Configuration File",
+"status": "Incomplete"
+},
+"261": {
+"name": "Weak Encoding for Password",
+"status": "Incomplete"
+},
+"262": {
+"name": "Not Using Password Aging",
+"status": "Draft"
+},
+"263": {
+"name": "Password Aging with Long Expiration",
+"status": "Draft"
+},
+"266": {
+"name": "Incorrect Privilege Assignment",
+"status": "Draft"
+},
+"267": {
+"name": "Privilege Defined With Unsafe Actions",
+"status": "Incomplete"
+},
+"268": {
+"name": "Privilege Chaining",
+"status": "Draft"
+},
+"269": {
+"name": "Improper Privilege Management",
+"status": "Draft"
+},
+"27": {
+"name": "Path Traversal: 'dir/../../filename'",
+"status": "Draft"
+},
+"270": {
+"name": "Privilege Context Switching Error",
+"status": "Draft"
+},
+"271": {
+"name": "Privilege Dropping / Lowering Errors",
+"status": "Incomplete"
+},
+"272": {
+"name": "Least Privilege Violation",
+"status": "Incomplete"
+},
+"273": {
+"name": "Improper Check for Dropped Privileges",
+"status": "Incomplete"
+},
+"274": {
+"name": "Improper Handling of Insufficient Privileges",
+"status": "Draft"
+},
+"276": {
+"name": "Incorrect Default Permissions",
+"status": "Draft"
+},
+"277": {
+"name": "Insecure Inherited Permissions",
+"status": "Draft"
+},
+"278": {
+"name": "Insecure Preserved Inherited Permissions",
+"status": "Incomplete"
+},
+"279": {
+"name": "Incorrect Execution-Assigned Permissions",
+"status": "Draft"
+},
+"28": {
+"name": "Path Traversal: '..\\filedir'",
+"status": "Incomplete"
+},
+"280": {
+"name": "Improper Handling of Insufficient Permissions or Privileges",
+"status": "Draft"
+},
+"281": {
+"name": "Improper Preservation of Permissions",
+"status": "Draft"
+},
+"282": {
+"name": "Improper Ownership Management",
+"status": "Draft"
+},
+"283": {
+"name": "Unverified Ownership",
+"status": "Draft"
+},
+"284": {
+"name": "Improper Access Control",
+"status": "Incomplete"
+},
+"285": {
+"name": "Improper Authorization",
+"status": "Draft"
+},
+"286": {
+"name": "Incorrect User Management",
+"status": "Incomplete"
+},
+"287": {
+"name": "Improper Authentication",
+"status": "Draft"
+},
+"288": {
+"name": "Authentication Bypass Using an Alternate Path or Channel",
+"status": "Incomplete"
+},
+"289": {
+"name": "Authentication Bypass by Alternate Name",
+"status": "Incomplete"
+},
+"29": {
+"name": "Path Traversal: '\\..\\filename'",
+"status": "Incomplete"
+},
+"290": {
+"name": "Authentication Bypass by Spoofing",
+"status": "Incomplete"
+},
+"291": {
+"name": "Reliance on IP Address for Authentication",
+"status": "Incomplete"
+},
+"292": {
+"name": "DEPRECATED: Trusting Self-reported DNS Name",
+"status": "Deprecated"
+},
+"293": {
+"name": "Using Referer Field for Authentication",
+"status": "Draft"
+},
+"294": {
+"name": "Authentication Bypass by Capture-replay",
+"status": "Incomplete"
+},
+"295": {
+"name": "Improper Certificate Validation",
+"status": "Draft"
+},
+"296": {
+"name": "Improper Following of a Certificate's Chain of Trust",
+"status": "Draft"
+},
+"297": {
+"name": "Improper Validation of Certificate with Host Mismatch",
+"status": "Incomplete"
+},
+"298": {
+"name": "Improper Validation of Certificate Expiration",
+"status": "Draft"
+},
+"299": {
+"name": "Improper Check for Certificate Revocation",
+"status": "Draft"
+},
+"30": {
+"name": "Path Traversal: '\\dir\\..\\filename'",
+"status": "Draft"
+},
+"300": {
+"name": "Channel Accessible by Non-Endpoint",
+"status": "Draft"
+},
+"301": {
+"name": "Reflection Attack in an Authentication Protocol",
+"status": "Draft"
+},
+"302": {
+"name": "Authentication Bypass by Assumed-Immutable Data",
+"status": "Incomplete"
+},
+"303": {
+"name": "Incorrect Implementation of Authentication Algorithm",
+"status": "Draft"
+},
+"304": {
+"name": "Missing Critical Step in Authentication",
+"status": "Draft"
+},
+"305": {
+"name": "Authentication Bypass by Primary Weakness",
+"status": "Draft"
+},
+"306": {
+"name": "Missing Authentication for Critical Functionality",
+"status": "Draft"
+},
+"307": {
+"name": "Improper Restriction of Excessive Authentication Attempts",
+"status": "Draft"
+},
+"308": {
+"name": "Use of Single-factor Authentication",
+"status": "Draft"
+},
+"309": {
+"name": "Use of Password System for Primary Authentication",
+"status": "Draft"
+},
+"31": {
+"name": "Path Traversal: 'dir\\..\\..\\filename'",
+"status": "Draft"
+},
+"311": {
+"name": "Missing Encryption of Sensitive Data",
+"status": "Draft"
+},
+"312": {
+"name": "Cleartext Storage of Sensitive Information",
+"status": "Draft"
+},
+"313": {
+"name": "Cleartext Storage in a File or on Disk",
+"status": "Draft"
+},
+"314": {
+"name": "Cleartext Storage in the Registry",
+"status": "Draft"
+},
+"315": {
+"name": "Cleartext Storage of Sensitive Information in a Cookie",
+"status": "Draft"
+},
+"316": {
+"name": "Cleartext Storage of Sensitive Information in Memory",
+"status": "Draft"
+},
+"317": {
+"name": "Cleartext Storage of Sensitive Information in GUI",
+"status": "Draft"
+},
+"318": {
+"name": "Cleartext Storage of Sensitive Information in Executable",
+"status": "Draft"
+},
+"319": {
+"name": "Cleartext Transmission of Sensitive Information",
+"status": "Draft"
+},
+"32": {
+"name": "Path Traversal: '...' (Triple Dot)",
+"status": "Incomplete"
+},
+"321": {
+"name": "Use of Hard-coded Cryptographic Key",
+"status": "Draft"
+},
+"322": {
+"name": "Key Exchange without Entity Authentication",
+"status": "Draft"
+},
+"323": {
+"name": "Reusing a Nonce, Key Pair in Encryption",
+"status": "Incomplete"
+},
+"324": {
+"name": "Use of a Key Past its Expiration Date",
+"status": "Draft"
+},
+"325": {
+"name": "Missing Cryptographic Step",
+"status": "Draft"
+},
+"326": {
+"name": "Inadequate Encryption Strength",
+"status": "Draft"
+},
+"327": {
+"name": "Use of a Broken or Risky Cryptographic Algorithm",
+"status": "Draft"
+},
+"328": {
+"name": "Use of Weak Hash",
+"status": "Draft"
+},
+"329": {
+"name": "Generation of Predictable IV with CBC Mode",
+"status": "Draft"
+},
+"33": {
+"name": "Path Traversal: '....' (Multiple Dot)",
+"status": "Incomplete"
+},
+"330": {
+"name": "Use of Insufficiently Random Values",
+"status": "Stable"
+},
+"331": {
+"name": "Insufficient Entropy",
+"status": "Draft"
+},
+"332": {
+"name": "Insufficient Entropy in PRNG",
+"status": "Draft"
+},
+"333": {
+"name": "Improper Handling of Insufficient Entropy in TRNG",
+"status": "Draft"
+},
+"334": {
+"name": "Small Space of Random Values",
+"status": "Draft"
+},
+"335": {
+"name": "Incorrect Usage of Seeds in Pseudo-Random Number Generator (PRNG)",
+"status": "Draft"
+},
+"336": {
+"name": "Same Seed in Pseudo-Random Number Generator (PRNG)",
+"status": "Draft"
+},
+"337": {
+"name": "Predictable Seed in Pseudo-Random Number Generator (PRNG)",
+"status": "Draft"
+},
+"338": {
+"name": "Use of Cryptographically Weak Pseudo-Random Number Generator (PRNG)",
+"status": "Draft"
+},
+"339": {
+"name": "Small Seed Space in PRNG",
+"status": "Draft"
+},
+"34": {
+"name": "Path Traversal: '....//'",
+"status": "Incomplete"
+},
+"340": {
+"name": "Generation of Predictable Numbers or Identifiers",
+"status": "Incomplete"
+},
+"341": {
+"name": "Predictable from Observable State",
+"status": "Draft"
+},
+"342": {
+"name": "Predictable Exact Value from Previous Values",
+"status": "Draft"
+},
+"343": {
+"name": "Predictable Value Range from Previous Values",
+"status": "Draft"
+},
+"344": {
+"name": "Use of Invariant Value in Dynamically Changing Context",
+"status": "Draft"
+},
+"345": {
+"name": "Insufficient Verification of Data Authenticity",
+"status": "Draft"
+},
+"346": {
+"name": "Origin Validation Error",
+"status": "Draft"
+},
+"347": {
+"name": "Improper Verification of Cryptographic Signature",
+"status": "Draft"
+},
+"348": {
+"name": "Use of Less Trusted Source",
+"status": "Draft"
+},
+"349": {
+"name": "Acceptance of Extraneous Untrusted Data With Trusted Data",
+"status": "Draft"
+},
+"35": {
+"name": "Path Traversal: '.../...//'",
+"status": "Incomplete"
+},
+"350": {
+"name": "Reliance on Reverse DNS Resolution for a Security-Critical Action",
+"status": "Draft"
+},
+"351": {
+"name": "Insufficient Type Distinction",
+"status": "Draft"
+},
+"352": {
+"name": "Cross-Site Request Forgery",
+"status": "Stable"
+},
+"353": {
+"name": "Missing Support for Integrity Check",
+"status": "Draft"
+},
+"354": {
+"name": "Improper Validation of Integrity Check Value",
+"status": "Draft"
+},
+"356": {
+"name": "Missing User Interaction for Potentially Unsafe Action",
+"status": "Incomplete"
+},
+"357": {
+"name": "Insufficient UI Warning of Dangerous Operations",
+"status": "Draft"
+},
+"358": {
+"name": "Improperly Implemented Security Check for Standard",
+"status": "Draft"
+},
+"359": {
+"name": "Exposure of Private Personal Information to an Unauthorized Actor",
+"status": "Incomplete"
+},
+"36": {
+"name": "Absolute Path Traversal",
+"status": "Draft"
+},
+"360": {
+"name": "Trust of System Event Data",
+"status": "Incomplete"
+},
+"362": {
+"name": "Concurrent Execution using Shared Resource with Improper Synchronization",
+"status": "Draft"
+},
+"363": {
+"name": "Race Condition Enabling Link Following",
+"status": "Draft"
+},
+"364": {
+"name": "Signal Handler Race Condition",
+"status": "Incomplete"
+},
+"365": {
+"name": "DEPRECATED: Race Condition in Switch",
+"status": "Deprecated"
+},
+"366": {
+"name": "Race Condition within a Thread",
+"status": "Draft"
+},
+"367": {
+"name": "Time-of-check Time-of-use (TOCTOU) Race Condition",
+"status": "Incomplete"
+},
+"368": {
+"name": "Context Switching Race Condition",
+"status": "Draft"
+},
+"369": {
+"name": "Divide By Zero",
+"status": "Draft"
+},
+"37": {
+"name": "Path Traversal: '/absolute/pathname/here'",
+"status": "Draft"
+},
+"370": {
+"name": "Missing Check for Certificate Revocation after Initial Check",
+"status": "Draft"
+},
+"372": {
+"name": "Incomplete Internal State Distinction",
+"status": "Draft"
+},
+"373": {
+"name": "DEPRECATED: State Synchronization Error",
+"status": "Deprecated"
+},
+"374": {
+"name": "Passing Mutable Objects to an Untrusted Method",
+"status": "Draft"
+},
+"375": {
+"name": "Returning a Mutable Object to an Untrusted Caller",
+"status": "Draft"
+},
+"377": {
+"name": "DEPRECATED: Insecure Temporary File",
+"status": "Deprecated"
+},
+"378": {
+"name": "Creation of Temporary File With Insecure Permissions",
+"status": "Draft"
+},
+"379": {
+"name": "Creation of Temporary File in Directory with Insecure Permissions",
+"status": "Incomplete"
+},
+"38": {
+"name": "Path Traversal: '\\absolute\\pathname\\here'",
+"status": "Draft"
+},
+"382": {
+"name": "J2EE Bad Practices: Use of System.exit()",
+"status": "Draft"
+},
+"383": {
+"name": "J2EE Bad Practices: Direct Use of Threads",
+"status": "Draft"
+},
+"384": {
+"name": "Session Fixation",
+"status": "Incomplete"
+},
+"385": {
+"name": "Covert Timing Channel",
+"status": "Incomplete"
+},
+"386": {
+"name": "Symbolic Name not Mapping to Correct Object",
+"status": "Draft"
+},
+"39": {
+"name": "Path Traversal: 'C:dirname'",
+"status": "Draft"
+},
+"390": {
+"name": "Detection of Error Condition Without Action",
+"status": "Draft"
+},
+"391": {
+"name": "DEPRECATED: Unchecked Error Condition",
+"status": "Deprecated"
+},
+"392": {
+"name": "Missing Report of Error Condition",
+"status": "Draft"
+},
+"393": {
+"name": "Return of Wrong Status Code",
+"status": "Draft"
+},
+"394": {
+"name": "Unexpected Status Code or Return Value",
+"status": "Draft"
+},
+"395": {
+"name": "Use of NullPointerException Catch to Detect NULL Pointer Dereference",
+"status": "Draft"
+},
+"396": {
+"name": "Declaration of Catch for Generic Exception",
+"status": "Draft"
+},
+"397": {
+"name": "Declaration of Throws for Generic Exception",
+"status": "Draft"
+},
+"40": {
+"name": "Path Traversal: '\\\\UNC\\share\\name\\' (Windows UNC Share)",
+"status": "Draft"
+},
+"400": {
+"name": "Uncontrolled Resource Consumption",
+"status": "Draft"
+},
+"401": {
+"name": "Missing Release of Memory after Effective Lifetime",
+"status": "Draft"
+},
+"402": {
+"name": "Transmission of Private Resources into a New Sphere",
+"status": "Draft"
+},
+"403": {
+"name": "Exposure of File Descriptor to Unintended Control Sphere",
+"status": "Draft"
+},
+"404": {
+"name": "Improper Resource Shutdown or Release",
+"status": "Draft"
+},
+"405": {
+"name": "Asymmetric Resource Consumption (Amplification)",
+"status": "Incomplete"
+},
+"406": {
+"name": "Insufficient Control of Network Message Volume (Network Amplification)",
+"status": "Incomplete"
+},
+"407": {
+"name": "Inefficient Algorithmic Complexity",
+"status": "Incomplete"
+},
+"408": {
+"name": "Incorrect Behavior Order: Early Amplification",
+"status": "Draft"
+},
+"409": {
+"name": "Improper Handling of Highly Compressed Data (Data Amplification)",
+"status": "Incomplete"
+},
+"41": {
+"name": "Improper Resolution of Path Equivalence",
+"status": "Incomplete"
+},
+"410": {
+"name": "Insufficient Resource Pool",
+"status": "Incomplete"
+},
+"412": {
+"name": "Unrestricted Externally Accessible Lock",
+"status": "Incomplete"
+},
+"413": {
+"name": "Improper Resource Locking",
+"status": "Draft"
+},
+"414": {
+"name": "Missing Lock Check",
+"status": "Draft"
+},
+"415": {
+"name": "Double Free",
+"status": "Draft"
+},
+"416": {
+"name": "Use After Free",
+"status": "Stable"
+},
+"419": {
+"name": "Unprotected Primary Channel",
+"status": "Draft"
+},
+"42": {
+"name": "Path Equivalence: 'filename.' (Trailing Dot)",
+"status": "Incomplete"
+},
+"420": {
+"name": "Unprotected Alternate Channel",
+"status": "Draft"
+},
+"421": {
+"name": "Race Condition During Access to Alternate Channel",
+"status": "Draft"
+},
+"422": {
+"name": "Unprotected Windows Messaging Channel",
+"status": "Draft"
+},
+"423": {
+"name": "DEPRECATED: Proxied Trusted Channel",
+"status": "Deprecated"
+},
+"424": {
+"name": "Improper Protection of Alternate Path",
+"status": "Draft"
+},
+"425": {
+"name": "Direct Request",
+"status": "Incomplete"
+},
+"426": {
+"name": "Untrusted Search Path",
+"status": "Stable"
+},
+"427": {
+"name": "Uncontrolled Search Path Element",
+"status": "Draft"
+},
+"428": {
+"name": "Unquoted Search Path or Element",
+"status": "Draft"
+},
+"43": {
+"name": "Path Equivalence: 'filename....' (Multiple Trailing Dot)",
+"status": "Incomplete"
+},
+"430": {
+"name": "Deployment of Wrong Handler",
+"status": "Incomplete"
+},
+"431": {
+"name": "Missing Handler",
+"status": "Draft"
+},
+"432": {
+"name": "Dangerous Signal Handler not Disabled During Sensitive Operations",
+"status": "Draft"
+},
+"433": {
+"name": "Unparsed Raw Web Content Delivery",
+"status": "Incomplete"
+},
+"434": {
+"name": "Unrestricted Upload of File with Dangerous Type",
+"status": "Draft"
+},
+"435": {
+"name": "Improper Interaction Between Multiple Correctly-Behaving Entities",
+"status": "Draft"
+},
+"436": {
+"name": "Interpretation Conflict",
+"status": "Incomplete"
+},
+"437": {
+"name": "Incomplete Model of Endpoint Features",
+"status": "Incomplete"
+},
+"439": {
+"name": "Behavioral Change in New Version or Environment",
+"status": "Draft"
+},
+"44": {
+"name": "Path Equivalence: 'file.name' (Internal Dot)",
+"status": "Incomplete"
+},
+"440": {
+"name": "Expected Behavior Violation",
+"status": "Draft"
+},
+"441": {
+"name": "Unintended Proxy or Intermediary",
+"status": "Draft"
+},
+"443": {
+"name": "DEPRECATED: HTTP response splitting",
+"status": "Deprecated"
+},
+"444": {
+"name": "Inconsistent Interpretation of HTTP Requests",
+"status": "Incomplete"
+},
+"446": {
+"name": "UI Discrepancy for Security Feature",
+"status": "Incomplete"
+},
+"447": {
+"name": "Unimplemented or Unsupported Feature in UI",
+"status": "Draft"
+},
+"448": {
+"name": "Obsolete Feature in UI",
+"status": "Draft"
+},
+"449": {
+"name": "The UI Performs the Wrong Action",
+"status": "Incomplete"
+},
+"45": {
+"name": "Path Equivalence: 'file...name' (Multiple Internal Dot)",
+"status": "Incomplete"
+},
+"450": {
+"name": "Multiple Interpretations of UI Input",
+"status": "Draft"
+},
+"451": {
+"name": "User Interface (UI) Misrepresentation of Critical Information",
+"status": "Draft"
+},
+"453": {
+"name": "Insecure Default Variable Initialization",
+"status": "Draft"
+},
+"454": {
+"name": "External Initialization of Trusted Variables or Data Stores",
+"status": "Draft"
+},
+"455": {
+"name": "Non-exit on Failed Initialization",
+"status": "Draft"
+},
+"456": {
+"name": "Missing Initialization of a Variable",
+"status": "Draft"
+},
+"457": {
+"name": "Use of Uninitialized Variable",
+"status": "Draft"
+},
+"458": {
+"name": "DEPRECATED: Incorrect Initialization",
+"status": "Deprecated"
+},
+"459": {
+"name": "Incomplete Cleanup",
+"status": "Draft"
+},
+"46": {
+"name": "Path Equivalence: 'filename ' (Trailing Space)",
+"status": "Incomplete"
+},
+"460": {
+"name": "Improper Cleanup on Thrown Exception",
+"status": "Draft"
+},
+"462": {
+"name": "Duplicate Key in Associative List (Alist)",
+"status": "Incomplete"
+},
+"463": {
+"name": "Deletion of Data Structure Sentinel",
+"status": "Incomplete"
+},
+"464": {
+"name": "Addition of Data Structure Sentinel",
+"status": "Incomplete"
+},
+"466": {
+"name": "Return of Pointer Value Outside of Expected Range",
+"status": "Draft"
+},
+"467": {
+"name": "Use of sizeof() on a Pointer Type",
+"status": "Draft"
+},
+"468": {
+"name": "Incorrect Pointer Scaling",
+"status": "Incomplete"
+},
+"469": {
+"name": "Use of Pointer Subtraction to Determine Size",
+"status": "Draft"
+},
+"47": {
+"name": "Path Equivalence: ' filename' (Leading Space)",
+"status": "Incomplete"
+},
+"470": {
+"name": "Use of Externally-Controlled Input to Select Classes or Code",
+"status": "Draft"
+},
+"471": {
+"name": "Modification of Assumed-Immutable Data (MAID)",
+"status": "Draft"
+},
+"472": {
+"name": "External Control of Assumed-Immutable Web Parameter",
+"status": "Draft"
+},
+"473": {
+"name": "PHP External Variable Modification",
+"status": "Draft"
+},
+"474": {
+"name": "Use of Function with Inconsistent Implementations",
+"status": "Draft"
+},
+"475": {
+"name": "Undefined Behavior for Input to API",
+"status": "Incomplete"
+},
+"476": {
+"name": "NULL Pointer Dereference",
+"status": "Stable"
+},
+"477": {
+"name": "Use of Obsolete Function",
+"status": "Draft"
+},
+"478": {
+"name": "Missing Default Case in Multiple Condition Expression",
+"status": "Draft"
+},
+"479": {
+"name": "Signal Handler Use of a Non-reentrant Function",
+"status": "Draft"
+},
+"48": {
+"name": "Path Equivalence: 'file name' (Internal Whitespace)",
+"status": "Incomplete"
+},
+"480": {
+"name": "Use of Incorrect Operator",
+"status": "Draft"
+},
+"481": {
+"name": "Assigning instead of Comparing",
+"status": "Draft"
+},
+"482": {
+"name": "Comparing instead of Assigning",
+"status": "Draft"
+},
+"483": {
+"name": "Incorrect Block Delimitation",
+"status": "Draft"
+},
+"484": {
+"name": "Omitted Break Statement in Switch",
+"status": "Draft"
+},
+"486": {
+"name": "Comparison of Classes by Name",
+"status": "Draft"
+},
+"487": {
+"name": "Reliance on Package-level Scope",
+"status": "Incomplete"
+},
+"488": {
+"name": "Exposure of Data Element to Wrong Session",
+"status": "Draft"
+},
+"489": {
+"name": "Active Debug Code",
+"status": "Draft"
+},
+"49": {
+"name": "Path Equivalence: 'filename/' (Trailing Slash)",
+"status": "Incomplete"
+},
+"491": {
+"name": "Public cloneable() Method Without Final",
+"status": "Draft"
+},
+"492": {
+"name": "Use of Inner Class Containing Sensitive Data",
+"status": "Draft"
+},
+"493": {
+"name": "Critical Public Variable Without Final Modifier",
+"status": "Draft"
+},
+"494": {
+"name": "Download of Code Without Integrity Check",
+"status": "Draft"
+},
+"495": {
+"name": "Private Data Structure Returned From A Public Method",
+"status": "Draft"
+},
+"496": {
+"name": "Public Data Assigned to Private Array-Typed Field",
+"status": "Incomplete"
+},
+"497": {
+"name": "Exposure of Sensitive System Information to an Unauthorized Control Sphere",
+"status": "Incomplete"
+},
+"498": {
+"name": "Cloneable Class Containing Sensitive Information",
+"status": "Draft"
+},
+"499": {
+"name": "Serializable Class Containing Sensitive Data",
+"status": "Draft"
+},
+"5": {
+"name": "J2EE Misconfiguration: Data Transmission Without Encryption",
+"status": "Draft"
+},
+"50": {
+"name": "Path Equivalence: '//multiple/leading/slash'",
+"status": "Incomplete"
+},
+"500": {
+"name": "Public Static Field Not Marked Final",
+"status": "Draft"
+},
+"501": {
+"name": "Trust Boundary Violation",
+"status": "Draft"
+},
+"502": {
+"name": "Deserialization of Untrusted Data",
+"status": "Draft"
+},
+"506": {
+"name": "Embedded Malicious Code",
+"status": "Incomplete"
+},
+"507": {
+"name": "Trojan Horse",
+"status": "Incomplete"
+},
+"508": {
+"name": "Non-Replicating Malicious Code",
+"status": "Incomplete"
+},
+"509": {
+"name": "Replicating Malicious Code (Virus or Worm)",
+"status": "Incomplete"
+},
+"51": {
+"name": "Path Equivalence: '/multiple//internal/slash'",
+"status": "Incomplete"
+},
+"510": {
+"name": "Trapdoor",
+"status": "Incomplete"
+},
+"511": {
+"name": "Logic/Time Bomb",
+"status": "Incomplete"
+},
+"512": {
+"name": "Spyware",
+"status": "Incomplete"
+},
+"514": {
+"name": "Covert Channel",
+"status": "Incomplete"
+},
+"515": {
+"name": "Covert Storage Channel",
+"status": "Incomplete"
+},
+"516": {
+"name": "DEPRECATED: Covert Timing Channel",
+"status": "Deprecated"
+},
+"52": {
+"name": "Path Equivalence: '/multiple/trailing/slash//'",
+"status": "Incomplete"
+},
+"520": {
+"name": ".NET Misconfiguration: Use of Impersonation",
+"status": "Incomplete"
+},
+"521": {
+"name": "Weak Password Requirements",
+"status": "Draft"
+},
+"522": {
+"name": "Insufficiently Protected Credentials",
+"status": "Incomplete"
+},
+"523": {
+"name": "Unprotected Transport of Credentials",
+"status": "Incomplete"
+},
+"524": {
+"name": "Use of Cache Containing Sensitive Information",
+"status": "Incomplete"
+},
+"525": {
+"name": "Use of Web Browser Cache Containing Sensitive Information",
+"status": "Incomplete"
+},
+"526": {
+"name": "Cleartext Storage of Sensitive Information in an Environment Variable",
+"status": "Incomplete"
+},
+"527": {
+"name": "Exposure of Version-Control Repository to an Unauthorized Control Sphere",
+"status": "Incomplete"
+},
+"528": {
+"name": "Exposure of Core Dump File to an Unauthorized Control Sphere",
+"status": "Draft"
+},
+"529": {
+"name": "Exposure of Access Control List Files to an Unauthorized Control Sphere",
+"status": "Incomplete"
+},
+"53": {
+"name": "Path Equivalence: '\\multiple\\\\internal\\backslash'",
+"status": "Incomplete"
+},
+"530": {
+"name": "Exposure of Backup File to an Unauthorized Control Sphere",
+"status": "Incomplete"
+},
+"531": {
+"name": "Inclusion of Sensitive Information in Test Code",
+"status": "Incomplete"
+},
+"532": {
+"name": "Insertion of Sensitive Information into Log File",
+"status": "Incomplete"
+},
+"533": {
+"name": "DEPRECATED: Information Exposure Through Server Log Files",
+"status": "Deprecated"
+},
+"534": {
+"name": "DEPRECATED: Information Exposure Through Debug Log Files",
+"status": "Deprecated"
+},
+"535": {
+"name": "Exposure of Information Through Shell Error Message",
+"status": "Incomplete"
+},
+"536": {
+"name": "Servlet Runtime Error Message Containing Sensitive Information",
+"status": "Incomplete"
+},
+"537": {
+"name": "Java Runtime Error Message Containing Sensitive Information",
+"status": "Incomplete"
+},
+"538": {
+"name": "Insertion of Sensitive Information into Externally-Accessible File or Directory",
+"status": "Draft"
+},
+"539": {
+"name": "Use of Persistent Cookies Containing Sensitive Information",
+"status": "Incomplete"
+},
+"54": {
+"name": "Path Equivalence: 'filedir\\' (Trailing Backslash)",
+"status": "Incomplete"
+},
+"540": {
+"name": "Inclusion of Sensitive Information in Source Code",
+"status": "Incomplete"
+},
+"541": {
+"name": "Inclusion of Sensitive Information in an Include File",
+"status": "Incomplete"
+},
+"542": {
+"name": "DEPRECATED: Information Exposure Through Cleanup Log Files",
+"status": "Deprecated"
+},
+"543": {
+"name": "Use of Singleton Pattern Without Synchronization in a Multithreaded Context",
+"status": "Incomplete"
+},
+"544": {
+"name": "Missing Standardized Error Handling Mechanism",
+"status": "Draft"
+},
+"545": {
+"name": "DEPRECATED: Use of Dynamic Class Loading",
+"status": "Deprecated"
+},
+"546": {
+"name": "Suspicious Comment",
+"status": "Draft"
+},
+"547": {
+"name": "Use of Hard-coded, Security-relevant Constants",
+"status": "Draft"
+},
+"548": {
+"name": "Exposure of Information Through Directory Listing",
+"status": "Draft"
+},
+"549": {
+"name": "Missing Password Field Masking",
+"status": "Draft"
+},
+"55": {
+"name": "Path Equivalence: '/./' (Single Dot Directory)",
+"status": "Incomplete"
+},
+"550": {
+"name": "Server-generated Error Message Containing Sensitive Information",
+"status": "Incomplete"
+},
+"551": {
+"name": "Incorrect Behavior Order: Authorization Before Parsing and Canonicalization",
+"status": "Incomplete"
+},
+"552": {
+"name": "Files or Directories Accessible to External Parties",
+"status": "Draft"
+},
+"553": {
+"name": "Command Shell in Externally Accessible Directory",
+"status": "Incomplete"
+},
+"554": {
+"name": "ASP.NET Misconfiguration: Not Using Input Validation Framework",
+"status": "Draft"
+},
+"555": {
+"name": "J2EE Misconfiguration: Plaintext Password in Configuration File",
+"status": "Draft"
+},
+"556": {
+"name": "ASP.NET Misconfiguration: Use of Identity Impersonation",
+"status": "Incomplete"
+},
+"558": {
+"name": "Use of getlogin() in Multithreaded Application",
+"status": "Draft"
+},
+"56": {
+"name": "Path Equivalence: 'filedir*' (Wildcard)",
+"status": "Incomplete"
+},
+"560": {
+"name": "Use of umask() with chmod-style Argument",
+"status": "Draft"
+},
+"561": {
+"name": "Dead Code",
+"status": "Draft"
+},
+"562": {
+"name": "Return of Stack Variable Address",
+"status": "Draft"
+},
+"563": {
+"name": "Assignment to Variable without Use",
+"status": "Draft"
+},
+"564": {
+"name": "Use of Hibernate with HQL/SQL Query String Containing External Input",
+"status": "Incomplete"
+},
+"565": {
+"name": "Reliance on Cookies without Validation and Integrity Checking",
+"status": "Incomplete"
+},
+"566": {
+"name": "Authorization Bypass Through User-Controlled SQL Primary Key",
+"status": "Incomplete"
+},
+"567": {
+"name": "Unsynchronized Access to Shared Data in a Multithreaded Context",
+"status": "Draft"
+},
+"568": {
+"name": "finalize() Method Without super.finalize()",
+"status": "Draft"
+},
+"57": {
+"name": "Path Equivalence: 'fakedir/../realdir/filename'",
+"status": "Incomplete"
+},
+"570": {
+"name": "Expression is Always False",
+"status": "Draft"
+},
+"571": {
+"name": "Expression is Always True",
+"status": "Draft"
+},
+"572": {
+"name": "Call to Thread run() instead of start()",
+"status": "Draft"
+},
+"573": {
+"name": "Improper Following of Specification by Caller",
+"status": "Draft"
+},
+"574": {
+"name": "EJB Bad Practices: Use of Synchronization Primitives",
+"status": "Draft"
+},
+"575": {
+"name": "EJB Bad Practices: Use of AWT Swing",
+"status": "Draft"
+},
+"576": {
+"name": "EJB Bad Practices: Use of Java I/O",
+"status": "Draft"
+},
+"577": {
+"name": "EJB Bad Practices: Use of Sockets",
+"status": "Draft"
+},
+"578": {
+"name": "EJB Bad Practices: Use of Class Loader",
+"status": "Draft"
+},
+"579": {
+"name": "J2EE Bad Practices: Non-serializable Object Stored in Session",
+"status": "Draft"
+},
+"58": {
+"name": "Path Equivalence: Windows 8.3 Filename",
+"status": "Incomplete"
+},
+"580": {
+"name": "clone() Method Without super.clone()",
+"status": "Draft"
+},
+"581": {
+"name": "Object Model Violation: Just One of Equals and Hashcode Defined",
+"status": "Draft"
+},
+"582": {
+"name": "Array Declared Public, Final, and Static",
+"status": "Draft"
+},
+"583": {
+"name": "finalize() Method Declared Public",
+"status": "Incomplete"
+},
+"584": {
+"name": "Return Inside Finally Block",
+"status": "Draft"
+},
+"585": {
+"name": "Empty Synchronized Block",
+"status": "Draft"
+},
+"586": {
+"name": "Explicit Call to Finalize()",
+"status": "Draft"
+},
+"587": {
+"name": "Assignment of a Fixed Address to a Pointer",
+"status": "Draft"
+},
+"588": {
+"name": "Attempt to Access Child of a Non-structure Pointer",
+"status": "Incomplete"
+},
+"589": {
+"name": "Call to Non-ubiquitous API",
+"status": "Incomplete"
+},
+"59": {
+"name": "Improper Link Resolution Before File Access",
+"status": "Draft"
+},
+"590": {
+"name": "Free of Memory not on the Heap",
+"status": "Incomplete"
+},
+"591": {
+"name": "Sensitive Data Storage in Improperly Locked Memory",
+"status": "Draft"
+},
+"592": {
+"name": "DEPRECATED: Authentication Bypass Issues",
+"status": "Deprecated"
+},
+"593": {
+"name": "Authentication Bypass: OpenSSL CTX Object Modified after SSL Objects are Created",
+"status": "Draft"
+},
+"594": {
+"name": "J2EE Framework: Saving Unserializable Objects to Disk",
+"status": "Incomplete"
+},
+"595": {
+"name": "Comparison of Object References Instead of Object Contents",
+"status": "Incomplete"
+},
+"596": {
+"name": "DEPRECATED: Incorrect Semantic Object Comparison",
+"status": "Deprecated"
+},
+"597": {
+"name": "Use of Wrong Operator in String Comparison",
+"status": "Draft"
+},
+"598": {
+"name": "Use of HTTP Request With Sensitive Query String",
+"status": "Draft"
+},
+"599": {
+"name": "Missing Validation of OpenSSL Certificate",
+"status": "Incomplete"
+},
+"6": {
+"name": "J2EE Misconfiguration: Insufficient Session-ID Length",
+"status": "Incomplete"
+},
+"600": {
+"name": "Uncaught Exception in Servlet",
+"status": "Draft"
+},
+"601": {
+"name": "URL Redirection to Untrusted Site",
+"status": "Draft"
+},
+"602": {
+"name": "Client-Side Enforcement of Server-Side Security",
+"status": "Draft"
+},
+"603": {
+"name": "Use of Client-Side Authentication",
+"status": "Draft"
+},
+"605": {
+"name": "Multiple Binds to the Same Port",
+"status": "Draft"
+},
+"606": {
+"name": "Unchecked Input for Loop Condition",
+"status": "Draft"
+},
+"607": {
+"name": "Public Static Final Field References Mutable Object",
+"status": "Draft"
+},
+"608": {
+"name": "Struts: Non-private Field in ActionForm Class",
+"status": "Draft"
+},
+"609": {
+"name": "Double-Checked Locking",
+"status": "Draft"
+},
+"61": {
+"name": "UNIX Symbolic Link (Symlink) Following",
+"status": "Incomplete"
+},
+"610": {
+"name": "Externally Controlled Reference to a Resource in Another Sphere",
+"status": "Draft"
+},
+"611": {
+"name": "Improper Restriction of XML External Entity Reference",
+"status": "Draft"
+},
+"612": {
+"name": "Improper Authorization of Index Containing Sensitive Information",
+"status": "Draft"
+},
+"613": {
+"name": "DEPRECATED: Insufficient Session Expiration",
+"status": "Deprecated"
+},
+"614": {
+"name": "Sensitive Cookie in HTTPS Session Without 'Secure' Attribute",
+"status": "Draft"
+},
+"615": {
+"name": "Inclusion of Sensitive Information in Source Code Comments",
+"status": "Incomplete"
+},
+"616": {
+"name": "Incomplete Identification of Uploaded File Variables (PHP)",
+"status": "Incomplete"
+},
+"617": {
+"name": "Reachable Assertion",
+"status": "Draft"
+},
+"618": {
+"name": "Exposed Unsafe ActiveX Method",
+"status": "Incomplete"
+},
+"619": {
+"name": "Dangling Database Cursor",
+"status": "Incomplete"
+},
+"62": {
+"name": "UNIX Hard Link",
+"status": "Incomplete"
+},
+"620": {
+"name": "Unverified Password Change",
+"status": "Draft"
+},
+"621": {
+"name": "Variable Extraction Error",
+"status": "Incomplete"
+},
+"622": {
+"name": "Improper Validation of Function Hook Arguments",
+"status": "Draft"
+},
+"623": {
+"name": "Unsafe ActiveX Control Marked Safe For Scripting",
+"status": "Draft"
+},
+"624": {
+"name": "Executable Regular Expression Error",
+"status": "Incomplete"
+},
+"625": {
+"name": "Permissive Regular Expression",
+"status": "Draft"
+},
+"626": {
+"name": "Null Byte Interaction Error (Poison Null Byte)",
+"status": "Draft"
+},
+"627": {
+"name": "Dynamic Variable Evaluation",
+"status": "Incomplete"
+},
+"628": {
+"name": "Function Call with Incorrectly Specified Arguments",
+"status": "Draft"
+},
+"636": {
+"name": "Not Failing Securely",
+"status": "Draft"
+},
+"637": {
+"name": "Unnecessary Complexity in Protection Mechanism (Not Using 'Economy of Mechanism')",
+"status": "Draft"
+},
+"638": {
+"name": "Not Using Complete Mediation",
+"status": "Draft"
+},
+"639": {
+"name": "Authorization Bypass Through User-Controlled Key",
+"status": "Incomplete"
+},
+"64": {
+"name": "Windows Shortcut Following (.LNK)",
+"status": "Incomplete"
+},
+"640": {
+"name": "Weak Password Recovery Mechanism for Forgotten Password",
+"status": "Incomplete"
+},
+"641": {
+"name": "Improper Restriction of Names for Files and Other Resources",
+"status": "Incomplete"
+},
+"642": {
+"name": "External Control of Critical State Data",
+"status": "Draft"
+},
+"643": {
+"name": "Improper Neutralization of Data within XPath Expressions",
+"status": "Incomplete"
+},
+"644": {
+"name": "Improper Neutralization of HTTP Headers for Scripting Syntax",
+"status": "Incomplete"
+},
+"645": {
+"name": "Overly Restrictive Account Lockout Mechanism",
+"status": "Incomplete"
+},
+"646": {
+"name": "Reliance on File Name or Extension of Externally-Supplied File",
+"status": "Incomplete"
+},
+"647": {
+"name": "Use of Non-Canonical URL Paths for Authorization Decisions",
+"status": "Incomplete"
+},
+"648": {
+"name": "Incorrect Use of Privileged APIs",
+"status": "Incomplete"
+},
+"649": {
+"name": "Reliance on Obfuscation or Encryption of Security-Relevant Inputs without Integrity Checking",
+"status": "Incomplete"
+},
+"65": {
+"name": "Windows Hard Link",
+"status": "Incomplete"
+},
+"650": {
+"name": "Trusting HTTP Permission Methods on the Server Side",
+"status": "Incomplete"
+},
+"651": {
+"name": "Exposure of WSDL File Containing Sensitive Information",
+"status": "Incomplete"
+},
+"652": {
+"name": "Improper Neutralization of Data within XQuery Expressions",
+"status": "Incomplete"
+},
+"653": {
+"name": "Improper Isolation or Compartmentalization",
+"status": "Draft"
+},
+"654": {
+"name": "Reliance on a Single Factor in a Security Decision",
+"status": "Draft"
+},
+"655": {
+"name": "Insufficient Psychological Acceptability",
+"status": "Draft"
+},
+"656": {
+"name": "Reliance on Security Through Obscurity",
+"status": "Draft"
+},
+"657": {
+"name": "Violation of Secure Design Principles",
+"status": "Draft"
+},
+"66": {
+"name": "Improper Handling of File Names that Identify Virtual Resources",
+"status": "Draft"
+},
+"662": {
+"name": "Improper Synchronization",
+"status": "Draft"
+},
+"663": {
+"name": "Use of a Non-reentrant Function in a Concurrent Context",
+"status": "Draft"
+},
+"664": {
+"name": "Improper Control of a Resource Through its Lifetime",
+"status": "Draft"
+},
+"665": {
+"name": "Improper Initialization",
+"status": "Draft"
+},
+"666": {
+"name": "Operation on Resource in Wrong Phase of Lifetime",
+"status": "Draft"
+},
+"667": {
+"name": "Improper Locking",
+"status": "Draft"
+},
+"668": {
+"name": "Exposure of Resource to Wrong Sphere",
+"status": "Draft"
+},
+"669": {
+"name": "Incorrect Resource Transfer Between Spheres",
+"status": "Draft"
+},
+"67": {
+"name": "Improper Handling of Windows Device Names",
+"status": "Incomplete"
+},
+"670": {
+"name": "Always-Incorrect Control Flow Implementation",
+"status": "Draft"
+},
+"671": {
+"name": "Lack of Administrator Control over Security",
+"status": "Draft"
+},
+"672": {
+"name": "Operation on a Resource after Expiration or Release",
+"status": "Draft"
+},
+"673": {
+"name": "External Influence of Sphere Definition",
+"status": "Draft"
+},
+"674": {
+"name": "Uncontrolled Recursion",
+"status": "Draft"
+},
+"675": {
+"name": "Multiple Operations on Resource in Single-Operation Context",
+"status": "Draft"
+},
+"676": {
+"name": "Use of Potentially Dangerous Function",
+"status": "Draft"
+},
+"680": {
+"name": "Integer Overflow to Buffer Overflow",
+"status": "Draft"
+},
+"681": {
+"name": "Incorrect Conversion between Numeric Types",
+"status": "Draft"
+},
+"682": {
+"name": "Incorrect Calculation",
+"status": "Draft"
+},
+"683": {
+"name": "Function Call With Incorrect Order of Arguments",
+"status": "Draft"
+},
+"684": {
+"name": "Incorrect Provision of Specified Functionality",
+"status": "Draft"
+},
+"685": {
+"name": "Function Call With Incorrect Number of Arguments",
+"status": "Draft"
+},
+"686": {
+"name": "Function Call With Incorrect Argument Type",
+"status": "Draft"
+},
+"687": {
+"name": "Function Call With Incorrectly Specified Argument Value",
+"status": "Draft"
+},
+"688": {
+"name": "Function Call With Incorrect Variable or Reference as Argument",
+"status": "Draft"
+},
+"689": {
+"name": "Permission Race Condition During Resource Copy",
+"status": "Draft"
+},
+"69": {
+"name": "Improper Handling of Windows ::DATA Alternate Data Stream",
+"status": "Incomplete"
+},
+"690": {
+"name": "Unchecked Return Value to NULL Pointer Dereference",
+"status": "Draft"
+},
+"691": {
+"name": "Insufficient Control Flow Management",
+"status": "Draft"
+},
+"692": {
+"name": "Incomplete Denylist to Cross-Site Scripting",
+"status": "Draft"
+},
+"693": {
+"name": "Protection Mechanism Failure",
+"status": "Draft"
+},
+"694": {
+"name": "Use of Multiple Resources with Duplicate Identifier",
+"status": "Incomplete"
+},
+"695": {
+"name": "Use of Low-Level Functionality",
+"status": "Incomplete"
+},
+"696": {
+"name": "Incorrect Behavior Order",
+"status": "Incomplete"
+},
+"697": {
+"name": "Incorrect Comparison",
+"status": "Incomplete"
+},
+"698": {
+"name": "Execution After Redirect (EAR)",
+"status": "Incomplete"
+},
+"7": {
+"name": "J2EE Misconfiguration: Missing Custom Error Page",
+"status": "Incomplete"
+},
+"703": {
+"name": "Improper Check or Handling of Exceptional Conditions",
+"status": "Incomplete"
+},
+"704": {
+"name": "Incorrect Type Conversion or Cast",
+"status": "Incomplete"
+},
+"705": {
+"name": "Incorrect Control Flow Scoping",
+"status": "Incomplete"
+},
+"706": {
+"name": "Use of Incorrectly-Resolved Name or Reference",
+"status": "Incomplete"
+},
+"707": {
+"name": "Improper Neutralization",
+"status": "Incomplete"
+},
+"708": {
+"name": "Incorrect Ownership Assignment",
+"status": "Incomplete"
+},
+"71": {
+"name": "DEPRECATED: Apple '.DS_Store'",
+"status": "Deprecated"
+},
+"710": {
+"name": "Improper Adherence to Coding Standards",
+"status": "Incomplete"
+},
+"72": {
+"name": "Improper Handling of Apple HFS+ Alternate Data Stream Path",
+"status": "Incomplete"
+},
+"73": {
+"name": "External Control of File Name or Path",
+"status": "Draft"
+},
+"732": {
+"name": "Incorrect Permission Assignment for Critical Resource",
+"status": "Draft"
+},
+"733": {
+"name": "Compiler Optimization Removal or Modification of Security-critical Code",
+"status": "Incomplete"
+},
+"74": {
+"name": "Improper Neutralization of Special Elements in Output Used by a Downstream Component",
+"status": "Incomplete"
+},
+"749": {
+"name": "Exposed Dangerous Method or Function",
+"status": "Incomplete"
+},
+"75": {
+"name": "Failure to Sanitize Special Elements into a Different Plane",
+"status": "Draft"
+},
+"754": {
+"name": "Improper Check for Unusual or Exceptional Conditions",
+"status": "Incomplete"
+},
+"755": {
+"name": "Improper Handling of Exceptional Conditions",
+"status": "Incomplete"
+},
+"756": {
+"name": "Missing Custom Error Page",
+"status": "Incomplete"
+},
+"757": {
+"name": "Selection of Less-Secure Algorithm During Negotiation",
+"status": "Incomplete"
+},
+"758": {
+"name": "Reliance on Undefined, Unspecified, or Implementation-Defined Behavior",
+"status": "Incomplete"
+},
+"759": {
+"name": "Use of a One-Way Hash without a Salt",
+"status": "Incomplete"
+},
+"76": {
+"name": "Improper Neutralization of Equivalent Special Elements",
+"status": "Draft"
+},
+"760": {
+"name": "Use of a One-Way Hash with a Predictable Salt",
+"status": "Incomplete"
+},
+"761": {
+"name": "Free of Pointer not at Start of Buffer",
+"status": "Incomplete"
+},
+"762": {
+"name": "Mismatched Memory Management Routines",
+"status": "Incomplete"
+},
+"763": {
+"name": "Release of Invalid Pointer or Reference",
+"status": "Incomplete"
+},
+"764": {
+"name": "Multiple Locks of a Critical Resource",
+"status": "Incomplete"
+},
+"765": {
+"name": "Multiple Unlocks of a Critical Resource",
+"status": "Incomplete"
+},
+"766": {
+"name": "Critical Data Element Declared Public",
+"status": "Incomplete"
+},
+"767": {
+"name": "Access to Critical Private Variable via Public Method",
+"status": "Incomplete"
+},
+"768": {
+"name": "Incorrect Short Circuit Evaluation",
+"status": "Incomplete"
+},
+"769": {
+"name": "DEPRECATED: Uncontrolled File Descriptor Consumption",
+"status": "Deprecated"
+},
+"77": {
+"name": "Improper Neutralization of Special Elements used in a Command",
+"status": "Draft"
+},
+"770": {
+"name": "Allocation of Resources Without Limits or Throttling",
+"status": "Incomplete"
+},
+"771": {
+"name": "Missing Reference to Active Allocated Resource",
+"status": "Incomplete"
+},
+"772": {
+"name": "Missing Release of Resource after Effective Lifetime",
+"status": "Draft"
+},
+"773": {
+"name": "Missing Reference to Active File Descriptor or Handle",
+"status": "Incomplete"
+},
+"774": {
+"name": "Allocation of File Descriptors or Handles Without Limits or Throttling",
+"status": "Incomplete"
+},
+"775": {
+"name": "Missing Release of File Descriptor or Handle after Effective Lifetime",
+"status": "Incomplete"
+},
+"776": {
+"name": "Improper Restriction of Recursive Entity References in DTDs",
+"status": "Draft"
+},
+"777": {
+"name": "Regular Expression without Anchors",
+"status": "Incomplete"
+},
+"778": {
+"name": "Insufficient Logging",
+"status": "Draft"
+},
+"779": {
+"name": "Logging of Excessive Data",
+"status": "Draft"
+},
+"78": {
+"name": "Improper Neutralization of Special Elements used in an OS Command",
+"status": "Stable"
+},
+"780": {
+"name": "Use of RSA Algorithm without OAEP",
+"status": "Incomplete"
+},
+"781": {
+"name": "Improper Address Validation in IOCTL with METHOD_NEITHER I/O Control Code",
+"status": "Draft"
+},
+"782": {
+"name": "Exposed IOCTL with Insufficient Access Control",
+"status": "Draft"
+},
+"783": {
+"name": "Operator Precedence Logic Error",
+"status": "Draft"
+},
+"784": {
+"name": "Reliance on Cookies without Validation and Integrity Checking in a Security Decision",
+"status": "Draft"
+},
+"785": {
+"name": "Use of Path Manipulation Function without Maximum-sized Buffer",
+"status": "Incomplete"
+},
+"786": {
+"name": "Access of Memory Location Before Start of Buffer",
+"status": "Incomplete"
+},
+"787": {
+"name": "Out-of-bounds Write",
+"status": "Draft"
+},
+"788": {
+"name": "Access of Memory Location After End of Buffer",
+"status": "Incomplete"
+},
+"789": {
+"name": "Memory Allocation with Excessive Size Value",
+"status": "Draft"
+},
+"79": {
+"name": "Improper Neutralization of Input During Web Page Generation",
+"status": "Stable"
+},
+"790": {
+"name": "Improper Filtering of Special Elements",
+"status": "Incomplete"
+},
+"791": {
+"name": "Incomplete Filtering of Special Elements",
+"status": "Incomplete"
+},
+"792": {
+"name": "Incomplete Filtering of One or More Instances of Special Elements",
+"status": "Incomplete"
+},
+"793": {
+"name": "Only Filtering One Instance of a Special Element",
+"status": "Incomplete"
+},
+"794": {
+"name": "Incomplete Filtering of Multiple Instances of Special Elements",
+"status": "Incomplete"
+},
+"795": {
+"name": "Only Filtering Special Elements at a Specified Location",
+"status": "Incomplete"
+},
+"796": {
+"name": "Only Filtering Special Elements Relative to a Marker",
+"status": "Incomplete"
+},
+"797": {
+"name": "Only Filtering Special Elements at an Absolute Position",
+"status": "Incomplete"
+},
+"798": {
+"name": "Use of Hard-coded Credentials",
+"status": "Draft"
+},
+"799": {
+"name": "Improper Control of Interaction Frequency",
+"status": "Incomplete"
+},
+"8": {
+"name": "J2EE Misconfiguration: Entity Bean Declared Remote",
+"status": "Incomplete"
+},
+"80": {
+"name": "Improper Neutralization of Script-Related HTML Tags in a Web Page",
+"status": "Incomplete"
+},
+"804": {
+"name": "Guessable CAPTCHA",
+"status": "Incomplete"
+},
+"805": {
+"name": "Buffer Access with Incorrect Length Value",
+"status": "Incomplete"
+},
+"806": {
+"name": "Buffer Access Using Size of Source Buffer",
+"status": "Incomplete"
+},
+"807": {
+"name": "Reliance on Untrusted Inputs in a Security Decision",
+"status": "Incomplete"
+},
+"81": {
+"name": "Improper Neutralization of Script in an Error Message Web Page",
+"status": "Incomplete"
+},
+"82": {
+"name": "Improper Neutralization of Script in Attributes of IMG Tags in a Web Page",
+"status": "Incomplete"
+},
+"820": {
+"name": "Missing Synchronization",
+"status": "Incomplete"
+},
+"821": {
+"name": "Incorrect Synchronization",
+"status": "Incomplete"
+},
+"822": {
+"name": "Untrusted Pointer Dereference",
+"status": "Incomplete"
+},
+"823": {
+"name": "Use of Out-of-range Pointer Offset",
+"status": "Incomplete"
+},
+"824": {
+"name": "Access of Uninitialized Pointer",
+"status": "Incomplete"
+},
+"825": {
+"name": "Expired Pointer Dereference",
+"status": "Incomplete"
+},
+"826": {
+"name": "Premature Release of Resource During Expected Lifetime",
+"status": "Incomplete"
+},
+"827": {
+"name": "Improper Control of Document Type Definition",
+"status": "Incomplete"
+},
+"828": {
+"name": "Signal Handler with Functionality that is not Asynchronous-Safe",
+"status": "Incomplete"
+},
+"829": {
+"name": "Inclusion of Functionality from Untrusted Control Sphere",
+"status": "Incomplete"
+},
+"83": {
+"name": "Improper Neutralization of Script in Attributes in a Web Page",
+"status": "Draft"
+},
+"830": {
+"name": "Inclusion of Web Functionality from an Untrusted Source",
+"status": "Incomplete"
+},
+"831": {
+"name": "Signal Handler Function Associated with Multiple Signals",
+"status": "Incomplete"
+},
+"832": {
+"name": "Unlock of a Resource that is not Locked",
+"status": "Incomplete"
+},
+"833": {
+"name": "Deadlock",
+"status": "Incomplete"
+},
+"834": {
+"name": "Excessive Iteration",
+"status": "Incomplete"
+},
+"835": {
+"name": "Loop with Unreachable Exit Condition",
+"status": "Incomplete"
+},
+"836": {
+"name": "Use of Password Hash Instead of Password for Authentication",
+"status": "Incomplete"
+},
+"837": {
+"name": "Improper Enforcement of a Single, Unique Action",
+"status": "Incomplete"
+},
+"838": {
+"name": "Inappropriate Encoding for Output Context",
+"status": "Incomplete"
+},
+"839": {
+"name": "Numeric Range Comparison Without Minimum Check",
+"status": "Incomplete"
+},
+"84": {
+"name": "Improper Neutralization of Encoded URI Schemes in a Web Page",
+"status": "Draft"
+},
+"841": {
+"name": "Improper Enforcement of Behavioral Workflow",
+"status": "Incomplete"
+},
+"842": {
+"name": "Placement of User into Incorrect Group",
+"status": "Incomplete"
+},
+"843": {
+"name": "Access of Resource Using Incompatible Type",
+"status": "Incomplete"
+},
+"85": {
+"name": "Doubled Character XSS Manipulations",
+"status": "Draft"
+},
+"86": {
+"name": "Improper Neutralization of Invalid Characters in Identifiers in Web Pages",
+"status": "Draft"
+},
+"862": {
+"name": "Missing Authorization",
+"status": "Incomplete"
+},
+"863": {
+"name": "Incorrect Authorization",
+"status": "Incomplete"
+},
+"87": {
+"name": "Improper Neutralization of Alternate XSS Syntax",
+"status": "Draft"
+},
+"88": {
+"name": "Improper Neutralization of Argument Delimiters in a Command",
+"status": "Draft"
+},
+"89": {
+"name": "Improper Neutralization of Special Elements used in an SQL Command",
+"status": "Stable"
+},
+"9": {
+"name": "J2EE Misconfiguration: Weak Access Permissions for EJB Methods",
+"status": "Draft"
+},
+"90": {
+"name": "Improper Neutralization of Special Elements used in an LDAP Query",
+"status": "Draft"
+},
+"908": {
+"name": "Use of Uninitialized Resource",
+"status": "Incomplete"
+},
+"909": {
+"name": "Missing Initialization of Resource",
+"status": "Incomplete"
+},
+"91": {
+"name": "XML Injection",
+"status": "Draft"
+},
+"910": {
+"name": "Use of Expired File Descriptor",
+"status": "Incomplete"
+},
+"911": {
+"name": "Improper Update of Reference Count",
+"status": "Incomplete"
+},
+"912": {
+"name": "Hidden Functionality",
+"status": "Incomplete"
+},
+"913": {
+"name": "Improper Control of Dynamically-Managed Code Resources",
+"status": "Incomplete"
+},
+"914": {
+"name": "Improper Control of Dynamically-Identified Variables",
+"status": "Incomplete"
+},
+"915": {
+"name": "Improperly Controlled Modification of Dynamically-Determined Object Attributes",
+"status": "Incomplete"
+},
+"916": {
+"name": "Use of Password Hash With Insufficient Computational Effort",
+"status": "Incomplete"
+},
+"917": {
+"name": "Improper Neutralization of Special Elements used in an Expression Language Statement",
+"status": "Incomplete"
+},
+"918": {
+"name": "Server-Side Request Forgery",
+"status": "Incomplete"
+},
+"92": {
+"name": "DEPRECATED: Improper Sanitization of Custom Special Characters",
+"status": "Deprecated"
+},
+"920": {
+"name": "Improper Restriction of Power Consumption",
+"status": "Incomplete"
+},
+"921": {
+"name": "Storage of Sensitive Data in a Mechanism without Access Control",
+"status": "Incomplete"
+},
+"922": {
+"name": "Insecure Storage of Sensitive Information",
+"status": "Incomplete"
+},
+"923": {
+"name": "Improper Restriction of Communication Channel to Intended Endpoints",
+"status": "Incomplete"
+},
+"924": {
+"name": "Improper Enforcement of Message Integrity During Transmission in a Communication Channel",
+"status": "Incomplete"
+},
+"925": {
+"name": "Improper Verification of Intent by Broadcast Receiver",
+"status": "Incomplete"
+},
+"926": {
+"name": "Improper Export of Android Application Components",
+"status": "Incomplete"
+},
+"927": {
+"name": "Use of Implicit Intent for Sensitive Communication",
+"status": "Incomplete"
+},
+"93": {
+"name": "Improper Neutralization of CRLF Sequences",
+"status": "Draft"
+},
+"939": {
+"name": "Improper Authorization in Handler for Custom URL Scheme",
+"status": "Incomplete"
+},
+"94": {
+"name": "Improper Control of Generation of Code",
+"status": "Draft"
+},
+"940": {
+"name": "Improper Verification of Source of a Communication Channel",
+"status": "Incomplete"
+},
+"941": {
+"name": "Incorrectly Specified Destination in a Communication Channel",
+"status": "Incomplete"
+},
+"942": {
+"name": "Permissive Cross-domain Security Policy with Untrusted Domains",
+"status": "Incomplete"
+},
+"943": {
+"name": "Improper Neutralization of Special Elements in Data Query Logic",
+"status": "Incomplete"
+},
+"95": {
+"name": "Improper Neutralization of Directives in Dynamically Evaluated Code",
+"status": "Incomplete"
+},
+"96": {
+"name": "Improper Neutralization of Directives in Statically Saved Code",
+"status": "Draft"
+},
+"97": {
+"name": "Improper Neutralization of Server-Side Includes (SSI) Within a Web Page",
+"status": "Draft"
+},
+"98": {
+"name": "Improper Control of Filename for Include/Require Statement in PHP Program",
+"status": "Draft"
+},
+"99": {
+"name": "Improper Control of Resource Identifiers",
+"status": "Draft"
+}
+}
+}

@@ -9,7 +9,7 @@ from pathlib import Path
 from .design_input import load_design, load_design_checked
 from .doc_retrieval import split_sections
 from .llm import NOISE_RULES, UNTRUSTED_NOTE, LLMTruncated, StructuredLLM, wrap_artifact
-from .models import SEVERITY_ORDER, DesignReview, Policy, PolicyResult, ThreatCompletion, ThreatModel
+from .models import SEVERITY_ORDER, STRIDE_CATEGORIES, DesignReview, Policy, PolicyResult, ThreatCompletion, ThreatModel
 
 DESIGN_SYSTEM = f"""You are a senior application security architect reviewing a
 design document BEFORE any code is written. Find design-level security flaws:
@@ -37,13 +37,15 @@ component and per data flow that crosses a trust boundary.
   crosses a trust boundary, and whether it is encrypted (unknown if the design is silent),
   and name the trust boundaries.
 - Only report threats that follow from what the design says or clearly omits;
-  cite the design text in design_evidence. Put guesses in assumptions instead.
+  design_evidence is one sentence copied verbatim from the design (it is checked against the
+  document). If no sentence shows the threat, put the guess in assumptions instead.
 - Write each description as: "<who or what> with <prerequisites> can <action>, leading
   to <impact> on <asset>", and make `component` ONE component or flow, not a list.
 - Severity follows likelihood x impact. Mitigations must be concrete for this design.
 - Cover each component against all six STRIDE categories before finishing; where a
   category truly does not apply, say so in assumptions rather than inventing a threat.
-- references: CWE ids and OWASP ASVS 4.0 requirement ids where they fit.
+- references: ids that really exist, where they fit: CWE-n, CAPEC-n, MITRE ATLAS techniques (AML.T####, only for AI/LLM
+  components) and OWASP ASVS 5.0 requirements written as ASVS-8.3.1. They are looked up in the official lists.
 - Number threats T01, T02, ... in descending severity.
 
 {UNTRUSTED_NOTE}"""
@@ -114,6 +116,30 @@ def verify_flaws(review: DesignReview, document: str) -> None:
     from .criteria_judge import quote_in
     for f in review.flaws:
         f.evidence_verified = quote_in(document, f.design_evidence)
+
+
+def verify_threats(tm: ThreatModel, document: str) -> None:
+    """Mark whether each threat's design evidence really is in the design (the same quote check as for flaws)."""
+    from .criteria_judge import quote_in
+    for t in tm.threats:
+        t.evidence_verified = quote_in(document, t.design_evidence)
+
+
+def threat_quality(tm: ThreatModel) -> dict:
+    """Label-free quality of the threat list, by code: `traceability` (share of threats whose evidence is in the design),
+    `redundancy` (share restating an earlier threat of the same component and STRIDE category: title words, Jaccard >= 0.7),
+    and `stride_cells` (component x category cells with a threat / all cells)."""
+    ts = tm.threats
+    n = len(ts)
+    verified = sum(1 for t in ts if t.evidence_verified)
+    dup = sum(1 for i, t in enumerate(ts) if any(
+        g.component == t.component and g.stride == t.stride and _similar(t.title, g.title) for g in ts[:i]))
+    total = len(tm.components) * len(STRIDE_CATEGORIES)
+    covered = sum(1 for c in tm.components for cat in STRIDE_CATEGORIES
+                  if any(t.stride == cat and c.name.lower() in t.component.lower() for t in ts))
+    return {"threats": n, "evidence_verified": verified, "traceability": round(verified / n, 3) if n else 1.0,
+            "duplicates": dup, "redundancy": round(dup / n, 3) if n else 0.0,
+            "stride_cells": f"{covered}/{total}"}
 
 
 def flaw_quality(review: DesignReview) -> dict:
@@ -227,10 +253,23 @@ def complete_threat_model(tm: ThreatModel, text: str, llm: StructuredLLM, doc_na
 
 def threat_model(design_path: Path, llm: StructuredLLM, catalog: bool = False, complete: bool = False) -> ThreatModel:
     from .threatlib import catalog_block
+    text, input_notes = load_design_checked(design_path)
     user = (catalog_block() if catalog else "") + "Build a STRIDE threat model of this design document.\n\n" + wrap_artifact(
-        design_path.name, load_design(design_path))
+        design_path.name, text)
     model = llm.structured(THREAT_SYSTEM, user, ThreatModel)
     if complete:
-        model = complete_threat_model(model, load_design(design_path), llm, design_path.name)
+        model = complete_threat_model(model, text, llm, design_path.name)
     model.threats.sort(key=lambda t: SEVERITY_ORDER[t.severity])
+    finish_threat_model(model, text, input_notes)
     return model
+
+
+def finish_threat_model(model: ThreatModel, text: str, input_notes: list[str]) -> None:
+    """Checks by code on what the model returned: evidence quotes, and what was removed from the input."""
+    from .threat_checks import run_checks
+    verify_threats(model, text)
+    model.checks = run_checks(model)
+    model.input_notes = ([f"Hidden content was removed before review: {'; '.join(input_notes)}."] if input_notes else [])
+    if model.threats:
+        q = threat_quality(model)
+        model.input_notes.append(f"Threat evidence found verbatim in the design: {q['evidence_verified']}/{q['threats']}.")

@@ -46,7 +46,8 @@ def _score(ground_truth: list[dict], reported: list[dict], text_fields: tuple[st
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--design", type=Path, help="design_review.json (module 2)")
-    ap.add_argument("--threats", type=Path, help="threat_model.json (module 3)")
+    ap.add_argument("--threats", type=Path, nargs="+", help="threat_model.json (module 3); several files = repeated runs "
+                    "of the same design, which adds the run-to-run overlap")
     ap.add_argument("--truth", type=Path, default=GROUND_TRUTH)
     args = ap.parse_args()
     if not args.design and not args.threats:
@@ -68,27 +69,53 @@ def main() -> None:
                 print(f"    - {f.get('id', '?')}: {f.get('title', '')}")
 
     if args.threats:
-        threats = json.loads(args.threats.read_text(encoding="utf-8")).get("threats", [])
-        r = _score(truth["threats"], threats, ("title", "description", "design_evidence"))
-        print(f"\nSTRIDE threats: recall {r['recall']:.2f} ({len(r['found'])}/{len(truth['threats'])}) "
-             f"- {r['reported']} reported by the model")
-        by_cat: dict[str, int] = {}
-        for g in truth["threats"]:
-            by_cat.setdefault(g["stride"], [0, 0])
-        for g in truth["threats"]:
-            by_cat[g["stride"]][1] += 1
-            if g["id"] in r["found"]:
-                by_cat[g["stride"]][0] += 1
-        print("  by STRIDE category (found/total):")
-        for cat, (found, total) in sorted(by_cat.items()):
-            print(f"    {cat:<22} {found}/{total}")
-        if r["missed"]:
-            print(f"  missed: {', '.join(r['missed'])}")
-        if r["unmatched_reported"]:
-            print(f"  {len(r['unmatched_reported'])} model threat(s) matched no ground-truth entry - "
-                 "read these by hand:")
-            for t in r["unmatched_reported"]:
-                print(f"    - {t.get('id', '?')} [{t.get('stride', '?')}]: {t.get('title', '')}")
+        found_sets = []
+        for path in args.threats:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            threats = doc.get("threats", [])
+            r = _score(truth["threats"], threats, ("title", "description", "design_evidence"))
+            found_sets.append(set(r["found"]))
+            print(f"\nSTRIDE threats ({path.name}): recall {r['recall']:.2f} ({len(r['found'])}/{len(truth['threats'])}) "
+                  f"- {r['reported']} reported by the model")
+            by_cat: dict[str, int] = {}
+            for g in truth["threats"]:
+                by_cat.setdefault(g["stride"], [0, 0])
+            for g in truth["threats"]:
+                by_cat[g["stride"]][1] += 1
+                if g["id"] in r["found"]:
+                    by_cat[g["stride"]][0] += 1
+            print("  by STRIDE category (found/total):")
+            for cat, (found, total) in sorted(by_cat.items()):
+                print(f"    {cat:<22} {found}/{total}")
+            if r["missed"]:
+                print(f"  missed: {', '.join(r['missed'])}")
+            _label_free(doc)
+            if r["unmatched_reported"]:
+                print(f"  {len(r['unmatched_reported'])} model threat(s) matched no ground-truth entry - "
+                      "read these by hand:")
+                for t in r["unmatched_reported"]:
+                    print(f"    - {t.get('id', '?')} [{t.get('stride', '?')}]: {t.get('title', '')}")
+        if len(found_sets) > 1:
+            union, common = set.union(*found_sets), set.intersection(*found_sets)
+            print(f"\nRun-to-run: {len(found_sets)} runs; ground-truth threats found in every run {len(common)}, "
+                  f"in at least one run {len(union)}"
+                  + (f" (overlap {len(common) / len(union):.2f})" if union else ""))
+
+
+def _label_free(doc: dict) -> None:
+    """Checks that need no ground truth, taken from what secai itself recorded in the report (see secai/threat_checks.py)."""
+    threats = doc.get("threats", [])
+    if threats and any("evidence_verified" in t for t in threats):
+        ok = sum(1 for t in threats if t.get("evidence_verified"))
+        print(f"  evidence found verbatim in the design: {ok}/{len(threats)}")
+    checks = doc.get("checks") or {}
+    if checks:
+        cells = checks["stride_cells"]
+        print(f"  STRIDE cells with a threat (Microsoft 2006 table): {cells['expected'] - len(cells['missing'])}/{cells['expected']}")
+        rules = checks["rules"]
+        print(f"  structural rules met: {sum(1 for r in rules if r['met'])}/{len(rules)}")
+        refs = checks["references"]
+        print(f"  reference ids that exist: {refs['checked'] - len(refs['unknown'])}/{refs['checked']}")
 
 
 if __name__ == "__main__":

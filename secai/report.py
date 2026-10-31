@@ -101,6 +101,30 @@ def stride_coverage(tm: ThreatModel) -> list[str]:
     return rows
 
 
+def checks_markdown(tm: ThreatModel) -> list[str]:
+    """Completeness and validity checks computed by secai.threat_checks (no model call)."""
+    c = tm.checks
+    if not c:
+        return []
+    cells, rules, refs = c["stride_cells"], c["rules"], c["references"]
+    out = [f"- STRIDE per element (Microsoft SDL, 2006): {cells['expected'] - len(cells['missing'])}/{cells['expected']} "
+           "applicable (element, category) cells have a threat."]
+    if cells["missing"]:
+        out += ["  - without a threat: " + "; ".join(f"{e} ({k}) - {cat}" for e, k, cat in cells["missing"][:30])
+                + (f"; ... {len(cells['missing']) - 30} more" if len(cells["missing"]) > 30 else "")]
+    if rules:
+        open_rules = [r for r in rules if not r["met"]]
+        out += [f"- Structural rules (Threagile-style): {len(rules) - len(open_rules)}/{len(rules)} met."]
+        out += [f"  - {r['rule']} ({r['cwe']}) on {r['element']}: expected a {' or '.join(r['expected'])} threat; {r['why']}"
+                for r in open_rules]
+    if refs["checked"]:
+        out += [f"- Reference ids found in the official CWE/CAPEC/ATLAS/ASVS 5.0 lists: "
+                f"{refs['checked'] - len(refs['unknown'])}/{refs['checked']}."]
+        if refs["unknown"]:
+            out += ["  - not found (invented?): " + ", ".join(f"{r} ({tid})" for tid, r in refs["unknown"])]
+    return out
+
+
 def threats_markdown(tm: ThreatModel, source: str, gaps: list[dict] | None = None) -> str:
     out = [f"# Threat model (STRIDE) - {source}", "", "## System summary", tm.system_summary, "",
            "## Components", "| Component | Kind | Trust zone |", "|---|---|---|"]
@@ -113,6 +137,8 @@ def threats_markdown(tm: ThreatModel, source: str, gaps: list[dict] | None = Non
     if tm.trust_boundaries:
         out += ["", "**Trust boundaries:** " + "; ".join(tm.trust_boundaries)]
     out += ["", "## Assumptions"] + [f"- {a}" for a in tm.assumptions]
+    if tm.input_notes or tm.checks:
+        out += ["", "## Checks by code"] + [f"- {n}" for n in tm.input_notes] + checks_markdown(tm)
     if tm.components:
         out += ["", "## STRIDE coverage", "Threats found per component and category (· = none). "
                 "A row with no threats is not proof of safety: ask whether the analysis missed it."] + stride_coverage(tm)
@@ -124,7 +150,8 @@ def threats_markdown(tm: ThreatModel, source: str, gaps: list[dict] | None = Non
     for t in tm.threats:
         out += ["", f"### {t.id} - {t.title}",
                 f"**STRIDE:** {t.stride} · **Likelihood:** {t.likelihood} · **Impact:** {t.impact} · **Severity:** {t.severity}",
-                "", t.description, "", f"> Design evidence: {t.design_evidence}", "",
+                "", t.description, "", f"> Design evidence: {t.design_evidence}"
+                + (" ⚠ not found in the design" if t.evidence_verified is False else ""), "",
                 f"**Mitigation:** {t.mitigation}", "",
                 f"**References:** {', '.join(t.references) or '-'}"]
     if gaps is not None:
