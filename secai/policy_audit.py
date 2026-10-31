@@ -209,6 +209,8 @@ def audit(policies: list[Policy], standard: list[Policy] | None = None, level: i
             failures.setdefault(pid, {}).update(f)
     result = {"policies": len(policies), "criteria": {"with_criteria": len(with_criteria),
                                                       "reviewed": sum(p.criteria_reviewed for p in with_criteria),
+                                                      "human_reviewed": sum(p.criteria_reviewed and not p.criteria_reviewer.upper().startswith("AI")
+                                                                            for p in with_criteria),
                                                       "failing": sorted(pid for pid, f in crit_fail.items() if f)},
               "checks": rates,
               "issues": {pid: f for pid, f in failures.items() if f},

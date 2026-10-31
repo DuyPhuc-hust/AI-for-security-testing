@@ -437,7 +437,9 @@ class Policy(BaseModel):
                                      "... / Insufficient evidence if ...': what the judge checks (AWS Security Agent schema)")
     criteria_source: list[str] = Field(default_factory=list, description="ids of the standard's items the criteria were "
                                        "written from (every number / algorithm in them must appear in those or in the requirement)")
-    criteria_reviewed: bool = Field(default=False, description="a human has read and approved the criteria")
+    criteria_reviewed: bool = Field(default=False, description="a reviewer has read and approved the criteria; who is in criteria_reviewer")
+    criteria_reviewer: str = Field(default="", description="who approved the criteria, e.g. a person's name or 'AI (model), date'; "
+                                   "empty when nobody has")
 
 
 class Evidence(BaseModel):
