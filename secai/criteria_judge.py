@@ -124,10 +124,52 @@ def quote_in(document: str, quote: str) -> bool:
     return all(t in span for t in qt if t[0].isdigit())
 
 
+_STOPWORDS = {"the", "a", "an", "and", "or", "of", "to", "in", "is", "are", "be", "that", "for", "on", "with", "as", "by",
+              "it", "if", "does", "do", "not", "no", "states", "design", "system", "so", "such", "any", "all", "its", "this"}
+
+
+def _words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in _STOPWORDS and len(w) > 2}
+
+
+def _clause_kinds(policy: Policy) -> list[tuple[str, set[str]]]:
+    """(kind, words) for each clause the policy's own text defines: the three criteria sentences and the not-applicable one."""
+    out = []
+    for line in (policy.compliance_criteria or "").splitlines():
+        low = line.strip().lower()
+        kind = ("non_compliant" if low.startswith("non-compliant") else "compliant" if low.startswith("compliant") else "")
+        if kind:
+            out.append((kind, _words(line)))
+    if policy.not_applicable_when:
+        out.append(("not_applicable", _words(policy.not_applicable_when)))
+    return out
+
+
+def _fix_kinds(policy: Policy, answers: list[CriterionAnswer]) -> list[CriterionAnswer]:
+    """The model splits the criteria into conditions and says which clause each comes from; it sometimes gets that wrong
+    (a not-applicable condition answered "no" under `compliant` makes a policy FAIL). The kind is a fact of the policy's
+    text, so each condition is assigned to the clause that contains most of its words, when that is clear (>= 60% of
+    the condition's words and more than any other clause)."""
+    clauses = _clause_kinds(policy)
+    fixed = []
+    for a in answers:
+        w = _words(a.condition)
+        if w and clauses:
+            scores = sorted(((len(w & words) / len(w), kind) for kind, words in clauses), reverse=True)
+            best, kind = scores[0]
+            if best >= 0.6 and (len(scores) == 1 or best > scores[1][0]) and kind != a.kind:
+                a = a.model_copy(update={"kind": kind})
+        fixed.append(a)
+    return fixed
+
+
 def decide(policy: Policy, judgement: CriteriaJudgement, document: str) -> PolicyResult:
     """Derive the verdict from the answers (see the module docstring)."""
+    judgement = judgement.model_copy(update={"answers": _fix_kinds(policy, judgement.answers)})
     shown = [(a, a.answer == "yes" and quote_in(document, a.quote)) for a in judgement.answers]
-    shown_no = [(a, a.answer == "no" and quote_in(document, a.quote)) for a in judgement.answers]
+    # a "no" must quote text about the condition: a verbatim sentence that shares no content word with it shows nothing
+    shown_no = [(a, a.answer == "no" and quote_in(document, a.quote) and bool(_words(a.condition) & _words(a.quote)))
+                for a in judgement.answers]
 
     def evidence(items) -> list[Evidence]:
         return [Evidence(location="design", detail=a.quote) for a, ok in items if ok][:5]

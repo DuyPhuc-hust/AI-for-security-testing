@@ -415,7 +415,12 @@ def test_agent_pr_reads_both_versions_and_drops_unknown_ids(tmp_path):
 
 def _docker_ready() -> bool:
     import shutil
-    return shutil.which("docker") is not None and subprocess.run(["docker", "info"], capture_output=True).returncode == 0
+    if shutil.which("docker") is None:
+        return False
+    try:                                              # a stuck Docker Desktop must skip the tests, not hang the collection
+        return subprocess.run(["docker", "info"], capture_output=True, timeout=15).returncode == 0
+    except subprocess.TimeoutExpired:
+        return False
 
 
 needs_docker = pytest.mark.skipif(not _docker_ready(), reason="Docker is required")

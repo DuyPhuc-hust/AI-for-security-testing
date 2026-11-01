@@ -240,3 +240,34 @@ def test_a_quote_cut_from_a_negated_or_qualified_clause_is_not_the_claim():
     assert not quote_in("Passwords are hashed with bcrypt only for staff accounts.", "Passwords are hashed with bcrypt")
     assert quote_in("Passwords are hashed with bcrypt. Admin is not exposed.", "Passwords are hashed with bcrypt.")
     assert quote_in("Use TLS 1.2 only.", "TLS 1.2 only")
+
+
+def _policy_with_na():
+    from secai.models import Policy
+    return Policy(id="POL-T", title="t", requirement="r", applies_to=["design"], severity="high", category="x",
+                  not_applicable_when="The system receives no webhooks or callbacks and the design states so.",
+                  compliance_criteria="Compliant if the design demonstrates that every webhook is verified by signature.\n"
+                                      "Non-compliant if a webhook is accepted without verification.\n"
+                                      "Insufficient evidence if webhooks are described without verification.")
+
+
+def test_a_not_applicable_condition_answered_no_under_the_wrong_kind_cannot_fail_a_policy():
+    from secai.criteria_judge import CriteriaJudgement, CriterionAnswer, decide
+    doc = "The application talks to the payment provider's API."
+    j = CriteriaJudgement(answers=[CriterionAnswer(
+        kind="compliant", condition="The system receives no webhooks or callbacks and the design states so",
+        answer="no", quote="The application talks to the payment provider's API.")])
+    assert decide(_policy_with_na(), j, doc).status == "needs_review"
+
+
+def test_a_no_answer_needs_a_quote_about_the_condition():
+    from secai.criteria_judge import CriteriaJudgement, CriterionAnswer, decide
+    doc = "The shop uses bcrypt for passwords. Orders are stored in PostgreSQL."
+    unrelated = CriteriaJudgement(answers=[CriterionAnswer(
+        kind="compliant", condition="every webhook is verified by signature", answer="no",
+        quote="Orders are stored in PostgreSQL.")])
+    related = CriteriaJudgement(answers=[CriterionAnswer(
+        kind="compliant", condition="passwords are hashed with bcrypt", answer="no",
+        quote="The shop uses bcrypt for passwords.")])
+    assert decide(_policy_with_na(), unrelated, doc).status == "needs_review"
+    assert decide(_policy_with_na(), related, doc).status == "fail"

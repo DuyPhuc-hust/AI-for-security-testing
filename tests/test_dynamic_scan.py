@@ -25,8 +25,12 @@ ENTRY_POINTS = [
 
 
 def docker_ready() -> bool:
-    return shutil.which("docker") is not None and subprocess.run(
-        ["docker", "info"], capture_output=True).returncode == 0
+    if shutil.which("docker") is None:
+        return False
+    try:                                              # a stuck Docker Desktop must skip the tests, not hang the collection
+        return subprocess.run(["docker", "info"], capture_output=True, timeout=15).returncode == 0
+    except subprocess.TimeoutExpired:
+        return False
 
 
 class FakeLLM:
