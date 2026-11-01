@@ -18,7 +18,7 @@ policies:
     cwe: [CWE-327, CWE-328, CWE-916, CWE-759]
     criteria_source: [ASVS-11.4.2]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system stores no passwords it verifies itself: authentication is delegated entirely to an external identity provider, or uses only passkeys or tokens, and the design states so. If the design does not say how users authenticate, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -39,7 +39,7 @@ policies:
     system_types: [web, api]
     criteria_source: [ASVS-6.1.1, ASVS-6.3.1]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       No interface accepts guessable credentials or codes (no login, password-reset or one-time-code flow), or authentication is delegated entirely to an external identity provider, and the design states so. If the design is silent about how users authenticate, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -59,7 +59,7 @@ policies:
     cwe: [CWE-347, CWE-345, CWE-613, CWE-287]
     criteria_source: [ASVS-9.1.2, ASVS-9.1.3, ASVS-9.2.1, ASVS-9.2.3]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system neither issues nor accepts JWTs or other self-contained tokens, and the design states how sessions or API calls are authenticated instead. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -78,7 +78,7 @@ policies:
     cwe: [CWE-521, CWE-308]
     criteria_source: [ASVS-6.2.1, ASVS-6.2.4, ASVS-6.2.5, ASVS-6.3.3]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system has no password-based login and the design states that authentication is delegated entirely to an external identity provider. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -109,7 +109,7 @@ policies:
     system_types: [web, api]
     criteria_source: [ASVS-6.4.3, ASVS-7.4.3]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system has no password reset or account recovery function and the design states that accounts cannot be recovered by the user. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -129,7 +129,7 @@ policies:
     cwe: [CWE-613, CWE-922]
     criteria_source: [ASVS-9.2.1, ASVS-7.1.1]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system has no sessions and no long-lived tokens, and the design states so. If the design does not say how state or identity is kept between requests, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -160,7 +160,7 @@ policies:
     system_types: [web, api]
     criteria_source: [ASVS-3.3.1, ASVS-3.3.2, ASVS-3.3.4]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system sets no cookies and the design states how state is kept instead. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -181,7 +181,7 @@ policies:
     system_types: [web, api]
     criteria_source: [ASVS-7.4.1, ASVS-7.4.3]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system keeps no server-side or client-side session between requests and the design states how each request is authenticated instead. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -201,7 +201,7 @@ policies:
     cwe: [CWE-862, CWE-863, CWE-639, CWE-285]
     criteria_source: [ASVS-8.2.1, ASVS-8.2.2]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system holds no per-user data and has no privileged or administrative function, and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -219,7 +219,7 @@ policies:
     cwe: [CWE-602, CWE-276, CWE-284]
     criteria_source: [ASVS-8.3.1, ASVS-2.2.2]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system has no access control at all (every visitor may do everything) and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -236,7 +236,7 @@ policies:
     references: [ASVS 4.0.3 1.4.1, ASVS 4.0.3 4.3.1]
     cwe: [CWE-749, CWE-284]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system has no administrative functionality and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -256,7 +256,7 @@ policies:
     cwe: [CWE-89]
     criteria_source: [ASVS-1.2.4]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system has no database and no query language reachable with user input, and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -306,7 +306,7 @@ policies:
     cwe: [CWE-918]
     criteria_source: [ASVS-1.3.6, ASVS-13.2.5]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system never makes a server-side request to a URL or host that a user supplied, and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -365,7 +365,7 @@ policies:
     cwe: [CWE-915]
     criteria_source: [ASVS-15.3.3]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system accepts no client-supplied request bodies that are bound to stored objects, and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -384,7 +384,7 @@ policies:
     cwe: [CWE-770, CWE-799]
     criteria_source: [ASVS-2.4.1, ASVS-5.2.1, ASVS-15.2.2]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system exposes no API endpoints to users or other systems and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -414,7 +414,7 @@ policies:
     cwe: [CWE-345, CWE-294]
     criteria_source: [ASVS-4.1.5, ASVS-9.1.1]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system receives no webhooks or callbacks and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -434,7 +434,7 @@ policies:
     cwe: [CWE-798, CWE-259, CWE-321]
     criteria_source: [ASVS-13.3.1]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system uses no keys, passwords or tokens, and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -452,7 +452,7 @@ policies:
     cwe: [CWE-798, CWE-522]
     criteria_source: [ASVS-13.3.1]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system uses no secrets (keys, passwords, tokens) of any kind and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -481,7 +481,7 @@ policies:
     cwe: [CWE-326, CWE-327]
     criteria_source: [ASVS-11.3.1, ASVS-11.3.2, ASVS-12.1.1]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system performs no cryptographic operation of its own (no encryption, signing or hashing for security purposes), and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -500,7 +500,7 @@ policies:
     cwe: [CWE-319, CWE-295]
     criteria_source: [ASVS-12.2.1, ASVS-4.4.1]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       No credentials, tokens or personal or payment data cross any network, and the design states so. If the design does not say what data its network flows carry, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -519,7 +519,7 @@ policies:
     cwe: [CWE-311, CWE-312]
     criteria_source: [ASVS-14.1.2, ASVS-14.2.4]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system stores no personal, payment or credential data and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -536,7 +536,9 @@ policies:
     tags: [pii, masking]
     references: [PCI DSS 3.4]
     cwe: [CWE-200]
-    criteria_reviewed: false
+    criteria_source: [ASVS-14.2.6]
+    criteria_reviewed: true
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-11-01 after own research
     not_applicable_when: >-
       The system displays no card numbers, national ids, credentials or similar sensitive fields and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -555,7 +557,7 @@ policies:
     cwe: [CWE-359]
     criteria_source: [ASVS-14.1.2, ASVS-14.2.4]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system collects and stores no personal data and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -574,7 +576,7 @@ policies:
     cwe: [CWE-250, CWE-732]
     criteria_source: [ASVS-13.2.2]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system uses no database and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -592,7 +594,7 @@ policies:
     references: [ASVS 4.0.3 8.3.4]
     cwe: [CWE-311, CWE-530]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system produces no backups and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -612,7 +614,7 @@ policies:
     cwe: [CWE-434, CWE-22, CWE-732, CWE-646]
     criteria_source: [ASVS-5.3.1, ASVS-5.3.2, ASVS-5.4.1, ASVS-13.4.3]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system neither stores nor serves any user-uploaded or user-requested files and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -643,7 +645,7 @@ policies:
     cwe: [CWE-532]
     criteria_source: [ASVS-16.2.5]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system writes no logs at all and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -662,7 +664,7 @@ policies:
     cwe: [CWE-778, CWE-223]
     criteria_source: [ASVS-16.1.1, ASVS-16.2.1, ASVS-16.3.1]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system has no authentication, authorisation or administrative actions to audit and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -691,7 +693,7 @@ policies:
     cwe: [CWE-489, CWE-209, CWE-215]
     criteria_source: [ASVS-13.4.2, ASVS-16.5.1]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system has no production deployment (it is only run locally for development) and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -709,7 +711,7 @@ policies:
     cwe: [CWE-636, CWE-755]
     criteria_source: [ASVS-16.5.3]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The design describes no error or exception paths at all and states that none exist, for example a static page. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -728,7 +730,7 @@ policies:
     cwe: [CWE-693, CWE-1021]
     criteria_source: [ASVS-3.4.1, ASVS-3.4.3, ASVS-3.4.4, ASVS-3.4.6]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system serves no HTTP responses to browsers or API clients and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -746,7 +748,7 @@ policies:
     references: [CIS Docker 4.1]
     cwe: [CWE-250, CWE-269]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system does not run in containers and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -765,7 +767,7 @@ policies:
     cwe: [CWE-306, CWE-287]
     criteria_source: [ASVS-13.2.1]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system is a single deployable unit with no internal service-to-service calls and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -784,7 +786,7 @@ policies:
     cwe: [CWE-1104, CWE-937]
     criteria_source: [ASVS-15.1.1]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system has no third-party dependencies and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -803,7 +805,7 @@ policies:
     cwe: [CWE-840, CWE-602]
     criteria_source: [ASVS-2.2.2, ASVS-8.3.1]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system has no business rules on prices, quantities, discounts, balances or workflow state, and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -822,7 +824,7 @@ policies:
     cwe: [CWE-362, CWE-367]
     criteria_source: [ASVS-15.4.1, ASVS-15.4.2]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system never moves money, stock or credits and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -841,7 +843,7 @@ policies:
     references: [OWASP LLM Top 10 LLM01, LLM05, LLM06]
     cwe: [CWE-1427, CWE-94]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system does not call any LLM and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -862,7 +864,7 @@ policies:
     requires_any: [html_output, web_forms]
     criteria_source: [ASVS-1.2.1, ASVS-1.2.2, ASVS-1.3.1]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system produces no HTML, XML or URLs from user-supplied data and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -882,7 +884,7 @@ policies:
     requires_any: [os_commands]
     criteria_source: [ASVS-1.3.2]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The design states that the system uses no eval, expression language or other dynamic code execution. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -902,7 +904,7 @@ policies:
     requires_any: [business_logic, payments]
     criteria_source: [ASVS-2.3.1]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system has no multi-step business flow (for example checkout, approval or onboarding) and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -923,7 +925,7 @@ policies:
     system_types: [web, api]
     criteria_source: [ASVS-3.4.1]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system is not served over HTTP at all (for example a command-line tool or a purely internal batch job) and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -944,7 +946,7 @@ policies:
     requires_any: [cors]
     criteria_source: [ASVS-3.4.2, ASVS-3.5.2]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The design states that the application sends no CORS headers and is not called from other origins. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -964,7 +966,7 @@ policies:
     requires_any: [secrets, sessions, login]
     criteria_source: [ASVS-14.2.1]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system handles no sensitive data such as keys, tokens, credentials or personal data in requests, and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -984,7 +986,7 @@ policies:
     requires_any: [file_upload]
     criteria_source: [ASVS-5.2.1, ASVS-5.3.1]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system accepts no file uploads and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -1005,7 +1007,7 @@ policies:
     requires_any: [sessions, jwt]
     criteria_source: [ASVS-7.2.1]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system keeps no session between requests and the design states how each request is authenticated instead. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -1025,7 +1027,7 @@ policies:
     system_types: [web, api, mobile]
     criteria_source: [ASVS-7.5.1]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       Users cannot change any authentication or recovery detail (email address, phone number, multi-factor settings) in the system, and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -1045,7 +1047,7 @@ policies:
     system_types: [web, api, mobile]
     criteria_source: [ASVS-7.4.2, ASVS-7.4.5]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system has no user accounts and no sessions or tokens that outlive a single request, and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-
@@ -1065,7 +1067,7 @@ policies:
     system_types: [web, api, mobile]
     criteria_source: [ASVS-6.4.3, ASVS-6.6.1]
     criteria_reviewed: true
-    criteria_reviewer: AI (Claude) as senior security reviewer, 2026-10-31
+    criteria_reviewer: DuyPhuc-hust, 2026-11-01, adopts the AI review of 2026-10-31 after own research
     not_applicable_when: >-
       The system has a single authentication method with no recovery, reset or fallback path, and the design states so. If the design does not say, do NOT mark this not applicable; use needs_review.
     compliance_criteria: |-

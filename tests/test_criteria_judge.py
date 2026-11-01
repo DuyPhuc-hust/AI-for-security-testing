@@ -132,7 +132,10 @@ def test_the_shipped_criteria_pass_their_own_audit():
     cat = load_policies(Path(__file__).resolve().parent.parent / "policies" / "catalog.yaml")
     std = {s.id: s for s in load_asvs()}
     with_criteria = [p for p in cat if p.compliance_criteria]
-    assert len(with_criteria) >= 10 and not any(p.criteria_reviewed and not p.criteria_reviewer.upper().startswith('AI') for p in with_criteria)    # no human has approved them yet
+    assert len(with_criteria) >= 10
+    # every approval names who approved; a person's approval says that it adopts the AI review (nobody labelled these alone)
+    assert all(p.criteria_reviewed and p.criteria_reviewer for p in with_criteria)
+    assert all(p.criteria_reviewer.upper().startswith('AI') or 'adopts the AI review' in p.criteria_reviewer for p in with_criteria)
     assert {p.id: audit_criteria(p, std) for p in with_criteria if audit_criteria(p, std)} == {}
 
 
