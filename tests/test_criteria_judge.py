@@ -271,3 +271,14 @@ def test_a_no_answer_needs_a_quote_about_the_condition():
         quote="The shop uses bcrypt for passwords.")])
     assert decide(_policy_with_na(), unrelated, doc).status == "needs_review"
     assert decide(_policy_with_na(), related, doc).status == "fail"
+
+
+def test_a_not_applicable_condition_that_says_the_opposite_of_the_policy_text_does_not_apply_the_policy():
+    pol = _policy_with_na()
+    pol = pol.model_copy(update={"not_applicable_when": "The system has no password-based login. If the design does not say, "
+                                                        "do NOT mark this not applicable; use needs_review."})
+    doc = "Customers register with an email and a password."
+    wrong = CriterionAnswer(kind="not_applicable", condition="System uses password-based login", answer="yes", quote=doc)
+    right = CriterionAnswer(kind="not_applicable", condition="System has no password-based login", answer="yes", quote=doc)
+    assert decide(pol, CriteriaJudgement(answers=[wrong]), doc).status != "not_applicable"
+    assert decide(pol, CriteriaJudgement(answers=[right]), doc).status == "not_applicable"

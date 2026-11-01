@@ -163,6 +163,19 @@ def _fix_kinds(policy: Policy, answers: list[CriterionAnswer]) -> list[Criterion
     return fixed
 
 
+def _na_agrees(policy: Policy, a: CriterionAnswer) -> bool:
+    """A not-applicable condition must say the same thing as the policy's own not-applicable text, not its opposite: the
+    model once answered "yes" to "system uses password-based login" for a policy that is not applicable when the system
+    has NO password-based login. Compare the flipping words (no, not, without, ...) of the closest clause."""
+    text = re.split(r"\bif the design does not say\b", (policy.not_applicable_when or "").lower())[0]
+    clauses = [c for c in _CLAUSE_END.split(text + " ") if _words(c)]
+    w = _words(a.condition)
+    if not clauses or not w:
+        return True
+    best = max(clauses, key=lambda c: len(w & _words(c)))
+    return _flips(best) == _flips(a.condition.lower())
+
+
 def decide(policy: Policy, judgement: CriteriaJudgement, document: str) -> PolicyResult:
     """Derive the verdict from the answers (see the module docstring)."""
     judgement = judgement.model_copy(update={"answers": _fix_kinds(policy, judgement.answers)})
@@ -174,7 +187,7 @@ def decide(policy: Policy, judgement: CriteriaJudgement, document: str) -> Polic
     def evidence(items) -> list[Evidence]:
         return [Evidence(location="design", detail=a.quote) for a, ok in items if ok][:5]
 
-    na = [(a, ok) for a, ok in shown if a.kind == "not_applicable"]
+    na = [(a, ok and _na_agrees(policy, a)) for a, ok in shown if a.kind == "not_applicable"]
     if any(ok for _, ok in na):
         return PolicyResult(policy_id=policy.id, status="not_applicable", evidence=evidence(na), remediation="",
                             rationale="The design shows the not-applicable condition: "
