@@ -173,7 +173,28 @@ def _na_agrees(policy: Policy, a: CriterionAnswer) -> bool:
     if not clauses or not w:
         return True
     best = max(clauses, key=lambda c: len(w & _words(c)))
-    return _flips(best) == _flips(a.condition.lower())
+    return _negations(best) == _negations(a.condition.lower())
+
+
+_NEGATIONS = {"not", "no", "never", "none", "nor", "without", "cannot", "nothing", "neither"}
+
+
+def _negations(text: str) -> list[str]:
+    return sorted(t for t in _TOKEN.findall(text) if t in _NEGATIONS or t.endswith("n't"))
+
+
+def _stems(text: str) -> set[str]:
+    return {w[:-1] if w.endswith("s") and len(w) > 3 else w for w in _words(text)}
+
+
+def _about(policy: Policy, a: CriterionAnswer) -> bool:
+    """Is the quote about what the not-applicable condition claims? It shares at least two content words with it (or 60% of
+    them), or it is a statement of absence ("It has no users, no login ...") that is about the policy's own subject."""
+    cond, quote = _stems(a.condition), _stems(a.quote)
+    shared = cond & quote
+    if len(shared) >= 2 or (cond and len(shared) / len(cond) >= 0.6):
+        return True
+    return bool(_negations(a.quote.lower())) and bool(_stems(policy.title + " " + policy.requirement) & quote)
 
 
 def decide(policy: Policy, judgement: CriteriaJudgement, document: str) -> PolicyResult:
@@ -187,8 +208,7 @@ def decide(policy: Policy, judgement: CriteriaJudgement, document: str) -> Polic
     def evidence(items) -> list[Evidence]:
         return [Evidence(location="design", detail=a.quote) for a, ok in items if ok][:5]
 
-    na = [(a, ok and _na_agrees(policy, a) and bool(_words(a.condition) & _words(a.quote)))   # the quote must be about the condition
-          for a, ok in shown if a.kind == "not_applicable"]
+    na = [(a, ok and _na_agrees(policy, a) and _about(policy, a)) for a, ok in shown if a.kind == "not_applicable"]
     if any(ok for _, ok in na):
         return PolicyResult(policy_id=policy.id, status="not_applicable", evidence=evidence(na), remediation="",
                             rationale="The design shows the not-applicable condition: "
