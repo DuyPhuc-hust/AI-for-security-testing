@@ -187,7 +187,8 @@ def decide(policy: Policy, judgement: CriteriaJudgement, document: str) -> Polic
     def evidence(items) -> list[Evidence]:
         return [Evidence(location="design", detail=a.quote) for a, ok in items if ok][:5]
 
-    na = [(a, ok and _na_agrees(policy, a)) for a, ok in shown if a.kind == "not_applicable"]
+    na = [(a, ok and _na_agrees(policy, a) and bool(_words(a.condition) & _words(a.quote)))   # the quote must be about the condition
+          for a, ok in shown if a.kind == "not_applicable"]
     if any(ok for _, ok in na):
         return PolicyResult(policy_id=policy.id, status="not_applicable", evidence=evidence(na), remediation="",
                             rationale="The design shows the not-applicable condition: "

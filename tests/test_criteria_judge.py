@@ -64,7 +64,7 @@ def test_fail_needs_a_verified_non_compliant_quote():
 
 def test_not_applicable_only_when_the_document_shows_the_condition():
     doc = "Sign-in is delegated entirely to the corporate identity provider; the system stores no passwords."
-    j = CriteriaJudgement(answers=[A("not_applicable", "yes", "the system stores no passwords")])
+    j = CriteriaJudgement(answers=[A("not_applicable", "yes", "the system stores no passwords", cond="No passwords are stored")])
     assert decide(_pol(), j, doc).status == "not_applicable"
     assert decide(_pol(), j, DOC).status == "needs_review"                                    # quote absent from this document
 
@@ -282,3 +282,14 @@ def test_a_not_applicable_condition_that_says_the_opposite_of_the_policy_text_do
     right = CriterionAnswer(kind="not_applicable", condition="System has no password-based login", answer="yes", quote=doc)
     assert decide(pol, CriteriaJudgement(answers=[wrong]), doc).status != "not_applicable"
     assert decide(pol, CriteriaJudgement(answers=[right]), doc).status == "not_applicable"
+
+
+def test_a_not_applicable_answer_needs_a_quote_about_the_condition():
+    pol = _policy_with_na().model_copy(update={"not_applicable_when": "The system does not call any LLM and the design states so."})
+    doc = "A Flask monolith serves the storefront and the admin area."
+    unrelated = CriterionAnswer(kind="not_applicable", condition="System does not call any LLM", answer="yes", quote=doc)
+    assert decide(pol, CriteriaJudgement(answers=[unrelated]), doc).status != "not_applicable"
+    doc2 = doc + " The shop does not call any LLM."
+    stated = CriterionAnswer(kind="not_applicable", condition="System does not call any LLM", answer="yes",
+                             quote="The shop does not call any LLM.")
+    assert decide(pol, CriteriaJudgement(answers=[stated]), doc2).status == "not_applicable"
