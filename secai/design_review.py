@@ -222,8 +222,11 @@ one of two things:
 - add the STRIDE threats that follow from the design text (design_evidence is one sentence copied verbatim from the design;
   `component` is that ONE element), or
 - list it in not_applicable with the concrete reason no threat applies in THIS design (set `category` to the one category
-  when the list gave categories for that element; leave it empty when the whole element was listed).
-Do not repeat threats already in the model, and do not pad: an element or category with nothing to say is not_applicable.
+  when the list gave categories for that element; leave it empty when the whole element was listed) AND `evidence`: one sentence
+  copied verbatim from the design that shows it (a control the design states, or that the element does not exist). A reason
+  that rests on something the design does not say ("handled at the infrastructure layer", "logged centrally") is not accepted:
+  if no sentence of the design shows it, add the threat the missing control implies instead.
+Do not repeat threats already in the model, and do not pad.
 Number new threats from the id given.
 
 {UNTRUSTED_NOTE}"""
@@ -262,6 +265,17 @@ def stride_gaps(tm: ThreatModel) -> dict[str, list[str]]:
 COMPLETION_BUDGET = FLAW_WINDOW_CHARS     # a longer document goes to the completion call as its most relevant excerpts
 
 
+def _shows(document: str, n) -> bool:
+    """A "no threat applies" reason counts only when the sentence it quotes is in the design word for word (a near match is
+    not enough to drop a cell) and is about the element it rules out: it shares a content word with the element's name. It does not prove the
+    control is real; the sentence is printed with the reason so a reader can judge it."""
+    from .criteria_judge import _exact_claim, _norm, _stems
+    quoted = _norm(n.evidence).rstrip(".;:!? ")
+    if len(quoted) < 8 or quoted not in _norm(document) or not _exact_claim(_norm(document), quoted):
+        return False                       # word for word, unlike quote_in: a changed word is not the design's sentence
+    return bool(_stems(n.evidence) & _stems(n.element.replace("->", " ")))
+
+
 def complete_threat_model(tm: ThreatModel, text: str, llm: StructuredLLM, doc_name: str = "design",
                           cells: bool = False) -> ThreatModel:
     """One extra call for the elements the first pass skipped (the dominant failure of single-shot threat models);
@@ -297,13 +311,16 @@ def complete_threat_model(tm: ThreatModel, text: str, llm: StructuredLLM, doc_na
                 tm.threats.append(t)
         valid = set(todo)
         for n in extra.not_applicable:
-            if n.category:
-                if n.category in gaps.get(n.element, []):
-                    tm.assumptions.append(f"No threat identified for {n.element} ({n.category}): {n.reason}")
-                    tm.ruled_out.append(ruled_out_key(n.element, n.category))
-            elif n.element in valid:
-                tm.assumptions.append(f"No threat identified for {n.element}: {n.reason}")
-                tm.ruled_out.append(ruled_out_key(n.element))
+            listed = (n.category in gaps.get(n.element, [])) if n.category else (n.element in valid)
+            if not listed:
+                continue                                       # only a listed element (and category) can be ruled out
+            what = f"{n.element} ({n.category})" if n.category else n.element
+            if not _shows(text, n):
+                # a reason with no sentence of the design behind it rules nothing out; it stays visible, and the cell a gap
+                tm.assumptions.append(f"Reason not accepted for {what} (no sentence of the design backs it): {n.reason}")
+                continue
+            tm.assumptions.append(f"No threat identified for {what}: {n.reason} [design: \"{n.evidence.strip()}\"]")
+            tm.ruled_out.append(ruled_out_key(n.element, n.category))
     tm.unaddressed = uncovered_elements(tm)
     return tm
 

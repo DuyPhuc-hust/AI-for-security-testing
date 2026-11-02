@@ -48,12 +48,14 @@ def test_nothing_uncovered_means_no_extra_call():
 def test_model_adds_threats_or_states_why_none_applies():
     stub = Stub(ThreatCompletion(
         threats=[_t("T99", "Payment", "Spoofing"), _t("T98", "Payment", "Spoofing")],   # the second is a duplicate
-        not_applicable=[NotApplicable(element="API -> Payment", reason="internal loopback only"),
-                        NotApplicable(element="Invented", reason="not a listed element")]))
-    out = complete_threat_model(_model(), "doc text", stub)
+        not_applicable=[NotApplicable(element="API -> Payment", reason="internal loopback only",
+                                      evidence="The API reaches Payment over an internal loopback only."),
+                        NotApplicable(element="Invented", reason="not a listed element", evidence="doc text")]))
+    out = complete_threat_model(_model(), "The API reaches Payment over an internal loopback only. doc text", stub)
     assert stub.calls == 1 and "Payment" in stub.user and "doc text" in stub.user
     assert [t.id for t in out.threats] == ["T01", "T02", "T03"]            # renumbered, duplicate dropped
-    assert "No threat identified for API -> Payment: internal loopback only" in out.assumptions
+    assert ('No threat identified for API -> Payment: internal loopback only '
+            '[design: "The API reaches Payment over an internal loopback only."]') in out.assumptions
     assert not any("Invented" in a for a in out.assumptions)               # only listed elements may be ruled out
     assert out.unaddressed == []
 
@@ -69,9 +71,10 @@ def test_cells_pass_names_the_stride_categories_that_still_hold_no_threat():
     assert uncovered_elements(tm) == []
     stub = Stub(ThreatCompletion(
         threats=[_t("T99", "API", "Spoofing")],
-        not_applicable=[NotApplicable(element="Web", category="Repudiation", reason="no state change is made here"),
-                        NotApplicable(element="Web", category="Invented", reason="not offered")]))
-    out = complete_threat_model(tm, "doc", stub, cells=True)
+        not_applicable=[NotApplicable(element="Web", category="Repudiation", reason="no state change is made here",
+                                      evidence="The Web page only displays static text."),
+                        NotApplicable(element="Web", category="Invented", reason="not offered", evidence="x")]))
+    out = complete_threat_model(tm, "The Web page only displays static text.", stub, cells=True)
     assert stub.calls == 1 and "still hold no threat" in stub.user
     assert any(a.startswith("No threat identified for Web (Repudiation):") for a in out.assumptions)
     assert not any("Invented" in a for a in out.assumptions)
@@ -105,3 +108,23 @@ def test_a_long_design_is_modelled_in_parts_and_merged(tmp_path, monkeypatch):
     assert [c.name for c in out.components][0] == "API" and len({c.name for c in out.components}) == len(calls) + 1
     assert len(out.threats) == len(calls) + 1                      # the duplicate API/Spoofing/t01 is kept once
     assert [t.id for t in out.threats] == [f"T{i:02d}" for i in range(1, len(out.threats) + 1)]
+
+
+def test_a_reason_without_a_sentence_of_the_design_rules_nothing_out():
+    from secai.threat_checks import missing_cells
+    doc = "Browsers reach the load balancer over HTTPS. The internal services call each other over HTTP."
+    tm = _model()
+    tm.threats += [_t("T03", "Payment"), _t("T04", "API -> Payment", "Spoofing")]
+    stub = Stub(ThreatCompletion(threats=[], not_applicable=[
+        NotApplicable(element="Web", category="Repudiation", reason="handled centrally", evidence=""),                       # no sentence
+        NotApplicable(element="Web", category="Spoofing", reason="authenticated", evidence="Users sign in with passkeys."),    # not in design
+        NotApplicable(element="Web", category="Elevation of Privilege", reason="TLS", evidence="The internal services call each other over HTTP."),  # not about Web
+        NotApplicable(element="Web", category="Information Disclosure", reason="HTTPS",
+                      evidence="Browsers reach the load balancer over HTTPS."),                                                # in design, not about Web
+        NotApplicable(element="Web", category="Denial of Service", reason="web is behind HTTPS",
+                      evidence="Browsers reach the load balancer over HTTPS. The Web tier is separate.")]))                    # spans sentences / not in design
+    out = complete_threat_model(tm, doc + " The Web tier is stateless.", stub, cells=True)
+    open_cells = {(e, c) for e, _, c in missing_cells(out)}
+    assert {("Web", "Repudiation"), ("Web", "Spoofing"), ("Web", "Elevation of Privilege"), ("Web", "Information Disclosure")} <= open_cells
+    assert sum(a.startswith("Reason not accepted for Web") for a in out.assumptions) >= 4
+    assert not any(k.startswith("web|") for k in out.ruled_out)         # nothing of Web was ruled out

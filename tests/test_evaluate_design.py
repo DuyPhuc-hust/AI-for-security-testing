@@ -105,3 +105,24 @@ def test_keywords_start_a_word_they_are_not_substrings_of_other_words():
     assert _hit("request bodies are logged with the card number", ["log", "card"])      # a short ending is fine
     assert _hit("Data is not encrypted at rest", ["encrypt", "rest"]) and _hit("Encryption at rest is missing", ["encrypt", "rest"])
     assert _hit("The Git repository holds the signing key", ["git"]) and _hit("rate limiting is absent", ["rate limit"])
+
+
+def test_keywords_meet_other_forms_of_the_same_word():
+    from evaluate_design import _hit
+    assert _hit("Lack of Token Expiration leads to persistent access", ["expire"])
+    assert _hit("tokens never expire", ["expiration"]) and _hit("data is encrypted", ["encryption"])
+    assert _hit("rate limiting is absent", ["rate limit"])
+    assert not _hit("the rate is not limited", ["rate limit"])                       # several words must follow one another
+    assert not _hit("notable catalog digital", ["no"]) and not _hit("catalog", ["log"])
+
+
+def test_a_right_threat_in_another_stride_category_is_reported_apart_not_as_missed():
+    from evaluate_design import _score
+    truth = [{"id": "A", "stride": "Information Disclosure", "keywords": ["shipment"]},
+             {"id": "B", "stride": "Spoofing", "keywords": ["expire"]},
+             {"id": "C", "stride": "Tampering", "keywords": ["sql"]}]
+    rep = [_t("Broken object level authorization on shipments", "Elevation of Privilege", "a partner reads any shipment"),
+           _t("Lack of token expiration", "Spoofing", "tokens never expire")]
+    r = _score(truth, rep, ("title", "description"), by_stride=True)
+    assert r["found"] == ["B"] and r["other_category"] == ["A"] and r["missed"] == ["C"]
+    assert r["recall"] == 1 / 3 and r["recall_any_category"] == 2 / 3

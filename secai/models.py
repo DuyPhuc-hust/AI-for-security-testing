@@ -91,6 +91,9 @@ class NotApplicable(BaseModel):
     reason: str = Field(description="why no STRIDE threat applies to it in THIS design")
     category: str = Field(default="", description="when the list gives STRIDE categories per element: the one category "
                                                   "that does not apply; empty when the whole element is meant")
+    evidence: str = Field(default="", description="ONE sentence copied verbatim from the design that shows why no threat "
+                                                  "applies (a control the design states, or that the element does not exist). "
+                                                  "Without a sentence of the design the reason is not accepted")
 
 
 class ThreatCompletion(BaseModel):

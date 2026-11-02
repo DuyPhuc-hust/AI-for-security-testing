@@ -25,18 +25,32 @@ import yaml
 GROUND_TRUTH = Path(__file__).with_name("ground_truth_design.yaml")
 
 
+_SUFFIXES = ("ation", "ions", "ion", "ing", "ed", "es", "s", "e")
+
+
+def _stem(word: str) -> str:
+    """A crude stem so that "expire" and "expiration", "encrypt" and "encryption", "logging" and "logged" meet: one common ending
+    is removed when at least 4 letters stay."""
+    for suffix in _SUFFIXES:
+        if word.endswith(suffix) and len(word) - len(suffix) >= 4:
+            return word[: -len(suffix)]
+    return word
+
+
 def _has(text: str, keyword: str) -> bool:
-    """The keyword (a word stem) starts a word of the text: "git" is not in "digital", "log" is not in "catalog", "no" is not in
-    "notable". A stem of 3 letters may carry a short ending ("log" -> "logging"); a shorter one must be a whole word; a longer one
-    is a prefix ("encrypt" -> "encryption")."""
-    kw = re.escape(keyword.lower())
-    if len(keyword) <= 2:
-        pattern = rf"(?<![a-z0-9]){kw}(?![a-z0-9])"
-    elif len(keyword) == 3:
-        pattern = rf"(?<![a-z0-9]){kw}[a-z]{{0,4}}(?![a-z0-9])"
-    else:
-        pattern = rf"(?<![a-z0-9]){kw}"
-    return re.search(pattern, text) is not None
+    """The keyword (a word stem, or several words in a row) starts words of the text, after stemming: "git" is not in
+    "digital", "log" is not in "catalog", "no" is not in "notable"; "expire" is in "expiration" and "rate limit" in "rate
+    limiting". A keyword word of 2 letters or fewer must be a whole word."""
+    tokens = re.findall(r"[a-z0-9]+", text.lower())
+    stems = [_stem(t) for t in tokens]
+    words = re.findall(r"[a-z0-9]+", keyword.lower())
+    if not words:
+        return False
+    for i in range(len(tokens) - len(words) + 1):
+        if all((tokens[i + k] == w) if len(w) <= 2 else (stems[i + k].startswith(_stem(w)) or tokens[i + k].startswith(w))
+               for k, w in enumerate(words)):
+            return True
+    return False
 
 
 def _hit(item_text: str, keywords: list[str]) -> bool:
@@ -65,9 +79,20 @@ def _score(ground_truth: list[dict], reported: list[dict], text_fields: tuple[st
         else:
             used.add(hit)
             found.append(g["id"])
+    other_category = []                       # right threat, another STRIDE category: not in the recall, but not "missed" either
+    if by_stride:
+        for g in ground_truth:
+            if g["id"] in missed:
+                hit = next((i for i, t in enumerate(texts) if i not in used and _hit(t, g["keywords"])), None)
+                if hit is not None:
+                    used.add(hit)
+                    other_category.append(g["id"])
+        missed = [m for m in missed if m not in other_category]
     unmatched_reported = [eligible[i] for i in range(len(eligible)) if i not in used]
     recall = len(found) / len(ground_truth) if ground_truth else None
-    return {"recall": recall, "found": found, "missed": missed, "reported": len(reported),
+    recall_any = (len(found) + len(other_category)) / len(ground_truth) if ground_truth else None
+    return {"recall": recall, "recall_any_category": recall_any, "found": found, "other_category": other_category,
+            "missed": missed, "reported": len(reported),
             "unverified_excluded": len(reported) - len(eligible), "unmatched_reported": unmatched_reported}
 
 
@@ -121,6 +146,9 @@ def main() -> None:
             print("  by STRIDE category (found/total):")
             for cat, (found, total) in sorted(by_cat.items()):
                 print(f"    {cat:<22} {found}/{total}")
+            if r["other_category"]:
+                print(f"  found under another STRIDE category: {', '.join(r['other_category'])} "
+                      f"(recall counting them: {r['recall_any_category']:.2f})")
             if r["missed"]:
                 print(f"  missed: {', '.join(r['missed'])}")
             _label_free(doc)
