@@ -88,6 +88,18 @@ một chính sách bị **loại hoặc cho qua** mà không có bằng chứng 
 Có 13 test mới. **Chưa sửa có chủ ý:** `quote_in` vẫn chấp nhận câu nằm trong khối code, vì một đoạn cấu hình trong thiết kế có thể là bằng chứng thật. **Chưa đo lại** bằng model thật: các quy tắc mới làm
 hệ thống thận trọng hơn, nên số `pass` và `not_applicable` có thể giảm và `needs_review` tăng so với các lần chạy agent ở trên.
 
+#### Đo module 2 với bộ chấm cuối (2026-11-02, Gemini 3.5-flash-lite, chế độ agent, một lần chạy mỗi design)
+
+| Design | Khớp nhãn | Pass nhầm | Chính sách bị bỏ nhầm | `needs_review` thận trọng | Lượt gọi |
+|---|---|---|---|---|---|
+| d1 | 43/48 | 0 | 0 | 5 | 53 |
+| d2 | 38/48 | 0 | 0 | 10 | 80 |
+| d3 | 42/48 | 0 | 0 | 4 (và 2 ô mơ hồ: POL-01, POL-44) | 79 |
+| d4 | 23/48 | 0 | 0 | 25 | 77 |
+| **Cộng** | **146/192 (0,76)** | **0** | **0** | **44** | **289** |
+
+Trên cùng `d3`, Groq `gpt-oss-120b` (pipeline cố định, 49 lượt gọi) đạt 40/48, cũng 0 pass nhầm và 0 bỏ nhầm. **Điều đo được:** hai loại sai đắt nhất đều bằng 0 trên 192 ô. **Điều chưa tốt:** 164/192 ô (85%) ở `needs_review`, trong khi nhãn cho rằng 123/192 (64%) thật sự thiếu bằng chứng; khoảng chênh nằm chủ yếu ở `d4` (25 chính sách "không áp dụng" không được loại, vì câu trích như "no users, no login and no network access" không trùng từ với chủ đề từng chính sách) và ở POL-03, 06 (nhãn `compliant`, không còn `pass` vì quy tắc "phủ mọi điều kiện"). **Giới hạn:** một lần chạy mỗi design nên chưa biết độ dao động; nhãn do AI soạn nháp và tác giả chấp nhận; Groq chỉ chạy một design.
+
 ## 4.3 RQ1 - Design review và threat model (số liệu dưới đây đo bằng công cụ chấm cũ, cần đo lại)
 
 | Chỉ số | Kết quả |
@@ -104,6 +116,24 @@ link, gợi ý lỗ hổng ở cách mô hình xử lý luồng ra dịch vụ n
 threat Tampering về script CDN chứa các chữ "spoofed", "repudiation", "xss" đủ để được tính trúng bốn đáp án, recall 0,36 từ một threat. Bản
 sửa chỉ đọc tiêu đề và mô tả, đòi đúng loại STRIDE, mỗi mục chỉ tính một lần, loại mục có bằng chứng không nằm trong thiết kế và từ chối đáp án
 không có từ khóa. Recall thật với công cụ mới có thể thấp hơn 0,82 và chưa biết bao nhiêu.
+
+#### Đo module 3 trên bốn design (2026-11-02, Gemini 3.5-flash-lite, 5 lần chạy mỗi design, bản mã cuối)
+
+Đáp án: `eval/ground_truth_threats/` (22 mục cho `d1`–`d4`, AI soạn nháp, tác giả chấp nhận nguyên văn). Chấm: `eval/evaluate_design.py`, tổng hợp bằng `eval/summarize_repeats.py` (20 lần chạy, mỗi lần 2–3 lượt gọi).
+
+| Chỉ số | Kết quả |
+|---|---|
+| Recall chặt (đúng loại STRIDE của đáp án), theo từng lần lặp | 0,27, 0,23, 0,27, 0,27, 0,27 (trung bình 0,26) |
+| Recall tính cả threat đúng nhưng xếp loại STRIDE khác | 0,55, 0,50, 0,45, 0,55, 0,36 (trung bình 0,48) |
+| Mục tin cậy cao (design nói thẳng điểm yếu, 8 mục × 5 lần) | chặt 0,40, **tính cả loại khác 0,85** |
+| Mục tin cậy trung bình / thấp | 0,20 / 0,31 (tính cả loại khác) |
+| Mục "stated" / "omission" (điều design không nói) | 0,61 / 0,25 (tính cả loại khác) |
+| Chưa từng thấy trong 5 lần | 6/22: D1-T02, D1-T04, D1-T06, D1-T07, D2-T05, D4-T02 (chủ yếu omission) |
+| Số threat mỗi lần chạy | d1 3–6, d2 1–9, d3 7–10, d4 1–4; bằng chứng nguyên văn trong design: không threat nào bịa |
+
+**Đọc kết quả này:** model tìm được **phần lớn điểm yếu design nói thẳng** (0,85 khi không tính loại STRIDE) nhưng gần như không suy ra được **điều còn thiếu** (omission, 0,25). Khoảng cách giữa 0,40 (chặt) và 0,85 (nới) cho thấy mất mát chính là bất đồng về *loại* STRIDE giữa model và đáp án (BOLA xếp Nâng quyền hay Lộ thông tin, token không hết hạn là Giả mạo hay Nâng quyền), không phải bỏ sót threat; việc xếp loại cần được tác giả xem lại. Recall chặt ổn định giữa các lần lặp (0,23–0,27) nhưng từng design dao động nhiều (ví dụ d3: 3, 1, 4, 3, 3 trên 8), và một lần chạy riêng lẻ ở bản trung gian cho `d2` tới 22 threat so với 1–9 ở các lần lặp: **không dùng số của một lần chạy**.
+
+**Phát hiện nhờ đo thật.** Lần chạy đầu cho thấy bước hoàn thiện để model "giải thích bỏ qua" 94/106 ô (89%) STRIDE bằng lý do không có trong design, kể cả lý do trái với design (nói dịch vụ nội bộ "xác thực qua cơ chế nội bộ" trong khi design nói chúng gọi nhau qua HTTP). Nay mỗi lý do phải kèm một câu của design (khớp từng chữ), nói về đúng phần tử, nói điều mà lý do khẳng định, và không tự chứa dấu hiệu điểm yếu (HTTP, plaintext, MD5); `quote_in` dung sai 10% từ không đủ để loại một ô. Kết quả: trong 20 lần chạy, 121 lý do được chấp nhận và 303 (71%) bị từ chối, mỗi lần chạy còn 2–6 phần tử trong `unaddressed`. **Giới hạn:** một model nhỏ, 4 design do tác giả viết, 22 mục đáp án (bốn mục tin cậy cao nhất đều ở `d3`), từ khóa khớp theo gốc từ nên diễn đạt khác vẫn bị bỏ sót, và các số 0,80 và 0,82 ở đầu 4.3 thuộc một design khác với đáp án khác nên không so sánh trực tiếp.
 
 #### Rà soát module 3 (2026-11-02): lỗi tìm thấy và đã sửa
 
