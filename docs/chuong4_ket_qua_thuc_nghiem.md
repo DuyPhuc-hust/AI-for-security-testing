@@ -100,6 +100,24 @@ hệ thống thận trọng hơn, nên số `pass` và `not_applicable` có th�
 
 Trên cùng `d3`, Groq `gpt-oss-120b` (pipeline cố định, 49 lượt gọi) đạt 40/48, cũng 0 pass nhầm và 0 bỏ nhầm. **Điều đo được:** hai loại sai đắt nhất đều bằng 0 trên 192 ô. **Điều chưa tốt:** 164/192 ô (85%) ở `needs_review`, trong khi nhãn cho rằng 123/192 (64%) thật sự thiếu bằng chứng; khoảng chênh nằm chủ yếu ở `d4` (25 chính sách "không áp dụng" không được loại, vì câu trích như "no users, no login and no network access" không trùng từ với chủ đề từng chính sách) và ở POL-03, 06 (nhãn `compliant`, không còn `pass` vì quy tắc "phủ mọi điều kiện"). **Giới hạn:** một lần chạy mỗi design nên chưa biết độ dao động; nhãn do AI soạn nháp và tác giả chấp nhận; Groq chỉ chạy một design.
 
+#### Module 2 theo hướng agent trước: sự kiện về hệ thống và phản hồi khi bị từ chối (2026-11-02, Gemini 3.5-flash-lite, chế độ agent, một lần mỗi design)
+
+**Thay đổi** (sau vòng nghiên cứu ở `related_work.md` mục 14): agent ghi sự kiện về hệ thống kèm câu trích (`secai/design_facts.py`); code kiểm sự kiện (câu nguyên văn, một câu khẳng định đơn, có từ phủ định, đúng chủ đề, và không có chỗ nào khác trong design nhắc tới thứ đó) rồi tự đánh giá `requires_any` và `system_types` của từng chính sách để quyết định chính sách nào không áp dụng; chính sách bị loại không tốn lượt gọi model. Thêm vào đó, câu trả lời bị code từ chối được nói rõ lý do (kèm câu thật gần nhất) và được sửa một lần, chỉ trong loại kết luận đã nêu lần đầu.
+
+| Design | Khớp nhãn (trước → sau) | Pass sai | Chính sách bị bỏ nhầm | `needs_review` (trước → sau) | Lượt gọi (trước → sau) |
+|---|---|---|---|---|---|
+| d1 | 43 → 44/48 | 0 | 0 | 43 → 42 | 53 → 95 |
+| d2 | 38 → 37/48 | 0 | 0 | 45 → 46 | 80 → 97 |
+| d3 | 42 → 41/48 | 0 | 0 | 38 → 39 | 79 → 97 |
+| d4 | 23 → 40/48 | 0 | **2** (POL-51, POL-53) | 38 → 17 | 77 → 60 |
+| **Cộng** | **146 → 162/192 (0,76 → 0,84)** | **0** | **0 → 2** | **164 → 144 (85% → 75%)** | **289 → 349** |
+
+**Điều đo được:** toàn bộ cải thiện nằm ở `d4`, design mô tả một công cụ dòng lệnh (9 → 30 chính sách "không áp dụng"; agent ghi bốn sự kiện hợp lệ, gồm `is_command_line_tool`). Ở `d1`, `d2`, `d3` (ứng dụng phục vụ người dùng) sự kiện không loại gì và độ khớp thay đổi trong khoảng ±1 ô, nghĩa là cơ chế mới **không làm gì sai ở nơi không có gì để làm**, đúng thiết kế. Không có pass sai ở cả bốn design. Cái giá: **+21% lượt gọi**, và hai chính sách bị loại mà nhãn nói áp dụng (POL-51 mã hóa đầu ra HTML, loại bằng sự kiện "công cụ dòng lệnh"; POL-53 luồng nghiệp vụ theo thứ tự cho cùng một người dùng, loại vì design nói không có người dùng). Cả hai có bằng chứng hợp lý và tôi cho rằng nhãn `insufficient` nghiêm quá, nhưng theo nhãn tác giả đã chấp nhận thì đó là hai lần loại nhầm, và không đổi nhãn để khớp kết quả.
+
+**Một lỗi phát hiện nhờ đo thật.** Bản đầu của vòng hỏi lại cho một `pass` sai ở `d4` (POL-08): câu trả lời "không áp dụng" bị từ chối, model hỏi lại và đổi sang "tuân thủ" trích cùng câu "no network access" để chứng minh "mọi lưu lượng dùng TLS" (chân lý rỗng). Vòng hỏi lại nay chỉ được sửa các loại câu trả lời đã nêu lần đầu; lần chạy sau không còn pass sai. Một lần phát hiện không chứng minh mọi biến thể đã bị chặn. Ngoài ra, bảng ánh xạ ban đầu của tôi cho "không có CSDL" suy ra "không lưu dữ liệu" và "không có người dùng" suy ra "không có quy tắc nghiệp vụ" đã loại nhầm 5 chính sách khi mô phỏng trên `d4`; hai ánh xạ đó đã gỡ.
+
+**Giới hạn, nói rõ:** (1) mỗi design một lần chạy; chưa biết độ dao động giữa các lần chạy, mà module 3 cho thấy dao động có thể lớn; (2) cải thiện chỉ ở một design, nên không thể nói chung cho mọi loại hệ thống; (3) bảng ánh xạ `ENABLED_BY` và `ABSENCE_WORDS` do AI soạn nháp, chưa được tác giả duyệt; (4) nhãn do AI soạn nháp và tác giả chấp nhận, nên khớp nhãn không phải độ chính xác độc lập; (5) 75% ô vẫn ở `needs_review`, nên bài toán chưa giải xong: phần lớn nằm ở các chính sách cần bằng chứng tích cực mà design không nêu.
+
 ## 4.3 RQ1 - Design review và threat model (số liệu dưới đây đo bằng công cụ chấm cũ, cần đo lại)
 
 | Chỉ số | Kết quả |
