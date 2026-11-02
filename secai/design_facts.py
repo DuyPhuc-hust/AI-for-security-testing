@@ -205,7 +205,7 @@ class FactStore:
         found = _lines(self.document, SCAN[name] if name in SCAN else PROSE_FEATURES[name])
         found += [(n, text) for f in _scanned_features(name) for n, text in mentions(self.document, f)]
         if found:
-            lines = "; ".join(f"line {n}: {text}" for n, text in sorted(set(found))[:5])
+            lines = "; ".join(f"line {n}: \u00ab{text}\u00bb" for n, text in sorted(set(found))[:5])
             raise FactError(f"the design also mentions it elsewhere, so absence is not shown: {lines}. If those lines are about "
                             "something else, record the fact as present or leave it unrecorded.")
         self.facts[name] = Fact(name, False, quote.strip())
@@ -237,7 +237,7 @@ class FactStore:
         found = [(n, text) for f in SERVES_CLIENTS for n, text in mentions(self.document, f)]
         found += _lines(self.document, SCAN["has_web_ui"])
         if found:
-            lines = "; ".join(f"line {n}: {text}" for n, text in sorted(set(found))[:5])
+            lines = "; ".join(f"line {n}: \u00ab{text}\u00bb" for n, text in sorted(set(found))[:5])
             raise FactError(f"the design also describes what a served application has, so it is not only a command-line tool: {lines}.")
         self.facts[CLI_FACT] = Fact(CLI_FACT, True, quote.strip())
         return f"recorded: {CLI_FACT} = yes (no web interface follows from it)"
