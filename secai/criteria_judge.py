@@ -163,6 +163,13 @@ def _fix_kinds(policy: Policy, answers: list[CriterionAnswer]) -> list[Criterion
     return fixed
 
 
+def _on_topic(a: CriterionAnswer) -> bool:
+    """A "yes" shows its condition only if the quote shares a content word with it: a verbatim sentence about something else
+    (the JWT check offered as proof of "deny by default") shows nothing. Not asked of conditions too short to hold a word."""
+    cond = _stems(a.condition)
+    return len(cond) < 3 or a.kind == "not_applicable" or bool(cond & _stems(a.quote))
+
+
 def _na_agrees(policy: Policy, a: CriterionAnswer) -> bool:
     """A not-applicable condition must say the same thing as the policy's own not-applicable text, not its opposite: the
     model once answered "yes" to "system uses password-based login" for a policy that is not applicable when the system
@@ -183,8 +190,12 @@ def _negations(text: str) -> list[str]:
     return sorted(t for t in _TOKEN.findall(text) if t in _NEGATIONS or t.endswith("n't"))
 
 
+_GENERIC = {"every", "each", "only", "used", "uses", "using", "use", "must", "should", "also", "being", "made", "make", "when", "where"}
+
+
 def _stems(text: str) -> set[str]:
-    return {w[:-1] if w.endswith("s") and len(w) > 3 else w for w in _words(text)}
+    """Content words with a crude plural stripped; words that fit any topic ("every", "only", "used") do not count."""
+    return {w[:-1] if w.endswith("s") and len(w) > 3 else w for w in _words(text) - _GENERIC}
 
 
 def _about(policy: Policy, a: CriterionAnswer) -> bool:
@@ -200,7 +211,7 @@ def _about(policy: Policy, a: CriterionAnswer) -> bool:
 def decide(policy: Policy, judgement: CriteriaJudgement, document: str) -> PolicyResult:
     """Derive the verdict from the answers (see the module docstring)."""
     judgement = judgement.model_copy(update={"answers": _fix_kinds(policy, judgement.answers)})
-    shown = [(a, a.answer == "yes" and quote_in(document, a.quote)) for a in judgement.answers]
+    shown = [(a, a.answer == "yes" and quote_in(document, a.quote) and _on_topic(a)) for a in judgement.answers]
     # a "no" must quote text about the condition: a verbatim sentence that shares no content word with it shows nothing
     shown_no = [(a, a.answer == "no" and quote_in(document, a.quote) and bool(_words(a.condition) & _words(a.quote)))
                 for a in judgement.answers]

@@ -309,3 +309,15 @@ def test_a_statement_of_absence_can_rule_out_a_policy_whose_wording_it_does_not_
                         answer="yes", quote="It has no users, no login and no network access")
     assert decide(pol, CriteriaJudgement(answers=[a]), doc).status == "not_applicable"
     assert decide(other, CriteriaJudgement(answers=[a]), doc).status != "not_applicable"   # absence of users says nothing about prices
+
+
+def test_a_yes_needs_a_quote_about_its_condition():
+    doc = ("The API returns a report only if the caller's team claim matches the owning team. "
+           "The API verifies the signature on every request.")
+    cond = "Deny-by-default semantics are used for every access decision"
+    off = CriterionAnswer(kind="compliant", condition=cond, answer="yes", quote="The API verifies the signature on every request")
+    on = CriterionAnswer(kind="compliant", condition="Reports are returned only if the team claim matches", answer="yes",
+                         quote="The API returns a report only if the caller's team claim matches the owning team")
+    pol = _pol()
+    assert decide(pol, CriteriaJudgement(answers=[off]), doc).status == "needs_review"
+    assert decide(pol, CriteriaJudgement(answers=[on]), doc).status == "pass"
