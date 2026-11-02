@@ -29,23 +29,110 @@ APPLIES = {"process": set(STRIDE_CATEGORIES),
            "external": {"Spoofing", "Repudiation"},
            "flow": {"Tampering", "Information Disclosure", "Denial of Service"}}
 
-_DATASTORE = re.compile(r"data.?base|\bdb\b|sql|store|storage|cache|bucket|redis|s3\b|file system|volume|warehouse|index|"
-                        r"repository|queue|log", re.I)
-_EXTERNAL = re.compile(r"external|third.?party|partner|vendor|saas|provider|payment|identity provider|\bidp\b|sso|"
-                       r"user|customer|admin|actor|operator|attacker|client|browser|mobile|person|employee|human", re.I)
-_SENSITIVE = re.compile(r"password|credential|secret|token|api.?key|card|payment|pii|personal|ssn|health|medical|session|"
-                        r"private key|account", re.I)
-_UNTRUSTED_ZONE = re.compile(r"internet|public|external|untrusted|third.?party|client", re.I)
+# When the model did not say what kind of element a component is (`Component.element_type` unknown), guess from the words of
+# its kind, whole words only: a substring test made "login page" a data store ("log") and "Payment service" an external
+# entity. Order matters: a strong external marker, then a store, then a process word, then an actor word, else process.
+_EXTERNAL_STRONG = re.compile(r"\b(external|third.?party|partner|vendor|saas|identity provider|idp|sso|provider)\b", re.I)
+_STORE = re.compile(r"\b(database|db|sql|nosql|datastore|data store|data lake|bucket|redis|s3|file ?system|volume|cache|"
+                    r"warehouse|queue|storage|repository|blob store)\b", re.I)
+_LOG = re.compile(r"\b(logs?|audit (?:log|trail)s?|log (?:store|server|file)s?|siem)\b", re.I)
+_PROCESS = re.compile(r"\b(service|api|server|app|application|panel|page|gateway|function|lambda|worker|backend|frontend|"
+                      r"portal|spa|site|controller|handler|job|scheduler|proxy|broker)\b", re.I)
+_ACTOR = re.compile(r"\b(user|customer|end.?user|admin(?:istrator)?|operator|employee|person|human|attacker|actor|browser)\b", re.I)
+_SENSITIVE = re.compile(r"\b(password|credential|secret|token|api.?key|card|payment|pii|personal|ssn|medical|session|"
+                        r"private key|account|health (?:data|record|information))s?\b", re.I)
+_UNTRUSTED_ZONE = re.compile(r"(?<!non-)(?<!non )\b(internet|public|external|untrusted|third.?party|client)\b", re.I)
+
+
+def _guess(text: str) -> str:
+    if _EXTERNAL_STRONG.search(text):
+        return "external"
+    if _STORE.search(text) or _LOG.search(text):
+        return "datastore"
+    if _PROCESS.search(text):
+        return "process"
+    if _ACTOR.search(text):
+        return "external"
+    return "process"
 
 
 def element_type(kind: str, name: str = "") -> str:
-    """`process` unless the component text says it is a data store or an external entity (data store wins for
-    "database server"; an actor or third party is external)."""
-    if _DATASTORE.search(kind) or (not kind.strip() and _DATASTORE.search(name)):
-        return "datastore"
-    if _EXTERNAL.search(kind):
-        return "external"
-    return "process"
+    """The guess from words alone (see above); the model's own `element_type` is preferred by `component_type`."""
+    return _guess(kind if kind.strip() else name)
+
+
+def component_type(c) -> str:
+    """process | datastore | external: what the model stated for the component, else a whole-word guess from its kind."""
+    return c.element_type if c.element_type != "unknown" else element_type(c.kind, c.name)
+
+
+def is_log(c) -> bool:
+    """A datastore that is a log or audit trail: Repudiation applies to it too (the Microsoft table, Threat Dragon's isALog)."""
+    return component_type(c) == "datastore" and (c.is_log or (c.element_type == "unknown" and bool(_LOG.search(c.kind or c.name))))
+
+
+# --------------------------------------------------------------------------- naming
+# A threat names its element in free text. It counts for an element only when the name matches whole, after lower-casing and
+# dropping a parenthetical: "Payment API Gateway" is not "API", "Feedback form" is not "DB", and a threat on the flow
+# "User -> Web" is not a threat on the component User or on the component Web.
+
+_ARROW = re.compile(r"\s*(?:->|→|=>)\s*")
+_LIST = re.compile(r"\s*(?:,|;|/|&|\band\b)\s*", re.I)
+
+
+def norm_name(text: str) -> str:
+    return re.sub(r"[\s_]+", " ", re.sub(r"\([^)]*\)", " ", text.lower())).strip(" .:-")
+
+
+def _flow_ends(text: str) -> tuple[str, str] | None:
+    parts = _ARROW.split(text.strip())
+    return (norm_name(parts[0]), norm_name(parts[1])) if len(parts) == 2 else None
+
+
+def _targets(text: str) -> set[str]:
+    """The component names a threat's `component` text refers to: the whole text, or the parts of a list ("Web, API")."""
+    if _flow_ends(text):
+        return set()
+    return {norm_name(text)} | {norm_name(p) for p in _LIST.split(text) if p.strip()}
+
+
+class Coverage:
+    """Which (category, component) and (category, flow) pairs hold a threat: built once, looked up in constant time."""
+
+    def __init__(self, tm: ThreatModel):
+        self.comp: dict[str, set[str]] = {}
+        self.flow: dict[str, set[tuple[str, str]]] = {}
+        for t in tm.threats:
+            ends = _flow_ends(t.component)
+            if ends:
+                self.flow.setdefault(t.stride, set()).add(ends)
+            else:
+                self.comp.setdefault(t.stride, set()).update(_targets(t.component))
+
+    def has(self, element: str, *categories: str) -> bool:
+        ends = _flow_ends(element)
+        if ends:
+            return any(ends in self.flow.get(cat, ()) for cat in categories)
+        return any(norm_name(element) in self.comp.get(cat, ()) for cat in categories)
+
+
+def covers(threat_component: str, element: str) -> bool:
+    """Does a threat whose `component` text is this name count for the element (a component, or "src -> dst")?"""
+    ends = _flow_ends(element)
+    if ends:
+        return _flow_ends(threat_component) == ends
+    return norm_name(element) in _targets(threat_component)
+
+
+def ruled_out_key(element: str, category: str = "") -> str:
+    ends = _flow_ends(element)
+    name = f"{ends[0]} -> {ends[1]}" if ends else norm_name(element)
+    return f"{name}|{category.lower()}"
+
+
+def is_ruled_out(tm: ThreatModel, element: str, category: str = "") -> bool:
+    """The completeness pass gave a reason for this cell (or for the whole element). Only code writes `ruled_out`."""
+    return ruled_out_key(element, category) in tm.ruled_out or (bool(category) and ruled_out_key(element) in tm.ruled_out)
 
 
 def expected_cells(tm: ThreatModel) -> list[tuple[str, str, str]]:
@@ -53,8 +140,9 @@ def expected_cells(tm: ThreatModel) -> list[tuple[str, str, str]]:
     cross a trust boundary (flows inside one boundary are not required to have a threat, as in the completeness pass)."""
     cells = []
     for c in tm.components:
-        kind = element_type(c.kind, c.name)
-        cells += [(c.name, kind, cat) for cat in STRIDE_CATEGORIES if cat in APPLIES[kind]]
+        kind = component_type(c)
+        applies = APPLIES[kind] | ({"Repudiation"} if is_log(c) else set())
+        cells += [(c.name, kind, cat) for cat in STRIDE_CATEGORIES if cat in applies]
     for f in tm.data_flows:
         if f.crosses_trust_boundary:
             label = f"{f.source} -> {f.destination}"
@@ -62,66 +150,56 @@ def expected_cells(tm: ThreatModel) -> list[tuple[str, str, str]]:
     return cells
 
 
-def _mentions(threat_component: str, element: str) -> bool:
-    text = threat_component.lower()
-    if " -> " in element:
-        src, dst = (p.strip().lower() for p in element.split(" -> ", 1))
-        return src in text and dst in text
-    return element.lower() in text
-
-
 def missing_cells(tm: ThreatModel) -> list[tuple[str, str, str]]:
-    """The applicable (element, type, category) cells with no threat of that category naming the element and no stated
-    reason ("No threat identified for <element> (<category>): ...") in the assumptions."""
-    ruled_out = " ".join(a.lower() for a in tm.assumptions if a.lower().startswith("no threat identified for "))
-    return [(e, k, cat) for e, k, cat in expected_cells(tm)
-            if not any(t.stride == cat and _mentions(t.component, e) for t in tm.threats)
-            and f"no threat identified for {e.lower()} ({cat.lower()}):" not in ruled_out]
-
-
-def _has(tm: ThreatModel, element: str, *categories: str) -> bool:
-    return any(t.stride in categories and _mentions(t.component, element) for t in tm.threats)
+    """The applicable (element, type, category) cells with no threat of that category naming the element and no reason
+    given by the completeness pass (`ruled_out`)."""
+    cov = Coverage(tm)
+    return [(e, k, cat) for e, k, cat in expected_cells(tm) if not cov.has(e, cat) and not is_ruled_out(tm, e, cat)]
 
 
 def _zone(tm: ThreatModel, name: str) -> str:
-    return next((c.trust_zone for c in tm.components if c.name.lower() == name.lower()), "")
+    return next((c.trust_zone for c in tm.components if norm_name(c.name) == norm_name(name)), "")
 
 
 def structural_checks(tm: ThreatModel) -> list[dict]:
     """Each: rule (Threagile id), cwe, element, expected (STRIDE categories), met (bool), why."""
-    kinds = {c.name.lower(): element_type(c.kind, c.name) for c in tm.components}
+    kinds = {norm_name(c.name): component_type(c) for c in tm.components}
+    cov = Coverage(tm)
+    has = cov.has
     out = []
     for f in tm.data_flows:
         label = f"{f.source} -> {f.destination}"
+        src, dst = norm_name(f.source), norm_name(f.destination)
         sensitive = bool(_SENSITIVE.search(f.data))
-        if f.encrypted == "no" and (f.crosses_trust_boundary or sensitive):
+        if (f.encrypted == "no" and (f.crosses_trust_boundary or sensitive)) or \
+                (f.encrypted == "unknown" and f.crosses_trust_boundary and sensitive):
+            stated = "over " + (f.protocol or "an unencrypted channel") if f.encrypted == "no" else "and the design does not say if it is encrypted"
             out.append({"rule": "unencrypted-communication", "cwe": "CWE-319", "element": label,
                         "expected": ["Information Disclosure", "Tampering"],
-                        "met": _has(tm, label, "Information Disclosure", "Tampering"),
-                        "why": f"the flow carries {f.data or 'data'} over {f.protocol or 'an unencrypted channel'}"})
-        if f.crosses_trust_boundary and kinds.get(f.destination.lower()) == "datastore":
+                        "met": has(label, "Information Disclosure", "Tampering"),
+                        "why": f"the flow carries {f.data or 'data'} {stated}"})
+        if f.crosses_trust_boundary and kinds.get(dst) == "datastore":
             out.append({"rule": "unguarded-direct-datastore-access", "cwe": "CWE-501", "element": label,
                         "expected": ["Elevation of Privilege", "Tampering", "Information Disclosure"],
-                        "met": _has(tm, label, "Elevation of Privilege", "Tampering", "Information Disclosure")
-                               or _has(tm, f.destination, "Elevation of Privilege", "Tampering", "Information Disclosure"),
+                        "met": has(label, "Elevation of Privilege", "Tampering", "Information Disclosure")
+                               or has(f.destination, "Elevation of Privilege", "Tampering", "Information Disclosure"),
                         "why": "a flow reaches a data store directly across a trust boundary"})
-        if f.crosses_trust_boundary and (_UNTRUSTED_ZONE.search(_zone(tm, f.source))
-                                         or kinds.get(f.source.lower()) == "external") \
-                and kinds.get(f.destination.lower()) == "process":
+        if f.crosses_trust_boundary and (_UNTRUSTED_ZONE.search(_zone(tm, f.source)) or kinds.get(src) == "external") \
+                and kinds.get(dst) == "process":
             out.append({"rule": "dos-risky-access-across-trust-boundary", "cwe": "CWE-400", "element": label,
-                        "expected": ["Denial of Service"], "met": _has(tm, label, "Denial of Service")
-                        or _has(tm, f.destination, "Denial of Service"),
+                        "expected": ["Denial of Service"], "met": has(label, "Denial of Service")
+                        or has(f.destination, "Denial of Service"),
                         "why": "an untrusted source reaches a process across a trust boundary"})
             out.append({"rule": "missing-authentication", "cwe": "CWE-306", "element": label,
                         "expected": ["Spoofing", "Elevation of Privilege"],
-                        "met": _has(tm, label, "Spoofing", "Elevation of Privilege")
-                        or _has(tm, f.destination, "Spoofing", "Elevation of Privilege"),
+                        "met": has(label, "Spoofing", "Elevation of Privilege")
+                        or has(f.destination, "Spoofing", "Elevation of Privilege"),
                         "why": "who is calling must be established where an untrusted source reaches a process"})
     for c in tm.components:
-        if kinds[c.name.lower()] == "datastore" and any(
-                f.destination.lower() == c.name.lower() and _SENSITIVE.search(f.data) for f in tm.data_flows):
+        if kinds[norm_name(c.name)] == "datastore" and any(
+                norm_name(f.destination) == norm_name(c.name) and _SENSITIVE.search(f.data) for f in tm.data_flows):
             out.append({"rule": "unencrypted-asset", "cwe": "CWE-311", "element": c.name,
-                        "expected": ["Information Disclosure"], "met": _has(tm, c.name, "Information Disclosure"),
+                        "expected": ["Information Disclosure"], "met": has(c.name, "Information Disclosure"),
                         "why": "the store receives credentials or personal/payment data"})
     return out
 
@@ -167,5 +245,7 @@ def run_checks(tm: ThreatModel) -> dict:
     miss = missing_cells(tm)
     rules = structural_checks(tm)
     refs = reference_problems(tm)
-    return {"stride_cells": {"expected": len(cells), "missing": [list(m) for m in miss]},
+    cov = Coverage(tm)
+    ruled = sum(1 for e, _, cat in cells if not cov.has(e, cat) and is_ruled_out(tm, e, cat))
+    return {"stride_cells": {"expected": len(cells), "missing": [list(m) for m in miss], "ruled_out": ruled},
             "rules": rules, "references": {"checked": refs["checked"], "unknown": [list(u) for u in refs["unknown"]]}}

@@ -22,6 +22,13 @@ class Component(BaseModel):
     name: str
     kind: str = Field(description="e.g. web app, API, database, queue, external service, user")
     trust_zone: str = Field(description="e.g. internet, DMZ, internal, third-party")
+    element_type: Literal["process", "datastore", "external", "unknown"] = Field(
+        default="unknown", description="the kind of element in the threat-modelling sense: process (code that runs: a "
+        "service, API, page, job), datastore (it keeps data: a database, cache, queue, bucket, log), external (an actor or "
+        "a system outside our control: a user, a partner, a third-party service). Say unknown only if the design does not "
+        "tell; threat modelling tools (Threat Dragon, pytm, Threagile) all make the modeller state this")
+    is_log: bool = Field(default=False, description="true for a datastore that is a log or audit trail "
+                                                    "(Microsoft's table adds Repudiation for those)")
 
 
 STRIDE_CATEGORIES = ("Spoofing", "Tampering", "Repudiation", "Information Disclosure", "Denial of Service",
@@ -74,6 +81,9 @@ class ThreatModel(BaseModel):
     unaddressed: list[str] = Field(
         default_factory=list, description="components / flows still without a threat or a stated reason after the "
         "completeness pass (filled by secai, not by the model)")
+    ruled_out: list[str] = Field(
+        default_factory=list, description="'element|category' keys (normalised; category empty for a whole element) for "
+        "cells the completeness pass explained away; only code writes this, so a model cannot clear its own gaps")
 
 
 class NotApplicable(BaseModel):

@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 
 from .code_scan import ScanResult
+from .threat_checks import covers
 from ._http_client import read_log as _read_request_log
 from .models import (SEVERITY_ORDER, DesignReview, Finding, NotTestable, Policy, PolicyResult, PRReview,
                      SecurityTestResult, ThreatModel)
@@ -95,7 +96,7 @@ def stride_coverage(tm: ThreatModel) -> list[str]:
     """Components x STRIDE categories: where the model found no threat at all (a prompt to look harder)."""
     rows = ["| Component | S | T | R | I | D | E | Threats |", "|---|---|---|---|---|---|---|---|"]
     for c in tm.components:
-        mine = [t for t in tm.threats if c.name.lower() in t.component.lower()]
+        mine = [t for t in tm.threats if covers(t.component, c.name)]
         cells = [str(sum(1 for t in mine if _STRIDE_LETTER[t.stride] == letter) or "·") for letter in "STRIDE"]
         rows.append(f"| {_cell(c.name)} | " + " | ".join(cells) + f" | {len(mine) or '**none**'} |")
     return rows
@@ -107,8 +108,10 @@ def checks_markdown(tm: ThreatModel) -> list[str]:
     if not c:
         return []
     cells, rules, refs = c["stride_cells"], c["rules"], c["references"]
-    out = [f"- STRIDE per element (Microsoft SDL, 2006): {cells['expected'] - len(cells['missing'])}/{cells['expected']} "
-           "applicable (element, category) cells have a threat."]
+    ruled = cells.get("ruled_out", 0)
+    out = [f"- STRIDE per element (Microsoft SDL, 2006): {cells['expected'] - len(cells['missing']) - ruled}/{cells['expected']} "
+           "applicable (element, category) cells have a threat"
+           + (f", {ruled} more were explained away by the completeness pass." if ruled else ".")]
     if cells["missing"]:
         out += ["  - without a threat: " + "; ".join(f"{e} ({k}) - {cat}" for e, k, cat in cells["missing"][:30])
                 + (f"; ... {len(cells['missing']) - 30} more" if len(cells["missing"]) > 30 else "")]

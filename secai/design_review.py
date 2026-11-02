@@ -39,8 +39,13 @@ component and per data flow that crosses a trust boundary.
 - Only report threats that follow from what the design says or clearly omits;
   design_evidence is one sentence copied verbatim from the design (it is checked against the
   document). If no sentence shows the threat, put the guess in assumptions instead.
+- For every component say what it is in element_type: process (code that runs), datastore
+  (keeps data; set is_log for a log or audit trail) or external (an actor or a system outside
+  our control). Which STRIDE categories apply depends on it: a data store has T, I, D, an
+  external entity S, R, a process all six.
 - Write each description as: "<who or what> with <prerequisites> can <action>, leading
-  to <impact> on <asset>", and make `component` ONE component or flow, not a list.
+  to <impact> on <asset>", and make `component` ONE component, written exactly as in
+  components, or ONE flow written "Source -> Destination" with those exact names, not a list.
 - Severity follows likelihood x impact. Mitigations must be concrete for this design.
 - Cover each component against all six STRIDE categories before finishing; where a
   category truly does not apply, say so in assumptions rather than inventing a threat.
@@ -128,15 +133,16 @@ def verify_threats(tm: ThreatModel, document: str) -> None:
 def threat_quality(tm: ThreatModel) -> dict:
     """Label-free quality of the threat list, by code: `traceability` (share of threats whose evidence is in the design),
     `redundancy` (share restating an earlier threat of the same component and STRIDE category: title words, Jaccard >= 0.7),
-    and `stride_cells` (component x category cells with a threat / all cells)."""
+    and `stride_cells` (applicable element x category cells with a threat / all applicable cells, the same cells `run_checks` expects)."""
     ts = tm.threats
     n = len(ts)
     verified = sum(1 for t in ts if t.evidence_verified)
     dup = sum(1 for i, t in enumerate(ts) if any(
         g.component == t.component and g.stride == t.stride and _similar(t.title, g.title) for g in ts[:i]))
-    total = len(tm.components) * len(STRIDE_CATEGORIES)
-    covered = sum(1 for c in tm.components for cat in STRIDE_CATEGORIES
-                  if any(t.stride == cat and c.name.lower() in t.component.lower() for t in ts))
+    from .threat_checks import Coverage, expected_cells
+    cells, cov = expected_cells(tm), Coverage(tm)
+    covered = sum(1 for e, _, cat in cells if cov.has(e, cat))
+    total = len(cells)
     return {"threats": n, "evidence_verified": verified, "traceability": round(verified / n, 3) if n else 1.0,
             "duplicates": dup, "redundancy": round(dup / n, 3) if n else 0.0,
             "stride_cells": f"{covered}/{total}"}
@@ -217,16 +223,17 @@ Number new threats from the id given.
 
 
 def uncovered_elements(tm: ThreatModel) -> list[str]:
-    """Components and trust-boundary-crossing flows that no threat names, and no assumption has already ruled out."""
-    said = " ".join(t.component.lower() for t in tm.threats)
-    ruled_out = " ".join(a.lower() for a in tm.assumptions if a.lower().startswith("no threat identified for "))
-    left = [c.name for c in tm.components
-            if c.name.lower() not in said and f"no threat identified for {c.name.lower()}:" not in ruled_out]
+    """Components and trust-boundary-crossing flows that no threat names (whole names, see threat_checks.norm_name) and that
+    the completeness pass has not explained away. A model's own "no threat identified" assumption does not count."""
+    from .threat_checks import Coverage, is_ruled_out, norm_name
+    cov = Coverage(tm)
+    named = set().union(*cov.comp.values()) if cov.comp else set()
+    named_flows = set().union(*cov.flow.values()) if cov.flow else set()
+    left = [c.name for c in tm.components if norm_name(c.name) not in named and not is_ruled_out(tm, c.name)]
     for f in tm.data_flows:
         label = f"{f.source} -> {f.destination}"
-        both = lambda text: f.source.lower() in text and f.destination.lower() in text
-        if f.crosses_trust_boundary and not any(both(t.component.lower()) for t in tm.threats) \
-                and f"no threat identified for {label.lower()}:" not in ruled_out:
+        if f.crosses_trust_boundary and (norm_name(f.source), norm_name(f.destination)) not in named_flows \
+                and not is_ruled_out(tm, label):
             left.append(label)
     return left
 
@@ -256,7 +263,9 @@ def complete_threat_model(tm: ThreatModel, text: str, llm: StructuredLLM, doc_na
     todo = uncovered_elements(tm)
     gaps = stride_gaps(tm) if cells else {}
     if todo or gaps:
+        from .threat_checks import ruled_out_key
         known = {(t.component.lower(), t.stride) for t in tm.threats}
+        used_ids = {t.id for t in tm.threats}
         listed = todo + [e for e in gaps if e not in todo]
         excerpt = text
         if len(text) > COMPLETION_BUDGET:
@@ -273,31 +282,54 @@ def complete_threat_model(tm: ThreatModel, text: str, llm: StructuredLLM, doc_na
         for t in extra.threats:
             if (t.component.lower(), t.stride) not in known:
                 known.add((t.component.lower(), t.stride))
-                t.id = f"T{len(tm.threats) + 1:02d}"
+                n = len(tm.threats) + 1
+                while f"T{n:02d}" in used_ids:
+                    n += 1
+                t.id = f"T{n:02d}"
+                used_ids.add(t.id)
                 tm.threats.append(t)
         valid = set(todo)
         for n in extra.not_applicable:
             if n.category:
                 if n.category in gaps.get(n.element, []):
                     tm.assumptions.append(f"No threat identified for {n.element} ({n.category}): {n.reason}")
+                    tm.ruled_out.append(ruled_out_key(n.element, n.category))
             elif n.element in valid:
                 tm.assumptions.append(f"No threat identified for {n.element}: {n.reason}")
+                tm.ruled_out.append(ruled_out_key(n.element))
     tm.unaddressed = uncovered_elements(tm)
     return tm
+
+
+_ENC_RANK = {"no": 0, "unknown": 1, "yes": 2}
 
 
 def merge_threat_models(models: list[ThreatModel]) -> ThreatModel:
     """One model from the models of the consecutive parts of a long design: components, flows, boundaries and assumptions
     are united (same name, same flow), a threat is kept once per (component, STRIDE, title), and threats are renumbered
-    by descending severity."""
+    by descending severity. When two parts disagree about a flow (encrypted or not, across a boundary or not) the weaker
+    guarantee is kept, so a structural rule is not silenced by whichever part came first; a component described
+    differently in two parts keeps its first description and the difference is recorded as an assumption."""
     comps: dict[str, Component] = {}
     flows: dict[tuple, DataFlow] = {}
-    threats, seen = [], set()
+    threats, seen, conflicts = [], set(), []
     for m in models:
         for c in m.components:
-            comps.setdefault(c.name.lower(), c)
+            first = comps.setdefault(c.name.lower(), c)
+            if first is not c and (first.kind.lower(), first.trust_zone.lower()) != (c.kind.lower(), c.trust_zone.lower()):
+                conflicts.append(f"Component {c.name} is described as '{first.kind}' in '{first.trust_zone}' in one part of the "
+                                 f"design and as '{c.kind}' in '{c.trust_zone}' in another; the first is used.")
+            elif first is not c and first.element_type == "unknown":
+                first.element_type, first.is_log = c.element_type, first.is_log or c.is_log
         for f in m.data_flows:
-            flows.setdefault((f.source.lower(), f.destination.lower(), f.data.lower()), f)
+            key = (f.source.lower(), f.destination.lower(), f.data.lower())
+            first = flows.setdefault(key, f)
+            if first is not f:
+                if _ENC_RANK[f.encrypted] < _ENC_RANK[first.encrypted]:
+                    first.encrypted = f.encrypted
+                    conflicts.append(f"Flow {f.source} -> {f.destination} ({f.data}) is encrypted in one part of the design and "
+                                     f"not in another; the weaker statement ({f.encrypted}) is used.")
+                first.crosses_trust_boundary = first.crosses_trust_boundary or f.crosses_trust_boundary
         for t in m.threats:
             key = (t.component.lower(), t.stride, " ".join(t.title.lower().split()))
             if key not in seen:
@@ -310,7 +342,7 @@ def merge_threat_models(models: list[ThreatModel]) -> ThreatModel:
         system_summary=f"[reviewed in {len(models)} parts of the document] " + " ".join(m.system_summary for m in models),
         components=list(comps.values()), data_flows=list(flows.values()),
         trust_boundaries=list(dict.fromkeys(b for m in models for b in m.trust_boundaries)),
-        assumptions=list(dict.fromkeys(a for m in models for a in m.assumptions)), threats=threats)
+        assumptions=list(dict.fromkeys([a for m in models for a in m.assumptions] + conflicts)), threats=threats)
 
 
 def threat_model(design_path: Path, llm: StructuredLLM, catalog: bool = False, complete: bool = False) -> ThreatModel:
@@ -335,7 +367,11 @@ def threat_model(design_path: Path, llm: StructuredLLM, catalog: bool = False, c
 def finish_threat_model(model: ThreatModel, text: str, input_notes: list[str]) -> None:
     """Checks by code on what the model returned: evidence quotes, and what was removed from the input."""
     from .threat_checks import run_checks
+    model.threats.sort(key=lambda t: SEVERITY_ORDER[t.severity])
+    for n, t in enumerate(model.threats, 1):                 # the model's own ids may repeat or skip: number them here
+        t.id = f"T{n:02d}"
     verify_threats(model, text)
+    model.unaddressed = uncovered_elements(model)            # set on every path, not only with --complete
     model.checks = run_checks(model)
     model.input_notes = ([f"Hidden content was removed before review: {'; '.join(input_notes)}."] if input_notes else [])
     if model.threats:
