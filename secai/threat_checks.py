@@ -157,13 +157,12 @@ def missing_cells(tm: ThreatModel) -> list[tuple[str, str, str]]:
     return [(e, k, cat) for e, k, cat in expected_cells(tm) if not cov.has(e, cat) and not is_ruled_out(tm, e, cat)]
 
 
-def _zone(tm: ThreatModel, name: str) -> str:
-    return next((c.trust_zone for c in tm.components if norm_name(c.name) == norm_name(name)), "")
-
-
 def structural_checks(tm: ThreatModel) -> list[dict]:
     """Each: rule (Threagile id), cwe, element, expected (STRIDE categories), met (bool), why."""
     kinds = {norm_name(c.name): component_type(c) for c in tm.components}
+    zones: dict[str, str] = {}
+    for c in tm.components:
+        zones.setdefault(norm_name(c.name), c.trust_zone)
     cov = Coverage(tm)
     has = cov.has
     out = []
@@ -184,7 +183,7 @@ def structural_checks(tm: ThreatModel) -> list[dict]:
                         "met": has(label, "Elevation of Privilege", "Tampering", "Information Disclosure")
                                or has(f.destination, "Elevation of Privilege", "Tampering", "Information Disclosure"),
                         "why": "a flow reaches a data store directly across a trust boundary"})
-        if f.crosses_trust_boundary and (_UNTRUSTED_ZONE.search(_zone(tm, f.source)) or kinds.get(src) == "external") \
+        if f.crosses_trust_boundary and (_UNTRUSTED_ZONE.search(zones.get(src, "")) or kinds.get(src) == "external") \
                 and kinds.get(dst) == "process":
             out.append({"rule": "dos-risky-access-across-trust-boundary", "cwe": "CWE-400", "element": label,
                         "expected": ["Denial of Service"], "met": has(label, "Denial of Service")
@@ -195,9 +194,9 @@ def structural_checks(tm: ThreatModel) -> list[dict]:
                         "met": has(label, "Spoofing", "Elevation of Privilege")
                         or has(f.destination, "Spoofing", "Elevation of Privilege"),
                         "why": "who is calling must be established where an untrusted source reaches a process"})
+    receives_secrets = {norm_name(f.destination) for f in tm.data_flows if _SENSITIVE.search(f.data)}
     for c in tm.components:
-        if kinds[norm_name(c.name)] == "datastore" and any(
-                norm_name(f.destination) == norm_name(c.name) and _SENSITIVE.search(f.data) for f in tm.data_flows):
+        if kinds[norm_name(c.name)] == "datastore" and norm_name(c.name) in receives_secrets:
             out.append({"rule": "unencrypted-asset", "cwe": "CWE-311", "element": c.name,
                         "expected": ["Information Disclosure"], "met": has(c.name, "Information Disclosure"),
                         "why": "the store receives credentials or personal/payment data"})
