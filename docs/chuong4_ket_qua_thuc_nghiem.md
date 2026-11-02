@@ -144,7 +144,7 @@ Phần lớn là lỗi xử lý đầu vào khiến một PR có lỗi vẫn đ�
 - trạng thái giữa các lần chạy ghi "đã giải quyết" chỉ vì model không báo lại lần này; ký tự Unicode ẩn (bidi, vùng tag) tới model nguyên vẹn; đường dẫn do model sinh có thể thoát khỏi thư mục dự án.
 
 Sau đó là vòng nghiên cứu các dự án tương tự (`docs/related_work.md` mục 13), thay phần tự viết bằng cách làm đã được kiểm chứng: `unidiff` đọc diff, giải mã đường dẫn của reviewdog,
-danh sách ký tự ẩn của ruff và rustc, kiểm tra tác giả comment trạng thái của PR-Agent, tiền lệ của Anthropic trong bước xác minh. Tổng cộng 40 test mới (`tests/test_pr_input.py` và bổ sung cho
+danh sách ký tự ẩn của ruff và rustc, kiểm tra tác giả comment trạng thái của PR-Agent, tiền lệ của Anthropic trong bước xác minh. Tổng cộng 27 test mới (`tests/test_pr_input.py` và bổ sung cho
 `test_pr_verify.py`, `test_pr_state.py`, `test_verify.py`, `test_workflow.py`). **Chưa đo lại** recall và tỷ lệ báo nhầm sau các thay đổi này (hết hạn mức API trong ngày); các số trong 4.4 ở trên
 là của phiên bản trước rà soát.
 
