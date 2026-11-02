@@ -1,4 +1,5 @@
-# DRAFT (AI, 2026-11-02): not yet adopted by the thesis author. See README.md. A design with almost no attack surface: few, weak items.
+# Drafted by an AI (Claude) on 2026-11-02; read as a table and adopted unchanged by DuyPhuc-hust on 2026-11-02. Not drafted independently.
+# See README.md. A design with almost no attack surface: few, weak items.
 design: d4_batch_tool
 threats:
   - id: D4-T01

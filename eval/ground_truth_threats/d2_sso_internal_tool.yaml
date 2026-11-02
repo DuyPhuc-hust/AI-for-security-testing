@@ -1,4 +1,5 @@
-# DRAFT (AI, 2026-11-02): not yet adopted by the thesis author. See README.md. A nearly clean design: few, weaker items.
+# Drafted by an AI (Claude) on 2026-11-02; read as a table and adopted unchanged by DuyPhuc-hust on 2026-11-02. Not drafted independently.
+# See README.md. A nearly clean design: few, weaker items.
 design: d2_sso_internal_tool
 threats:
   - id: D2-T01

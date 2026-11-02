@@ -1,6 +1,6 @@
-# STRIDE ground truth for the four sample designs (DRAFT)
+# STRIDE ground truth for the four sample designs
 
-Drafted by an AI (Claude) on 2026-11-02 for `eval/design_samples/d1..d4`; **not yet adopted by the thesis author**. Each file has the
+Drafted by an AI (Claude) on 2026-11-02 for `eval/design_samples/d1..d4`. **Adopted unchanged by the thesis author (DuyPhuc-hust) on 2026-11-02**, after reading all 22 entries as a table; this is adoption, not independent labelling, so a score against it is a score against the AI's own list that a person agreed with. Each file has the
 shape `eval/evaluate_design.py --truth` reads (`threats:` with `id`, `stride`, `keywords`), plus two fields for checking by hand:
 
 - `evidence`: one sentence copied from the design that the threat follows from (checked by `tests/test_ground_truth_threats.py`), or
@@ -11,4 +11,4 @@ shape `eval/evaluate_design.py --truth` reads (`threats:` with `id`, `stride`, `
 How the scorer matches: a reported threat counts for an entry when its STRIDE category is the same and its title and description
 contain every keyword (lower-cased); one reported threat credits one entry. Keywords are word stems, so a rewording can miss. This
 measures recall only; a model threat that matches nothing may be a real one this list lacks, and needs reading by hand.
-Change the keywords or the list freely: that is the point of a draft. Nothing here has been run against a model yet.
+Change the keywords or the list freely: that is the point of a draft. No model had been run against these files when they were adopted.
