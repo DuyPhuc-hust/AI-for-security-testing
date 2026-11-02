@@ -90,7 +90,14 @@ def test_flaws_from_every_part_are_merged_with_unique_ids_and_the_strongest_answ
     assert len(calls) >= 2 and "part 1 of" in calls[0] and "part 2 of" in calls[1]
     assert [f.title for f in review.flaws] == ["Plaintext secrets", "No rate limit"]      # same title, other spacing: once
     assert [f.id for f in review.flaws] == ["D01", "D02"]
-    assert review.checklist[0].status == "fail" and review.summary.startswith("[reviewed in")
+    assert review.summary.startswith("[reviewed in")
+    # the strongest answer wins when the parts are merged ...
+    merged = dr._merge_windows([
+        DesignReview(summary="a", flaws=[], checklist=[PolicyResult(policy_id="P1", status="needs_review", evidence=[], remediation="", rationale="")]),
+        DesignReview(summary="b", flaws=[], checklist=[PolicyResult(policy_id="P1", status="fail", evidence=[], remediation="", rationale="x")])])
+    assert merged.checklist[0].status == "fail"
+    # ... but a policy without reviewed criteria never keeps an unchecked verdict: the model's "fail" becomes needs_review
+    assert review.checklist[0].status == "needs_review" and "without being checked" in review.checklist[0].rationale
 
 
 def test_a_short_design_still_costs_one_flaw_call(tmp_path):
