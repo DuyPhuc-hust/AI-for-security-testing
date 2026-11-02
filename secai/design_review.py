@@ -89,12 +89,13 @@ def design_windows(text: str, limit: int | None = None) -> list[str]:
 
 
 def _merge_windows(reviews: list[DesignReview]) -> DesignReview:
-    """One review from the per-part reviews: a flaw titled the same is kept once, and for each requirement the most
+    """One review from the per-part reviews: a flaw with the same title and the same evidence is kept once (two flaws that share a
+    title but rest on different sentences are two flaws), and for each requirement the most
     decisive answer wins (fail, then pass, then needs_review, then not_applicable)."""
     flaws, seen = [], set()
     for r in reviews:
         for f in r.flaws:
-            key = " ".join(f.title.lower().split())
+            key = (" ".join(f.title.lower().split()), " ".join(f.design_evidence.lower().split()))   # same title, other evidence: another flaw
             if key not in seen:
                 seen.add(key)
                 flaws.append(f)
@@ -179,7 +180,7 @@ def _flaw_pass(name: str, text: str, policy_json: str, batched: bool, guides: bo
                                                 "were listed for this part.", flaws=[], checklist=[]))
     review = reviews[0] if len(reviews) == 1 else _merge_windows(reviews)
     for n, f in enumerate(sorted(review.flaws, key=lambda f: SEVERITY_ORDER[f.severity]), 1):
-        f.id = f"D{n:02d}" if len(reviews) > 1 else f.id                  # ids from different parts would collide
+        f.id = f"D{n:02d}"                                                # the model's ids repeat, skip, or collide across parts
     return review
 
 
@@ -202,6 +203,12 @@ def review_design(design_path: Path, llm: StructuredLLM, requirements: list[Poli
     from .criteria_judge import judge_policy
     for p in judged:
         got[p.id] = judge_policy(p, text, design_path.name, llm)
+    for p in batched:                  # no reviewed criteria: the model's verdict has no quote and no code behind it
+        r = got.get(p.id)
+        if r is not None and r.status != "needs_review":
+            r.rationale = (f"The model said {r.status} without being checked against the design (this requirement has no reviewed "
+                           f"criteria): {r.rationale}")
+            r.status = "needs_review"
     review.checklist = [got.get(p.id) or PolicyResult(
         policy_id=p.id, status="needs_review", evidence=[], remediation="",
         rationale="The model returned no result for this requirement.") for p in policies]

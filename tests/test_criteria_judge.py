@@ -374,3 +374,26 @@ def test_required_conditions_are_read_from_the_compliant_line():
     from secai.criteria_judge import required_conditions
     assert len(required_conditions(_pol(compliance_criteria="Compliant if the design demonstrates that A is hashed, and that B is salted.\nNon-compliant if x."))) == 2
     assert required_conditions(_pol(compliance_criteria="Compliant if the design shows Argon2.\nNon-compliant if plaintext.")) == ["Argon2"]
+
+
+def test_a_policy_without_criteria_never_gets_an_unchecked_pass_and_flaws_with_one_title_are_not_merged_away():
+    from secai.design_review import _merge_windows, review_design
+    from secai.models import DesignFlaw, DesignReview, PolicyResult
+    bare = Policy(id="P9", title="Bare", requirement="Do the thing.", applies_to=["design"], severity="low", category="x")
+
+    class Judge:
+        def structured(self, system, user, schema):
+            return DesignReview(summary="s", flaws=[], checklist=[PolicyResult(policy_id="P9", status="pass", evidence=[],
+                                                                                remediation="", rationale="looks fine")])
+    import tempfile
+    from pathlib import Path
+    f = Path(tempfile.mkdtemp()) / "d.md"
+    f.write_text("The shop sells mugs.")
+    r = review_design(f, Judge(), [bare]).checklist[0]
+    assert r.status == "needs_review" and "without being checked" in r.rationale and "looks fine" in r.rationale
+
+    def flaw(i, ev):
+        return DesignFlaw(id=i, title="Missing rate limit", severity="medium", description="d", design_evidence=ev, recommendation="r", policy_ids=[])
+    a = DesignReview(summary="a", flaws=[flaw("D01", "Login has no limit.")], checklist=[])
+    b = DesignReview(summary="b", flaws=[flaw("D01", "The API has no limit."), flaw("D02", "Login has no limit.")], checklist=[])
+    assert [x.design_evidence for x in _merge_windows([a, b]).flaws] == ["Login has no limit.", "The API has no limit."]
