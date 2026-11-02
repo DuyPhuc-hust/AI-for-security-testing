@@ -31,7 +31,8 @@ FEATURES: dict[str, str] = {
     "cookies": r"\b(cookie|set_cookie|set-cookie|httponly|samesite)\b",
     "web_forms": r"<form\b|\bcsrf|render_template|csrf_token",
     "html_output": r"render_template|innerhtml|text/html|<html|jinja2?\b|markup\(|mark_safe|v-html|dangerouslysetinnerhtml",
-    "database": r"\b(sql|sqlite|mysql|postgres|psycopg|sqlalchemy|select\s+.+\s+from|insert\s+into|cursor\(|mongodb|orm)\b",
+    "database": r"\b(sql|sqlite|mysql|mariadb|postgres(ql)?|psycopg|sqlalchemy|select\s+.+\s+from|insert\s+into|cursor\(|mongodb|"
+                r"dynamodb|cassandra|database|orm)\b",
     "os_commands": r"\b(os\.system|subprocess|popen|shell=true|child_process|exec\(|runtime\.exec)\b",
     "deserialization": r"\b(pickle|yaml\.load|marshal|objectinputstream|unserialize|jsonpickle|readobject)\b",
     "xml": r"\b(xml|lxml|etree|saxparser|documentbuilder|xxe)\b",
@@ -251,10 +252,11 @@ MIN_FILES = 2
 
 
 def _serves_clients(profile: Profile) -> bool:
-    """A project that looks like a command-line tool but shows sessions, cookies, CORS, HTML output or JWTs is not
-    excluded from web/API policies: the type words are a short list, and a miss must go to the judge, not be dropped."""
-    return profile.system_types <= {"cli"} and any(profile.present(f) for f in
-                                                   ("sessions", "cookies", "cors", "html_output", "web_forms", "jwt"))
+    """A project that shows login, sessions, cookies, CORS, HTML output or JWTs is not excluded from web/API policies, whatever
+    type words were found: the type words are a short list (a design that says "a nightly job exports reports" and "customers
+    sign in with a password" is not only a command-line tool, and "mobile clients talk to our servers" has servers), and a
+    miss must go to the judge, not be dropped. A mention that denies the feature ("no login") does not count; see _negated."""
+    return any(profile.present(f) for f in ("login", "sessions", "cookies", "cors", "html_output", "web_forms", "jwt"))
 
 
 def classify(p: Policy, profile: Profile, level: int | None = None, min_files: int = MIN_FILES) -> tuple[str, str]:
@@ -262,7 +264,7 @@ def classify(p: Policy, profile: Profile, level: int | None = None, min_files: i
     if level is not None and effective_level(p) > level:
         return "excluded", f"level {effective_level(p)} is above the target level {level}"
     if p.system_types and profile.system_types and not (set(p.system_types) & profile.system_types) \
-            and not _serves_clients(profile):
+            and not (set(p.system_types) & {"web", "api"} and _serves_clients(profile)):
         return "excluded", f"for {'/'.join(p.system_types)} systems; this project looks like {'/'.join(sorted(profile.system_types))}"
     if not p.requires_any:
         return "applicable", "applies to every project"

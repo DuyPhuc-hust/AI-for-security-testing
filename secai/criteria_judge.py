@@ -208,6 +208,70 @@ def _about(policy: Policy, a: CriterionAnswer) -> bool:
     return bool(_negations(a.quote.lower())) and bool(_stems(policy.title + " " + policy.requirement) & quote)
 
 
+# ---- what a quote must be to clear a policy ------------------------------------------------------------------------
+# A not-applicable claim removes a policy from the review on the strength of one sentence, so the sentence is held to more
+# than "it is in the document": it must be one plain statement, not a heading, a table row, a question or a wish, and the
+# rest of the design must not say the opposite.
+
+_HYPOTHETICAL = re.compile(r"\b(if|when|unless|plan(?:s|ned|ning)? to|will|would|could|might|may|intend(?:s|ed)? to|going to|"
+                           r"future|eventually|ever|should)\b|\?", re.IGNORECASE)
+
+
+def _claim_sentence(document: str, quote: str) -> str | None:
+    """The one sentence of the document that holds the quote, or None when the quote spans two sentences, or is a heading or
+    a table row (those are labels, not statements). Headings, list items, table rows and blank lines end a sentence."""
+    out, labels = [], set()
+    for line in document.split("\n"):
+        stripped = line.lstrip()
+        if stripped.startswith(("#", "|")):
+            labels.add(_norm(line))
+            out.append(" . " + line + " . ")
+        elif not stripped or re.match(r"([-*+]|\d+[.)])\s", stripped):
+            out.append(" . " + line)
+        else:
+            out.append(line)
+    q = _norm(quote).rstrip(".;:!? ")
+    for sentence in re.split(r"(?<=[.!?])\s+", _norm("\n".join(out))):
+        if q and q in sentence:
+            return None if sentence.strip(" .") in labels else sentence
+    return None
+
+
+def _claim_ok(policy: Policy, a: CriterionAnswer, document: str) -> bool:
+    """May this not-applicable answer clear the policy? The sentence must be a plain statement (see above) and the design must
+    not show the feature the policy is about anywhere else ("The marketing site uses no database. The billing service uses
+    PostgreSQL." clears nothing): the applicability scan, which reads a negated mention as absence, looks for it."""
+    sentence = _claim_sentence(document, a.quote)
+    if sentence is None or _HYPOTHETICAL.search(sentence):
+        return False
+    if policy.requires_any:
+        from .applicability import Profile, _scan
+        profile = Profile()
+        _scan(document, "design", profile, prose=True)
+        if any(profile.present(f) for f in policy.requires_any):
+            return False
+    return True
+
+
+# ---- what a pass must cover ----------------------------------------------------------------------------------------
+# The model lists the conditions it checks; a pass needs every condition of the policy's own "Compliant if" line, so one easy
+# condition ("uses an ORM") cannot carry a policy whose criteria also say input is never concatenated into queries.
+
+_COND_SPLIT = re.compile(r",? and that |; and |; ", re.IGNORECASE)
+
+
+def required_conditions(policy: Policy) -> list[str]:
+    line = next((x for x in (policy.compliance_criteria or "").splitlines() if x.strip().lower().startswith("compliant")), "")
+    body = re.sub(r"^\s*compliant if (the design (demonstrates|shows|states) )?(that )?", "", line, flags=re.IGNORECASE).rstrip(". ")
+    return [c.strip() for c in _COND_SPLIT.split(body) if c.strip()]
+
+
+def _covers(condition: str, a: CriterionAnswer) -> bool:
+    want, got = _stems(condition), _stems(a.condition)
+    shared = want & got
+    return bool(want) and (len(shared) >= 2 or len(shared) / len(want) >= 0.4)
+
+
 def decide(policy: Policy, judgement: CriteriaJudgement, document: str) -> PolicyResult:
     """Derive the verdict from the answers (see the module docstring)."""
     judgement = judgement.model_copy(update={"answers": _fix_kinds(policy, judgement.answers)})
@@ -219,7 +283,8 @@ def decide(policy: Policy, judgement: CriteriaJudgement, document: str) -> Polic
     def evidence(items) -> list[Evidence]:
         return [Evidence(location="design", detail=a.quote) for a, ok in items if ok][:5]
 
-    na = [(a, ok and _na_agrees(policy, a) and _about(policy, a)) for a, ok in shown if a.kind == "not_applicable"]
+    na = [(a, ok and _na_agrees(policy, a) and _about(policy, a) and _claim_ok(policy, a, document))
+          for a, ok in shown if a.kind == "not_applicable"]
     if any(ok for _, ok in na):
         return PolicyResult(policy_id=policy.id, status="not_applicable", evidence=evidence(na), remediation="",
                             rationale="The design shows the not-applicable condition: "
@@ -230,10 +295,12 @@ def decide(policy: Policy, judgement: CriteriaJudgement, document: str) -> Polic
         return PolicyResult(policy_id=policy.id, status="fail", evidence=evidence(bad), remediation=judgement.remediation,
                             rationale="The design shows: " + "; ".join(a.condition for a, ok in bad if ok))
     need = [(a, ok) for a, ok in shown if a.kind == "compliant"]
-    if need and all(ok for _, ok in need):
+    uncovered = [c for c in required_conditions(policy)
+                 if not any(ok and _covers(c, a) for a, ok in need)] if need and all(ok for _, ok in need) else []
+    if need and all(ok for _, ok in need) and not uncovered:
         return PolicyResult(policy_id=policy.id, status="pass", evidence=evidence(need), remediation="",
                             rationale="The design shows every compliance condition: " + "; ".join(a.condition for a, _ in need))
-    unmet = [a.condition for a, ok in need if not ok] or ["no compliance condition could be checked"]
+    unmet = [a.condition for a, ok in need if not ok] + uncovered or ["no compliance condition could be checked"]
     claimed = [a.condition for a, ok in need if a.answer == "yes" and not ok]
     why = "Not enough evidence in the design for: " + "; ".join(unmet)
     if claimed:

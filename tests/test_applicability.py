@@ -251,3 +251,28 @@ def test_an_unlisted_web_framework_is_not_mistaken_for_a_cli_tool(tmp_path):
     (tmp_path / "app.py").write_text("import argparse\nfrom aiohttp import web\napp = web.Application()\n")
     (tmp_path / "run.py").write_text("import argparse\n")
     assert "web" in detect_profile(source=tmp_path).system_types
+
+
+# ---- audit of 2026-11-02: a prose mention of a type must not exclude policies of a system that has logins ----------------
+
+def _excluded_ids(tmp_path, text):
+    from secai.applicability import classify_all, detect_profile
+    from secai.library import load_catalog
+    f = tmp_path / "d.md"
+    f.write_text(text)
+    profile = detect_profile(f, None)
+    out = classify_all([p for p in load_catalog() if "design" in p.applies_to], profile)
+    return {p.id for p, _ in out["excluded"]}, profile
+
+
+def test_a_design_with_logins_is_not_cut_down_by_a_prose_mention_of_a_scheduled_job_or_a_mobile_client(tmp_path):
+    for text in ("Customers use the portal and place orders. A nightly scheduled job exports reports. Customers sign in with a password.",
+                 "Mobile clients (Android) talk to our servers; server is Go with login and sessions."):
+        excluded, profile = _excluded_ids(tmp_path, text)
+        assert "login" in profile.features
+        assert not {"POL-12", "POL-30"} & excluded, text                    # brute-force protection and password reset stay in
+
+
+def test_a_tool_that_says_it_has_no_login_still_has_the_web_policies_excluded(tmp_path):
+    excluded, profile = _excluded_ids(tmp_path, "A command-line tool run by cron converts CSV files. It has no users, no login and no network access.")
+    assert "login" not in profile.features and {"POL-12", "POL-30"} <= excluded

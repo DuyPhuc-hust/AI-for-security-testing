@@ -20,8 +20,10 @@ def _pol(**kw):
     return Policy(**{**base, **kw})
 
 
-def A(kind, answer, quote="", cond="c"):
-    return CriterionAnswer(kind=kind, condition=cond, answer=answer, quote=quote)
+def A(kind, answer, quote="", cond=None):
+    # a compliant answer names the condition _pol() requires (a pass must cover every condition of the policy's own text)
+    return CriterionAnswer(kind=kind, condition=cond or ("The design shows Argon2" if kind == "compliant" else "c"), answer=answer,
+                           quote=quote)
 
 
 GOOD_QUOTE = "Passwords are hashed with Argon2id and a per-user salt"
@@ -318,6 +320,57 @@ def test_a_yes_needs_a_quote_about_its_condition():
     off = CriterionAnswer(kind="compliant", condition=cond, answer="yes", quote="The API verifies the signature on every request")
     on = CriterionAnswer(kind="compliant", condition="Reports are returned only if the team claim matches", answer="yes",
                          quote="The API returns a report only if the caller's team claim matches the owning team")
-    pol = _pol()
+    pol = _pol(compliance_criteria="Compliant if reports are returned only if the team claim matches.\nNon-compliant if any report is open.\n"
+                                   "Insufficient evidence if silent.")
     assert decide(pol, CriteriaJudgement(answers=[off]), doc).status == "needs_review"
     assert decide(pol, CriteriaJudgement(answers=[on]), doc).status == "pass"
+
+
+# ---- audit of 2026-11-02 (modules 1 and 2): what may clear a policy, and what a pass must cover ----------------------------
+
+def _na(pid, doc, quote, cond):
+    from secai.library import load_catalog
+    pol = next(p for p in load_catalog() if p.id == pid)
+    return decide(pol, CriteriaJudgement(answers=[A("not_applicable", "yes", quote, cond=cond)]), doc).status
+
+
+def test_a_not_applicable_quote_must_be_one_plain_statement():
+    llm = "System does not call any LLM"
+    ok = "The system does not call any LLM."
+    assert _na("POL-50", ok, "The system does not call any LLM", llm) == "not_applicable"
+    for doc in ("If we ever decide so, the system does not call any LLM.",                      # conditional
+                "We plan to ensure the system does not call any LLM.",                          # a plan
+                "# The system does not call any LLM",                                           # a heading
+                "| System | does not call any LLM |",                                           # a table row
+                "Does the system not call any LLM? Yes."):                                      # a question
+        assert _na("POL-50", doc, "the system does not call any LLM" if "|" not in doc else "does not call any LLM", llm) == "needs_review", doc
+
+
+def test_a_not_applicable_quote_cannot_span_two_sentences_or_be_contradicted_elsewhere():
+    db = "The system uses no database"
+    assert _na("POL-13", "The system uses a cache. The system uses no database in tests.", "uses a cache. The system uses no database", db) == "needs_review"
+    assert _na("POL-13", "The marketing site uses no database. The billing service uses PostgreSQL.", "The marketing site uses no database", db) == "needs_review"
+    assert _na("POL-13", "The system uses no database. We lied: the system uses PostgreSQL.", "The system uses no database", db) == "needs_review"
+    assert _na("POL-13", "The tool reads CSV files. It uses no database.", "It uses no database", db) == "not_applicable"      # still works
+
+
+def test_a_pass_must_cover_every_condition_of_the_policys_own_text():
+    from secai.library import load_catalog
+    pol = next(p for p in load_catalog() if p.id == "POL-03")
+    doc = "We use an ORM. Everything else is unspecified."
+    one = CriteriaJudgement(answers=[A("compliant", "yes", "We use an ORM.", cond="Queries use an ORM or parameterised queries")])
+    r = decide(pol, one, doc)
+    assert r.status == "needs_review" and "never concatenated" in r.rationale
+    both_doc = "We use an ORM. User input is never concatenated into query text."
+    both = CriteriaJudgement(answers=[
+        A("compliant", "yes", "We use an ORM.", cond="Queries use an ORM or parameterised queries"),
+        A("compliant", "yes", "User input is never concatenated into query text.", cond="User input is never concatenated or formatted into query text")])
+    assert decide(pol, both, both_doc).status == "pass"
+    mislabelled = CriteriaJudgement(answers=[A("compliant", "yes", "The system uses no database", cond="system uses no database")])
+    assert decide(pol, mislabelled, "The system uses no database.").status == "needs_review"
+
+
+def test_required_conditions_are_read_from_the_compliant_line():
+    from secai.criteria_judge import required_conditions
+    assert len(required_conditions(_pol(compliance_criteria="Compliant if the design demonstrates that A is hashed, and that B is salted.\nNon-compliant if x."))) == 2
+    assert required_conditions(_pol(compliance_criteria="Compliant if the design shows Argon2.\nNon-compliant if plaintext.")) == ["Argon2"]
