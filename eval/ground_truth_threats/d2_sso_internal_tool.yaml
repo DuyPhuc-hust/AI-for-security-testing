@@ -1,0 +1,43 @@
+# DRAFT (AI, 2026-11-02): not yet adopted by the thesis author. See README.md. A nearly clean design: few, weaker items.
+design: d2_sso_internal_tool
+threats:
+  - id: D2-T01
+    stride: Spoofing
+    component: Identity provider
+    keywords: [identity provider]
+    kind: stated
+    confidence: low
+    evidence: "validates the signature against the provider's published keys, accepts only RS256, and verifies the `exp`, `iss` and `aud`"
+    note: "Everything rests on the identity provider and its published keys: if the key fetch or the provider is compromised, any identity can be forged. The design does not say how the keys are fetched or cached."
+  - id: D2-T02
+    stride: Repudiation
+    component: API
+    keywords: [audit]
+    kind: omission
+    confidence: medium
+    evidence: ""
+    note: "Reports are internal and per team, but the design does not say that reads are logged, so a leak cannot be traced to a caller."
+  - id: D2-T03
+    stride: Information Disclosure
+    component: PostgreSQL
+    keywords: [rest]
+    kind: omission
+    confidence: low
+    evidence: ""
+    note: "Transport is protected with TLS; encryption at rest of the managed database and of backups is not stated."
+  - id: D2-T04
+    stride: Spoofing
+    component: Export signing key
+    keywords: [signing key]
+    kind: stated
+    confidence: low
+    evidence: "The database password and the key used to sign exports are stored in the cloud secret manager and are"
+    note: "Anyone who can read the secret manager can sign exports as the service; the access policy of the secret manager is not described."
+  - id: D2-T05
+    stride: Denial of Service
+    component: API
+    keywords: [rate limit]
+    kind: omission
+    confidence: low
+    evidence: ""
+    note: "No rate limiting is described for the API."

@@ -1,0 +1,67 @@
+# DRAFT (AI, 2026-11-02): not yet adopted by the thesis author. See README.md.
+design: d3_api_service
+threats:
+  - id: D3-T01
+    stride: Spoofing
+    component: Token issuer
+    keywords: [expire]
+    kind: stated
+    confidence: high
+    evidence: "To keep partner integration simple, tokens do not expire."
+    note: "A token that leaks stays valid forever."
+  - id: D3-T02
+    stride: Spoofing
+    component: Token issuer
+    keywords: [signing key]
+    kind: stated
+    confidence: high
+    evidence: "The signing key is defined in `config/settings.py` in the main repository so that all environments share it."
+    note: "Anyone with read access to the repository can mint a valid token; one key is shared by every environment."
+  - id: D3-T03
+    stride: Spoofing
+    component: API
+    keywords: [algorithm]
+    kind: stated
+    confidence: high
+    evidence: "The API accepts whatever algorithm the token header names."
+    note: "Algorithm confusion: a token signed with an attacker-chosen algorithm (including none) is accepted."
+  - id: D3-T04
+    stride: Information Disclosure
+    component: API keys
+    keywords: [md5]
+    kind: stated
+    confidence: high
+    evidence: "Keys are stored as MD5 hashes in the database."
+    note: "MD5 is fast to brute-force; a database leak exposes the partners' API keys."
+  - id: D3-T05
+    stride: Tampering
+    component: Shipment search
+    keywords: [sql]
+    kind: stated
+    confidence: high
+    evidence: "Shipment search builds its SQL by formatting the partner's filter string into the query"
+    note: "SQL injection through the filter string: data can be read or changed."
+  - id: D3-T06
+    stride: Information Disclosure
+    component: Shipments
+    keywords: [shipment]
+    kind: stated
+    confidence: high
+    evidence: "Any caller with a valid token can read any shipment by id."
+    note: "No ownership check: one partner reads another partner's shipments (broken object-level authorisation)."
+  - id: D3-T07
+    stride: Information Disclosure
+    component: Internal services
+    keywords: [http]
+    kind: stated
+    confidence: high
+    evidence: "Inside the cluster the services call each other over HTTP."
+    note: "Service-to-service traffic is unencrypted and unauthenticated; anything inside the cluster can read or alter it."
+  - id: D3-T08
+    stride: Repudiation
+    component: API
+    keywords: [audit]
+    kind: omission
+    confidence: low
+    evidence: ""
+    note: "Calls carry a bearer token shared by a partner, and the design describes no per-call audit log."
