@@ -195,5 +195,6 @@ def test_free_text_from_a_hostile_design_cannot_form_markdown_blocks_in_the_repo
     finish_threat_model(tm, "design", [])
     lines = threats_markdown(tm, "d.md").splitlines()
     assert [ln for ln in lines if ln.startswith(("# Injected", "## Fake", "## Evil", "# d", "# h", "# n", "# r", "> quote"))] == []
-    assert not any("<img" in ln or "](javascript" in ln for ln in lines)
+    import re
+    assert not any("<img" in ln or re.search(r"(?<!\\)\]\(", ln) for ln in lines)       # no raw HTML, no unescaped link
     assert any(ln.startswith("### T01 - t ## Evil") for ln in lines)               # the title is still shown, on one line
