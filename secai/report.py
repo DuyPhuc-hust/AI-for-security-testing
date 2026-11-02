@@ -15,8 +15,17 @@ from .models import (SEVERITY_ORDER, DesignReview, Finding, NotTestable, Policy,
 _SARIF_LEVEL = {"critical": "error", "high": "error", "medium": "warning", "low": "note", "info": "note"}
 
 
+def _md(text: str | None) -> str:
+    """Free text from a model (which read an untrusted design) as one safe line of markdown: line breaks become spaces, so a
+    name or title cannot start a heading or a link on its own line; HTML and link brackets are escaped; a leading marker
+    (`#`, `>`, `-`, a list number) cannot turn the line into a block."""
+    t = re.sub(r"\s*[\r\n\x0b\x0c\x85\u2028\u2029]+\s*", " ", text or "").strip()
+    t = t.replace("<", "&lt;").replace(">", "&gt;").replace("[", "\\[").replace("]", "\\]")
+    return "\\" + t if re.match(r"(?:[#>|*+-]|\d+[.)])", t) else t
+
+
 def _cell(text: str | None) -> str:
-    return (text or "").replace("|", "\\|").replace("\n", " ")
+    return _md(text).replace("|", "\\|")
 
 
 def checklist_markdown(policies: list[Policy], results: list[PolicyResult]) -> list[str]:
@@ -113,12 +122,12 @@ def checks_markdown(tm: ThreatModel) -> list[str]:
            "applicable (element, category) cells have a threat"
            + (f", {ruled} more were explained away by the completeness pass." if ruled else ".")]
     if cells["missing"]:
-        out += ["  - without a threat: " + "; ".join(f"{e} ({k}) - {cat}" for e, k, cat in cells["missing"][:30])
+        out += ["  - without a threat: " + "; ".join(f"{_md(e)} ({k}) - {cat}" for e, k, cat in cells["missing"][:30])
                 + (f"; ... {len(cells['missing']) - 30} more" if len(cells["missing"]) > 30 else "")]
     if rules:
         open_rules = [r for r in rules if not r["met"]]
         out += [f"- Structural rules (Threagile-style): {len(rules) - len(open_rules)}/{len(rules)} met."]
-        out += [f"  - {r['rule']} ({r['cwe']}) on {r['element']}: expected a {' or '.join(r['expected'])} threat; {r['why']}"
+        out += [f"  - {r['rule']} ({r['cwe']}) on {_md(r['element'])}: expected a {' or '.join(r['expected'])} threat; {_md(r['why'])}"
                 for r in open_rules]
     if refs["checked"]:
         out += [f"- Reference ids found in the official CWE/CAPEC/ATLAS/ASVS 5.0 lists: "
@@ -129,7 +138,7 @@ def checks_markdown(tm: ThreatModel) -> list[str]:
 
 
 def threats_markdown(tm: ThreatModel, source: str, gaps: list[dict] | None = None) -> str:
-    out = [f"# Threat model (STRIDE) - {source}", "", "## System summary", tm.system_summary, "",
+    out = [f"# Threat model (STRIDE) - {_md(source)}", "", "## System summary", _md(tm.system_summary), "",
            "## Components", "| Component | Kind | Trust zone |", "|---|---|---|"]
     out += [f"| {_cell(c.name)} | {_cell(c.kind)} | {_cell(c.trust_zone)} |" for c in tm.components]
     if tm.data_flows:
@@ -138,25 +147,25 @@ def threats_markdown(tm: ThreatModel, source: str, gaps: list[dict] | None = Non
                 f"{'yes' if f.crosses_trust_boundary else 'no'} | {f.encrypted} |" for f in tm.data_flows]
         out += ["", "```mermaid", dfd_mermaid(tm), "```"]
     if tm.trust_boundaries:
-        out += ["", "**Trust boundaries:** " + "; ".join(tm.trust_boundaries)]
-    out += ["", "## Assumptions"] + [f"- {a}" for a in tm.assumptions]
+        out += ["", "**Trust boundaries:** " + "; ".join(_md(b) for b in tm.trust_boundaries)]
+    out += ["", "## Assumptions"] + [f"- {_md(a)}" for a in tm.assumptions]
     if tm.input_notes or tm.checks:
-        out += ["", "## Checks by code"] + [f"- {n}" for n in tm.input_notes] + checks_markdown(tm)
+        out += ["", "## Checks by code"] + [f"- {_md(n)}" for n in tm.input_notes] + checks_markdown(tm)
     if tm.components:
         out += ["", "## STRIDE coverage", "Threats found per component and category (· = none). "
                 "A row with no threats is not proof of safety: ask whether the analysis missed it."] + stride_coverage(tm)
     if tm.unaddressed:
-        out += ["", "**Still unaddressed after the completeness pass:** " + "; ".join(tm.unaddressed)]
+        out += ["", "**Still unaddressed after the completeness pass:** " + "; ".join(_md(u) for u in tm.unaddressed)]
     out += ["", "## Threats", "| ID | Risk (1-9) | Severity | STRIDE | Component | Title |", "|---|---|---|---|---|---|"]
     out += [f"| {t.id} | {risk_score(t)} | {t.severity} | {t.stride} | {_cell(t.component)} | {_cell(t.title)} |"
             for t in tm.threats]
     for t in tm.threats:
-        out += ["", f"### {t.id} - {t.title}",
+        out += ["", f"### {_md(t.id)} - {_md(t.title)}",
                 f"**STRIDE:** {t.stride} · **Likelihood:** {t.likelihood} · **Impact:** {t.impact} · **Severity:** {t.severity}",
-                "", t.description, "", f"> Design evidence: {t.design_evidence}"
+                "", _md(t.description), "", f"> Design evidence: {_md(t.design_evidence)}"
                 + (" ⚠ not found in the design" if t.evidence_verified is False else ""), "",
-                f"**Mitigation:** {t.mitigation}", "",
-                f"**References:** {', '.join(t.references) or '-'}"]
+                f"**Mitigation:** {_md(t.mitigation)}", "",
+                f"**References:** {', '.join(_md(r) for r in t.references) or '-'}"]
     if gaps is not None:
         out += ["", "## Catalog gaps (OWASP pytm threat library)",
                 f"{len(gaps)} high-severity catalog threats for these kinds of component do not appear to be addressed by "

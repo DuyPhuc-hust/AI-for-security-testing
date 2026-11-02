@@ -197,7 +197,7 @@ def review_design(design_path: Path, llm: StructuredLLM, requirements: list[Poli
         q = flaw_quality(review)
         review.summary += f" [Flaw evidence found verbatim in the design: {q['evidence_verified']}/{q['flaws']}.]"
     if input_notes:
-        review.summary += " [Hidden content was removed before review: " + "; ".join(input_notes) + ".]"
+        review.summary += " [The design was changed before review (hidden content removed or bytes replaced): " + "; ".join(input_notes) + ".]"
     got = {r.policy_id: r for r in review.checklist}
     from .criteria_judge import judge_policy
     for p in judged:
@@ -373,7 +373,7 @@ def finish_threat_model(model: ThreatModel, text: str, input_notes: list[str]) -
     verify_threats(model, text)
     model.unaddressed = uncovered_elements(model)            # set on every path, not only with --complete
     model.checks = run_checks(model)
-    model.input_notes = ([f"Hidden content was removed before review: {'; '.join(input_notes)}."] if input_notes else [])
+    model.input_notes = ([f"The design was changed before review (hidden content removed or bytes replaced): {'; '.join(input_notes)}."] if input_notes else [])
     if model.threats:
         q = threat_quality(model)
         model.input_notes.append(f"Threat evidence found verbatim in the design: {q['evidence_verified']}/{q['threats']}.")

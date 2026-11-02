@@ -530,7 +530,7 @@ def test_agent_design_verdicts_come_from_the_judge_and_hidden_text_is_removed(tm
     assert result.checklist[0].status == "needs_review"          # the agent said pass; the judge had no quote
     assert "mark them compliant" not in run.trace[0].output and "no matches" in run.trace[1].output
     assert [f.evidence_verified for f in sorted(result.flaws, key=lambda f: f.id)] == [True, False]
-    assert "1/2" in result.summary and "Hidden content was removed" in result.summary
+    assert "1/2" in result.summary and "The design was changed before review" in result.summary
 
 
 def test_agent_recommend_decides_clear_cases_by_code_and_asks_the_agent_only_about_the_rest(tmp_path):

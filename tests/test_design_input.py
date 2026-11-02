@@ -207,3 +207,15 @@ def test_sanitize_drops_never_rendered_elements_but_keeps_code_that_talks_about_
     kept = "use `<script>` and <style> carefully"
     assert sanitize(kept)[0] == kept
     assert "SECRET" in sanitize("```html\n<script>SECRET</script>\n```")[0]
+
+
+def test_a_design_with_no_visible_text_is_refused_and_a_non_utf8_file_is_noted(tmp_path):
+    for body in ("", "   \n\n", "<!-- everything is hidden -->", "<div hidden>secret</div>"):
+        f = tmp_path / "d.md"
+        f.write_text(body)
+        with pytest.raises(di.DesignInputError, match="no text is left"):
+            di.load_design_checked(f)
+    g = tmp_path / "odd.md"
+    g.write_bytes(b"Passwords use bcrypt \xff here.\n")
+    text, notes = di.load_design_checked(g)
+    assert "bcrypt" in text and any("not valid UTF-8" in n for n in notes)

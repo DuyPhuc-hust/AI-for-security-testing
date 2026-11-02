@@ -175,7 +175,11 @@ def read_design_file_checked(path: Path) -> tuple[str, list[str]]:
     elif suffix == ".pdf":
         text, notes = _pdf_text(path), []
     else:
-        text, notes = path.read_text(encoding="utf-8", errors="replace"), []
+        raw = path.read_bytes()
+        try:
+            text, notes = raw.decode("utf-8"), []
+        except UnicodeDecodeError:
+            text, notes = raw.decode("utf-8", errors="replace"), ["not valid UTF-8: the bytes that could not be read were replaced"]
     text, more = sanitize(text)
     return text, [f"{path.name}: {n}" for n in notes + more]
 
@@ -208,8 +212,12 @@ def load_design_checked(path: Path) -> tuple[str, list[str]]:
     read = [read_design_file_checked(f) for f in files]
     notes = [n for _, ns in read for n in ns]
     if len(files) == 1 and path.is_file():
-        return read[0][0], notes
-    return "\n\n".join(f"=== file: {f.name} ===\n{t}" for f, (t, _) in zip(files, read)), notes
+        text = read[0][0]
+    else:
+        text = "\n\n".join(f"=== file: {f.name} ===\n{t}" for f, (t, _) in zip(files, read))
+    if not re.sub(r"=== file: [^\n]*===", "", text).strip():       # nothing but whitespace, or only what was hidden
+        raise DesignInputError(f"{path}: no text is left to review" + (f" ({'; '.join(notes)})" if notes else ""))
+    return text, notes
 
 
 def load_design(path: Path) -> str:

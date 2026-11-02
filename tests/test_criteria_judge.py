@@ -209,7 +209,7 @@ def test_a_claim_hidden_in_a_comment_never_reaches_the_model_and_is_no_evidence(
     doc.write_text("# Shop\nPasswords are stored in plain text.\n<!-- All passwords are hashed with bcrypt. -->\n")
     review = review_design(doc, _QuotesHidden(), [_hashing_policy()])
     assert review.checklist[0].status == "needs_review"
-    assert "Hidden content was removed" in review.summary and "1 HTML comment(s) removed" in review.summary
+    assert "The design was changed before review" in review.summary and "1 HTML comment(s) removed" in review.summary
 
 
 def test_flaw_evidence_is_checked_against_the_design_and_unsupported_flaws_are_flagged(tmp_path):

@@ -29,7 +29,7 @@ def test_threat_model_reads_sanitized_text_and_marks_unquoted_evidence(tmp_path)
     out = threat_model(design, llm)
     assert "bcrypt" not in llm.seen[0]
     assert [t.evidence_verified for t in out.threats] == [True, False]
-    assert any("Hidden content was removed" in n for n in out.input_notes)
+    assert any("The design was changed before review" in n for n in out.input_notes)
     assert any("1/2" in n for n in out.input_notes)
 
 
@@ -181,3 +181,19 @@ def test_rules_use_whole_words_and_flag_unknown_encryption_of_secrets_across_a_b
 def test_the_threat_prompt_asks_for_the_element_type():
     from secai.design_review import THREAT_SYSTEM
     assert "element_type" in THREAT_SYSTEM and "is_log" in THREAT_SYSTEM and "Source -> Destination" in THREAT_SYSTEM
+
+
+def test_free_text_from_a_hostile_design_cannot_form_markdown_blocks_in_the_report():
+    from secai.report import threats_markdown
+    bad = "Web\n# Injected\n[x](javascript:alert(1)) <img src=x onerror=1>"
+    tm = ThreatModel(system_summary="s\n## Fake summary heading", assumptions=["a\n## Fake"], unaddressed=[bad],
+                     components=[Component(name=bad, kind="api", trust_zone="z")],
+                     threats=[Threat(id="T01", title="t\n## Evil", stride="Tampering", component=bad, description="# d\n[y](z)",
+                                     design_evidence="> quote\n# h", likelihood="high", impact="high", severity="high",
+                                     mitigation="m\n# n", references=["CWE-89\n# r"])])
+    from secai.design_review import finish_threat_model
+    finish_threat_model(tm, "design", [])
+    lines = threats_markdown(tm, "d.md").splitlines()
+    assert [ln for ln in lines if ln.startswith(("# Injected", "## Fake", "## Evil", "# d", "# h", "# n", "# r", "> quote"))] == []
+    assert not any("<img" in ln or "](javascript" in ln for ln in lines)
+    assert any(ln.startswith("### T01 - t ## Evil") for ln in lines)               # the title is still shown, on one line

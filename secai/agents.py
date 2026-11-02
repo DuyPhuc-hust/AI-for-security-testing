@@ -149,7 +149,7 @@ def agent_design(design_path: Path, llm, requirements: list[Policy], **limits) -
     if review.flaws:
         review.summary += f" [Flaw evidence found verbatim in the design: {flaw_quality(review)['evidence_verified']}/{len(review.flaws)}.]"
     if input_notes:
-        review.summary += " [Hidden content was removed before review: " + "; ".join(input_notes) + ".]"
+        review.summary += " [The design was changed before review (hidden content removed or bytes replaced): " + "; ".join(input_notes) + ".]"
     got = {r.policy_id: r for r in review.checklist}
     for p in policies:
         if p.compliance_criteria:
