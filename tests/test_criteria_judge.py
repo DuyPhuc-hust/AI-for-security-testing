@@ -397,3 +397,17 @@ def test_a_policy_without_criteria_never_gets_an_unchecked_pass_and_flaws_with_o
     a = DesignReview(summary="a", flaws=[flaw("D01", "Login has no limit.")], checklist=[])
     b = DesignReview(summary="b", flaws=[flaw("D01", "The API has no limit."), flaw("D02", "Login has no limit.")], checklist=[])
     assert [x.design_evidence for x in _merge_windows([a, b]).flaws] == ["Login has no limit.", "The API has no limit."]
+
+
+def test_model_text_in_the_design_report_cannot_form_markdown_blocks_links_or_table_rows():
+    import re
+    from secai.models import DesignFlaw, DesignReview
+    from secai.report import design_markdown
+    flaw = DesignFlaw(id="D01 | x", title="Bad\n\n# Injected [click](http://evil)", severity="high", description="d\n\n## Fake heading\n[a](http://e)",
+                      design_evidence="> quote\n# h", recommendation="r\n![i](http://e/x.png)", policy_ids=["P1 | y"])
+    md = design_markdown(DesignReview(summary="s\n# SUMMARY INJ", flaws=[flaw], checklist=[]), "d.md\n# src", [])
+    lines = md.splitlines()
+    assert not any(ln.startswith(("# Injected", "## Fake", "# SUMMARY", "# src", "![", "# h", "> quote")) for ln in lines)
+    assert not any(re.search(r"(?<!\\)\]\(", ln) for ln in lines)
+    row = next(ln for ln in lines if ln.startswith("| D01"))
+    assert row.count("|") - row.count("\\|") == 5                     # an id with a pipe cannot add a column

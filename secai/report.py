@@ -43,7 +43,7 @@ def checklist_markdown(policies: list[Policy], results: list[PolicyResult]) -> l
     fails = [r for r in results if r.status == "fail" and r.remediation]
     if fails:
         out += ["", "**Remediation for failed policies:**"]
-        out += [f"- **{r.policy_id}**: {r.remediation}" for r in fails]
+        out += [f"- **{_md(r.policy_id)}**: {_md(r.remediation)}" for r in fails]
     return out
 
 
@@ -52,16 +52,16 @@ def checklist_markdown(policies: list[Policy], results: list[PolicyResult]) -> l
 # --------------------------------------------------------------------------
 
 def design_markdown(dr: DesignReview, source: str, policies: list[Policy]) -> str:
-    out = [f"# Design review - {source}", "", dr.summary, "",
+    out = [f"# Design review - {_md(source)}", "", _md(dr.summary), "",
            "## Design flaws", "| ID | Severity | Title | Violates |", "|---|---|---|---|"]
-    out += [f"| {f.id} | {f.severity} | {_cell(f.title)} | {', '.join(f.policy_ids) or '-'} |" for f in dr.flaws]
+    out += [f"| {_cell(f.id)} | {f.severity} | {_cell(f.title)} | {_cell(', '.join(f.policy_ids)) or '-'} |" for f in dr.flaws]
     out += checklist_markdown(policies, dr.checklist)
     out += ["", "## Flaw details"]
     for f in dr.flaws:
-        out += ["", f"### {f.id} - {f.title}", f"**Severity:** {f.severity}", "", f.description, "",
-                f"> Design evidence: {f.design_evidence}" + (" ⚠ quoted text not found in the design"
+        out += ["", f"### {_md(f.id)} - {_md(f.title)}", f"**Severity:** {f.severity}", "", _md(f.description), "",
+                f"> Design evidence: {_md(f.design_evidence)}" + (" ⚠ quoted text not found in the design"
                                                               if f.evidence_verified is False else ""),
-                "", f"**Recommendation:** {f.recommendation}"]
+                "", f"**Recommendation:** {_md(f.recommendation)}"]
     return "\n".join(out) + "\n"
 
 
@@ -183,10 +183,10 @@ def threats_markdown(tm: ThreatModel, source: str, gaps: list[dict] | None = Non
 def requirements_markdown(policies: list[Policy], problems: list[str]) -> str:
     out = ["# Security requirements", "", f"{len(policies)} requirements", "",
            "| ID | Title | Applies to | Severity | References |", "|---|---|---|---|---|"]
-    out += [f"| {p.id} | {_cell(p.title)} | {', '.join(p.applies_to)} | {p.severity} | {', '.join(p.references)} |"
+    out += [f"| {_cell(p.id)} | {_cell(p.title)} | {', '.join(p.applies_to)} | {p.severity} | {_cell(', '.join(p.references))} |"
             for p in policies]
     if problems:
-        out += ["", "**Problems:**"] + [f"- {x}" for x in problems]
+        out += ["", "**Problems:**"] + [f"- {_md(x)}" for x in problems]
     return "\n".join(out) + "\n"
 
 
