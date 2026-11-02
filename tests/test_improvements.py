@@ -137,8 +137,8 @@ def _tm():
                              crosses_trust_boundary=False, encrypted="no"),
                     DataFlow(source="Database", destination="Backup bucket", data="dump", protocol="S3",
                              crosses_trust_boundary=True, encrypted="unknown")],
-        threats=[threat("T01", "Web App login", "Spoofing", "high", "high"),
-                 threat("T02", "Web App login", "Tampering", "low", "medium")])
+        threats=[threat("T01", "Web App (login)", "Spoofing", "high", "high"),
+                 threat("T02", "Web App (login)", "Tampering", "low", "medium")])
 
 
 def test_dfd_is_built_from_structure_and_cannot_be_broken_by_labels():
