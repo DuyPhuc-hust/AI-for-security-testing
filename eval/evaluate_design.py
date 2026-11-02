@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 
 import yaml
@@ -24,9 +25,23 @@ import yaml
 GROUND_TRUTH = Path(__file__).with_name("ground_truth_design.yaml")
 
 
+def _has(text: str, keyword: str) -> bool:
+    """The keyword (a word stem) starts a word of the text: "git" is not in "digital", "log" is not in "catalog", "no" is not in
+    "notable". A stem of 3 letters may carry a short ending ("log" -> "logging"); a shorter one must be a whole word; a longer one
+    is a prefix ("encrypt" -> "encryption")."""
+    kw = re.escape(keyword.lower())
+    if len(keyword) <= 2:
+        pattern = rf"(?<![a-z0-9]){kw}(?![a-z0-9])"
+    elif len(keyword) == 3:
+        pattern = rf"(?<![a-z0-9]){kw}[a-z]{{0,4}}(?![a-z0-9])"
+    else:
+        pattern = rf"(?<![a-z0-9]){kw}"
+    return re.search(pattern, text) is not None
+
+
 def _hit(item_text: str, keywords: list[str]) -> bool:
     text = item_text.lower()
-    return bool(keywords) and all(k.lower() in text for k in keywords)
+    return bool(keywords) and all(_has(text, k) for k in keywords)
 
 
 def _score(ground_truth: list[dict], reported: list[dict], text_fields: tuple[str, ...], by_stride: bool = False) -> dict:

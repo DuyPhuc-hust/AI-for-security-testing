@@ -95,3 +95,13 @@ def test_an_entry_without_keywords_is_an_error_and_an_empty_truth_has_no_recall(
     with pytest.raises(ValueError, match="no keywords"):
         _score([{"id": "A", "keywords": []}], [_t("x", "Spoofing")], ("title",))
     assert _score([], [_t("x", "Spoofing")], ("title",))["recall"] is None
+
+
+def test_keywords_start_a_word_they_are_not_substrings_of_other_words():
+    from evaluate_design import _hit
+    assert not _hit("Notable generated rate", ["no", "rate"])                          # "no" inside "Notable"
+    assert not _hit("digital catalog cardinality restricted", ["git"])
+    assert not _hit("digital catalog cardinality restricted", ["log", "card"])
+    assert _hit("request bodies are logged with the card number", ["log", "card"])      # a short ending is fine
+    assert _hit("Data is not encrypted at rest", ["encrypt", "rest"]) and _hit("Encryption at rest is missing", ["encrypt", "rest"])
+    assert _hit("The Git repository holds the signing key", ["git"]) and _hit("rate limiting is absent", ["rate limit"])
