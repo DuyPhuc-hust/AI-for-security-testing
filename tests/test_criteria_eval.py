@@ -54,3 +54,16 @@ def test_sample_designs_cover_silent_not_applicable_and_violating_cases():
     assert "delegated entirely" in docs["d2_sso_internal_tool"]                         # not-applicable for passwords
     assert "do not expire" in docs["d3_api_service"] and "MD5" in docs["d3_api_service"]   # clear violations
     assert "brute" not in docs["d1_shop_monolith"].lower()                              # silent about brute force
+
+
+def test_a_label_file_with_a_cell_twice_is_refused_unpaired_cells_are_listed_and_an_unknown_verdict_is_an_error(tmp_path):
+    import pytest
+    f = tmp_path / "a.csv"
+    f.write_text("design,policy_id,label\nd1,P1,compliant\nd1,P1,insufficient\n")
+    with pytest.raises(ValueError, match="labelled twice"):
+        ce.load_labels(f)
+    a = {("d1", "P1"): "compliant", ("d1", "P2"): "insufficient"}
+    b = {("d1", "P1"): "compliant", ("d1", "P3"): "compliant"}
+    assert ce.unpaired(a, b) == [("d1", "P2"), ("d1", "P3")] and ce.unpaired(a, None) == []
+    with pytest.raises(ValueError, match="unknown verdict"):
+        ce.score_method({"d1": {"P1": ["maybe"]}}, {("d1", "P1"): "compliant"})

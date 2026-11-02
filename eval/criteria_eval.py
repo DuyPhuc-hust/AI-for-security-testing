@@ -39,7 +39,10 @@ def load_labels(path: Path) -> dict[tuple[str, str], str]:
             if label:
                 if label not in LABELS:
                     raise ValueError(f"{path}: {row['design']}/{row['policy_id']}: {label!r} is not one of {LABELS}")
-                out[(row["design"], row["policy_id"])] = label
+                key = (row["design"], row["policy_id"])
+                if key in out:
+                    raise ValueError(f"{path}: {key[0]}/{key[1]} is labelled twice (a later row would silently replace the first)")
+                out[key] = label
     return out
 
 
@@ -49,6 +52,11 @@ def gold_from(a: dict, b: dict | None) -> tuple[dict, list]:
         return dict(a), []
     gold = {k: v for k, v in a.items() if b.get(k) == v}
     return gold, sorted(k for k in a if k in b and a[k] != b[k])
+
+
+def unpaired(a: dict, b: dict | None) -> list:
+    """Cells that only one of the two annotators labelled: `gold_from` leaves them out, so they are listed, not lost."""
+    return [] if b is None else sorted(set(a) ^ set(b))
 
 
 def mcnemar_exact(only_a_right: int, only_b_right: int) -> float:
@@ -69,6 +77,8 @@ def score_method(results: dict, gold: dict) -> dict:
         runs = results.get(design, {}).get(pid)
         if not runs:
             continue
+        if runs[0] not in TO_LABEL:
+            raise ValueError(f"{design}/{pid}: unknown verdict {runs[0]!r} (expected one of {sorted(TO_LABEL)})")
         got = TO_LABEL[runs[0]]
         n += 1
         correct[(design, pid)] = got == truth
@@ -127,10 +137,14 @@ def cmd_score(args) -> None:
     a = load_labels(args.a)
     b = load_labels(args.b) if args.b else None
     gold, disagree = gold_from(a, b)
-    print(f"gold: {len(gold)} cells; {len(disagree)} disagreements between annotators")
+    left_out = unpaired(a, b)
+    print(f"gold: {len(gold)} cells; {len(disagree)} disagreements between annotators"
+          + (f"; {len(left_out)} cells labelled by only one annotator are NOT in the gold set" if left_out else ""))
     scored = {}
     for path in args.results:
         scored[path.stem] = score_method(json.loads(path.read_text()), gold)
+    if len({m["cells"] for m in scored.values()}) > 1:
+        print("warning: the methods were scored on different numbers of cells (a method is missing results); compare with care")
     print(f"{'method':14} {'cells':>5} {'agree':>6} {'false-pass':>11} {'NA-FP':>6} {'review':>7} {'flip':>6}")
     for name, m in scored.items():
         print(f"{name:14} {m['cells']:>5} {m['agreement']!s:>6} {m['false_pass_rate']!s:>11} "
@@ -145,6 +159,7 @@ def cmd_score(args) -> None:
         report["mcnemar"] = {"only_" + n1: only1, "only_" + n2: only2, "p": round(p, 4)}
         print(f"McNemar ({len(keys)} paired cells): only {n1} right {only1}, only {n2} right {only2}, p = {p:.4f}")
     report["disagreements"] = [list(k) for k in disagree]
+    report["labelled_by_one_annotator_only"] = [list(k) for k in left_out]
     args.out.write_text(json.dumps(report, indent=2), encoding="utf-8")
 
 
