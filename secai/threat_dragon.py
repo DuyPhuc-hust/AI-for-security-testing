@@ -11,81 +11,97 @@ import re
 import uuid
 
 from .models import ThreatModel
+from .threat_checks import component_type, is_log, norm_name, _flow_ends, _targets
 
 VERSION = "2.4.0"
-_STORE = re.compile(r"database|\bdb\b|store|storage|queue|cache|bucket|\bfile", re.IGNORECASE)
-_ACTOR = re.compile(r"user|client|browser|customer|admin|external|third|attacker|mobile|partner", re.IGNORECASE)
 _SEVERITY = {"critical": "High", "high": "High", "medium": "Medium", "low": "Low", "info": "Low"}
 _BOX = {"process": (160, 80), "store": (160, 80), "actor": (160, 80)}
 _COLS, _GAP_X, _GAP_Y = 3, 120, 120
 
 
-def _shape(kind: str) -> tuple[str, str]:
-    if _STORE.search(kind):
-        return "store", "tm.Store"
-    if _ACTOR.search(kind):
-        return "actor", "tm.Actor"
-    return "process", "tm.Process"
+def _shape(c) -> tuple[str, str]:
+    kind = component_type(c)                       # what the model stated, else a whole-word guess (secai.threat_checks)
+    return {"datastore": ("store", "tm.Store"), "external": ("actor", "tm.Actor")}.get(kind, ("process", "tm.Process"))
 
 
 def _id(seed: str) -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_URL, "secai-threat-dragon/" + seed))
 
 
-def _target(name: str, by_name: dict[str, str]) -> str | None:
-    """The cell a threat belongs to: the component it names, else a component whose name it mentions, else none."""
-    low = name.strip().lower()
-    for n, cid in by_name.items():
-        if n.lower() == low:
-            return cid
-    for n, cid in by_name.items():
-        if n.lower() in low or low in n.lower():
-            return cid
+def _target(text: str, by_name: dict[str, str], by_flow: dict[tuple[str, str], str]) -> str | None:
+    """The cell a threat belongs to: the flow it names ("A -> B"), else the component it names whole; none otherwise. A
+    substring of a name, or an empty name, is not a match."""
+    ends = _flow_ends(text)
+    if ends:
+        return by_flow.get(ends)
+    for name in _targets(text):
+        if name and name in by_name:
+            return by_name[name]
     return None
+
+
+def _description(tm: ThreatModel, undrawn: list[str]) -> str:
+    """The summary text, with what a diagram has no place for: trust boundaries, assumptions, what stays unaddressed and the
+    flows that could not be drawn (their endpoints are not components)."""
+    parts = [tm.system_summary]
+    for label, items in (("Trust boundaries", tm.trust_boundaries), ("Assumptions", tm.assumptions),
+                         ("Still unaddressed", tm.unaddressed), ("Data flows not drawn (an endpoint is not a component)", undrawn)):
+        if items:
+            parts.append(f"{label}: " + "; ".join(items))
+    return "\n\n".join(parts)
 
 
 def to_threat_dragon(tm: ThreatModel, title: str = "secai threat model") -> dict:
     cells: list[dict] = []
     by_name: dict[str, str] = {}
     for i, c in enumerate(tm.components):
-        shape, ttype = _shape(c.kind)
+        shape, ttype = _shape(c)
         w, h = _BOX[shape]
-        cid = _id(f"component/{c.name}")
-        by_name[c.name] = cid
+        cid = _id(f"component/{i}/{c.name}")                 # the index keeps two components of one name apart
+        by_name.setdefault(norm_name(c.name), cid)
         cells.append({
             "id": cid, "shape": shape, "zIndex": i + 1, "visible": True,
             "position": {"x": 60 + (i % _COLS) * (w + _GAP_X), "y": 60 + (i // _COLS) * (h + _GAP_Y)},
             "size": {"width": w, "height": h},
             "attrs": {"body": {"stroke": "#333333", "strokeWidth": 1.5, "strokeDasharray": None}},
             "data": {"type": ttype, "name": c.name, "description": f"{c.kind} ({c.trust_zone})", "hasOpenThreats": False,
-                     "outOfScope": False, "privilegeLevel": c.trust_zone, "threats": []}})
+                     "outOfScope": False, "privilegeLevel": c.trust_zone, "threats": [],
+                     **({"isALog": is_log(c)} if shape == "store" else {})}})
     by_cell = {c["id"]: c for c in cells}
 
     n = len(cells)
+    by_flow: dict[tuple[str, str], str] = {}
+    undrawn: list[str] = []
     for j, f in enumerate(tm.data_flows):
-        src, dst = by_name.get(f.source), by_name.get(f.destination)
+        src, dst = by_name.get(norm_name(f.source)), by_name.get(norm_name(f.destination))
         if not src or not dst:
-            continue                      # a flow between names that are not components cannot be drawn
+            undrawn.append(f"{f.source} -> {f.destination} ({f.data})")       # cannot be drawn, but is said in the summary
+            continue
         n += 1
+        fid = _id(f"flow/{j}/{f.source}/{f.destination}")
+        by_flow.setdefault((norm_name(f.source), norm_name(f.destination)), fid)
         cells.append({
-            "id": _id(f"flow/{j}/{f.source}/{f.destination}"), "shape": "flow", "zIndex": n, "visible": True,
+            "id": fid, "shape": "flow", "zIndex": n, "visible": True,
             "source": {"cell": src}, "target": {"cell": dst}, "vertices": [],
             "attrs": {"line": {"stroke": "#333333", "strokeWidth": 1.5, "strokeDasharray": None,
                                "targetMarker": {"name": "block"}}},
             "labels": [{"attrs": {"text": {"text": f.data}}}],
-            "data": {"type": "tm.Flow", "name": f"{f.data} ({f.protocol})", "protocol": f.protocol,
+            "data": {"type": "tm.Flow", "name": f"{f.data} ({f.protocol})"
+                                               + (" [encryption not stated]" if f.encrypted == "unknown" else ""), "protocol": f.protocol,
                      "isEncrypted": f.encrypted == "yes", "isPublicNetwork": f.crosses_trust_boundary,
                      "hasOpenThreats": False, "threats": []}})
 
+    by_cell = {c["id"]: c for c in cells}
     number, unplaced = 0, []
-    for t in tm.threats:
+    for k, t in enumerate(tm.threats):
         number += 1
-        threat = {"id": _id(f"threat/{t.id}"), "threatId": _id(f"threat/{t.id}"), "number": number,
+        tid = _id(f"threat/{k}/{t.id}")
+        threat = {"id": tid, "threatId": tid, "number": number,
                   "title": t.title, "type": t.stride, "modelType": "STRIDE", "status": "Open",
                   "severity": _SEVERITY[t.severity],
                   "description": f"{t.description}\n\nDesign evidence: {t.design_evidence}",
-                  "mitigation": t.mitigation, "score": f"{t.likelihood} likelihood / {t.impact} impact"}
-        cid = _target(t.component, by_name)
+                  "mitigation": t.mitigation, "score": f"{t.severity} severity; {t.likelihood} likelihood / {t.impact} impact"}
+        cid = _target(t.component, by_name, by_flow)
         if cid is None:
             unplaced.append(threat)
             continue
@@ -102,7 +118,7 @@ def to_threat_dragon(tm: ThreatModel, title: str = "secai threat model") -> dict
                                "outOfScope": False, "threats": unplaced}})
 
     return {"version": VERSION,
-            "summary": {"title": title, "owner": "secai", "description": tm.system_summary},
+            "summary": {"title": title, "owner": "secai", "description": _description(tm, undrawn)},
             "detail": {"contributors": [], "diagramTop": 1, "reviewer": "", "threatTop": number,
                        "diagrams": [{"id": 0, "title": "Main data flow diagram", "diagramType": "STRIDE",
                                      "placeholder": "New STRIDE diagram description", "thumbnail": "./public/content/images/thumbnail.stride.jpg",
