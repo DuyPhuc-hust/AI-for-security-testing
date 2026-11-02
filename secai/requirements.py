@@ -56,9 +56,34 @@ def validate(policies: list[Policy]) -> list[str]:
     return problems
 
 
-def draft_requirements(source: Path, llm: StructuredLLM, start: int = 1) -> list[Policy]:
-    user = f"Start numbering at POL-{start:02d}.\n\n" + wrap_artifact(source.name, source.read_text(encoding="utf-8"))
-    return llm.structured(DRAFT_SYSTEM, user, PolicyDraft).policies
+_ID_NUMBER = re.compile(r"(\d+)$")
+
+
+def assign_ids(drafted: list[Policy], existing: list[Policy] = (), start: int = 1) -> list[Policy]:
+    """The model's ids are not trusted (it repeats them, or collides with the file's own): number the drafted policies POL-NN
+    from the larger of `start` and one past the highest number already used, drop a title that exists or repeats, and make
+    `category` a slug (it becomes an OSCAL group id)."""
+    taken = {p.title.strip().lower() for p in existing}
+    used = [int(m.group(1)) for p in existing if (m := _ID_NUMBER.search(p.id))]
+    n = max([start - 1, *used]) + 1
+    out = []
+    for p in drafted:
+        key = p.title.strip().lower()
+        if key in taken:
+            continue
+        taken.add(key)
+        category = re.sub(r"[^a-z0-9]+", "-", p.category.lower()).strip("-") or "general"
+        out.append(p.model_copy(update={"id": f"POL-{n:02d}", "category": category}))
+        n += 1
+    return out
+
+
+def draft_requirements(source: Path, llm: StructuredLLM, start: int = 1, existing: list[Policy] = ()) -> list[Policy]:
+    """Policies drafted from a standard, with ids assigned here (see `assign_ids`). A standard that is not valid UTF-8 is read
+    with the bad bytes replaced, not refused."""
+    text = source.read_bytes().decode("utf-8", errors="replace")
+    user = f"Start numbering at POL-{start:02d}.\n\n" + wrap_artifact(source.name, text)
+    return assign_ids(llm.structured(DRAFT_SYSTEM, user, PolicyDraft).policies, existing, start)
 
 
 def save(policies: list[Policy], path: Path) -> None:

@@ -78,11 +78,13 @@ def _save_trace(args, name: str, *runs: AgentRun) -> None:
 def _requirements(args, llm):
     if args.draft:
         existing = load_policies(args.requirements) if args.requirements.exists() else []
-        drafted = draft_requirements(args.draft, llm, start=len(existing) + 1)
+        drafted = draft_requirements(args.draft, llm, start=len(existing) + 1, existing=existing)
         target = args.out / "drafted_requirements.yaml"
         args.out.mkdir(parents=True, exist_ok=True)
         save(drafted, target)
         print(f"[requirements] drafted {len(drafted)} requirements -> {target} (review, then merge into your policy file)")
+        for problem in validate([*existing, *drafted]):          # said here: a draft with problems is not ready to merge
+            print(f"[requirements] problem: {problem}", file=sys.stderr)
         return
     if args.flaw_coverage:
         from .design_flaws import coverage, coverage_markdown

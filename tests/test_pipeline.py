@@ -365,3 +365,18 @@ def test_evaluate_scores():
     t = score_tests([{"status": "vulnerable", "targets": ["F001"], "valid": True},
                      {"status": "error", "targets": ["F002"], "valid": False}], fs, truth)
     assert t["confirmed"] == ["V03"] and t["valid"] == 1 and t["error"] == 1
+
+
+def test_drafted_requirements_get_new_unique_ids_and_a_slug_category_and_a_non_utf8_standard_is_read(tmp_path):
+    from secai.requirements import assign_ids
+    base = Policy(id="POL-07", title="Existing", requirement="Tokens must expire within one hour of issue.", applies_to=["code"])
+    mk = lambda i, title, cat="x y": Policy(id=i, title=title, requirement="Sessions must be invalidated on logout always.",  # noqa: E731
+                                            applies_to=["code"], category=cat)
+    out = assign_ids([mk("POL-01", "A"), mk("POL-01", "B"), mk("POL-02", "existing"), mk("POL-03", "a")], [base], start=3)
+    assert [p.id for p in out] == ["POL-08", "POL-09"]                      # after the highest existing number, duplicates dropped
+    assert {p.category for p in out} == {"x-y"} and mk("1", "z", "").category == ""
+    assert assign_ids([mk("P", "t", "!!")], [], 1)[0].category == "general"
+    std = tmp_path / "s.md"
+    std.write_bytes(b"All session tokens must expire \xff within one hour.")
+    llm = FakeLLM(lambda u, s: PolicyDraft(policies=[mk("POL-01", "Tokens expire")]))
+    assert [p.id for p in draft_requirements(std, llm, start=1, existing=[base])] == ["POL-08"]

@@ -41,3 +41,12 @@ def test_oscal_is_valid_for_an_empty_selection():
     assert "groups" not in oscal_catalog([])["catalog"]
     with pytest.raises(ValueError):
         oscal_profile("x", [])
+
+
+def test_an_odd_category_still_gives_a_valid_oscal_group_id():
+    import re
+    from secai.design_flaws import oscal_catalog
+    from secai.models import Policy
+    p = Policy(id="POL-90", title="t", requirement="Sessions must be invalidated on logout always.", applies_to=["design"], category="x y / z")
+    group = oscal_catalog([p])["catalog"]["groups"][0]
+    assert re.fullmatch(r"[A-Za-z0-9_.-]+", group["id"]) and group["controls"][0]["id"] == "POL-90"

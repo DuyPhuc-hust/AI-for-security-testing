@@ -9,6 +9,7 @@ Ids are deterministic (uuid5), so exporting twice gives the same file.
 
 from __future__ import annotations
 
+import re
 import uuid
 from pathlib import Path
 
@@ -83,7 +84,8 @@ def oscal_catalog(policies: list[Policy], title: str = "secai policy catalog", v
            "metadata": {"title": title, "last-modified": "2026-01-01T00:00:00Z", "version": version,
                         "oscal-version": OSCAL_VERSION}}
     if groups:                                    # OSCAL requires at least one group when the key is present
-        doc["groups"] = [{"id": cat, "title": cat.replace("-", " ").title(), "controls": ctrls}
+        doc["groups"] = [{"id": re.sub(r"[^A-Za-z0-9_.-]+", "-", cat).strip("-") or "general",     # OSCAL ids hold no spaces
+                          "title": cat.replace("-", " ").title(), "controls": ctrls}
                          for cat, ctrls in sorted(groups.items())]
     return {"catalog": doc}
 
