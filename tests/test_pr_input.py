@@ -149,3 +149,49 @@ def test_hidden_characters_are_graded_and_honest_emoji_are_left_alone(tmp_path):
     review = PRReview(summary="s", verdict="approve", comments=[], fixed_finding_ids=[], remaining_finding_ids=[])
     add_hidden_character_comments(review, load_change(d, "main", "pr"))
     assert {(c.line, c.severity) for c in review.comments} == {(2, "medium"), (3, "high")}
+
+
+class _NoModel:
+    def structured(self, *a, **k):
+        raise AssertionError("the model must not be called when nothing is reviewable")
+
+
+def test_a_pr_with_nothing_reviewable_is_not_approved_and_the_model_is_not_asked(tmp_path):
+    from secai.pr_review import review_pr
+    d = _repo(tmp_path, {"a.py": "a = 1\n"})
+    (d / "main.c").write_text("int main(){return 0;}\n")
+    _commit(d)
+    review, change = review_pr(d, "main", "pr", _NoModel(), [])
+    assert review.verdict == "comment" and "main.c" in review.summary and change.not_reviewed == ["main.c"]
+
+
+def test_the_model_is_told_which_changed_files_it_does_not_see(tmp_path):
+    from secai.models import PRReview
+    from secai.pr_review import review_pr
+
+    class Seen:
+        prompts = []
+
+        def structured(self, system, user, schema):
+            self.prompts.append(user)
+            return PRReview(summary="s", verdict="approve", comments=[], fixed_finding_ids=[], remaining_finding_ids=[])
+    d = _repo(tmp_path, {"a.py": "a = 1\n"})
+    (d / "a.py").write_text("a = 2\n")
+    (d / "main.c").write_text("int main(){return 0;}\n")
+    _commit(d)
+    llm = Seen()
+    review_pr(d, "main", "pr", llm, [])
+    assert "NOT shown here" in llm.prompts[0] and "main.c" in llm.prompts[0]
+
+
+def test_agent_review_with_nothing_reviewable_does_not_start_the_agent(tmp_path):
+    from secai.agents import agent_pr
+    d = _repo(tmp_path, {"a.py": "a = 1\n"})
+    (d / "main.c").write_text("int main(){return 0;}\n")
+    _commit(d)
+
+    class Never:
+        def agent_turn(self, *a, **k):
+            raise AssertionError("no agent turn when nothing is reviewable")
+    review, change, run = agent_pr(d, "main", "pr", Never(), [])
+    assert review.verdict == "comment" and run.stopped == "nothing_to_review"

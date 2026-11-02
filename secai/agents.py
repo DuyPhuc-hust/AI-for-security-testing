@@ -31,7 +31,7 @@ from .models import (SEVERITY_ORDER, ThreatCheck, DesignReview, EntryPoint, Find
                      ThreatModel, TriageVerdict)
 from .pr_review import SYSTEM as PR_SYSTEM
 from .diff_view import deleted_files, numbered_hunks
-from .pr_review import Change, _git, add_hidden_character_comments, load_change, split_diff
+from .pr_review import Change, _git, add_hidden_character_comments, load_change, not_reviewed_notice, split_diff
 from .requirements import RECOMMEND_SYSTEM
 from .security_test import SYSTEM_HTTP, SYSTEM_INPROCESS, execute, harness_description
 
@@ -326,13 +326,18 @@ def agent_pr(repo: Path, base: str, head: str, llm, requirements: list[Policy],
              known: list[Finding] | None = None, verify: bool = False, exclusions: str | None = None,
              **limits) -> tuple[PRReview, Change, AgentRun]:
     change = load_change(repo, base, head)          # a big change is fine here: the agent reads it file by file
+    if not change.files:                            # as in review_pr: no model call, and no "approve" for an empty review
+        listed = ", ".join(change.not_reviewed[:30]) or "none"
+        empty = PRReview(summary="No changed file of a reviewed type, so nothing was reviewed. Changed files not read: " + listed,
+                         verdict="comment", comments=[], fixed_finding_ids=[], remaining_finding_ids=[])
+        return empty, change, AgentRun(result=empty, stopped="nothing_to_review")
     policies = [p for p in requirements if "code" in p.applies_to]
     touched = [{"id": f.id, "file": f.file, "line": f.line, "cwe": f.cwe, "issue": f.message}
                for f in known or [] if f.file in change.files and f.reported]
     task = (f"Review the change {base}...{head}. Known findings in touched files: "
             f"{json.dumps(touched) if touched else 'none'}.\nStart with get_diff and list_changed_files, then read "
             "the touched code and what it calls (also unchanged files, and the base version, to judge whether a "
-            "fix is complete). Comments must land on changed lines of the NEW file.")
+            "fix is complete). Comments must land on changed lines of the NEW file." + not_reviewed_notice(change))
     def gate(result: PRReview, run: AgentRun) -> str | None:
         # The diff alone is what the single-shot review already sees; an agent earns its cost by reading the
         # surrounding code, so every file it comments on (and at least one changed file) must have been opened.

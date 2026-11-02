@@ -187,6 +187,17 @@ def plan_batches(change: Change, limit: int | None = None) -> list[list[str]]:
     return [b for b in batches if b]
 
 
+def not_reviewed_notice(change: Change, cap: int = 30) -> str:
+    """Prompt section naming the changed files the reviewer will not see, so it cannot read their absence as "safe"
+    (the idea of pr-agent's list of files omitted by filtering and its notice for files it could not read)."""
+    names = list(dict.fromkeys([*change.not_reviewed, *(s.split(" (")[0] for s in change.skipped if " (" in s)]))
+    if not names:
+        return ""
+    more = f" ... and {len(names) - cap} more" if len(names) > cap else ""
+    return ("\n\n## Changed files NOT shown here (nothing in them was reviewed; do not call them safe, and mention in the "
+            "summary that they need another look): " + ", ".join(names[:cap]) + more)
+
+
 def _request(change: Change, paths: list[str], policies: list[dict], known: list[Finding] | None,
              notes: str = "") -> str:
     per_file = split_diff(change.diff)
@@ -210,12 +221,18 @@ def review_pr(repo: Path, base: str, head: str, llm: StructuredLLM, requirements
     """A change bigger than MAX_DIFF_CHARS is split by file into batches that are reviewed separately and merged
     (it used to be refused). `tiered` adds the specialist reviewers of the change's risk tier to every batch."""
     change = load_change(repo, base, head)
+    if not change.files:
+        # nothing of a reviewed type changed: asking a model about an empty diff and answering "approve" would claim a review
+        listed = ", ".join(change.not_reviewed[:30]) or "none"
+        return PRReview(summary="No changed file of a reviewed type, so nothing was reviewed. Changed files not read: " + listed,
+                        verdict="comment", comments=[], fixed_finding_ids=[], remaining_finding_ids=[]), change
     policies = [{"id": p.id, "title": p.title, "requirement": p.requirement} for p in requirements if "code" in p.applies_to]
     per_file = split_diff(change.diff)
     whole = sum(file_cost(change, p, per_file) for p in change.files) <= MAX_DIFF_CHARS
     batches = [list(change.files)] if whole else plan_batches(change)
     gone = deleted_files(per_file)
     notes = "".join(f"\n\n## File '{p}' was DELETED by this change" for p in gone)
+    notes += not_reviewed_notice(change)
     if not batches:
         raise ValueError(f"every changed file is larger than {MAX_DIFF_CHARS} chars: {', '.join(change.skipped)}")
     if tiered:
