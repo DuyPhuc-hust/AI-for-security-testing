@@ -201,3 +201,44 @@ và không phải bản thân khung MAESTRO: cả ba chỉ trích dẫn id, khô
 kiểm bằng code như bước design review; (5) công cụ chấm `eval/evaluate_design.py` nhận nhiều lần chạy và in độ chồng lấn giữa các lần.
 **Không làm:** xuất thêm định dạng threat-composer (đã có Threat Dragon), tải ACSE-Eval, nhúng văn bản OWASP LLM Top 10.
 Còn mở: ánh xạ STRIDE-CAPEC không có nguồn chính thức (XML của CAPEC không có từ "STRIDE"), nên không khẳng định có.
+
+## 14. Vòng nghiên cứu cho module 2 và chế độ agent (2026-11-02)
+
+Ba hướng độc lập, mỗi hướng đọc mã nguồn hoặc bài báo thật; các điểm quyết định tôi tự kiểm lại trong bản clone trước khi dùng. Câu hỏi xuất phát từ số đo:
+module 2 không có pass nhầm hay bỏ nhầm trên 192 ô nhưng 85% ô ở `needs_review`, và chế độ `--agent` thực chất chỉ điều phối các lượt chấm cố định.
+
+**1. Ai quyết định "không áp dụng", dựa trên gì** (đã đọc: OpenSCAP/XCCDF, OSCAL, NIST SP 800-53 r5, ASVS 5.0, Checkov, InSpec, Threagile, pytm; Kubescape, Kyverno, Gatekeeper, Prowler chỉ lướt qua)
+
+| Nguồn (giấy phép) | Cơ chế | Điều rút ra |
+|---|---|---|
+| XCCDF/OpenSCAP (LGPL-2.1) | `notapplicable` do **engine** quyết định từ bộ chọn `<platform>` (CPE) khai báo trên luật; tách riêng `notchecked`, `notselected` | tách "không áp dụng" khỏi "chưa kiểm được"; chỉ lấy ý tưởng, không chép mã (LGPL) |
+| OSCAL (CC0), NIST 800-53 r5, ASVS 5.0 | `not-applicable` kèm lý do; NIST: "lý do cho mọi quyết định cắt giảm"; ASVS: phải ghi trong báo cáo | **con người** quyết định và ghi lý do |
+| Checkov, Threagile, pytm (Apache-2.0, MIT) | bộ chọn/điều kiện do tác giả luật viết, **code đánh giá trên mô hình có cấu trúc**; pytm dùng điều kiện qua AST có danh sách cho phép | mô hình của secai: bộ chọn là `requires_any` và `system_types` |
+| InSpec (Apache-2.0) | `only_if` kèm thông điệp; waiver tách riêng, bắt buộc `justification` | điều kiện cộng lý do, và kênh miễn trừ do người sở hữu |
+| AWS Security Agent (tài liệu công khai, độc quyền) | trường "Applicability" văn xuôi trên từng yêu cầu, **cùng LLM** đọc design và quyết cả áp dụng lẫn tuân thủ; tài liệu không nêu yêu cầu bằng chứng | đây chính là cơ chế ban đầu của secai (`not_applicable_when`) và là điểm yếu đã đo |
+
+Kết luận của báo cáo: trong các nguồn đã đọc, **không công cụ nào để thành phần chấm tuân thủ tự do quyết định không áp dụng**; AWS là ngoại lệ duy nhất. Chưa tìm kiếm trên GitHub các công cụ mã nguồn mở kiểm tài liệu bằng LLM.
+
+**2. Kiểm tài liệu bằng LLM mà không bỏ cuộc ở mọi thứ** (đọc bài báo; số trong bảng là của các tác giả, đo trong điều kiện khác ta)
+
+| Mẫu hình | Bằng chứng đo được | Đánh giá cho secai |
+|---|---|---|
+| Trích xuất sự kiện rồi quy tắc xác định (PolicyGuard, arXiv 2606.32004, đã đọc bản đầy đủ) | độ chính xác 93,4 so với 73–76; F1 vi phạm 73,7 so với khoảng 42; **một** lĩnh vực (NDA), dữ liệu riêng, mã không công bố, không đo tỷ lệ bỏ cuộc hay kết luận sai | xác nhận cấu trúc, **không** xác nhận độ an toàn của ta |
+| Xác minh/entailment bằng lượt gọi riêng hoặc NLI (TRUE, SelfCheckGPT, RAGAS, FActScore) | trùng từ kém hơn entailment rõ rệt (TRUE: AUC 63–71 so với khoảng 81–86), nhưng đó là AUC, không phải tỷ lệ sai ở ngưỡng cố định | đáng thử, chưa có số đo an toàn |
+| Hiệu chỉnh từ chối (conformal factuality, v.v.) | cần tập nhãn lớn; ta chỉ có 192 ô trên 4 design | chưa dùng được |
+
+Không nguồn nào đo tỷ lệ "không áp dụng" sai trên tài liệu thiết kế; mọi nhận định về độ an toàn đối với secai là **chưa kiểm chứng**.
+
+**3. Kiến trúc agent trong mã nguồn mở** (đã đọc mã: Strix, PentAGI, SWE-agent, OpenHands software-agent-sdk, Aider, OpenAI Agents SDK; Claude Code qua tài liệu; Shannon, LangGraph chỉ một phần)
+
+- **Phản hồi khi bị từ chối:** kết quả bị kiểm tra sai thì **trả lại cho agent kèm đúng nội dung sai**, cho thử lại vài lần (SWE-agent `max_requeries=3`, Aider `max_reflections=3`, PentAGI 3 lần kèm bộ sửa tham số, Strix trả `Validation failed` kèm danh sách lỗi). SWE-agent chạy linter, thấy lỗi mới thì hoàn tác và in đúng chỗ sai.
+- **"Xong" bị chặn** bằng công cụ nộp có kiểm tra (Strix `finish_scan`), hoặc hook Stop từ chối nếu chưa đủ (OpenHands, Claude Code).
+- **Hỏi người dùng là một công cụ** (PentAGI `ask`, Strix `wait_for_user`), và ở chế độ tự động thì trả lỗi.
+- **Bộ phát hiện lặp và giới hạn:** PentAGI nhắc khi gọi cùng một lệnh 3 lần; OpenHands quét 20 sự kiện cuối.
+- **Bằng chứng đo được rằng phản hồi khi bị từ chối giảm báo nhầm: không có.** Chỉ có lời tuyên bố của tác giả (Strix 96% trên một benchmark, không tách phần kiểm tra; PentAGI "gấp đôi", không điều kiện) và một bài báo SWE-agent mà báo cáo chưa kiểm.
+- **Giấy phép:** MIT hoặc Apache-2.0 (giữ thông báo) cho PentAGI, SWE-agent, OpenHands, Strix, Aider, OpenAI Agents SDK; **Shannon là AGPL-3.0, không chép**.
+
+**Quyết định đã làm** (sau khi đối chiếu ba hướng): agent làm chủ, code làm lan can. `secai/design_facts.py`: agent ghi sự kiện về hệ thống kèm câu trích, code kiểm (nguyên văn, một câu khẳng định đơn, có từ phủ định, nói đúng về sự kiện, và quét toàn bộ tài liệu tìm chỗ mâu thuẫn rồi trả các dòng đó cho agent), rồi **code** đánh giá `requires_any` và `system_types` của từng chính sách trên các sự kiện, ghi kết quả "không áp dụng" kèm sự kiện và câu trích làm bằng chứng; sự kiện thiếu thì chính sách vẫn được chấm. Thêm vào đó, câu trả lời bị code từ chối được nói rõ lý do (kèm câu thật gần nhất) và được sửa **một lần**, nhưng chỉ được sửa cùng loại kết luận đã nêu (một lần chạy thử đã cho thấy nếu cho đổi loại thì model chuyển "không áp dụng" bị từ chối thành "tuân thủ" trích cùng câu để qua kiểm tra).
+**Không làm:** bảng suy ra thủ công ("không có đăng nhập thì không có phiên"), công cụ `ask_user` và giao diện chat (tác giả chọn agent chạy một mạch đến cuối), bộ xác minh LLM riêng (chưa có số đo an toàn).
+**Bảng ánh xạ** đặc trưng sang sự kiện (`ENABLED_BY`, `ABSENCE_WORDS`) do AI soạn nháp, **chưa được tác giả duyệt**; lần mô phỏng đầu đã loại nhầm 5 chính sách vì hai ánh xạ quá rộng và đã gỡ.
+
