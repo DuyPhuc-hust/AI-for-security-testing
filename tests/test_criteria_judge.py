@@ -411,3 +411,62 @@ def test_model_text_in_the_design_report_cannot_form_markdown_blocks_links_or_ta
     assert not any(re.search(r"(?<!\\)\]\(", ln) for ln in lines)
     row = next(ln for ln in lines if ln.startswith("| D01"))
     assert row.count("|") - row.count("\\|") == 5                     # an id with a pipe cannot add a column
+
+
+# ---- a rejected answer is told why and may be corrected once -----------------------------------------------------------------
+
+class _Seq:
+    """A judge that answers in turn: records what it was shown."""
+    def __init__(self, *answers):
+        self.answers, self.users = list(answers), []
+
+    def structured(self, system, user, schema):
+        self.users.append(user)
+        return self.answers.pop(0)
+
+
+def _pol_orm():
+    return _pol(compliance_criteria="Compliant if the design shows Argon2.\nNon-compliant if plaintext.\nInsufficient evidence if silent.")
+
+
+def test_a_rejected_quote_is_sent_back_with_the_nearest_real_sentence_and_the_corrected_answer_decides():
+    from secai.criteria_judge import judge_policy
+    doc = "Passwords are hashed with Argon2id and a per-user salt before they are stored."
+    bad = CriteriaJudgement(answers=[A("compliant", "yes", "Passwords use Argon2 hashing with salts everywhere")])
+    good = CriteriaJudgement(answers=[A("compliant", "yes", "Passwords are hashed with Argon2id and a per-user salt before they are stored")])
+    llm = _Seq(bad, good)
+    r = judge_policy(_pol_orm(), doc, "d.md", llm)
+    assert r.status == "pass" and len(llm.users) == 2 and "asked again" in r.rationale
+    assert "NOT accepted" in llm.users[1] and "The closest sentence of the document is" in llm.users[1] and "Argon2id" in llm.users[1]
+
+
+def test_silence_is_not_retried_and_a_second_failure_is_final():
+    from secai.criteria_judge import judge_policy
+    doc = "The shop sells mugs."
+    silent = _Seq(CriteriaJudgement(answers=[A("compliant", "not_stated")]))
+    assert judge_policy(_pol_orm(), doc, "d.md", silent).status == "needs_review" and len(silent.users) == 1   # nothing rejected: no retry
+    stubborn = _Seq(*[CriteriaJudgement(answers=[A("compliant", "yes", "Passwords use Argon2 hashing everywhere")])] * 3)
+    r = judge_policy(_pol_orm(), doc, "d.md", stubborn)
+    assert r.status == "needs_review" and len(stubborn.users) == 2                                         # one retry, then it stands
+
+
+def test_a_not_applicable_answer_is_told_what_is_wrong_with_it():
+    from secai.criteria_judge import rejections
+    from secai.library import load_catalog
+    pol = next(p for p in load_catalog() if p.id == "POL-13")
+    doc = "The marketing site uses no database. The billing service uses PostgreSQL."
+    na = CriteriaJudgement(answers=[A("not_applicable", "yes", "The marketing site uses no database", cond="The system uses no database")])
+    why = rejections(pol, na, doc)
+    assert len(why) == 1 and "also mentions" in why[0] and "line 1" in why[0] and "PostgreSQL" in why[0]
+    heading = CriteriaJudgement(answers=[A("not_applicable", "yes", "The system uses no database", cond="The system uses no database")])
+    assert "ONE plain sentence" in rejections(pol, heading, "# The system uses no database")[0]
+
+
+def test_rejections_name_exactly_the_answers_decide_ignores():
+    from secai.criteria_judge import rejections
+    doc = "Passwords are hashed with Argon2id and a per-user salt."
+    ok = CriteriaJudgement(answers=[A("compliant", "yes", "Passwords are hashed with Argon2id and a per-user salt")])
+    assert rejections(_pol_orm(), ok, doc) == [] and decide(_pol_orm(), ok, doc).status == "pass"
+    off = CriteriaJudgement(answers=[A("compliant", "yes", "Passwords are hashed with Argon2id and a per-user salt", cond="Unrelated condition xyz")])
+    assert "shares no word" in rejections(_pol_orm(), off, doc)[0]
+    assert rejections(_pol_orm(), CriteriaJudgement(answers=[A("compliant", "not_stated")]), doc) == []

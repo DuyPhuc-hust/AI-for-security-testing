@@ -245,20 +245,70 @@ def _claim_sentence(document: str, quote: str) -> str | None:
     return None
 
 
-def _claim_ok(policy: Policy, a: CriterionAnswer, document: str) -> bool:
-    """May this not-applicable answer clear the policy? The sentence must be a plain statement (see above) and the design must
-    not show the feature the policy is about anywhere else ("The marketing site uses no database. The billing service uses
-    PostgreSQL." clears nothing): the applicability scan, which reads a negated mention as absence, looks for it."""
+def _claim_problem(policy: Policy, a: CriterionAnswer, document: str) -> str | None:
+    """Why this not-applicable answer may not clear the policy, in words the model can act on, or None when it may. The sentence must
+    be a plain statement (see above) and the design must not show the feature the policy is about anywhere else ("The marketing
+    site uses no database. The billing service uses PostgreSQL." clears nothing): the applicability scan, which reads a negated
+    mention as absence, looks for it."""
     sentence = _claim_sentence(document, a.quote)
-    if sentence is None or _HYPOTHETICAL.search(sentence):
-        return False
+    if sentence is None:
+        return "the quote must be ONE plain sentence of the document: not a heading, a table row, or two sentences"
+    if _HYPOTHETICAL.search(sentence):
+        return "that sentence is a plan, a condition or a question (if, when, will, may, ...), not a plain statement"
     if policy.requires_any:
-        from .applicability import Profile, _scan
+        from .applicability import PROSE_FEATURES, Profile, _negated, _scan
         profile = Profile()
         _scan(document, "design", profile, prose=True)
-        if any(profile.present(f) for f in policy.requires_any):
-            return False
-    return True
+        shown = [f for f in policy.requires_any if profile.present(f)]
+        if shown:
+            lines = []
+            for f in shown:
+                rx = re.compile(PROSE_FEATURES[f], re.IGNORECASE)
+                lines += [f"line {n}: {line.strip()[:100]}" for n, line in enumerate(document.splitlines(), 1)
+                          if any(not _negated(line, m.start()) for m in rx.finditer(line))][:2]
+            return ("the design also mentions what this requirement is about (" + ", ".join(shown) + "): "
+                    + "; ".join(lines[:3]) + ". A not-applicable claim cannot stand while the design shows it")
+    return None
+
+
+def _claim_ok(policy: Policy, a: CriterionAnswer, document: str) -> bool:
+    return _claim_problem(policy, a, document) is None
+
+
+def _nearest(document: str, quote: str) -> str:
+    """The sentence of the document closest to a quote that is not in it, to show the model what it can really quote."""
+    import difflib
+    sentences = [x.strip() for x in re.split(r"(?<=[.!?])\s+|\n+", re.sub(r"[`*_>#|]", " ", document)) if len(x.strip()) > 8]
+    close = difflib.get_close_matches(quote.strip(), sentences, n=1, cutoff=0.4)
+    return f"The closest sentence of the document is: {close[0][:160]!r}." if close else "No sentence of the document is close to it."
+
+
+def rejections(policy: Policy, judgement: CriteriaJudgement, document: str) -> list[str]:
+    """For each yes / no answer `decide` will not count, why, in words the model can act on. Mirrors the checks of `decide`: an
+    answer listed here is one `decide` ignores. Answers of not_stated are never listed: silence is an answer."""
+    out = []
+    for a in _fix_kinds(policy, judgement.answers):
+        if a.answer not in ("yes", "no"):
+            continue
+        label = f'"{a.condition}" ({a.answer})'
+        if not a.quote.strip() or not quote_in(document, a.quote):
+            out.append(f"{label}: the quote is not a sentence of the document ({a.quote.strip()[:70]!r}). {_nearest(document, a.quote)}")
+        elif a.answer == "yes" and not _on_topic(a):
+            out.append(f"{label}: the quote shares no word with the condition. Quote the sentence about it, or answer not_stated.")
+        elif a.answer == "no" and not (_words(a.condition) & _words(a.quote)):
+            out.append(f"{label}: the quote shares no word with the condition. Quote the sentence about it, or answer not_stated.")
+        elif a.kind == "not_applicable" and a.answer == "yes":
+            if not _na_agrees(policy, a):
+                out.append(f"{label}: the condition says the opposite of the policy's own not-applicable text "
+                           f"({(policy.not_applicable_when or '')[:110]!r}).")
+            elif not _about(policy, a):
+                out.append(f"{label}: the quote is not about the condition: it shares too few words with it and is not a statement "
+                           "of absence about the subject of this requirement.")
+            else:
+                problem = _claim_problem(policy, a, document)
+                if problem:
+                    out.append(f"{label}: {problem}.")
+    return out
 
 
 # ---- what a pass must cover ----------------------------------------------------------------------------------------
@@ -323,7 +373,11 @@ LONG_NOTE = ("NOTE: the document is longer than shown. These are the sections mo
              "check runs on the full document. If a condition is not covered in the sections shown, answer not_stated.\n\n")
 
 
-def judge_policy(policy: Policy, document: str, doc_name: str, llm: StructuredLLM, budget: int = DEFAULT_BUDGET) -> PolicyResult:
+FEEDBACK_RETRIES = 1     # times the model is told what code rejected and asked again (each costs one more call, only when something was rejected)
+
+
+def judge_policy(policy: Policy, document: str, doc_name: str, llm: StructuredLLM, budget: int = DEFAULT_BUDGET,
+                 retries: int = FEEDBACK_RETRIES) -> PolicyResult:
     view, shortened = select_excerpts(document, f"{policy.title} {policy.requirement} {policy.compliance_criteria}", budget)
     user = (f"# Requirement {policy.id}: {policy.title}\n{policy.requirement}\n\n"
             f"## not_applicable_when\n{policy.not_applicable_when or '(none given)'}\n\n"
@@ -335,4 +389,21 @@ def judge_policy(policy: Policy, document: str, doc_name: str, llm: StructuredLL
         # the model ran out of output before answering: no verdict is better than a guessed one
         return PolicyResult(policy_id=policy.id, status="needs_review", evidence=[], remediation="",
                             rationale="The model's answer was cut off at the token limit; judge this policy by hand.")
-    return decide(policy, judgement, document)               # quotes are checked against the WHOLE document
+    result = decide(policy, judgement, document)               # quotes are checked against the WHOLE document
+    problems = rejections(policy, judgement, document) if result.status == "needs_review" else []
+    for _ in range(retries if problems else 0):
+        # A rejected answer used to end as a silent needs_review. Say what was wrong and let the model correct it, as an agent that
+        # fails a check is told why (SWE-agent's linter loop, Aider's reflections). The verdict is still decided by `decide`.
+        feedback = ("\n\n# Your answer was checked by code and these parts were NOT accepted\n"
+                    + "\n".join(f"- {x}" for x in problems)
+                    + "\n\nAnswer again. For each point either quote ONE sentence copied exactly from the document (not one you "
+                    "already used if it was refused), or answer not_stated when the document does not say it.")
+        try:
+            judgement = llm.structured(JUDGE_SYSTEM, user + feedback, CriteriaJudgement)
+        except LLMTruncated:
+            break
+        again = decide(policy, judgement, document)
+        again.rationale += f" [asked again after code rejected {len(problems)} answer(s); the second answer decided]"
+        result = again
+        problems = rejections(policy, judgement, document) if again.status == "needs_review" else []
+    return result
