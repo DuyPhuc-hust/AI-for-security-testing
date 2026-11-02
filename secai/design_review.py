@@ -276,8 +276,9 @@ def _shows(document: str, n) -> bool:
     HTTP", plaintext, MD5, hard-coded). It does not prove the control is real; the sentence is printed with the reason so a
     reader can judge it."""
     from .criteria_judge import _exact_claim, _norm, _stems
-    quoted = _norm(n.evidence).rstrip(".;:!? ")
-    if len(quoted) < 8 or quoted not in _norm(document) or not _exact_claim(_norm(document), quoted):
+    from .criteria_judge import mark_sentences
+    quoted, marked = _norm(n.evidence).rstrip(".;:!? "), _norm(mark_sentences(document)[0])
+    if len(quoted) < 8 or quoted not in marked or not _exact_claim(marked, quoted):
         return False                       # word for word, unlike quote_in: a changed word is not the design's sentence
     element, evidence, reason = _stems(n.element.replace("->", " ")), _stems(n.evidence), _stems(n.reason)
     return bool(evidence & element) and bool((evidence & reason) - element) and not _WEAKNESS.search(n.evidence)

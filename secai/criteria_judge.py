@@ -217,9 +217,10 @@ _HYPOTHETICAL = re.compile(r"\b(if|when|unless|plan(?:s|ned|ning)? to|will|would
                            r"future|eventually|ever|should)\b|\?", re.IGNORECASE)
 
 
-def _claim_sentence(document: str, quote: str) -> str | None:
-    """The one sentence of the document that holds the quote, or None when the quote spans two sentences, or is a heading or
-    a table row (those are labels, not statements). Headings, list items, table rows and blank lines end a sentence."""
+def mark_sentences(document: str) -> tuple[str, set[str]]:
+    """The document with a sentence break wherever a heading, a table row, a list item or a blank line starts or ends, and the set of
+    normalised heading and table-row lines. `_norm` alone runs a heading that has no full stop into the sentence after it, so a
+    negation in the heading would change what the next sentence is read to say."""
     out, labels = [], set()
     for line in document.split("\n"):
         stripped = line.lstrip()
@@ -230,8 +231,15 @@ def _claim_sentence(document: str, quote: str) -> str | None:
             out.append(" . " + line)
         else:
             out.append(line)
+    return "\n".join(out), labels
+
+
+def _claim_sentence(document: str, quote: str) -> str | None:
+    """The one sentence of the document that holds the quote, or None when the quote spans two sentences, or is a heading or
+    a table row (those are labels, not statements)."""
+    marked, labels = mark_sentences(document)
     q = _norm(quote).rstrip(".;:!? ")
-    for sentence in re.split(r"(?<=[.!?])\s+", _norm("\n".join(out))):
+    for sentence in re.split(r"(?<=[.!?])\s+", _norm(marked)):
         if q and q in sentence:
             return None if sentence.strip(" .") in labels else sentence
     return None
