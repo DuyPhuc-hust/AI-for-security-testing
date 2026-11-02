@@ -100,7 +100,7 @@ Một agent độc lập đọc mã module 3 và báo 14 mục; tôi chạy lạ
 - Xuất Threat Dragon làm mất luồng có đầu mút lạ mà không báo, gán threat vào thành phần đầu tiên khi tên rỗng, id trùng; thiết kế rỗng vẫn tới model; tên có xuống dòng trong báo cáo tạo được heading và link riêng.
 - Công cụ chấm (nêu ở trên).
 
-Có 11 test cho nhóm khớp tên và loại phần tử, 8 cho xuất Threat Dragon, 4 cho công cụ chấm, 1 cho markdown, 1 cho thiết kế rỗng. Hiệu năng với 5.000 thành phần: 17,6 giây (sau khi sửa lần đầu, do một vòng lặp lồng nhau) xuống 1,7 giây.
+Có 20 test mới: 10 trong `tests/test_threat_checks.py` (khớp tên, loại phần tử, kho log, ô do code loại, gộp, id và `unaddressed`, luật, prompt, markdown), 5 cho xuất Threat Dragon, 4 cho công cụ chấm, 1 cho thiết kế rỗng và file không UTF-8. Hiệu năng với 5.000 thành phần: 17,6 giây (sau khi sửa lần đầu, do một vòng lặp lồng nhau) xuống 1,7 giây.
 **Chưa sửa:** `quote_in` coi một câu nằm trong khối code của tài liệu là phát biểu của thiết kế (mức thấp, đã ghi nhận). **Chưa đo lại** bằng model thật sau các thay đổi này.
 
 ## 4.4 RQ2 - Code review và PR review
