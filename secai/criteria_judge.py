@@ -391,6 +391,7 @@ def judge_policy(policy: Policy, document: str, doc_name: str, llm: StructuredLL
                             rationale="The model's answer was cut off at the token limit; judge this policy by hand.")
     result = decide(policy, judgement, document)               # quotes are checked against the WHOLE document
     problems = rejections(policy, judgement, document) if result.status == "needs_review" else []
+    claimed_kinds = {a.kind for a in _fix_kinds(policy, judgement.answers) if a.answer in ("yes", "no")}
     for _ in range(retries if problems else 0):
         # A rejected answer used to end as a silent needs_review. Say what was wrong and let the model correct it, as an agent that
         # fails a check is told why (SWE-agent's linter loop, Aider's reflections). The verdict is still decided by `decide`.
@@ -402,8 +403,13 @@ def judge_policy(policy: Policy, document: str, doc_name: str, llm: StructuredLL
             judgement = llm.structured(JUDGE_SYSTEM, user + feedback, CriteriaJudgement)
         except LLMTruncated:
             break
-        again = decide(policy, judgement, document)
-        again.rationale += f" [asked again after code rejected {len(problems)} answer(s); the second answer decided]"
+        # The retry may repair what was claimed, not claim something else: a rejected "not applicable" turned into a "compliant" that
+        # quotes the same sentence ("no network access" shown as "all traffic uses TLS") is the model fitting the checker, not the design.
+        kept = [a for a in _fix_kinds(policy, judgement.answers) if a.answer == "not_stated" or a.kind in claimed_kinds]
+        ignored = len(judgement.answers) - len(kept)
+        again = decide(policy, judgement.model_copy(update={"answers": kept}), document)
+        again.rationale += (f" [asked again after code rejected {len(problems)} answer(s); the second answer decided"
+                            + (f"; {ignored} answer(s) of a kind not claimed the first time were ignored" if ignored else "") + "]")
         result = again
         problems = rejections(policy, judgement, document) if again.status == "needs_review" else []
     return result

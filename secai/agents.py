@@ -179,7 +179,8 @@ def agent_design(design_path: Path, llm, requirements: list[Policy], **limits) -
                       judge_tool(policies, text, design_path.name, llm, judged, store)], limits).run(
         DESIGN_SYSTEM, f"Review the design document {design_path.name}. Read all of it (read_document). Then record the facts "
         "about the system that the design states (list_facts, record_fact): search the text first (search_document) for what you "
-        "are about to call absent, and copy the sentence exactly; a requirement that the facts rule out is decided by code. "
+        "are about to call absent, and copy the sentence exactly; if the design says the system is a command-line tool, a batch job "
+        "or a scheduled job, record is_command_line_tool with that sentence. A requirement that the facts rule out is decided by code. "
         "Then check each remaining requirement (list_policies/get_policy; judge_requirement for the ones with criteria) and "
         "submit one checklist entry per requirement id.", DesignReview)
     review = run.result

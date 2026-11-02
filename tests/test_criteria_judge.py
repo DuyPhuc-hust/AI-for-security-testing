@@ -470,3 +470,20 @@ def test_rejections_name_exactly_the_answers_decide_ignores():
     off = CriteriaJudgement(answers=[A("compliant", "yes", "Passwords are hashed with Argon2id and a per-user salt", cond="Unrelated condition xyz")])
     assert "shares no word" in rejections(_pol_orm(), off, doc)[0]
     assert rejections(_pol_orm(), CriteriaJudgement(answers=[A("compliant", "not_stated")]), doc) == []
+
+
+def test_a_retry_cannot_turn_a_rejected_not_applicable_into_a_compliant_that_quotes_the_same_sentence():
+    from secai.criteria_judge import judge_policy
+    from secai.library import load_catalog
+    pol = next(p for p in load_catalog() if p.id == "POL-08")
+    doc = "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections."
+    quote = "It has no users, no login and no network access"
+    first = CriteriaJudgement(answers=[A("not_applicable", "yes", "It has no network", cond="No credentials cross any network")])   # not verbatim
+    vacuous = CriteriaJudgement(answers=[A("compliant", "yes", quote, cond="all network traffic carrying credentials uses TLS")])
+    llm = _Seq(first, vacuous)
+    r = judge_policy(pol, doc, "d.md", llm)
+    assert r.status == "needs_review" and len(llm.users) == 2 and "ignored" in r.rationale          # not "pass"
+    # the same kind may still be repaired
+    fixed = CriteriaJudgement(answers=[A("not_applicable", "yes", quote, cond="No credentials, tokens or personal data cross any network")])
+    r2 = judge_policy(pol, doc, "d.md", _Seq(first, fixed))
+    assert r2.status in ("not_applicable", "needs_review") and r2.status != "pass"
