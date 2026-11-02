@@ -10,6 +10,9 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from unidiff import PatchSet
+from unidiff.errors import UnidiffParseError
+
 from .code_scan import MAX_FILE_CHARS, SKIP_DIRS, SOURCE_SUFFIXES
 from .diff_view import deleted_files, numbered_hunks
 from .evidence import split_lines, verify_evidence
@@ -65,39 +68,67 @@ def _git(repo: Path, *args: str) -> str:
     return proc.stdout.decode("utf-8", errors="replace")
 
 
-_HUNK_HEADER = re.compile(r"@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+_ESCAPES = {"a": 7, "b": 8, "t": 9, "n": 10, "v": 11, "f": 12, "r": 13, '"': 34, "\\": 92}
+
+
+def unquote_c_style(text: str) -> str:
+    """Undo git's C-style path quoting: `"caf\\303\\251.py"` -> `café.py`, `\\"` -> `"`, `\\t` -> a tab. A text that is not
+    quoted comes back as it is. Ported from reviewdog's `unquoteCStyle` (diff/parse.go; MIT, (c) 2016 haya14busa; see
+    THIRD_PARTY_NOTICES.md), itself a port of git's quote.c. Bytes that are not UTF-8 become U+FFFD."""
+    if not text.startswith('"'):
+        return text
+    body = text[1:-1] if text.endswith('"') and len(text) > 1 else text[1:]
+    out, i = bytearray(), 0
+    while i < len(body):
+        ch = body[i]
+        if ch != "\\":
+            out += ch.encode("utf-8")
+            i += 1
+            continue
+        i += 1
+        if i >= len(body):
+            break
+        ch = body[i]
+        if ch in _ESCAPES:
+            out.append(_ESCAPES[ch])
+            i += 1
+        elif ch.isdigit():
+            octal = body[i:i + 3]
+            if len(octal) == 3 and all(c in "01234567" for c in octal) and int(octal, 8) < 256:
+                out.append(int(octal, 8))
+            else:
+                out += octal.encode("utf-8")
+            i += len(octal)
+        else:
+            out += ch.encode("utf-8")
+            i += 1
+    return out.decode("utf-8", errors="replace")
+
+
+def _diff_path(path: str) -> str:
+    """The new-side path of a file in a diff, as git names it on disk: unquoted, without the `b/` prefix."""
+    if path.startswith('"'):
+        path = unquote_c_style(path)
+        if path.startswith(("a/", "b/")):
+            path = path[2:]
+    return path
 
 
 def parse_added_lines(diff: str) -> dict[str, set[int]]:
-    """Map each file to the line numbers (new side) that the diff adds or changes. Inside a hunk the lines are read by
-    the counts its `@@` header declares, so an added line that looks like a file header (`++ b/other.py`, shown by git as
-    `+++ b/other.py`) is still just an added line of this file."""
+    """Map each file to the line numbers (new side) that the diff adds or changes. The diff is read by `unidiff` (MIT, (c)
+    2012 Matias Bordese), which follows each hunk by the line counts of its `@@` header: an added line that looks like a
+    file header is still just an added line, a rename is read under its new name, and a diff it cannot follow raises
+    instead of giving a wrong map (a review that cannot place its comments must not look finished)."""
     out: dict[str, set[int]] = {}
-    path, line, old_left, new_left = None, 0, 0, 0
-    for raw in split_lines(diff):
-        if old_left > 0 or new_left > 0:
-            if raw.startswith("\\"):                          # "\ No newline at end of file"
-                continue
-            if raw.startswith("+"):
-                if path:
-                    out[path].add(line)
-                line, new_left = line + 1, new_left - 1
-            elif raw.startswith("-"):
-                old_left -= 1
-            else:
-                line, old_left, new_left = line + 1, old_left - 1, new_left - 1
+    try:
+        patch = PatchSet(diff)
+    except UnidiffParseError as e:
+        raise ValueError(f"could not read the diff: {e}") from e
+    for f in patch:
+        if f.is_removed_file or f.is_binary_file:
             continue
-        if raw.startswith("+++ "):
-            name = raw[4:].strip('"')
-            path = None if name == "/dev/null" else name[2:] if name.startswith("b/") else name
-            if path:
-                out.setdefault(path, set())
-        elif raw.startswith("@@"):
-            m = _HUNK_HEADER.match(raw)
-            if m:
-                line = int(m.group(2))
-                old_left = int(m.group(1)) if m.group(1) is not None else 1
-                new_left = int(m.group(3)) if m.group(3) is not None else 1
+        out.setdefault(_diff_path(f.path), set()).update(
+            line.target_line_no for hunk in f for line in hunk if line.is_added and line.target_line_no)
     return out
 
 

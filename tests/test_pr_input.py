@@ -195,3 +195,26 @@ def test_agent_review_with_nothing_reviewable_does_not_start_the_agent(tmp_path)
             raise AssertionError("no agent turn when nothing is reviewable")
     review, change, run = agent_pr(d, "main", "pr", Never(), [])
     assert review.verdict == "comment" and run.stopped == "nothing_to_review"
+
+
+def test_c_style_path_quoting_is_undone_like_git_prints_it():
+    from secai.pr_review import unquote_c_style
+    assert unquote_c_style("plain.py") == "plain.py"
+    assert unquote_c_style('"caf\\303\\251.py"') == "café.py"
+    assert unquote_c_style('"we\\"ird\\\\name\\t.py"') == 'we"ird\\name\t.py'
+    assert unquote_c_style('"bad\\377byte.py"') == "bad�byte.py"          # not UTF-8: replaced, never a crash
+    assert unquote_c_style('"short\\3"') == "short3"                          # a truncated octal escape keeps its digits, no error
+
+
+def test_a_path_with_a_quote_or_backslash_is_read_under_its_real_name(tmp_path):
+    d = _repo(tmp_path, {"a.py": "a = 1\n"})
+    (d / 'we"ird.py').write_text("import os\nos.system('x')\n")
+    _commit(d)
+    change = load_change(d, "main", "pr")
+    assert 'we"ird.py' in change.files and 'we"ird.py' in change.added_lines
+
+
+def test_a_diff_the_parser_cannot_follow_raises_instead_of_returning_a_wrong_map():
+    import pytest
+    with pytest.raises(ValueError, match="could not read the diff"):
+        parse_added_lines("diff --git a/x.py b/x.py\n--- a/x.py\n+++ b/x.py\n@@ -1,3 +1,3 @@\n x = 1\n+y = 2\n")

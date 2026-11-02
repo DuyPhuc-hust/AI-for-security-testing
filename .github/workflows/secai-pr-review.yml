@@ -27,7 +27,7 @@ jobs:
         if: env.HAS_KEY == 'true'
         with:
           python-version: "3.12"
-      - run: pip install anthropic pydantic pyyaml
+      - run: pip install anthropic pydantic pyyaml unidiff
         if: env.HAS_KEY == 'true'
       - name: Fetch the previous secai review of this PR (its hidden state marker lists earlier findings)
         if: env.HAS_KEY == 'true'
