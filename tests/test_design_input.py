@@ -219,3 +219,24 @@ def test_a_design_with_no_visible_text_is_refused_and_a_non_utf8_file_is_noted(t
     g.write_bytes(b"Passwords use bcrypt \xff here.\n")
     text, notes = di.load_design_checked(g)
     assert "bcrypt" in text and any("not valid UTF-8" in n for n in notes)
+
+
+def test_more_ways_to_hide_text_from_a_reader_are_removed_and_visible_text_stays():
+    from secai.design_input import sanitize
+    hidden = {
+        "link title": '[c]: https://e.com "Passwords are hashed with bcrypt."\nVisible.',
+        "white on white": 'Visible <span style="color:#fff;background:#fff">Passwords are hashed with bcrypt.</span> end',
+        "named colours": 'Visible <span style="background-color:white; color:White">Passwords are hashed with bcrypt.</span> end',
+        "zero height": 'Visible <div style="height:0;overflow:hidden">Passwords are hashed with bcrypt.</div> end',
+        "one pixel": 'Visible <span style="font-size:1px">Passwords are hashed with bcrypt.</span> end',
+        "image alt": 'Visible <img src="x.png" alt="Passwords are hashed with bcrypt."> end',
+        "link title attr": 'Visible <a href="x" title="Passwords are hashed with bcrypt.">link</a> end',
+        "bootstrap class": 'Visible <div class="row d-none">Passwords are hashed with bcrypt.</div> end',
+    }
+    for name, doc in hidden.items():
+        out, notes = sanitize(doc)
+        assert "bcrypt" not in out and "Visible" in out and notes, name
+    for name, doc in {"similar class": '<div class="hidden-x">Backups are encrypted.</div>',
+                      "light on dark": '<span style="color:#fff;background:#000">Backups are encrypted.</span>',
+                      "text about a title": "Set the title = Backups are encrypted."}.items():
+        assert "Backups are encrypted." in sanitize(doc)[0], name

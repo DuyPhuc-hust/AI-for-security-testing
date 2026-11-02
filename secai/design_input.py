@@ -38,17 +38,40 @@ _INVISIBLE = re.compile("[\u00ad\u115f\u1160\u180e\u200b-\u200f\u202a-\u202e\u20
                         "\U000e0000-\U000e007f]")
 _HIDDEN_OPEN = re.compile(
     r"<(\w+)\b(?=[^>]*(?:\shidden(?:\s*=\s*[^\s>]+)?(?=[\s>/])|aria-hidden\s*=\s*[\"']?true|display\s*:\s*none|"
-    r"visibility\s*:\s*hidden|font-size\s*:\s*0|opacity\s*:\s*0(?:\.0*)?(?![.\d])|(?:left|top|text-indent)\s*:\s*-\d{3,}))[^>]*>", re.I)
+    r"visibility\s*:\s*hidden|font-size\s*:\s*[01](?:\.\d+)?(?:px|pt)?(?![\d.])|opacity\s*:\s*0(?:\.0*)?(?![.\d])|"
+    r"(?:left|top|text-indent)\s*:\s*-\d{3,}|"
+    r"height\s*:\s*0(?:px)?\s*[;\"'][^>]*overflow\s*:\s*hidden|overflow\s*:\s*hidden[^>]*height\s*:\s*0(?:px)?\s*[;\"']|"
+    r"class\s*=\s*[\"'][^\"']*(?<![\w-])(?:d-none|hidden|invisible)(?![\w-])[^\"']*[\"']))[^>]*>", re.I)
 _COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.S)                  # an unterminated comment hides the rest of the file
 _NEVER_RENDERED = re.compile(r"<(script|style|template|noscript)\b[^>]*>.*?</\1\s*>", re.S | re.I)
 _HIDDEN_INPUT = re.compile(r"<input\b[^>]*\btype\s*=\s*[\"']?hidden\b[^>]*>", re.I)
-_DATA_ATTR = re.compile(r"""\sdata-[\w-]+\s*=\s*(?:"[^"]*"|'[^']*')""", re.I)
+_DATA_ATTR = re.compile(r"""\s(?:data-[\w-]+|alt|title|aria-label)\s*=\s*(?:"[^"]*"|'[^']*')""", re.I)   # text a reader does not see
+_LINK_TITLE = re.compile(r"""^([ \t]*\[[^\]\n]+\]:[ \t]*<?\S+>?)[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\))[ \t]*$""", re.M)
+_STYLE_TAG = re.compile(r"""<(\w+)\b[^>]*?\sstyle\s*=\s*"([^"]*)"[^>]*>""", re.I)
+
+
+def _same_colour_hidden(text: str) -> str:
+    """Text whose colour equals its background (white on white) cannot be read: mark such an element as display:none so the
+    hidden-element pass removes it with what is inside."""
+    def norm(c: str) -> str:
+        c = c.strip().lower()
+        return {"white": "#ffffff", "#fff": "#ffffff", "black": "#000000", "#000": "#000000"}.get(c, c)
+
+    def mark(m: re.Match) -> str:
+        css = dict(p.split(":", 1) for p in (x.strip() for x in m.group(2).split(";")) if ":" in p)
+        css = {k.strip().lower(): v for k, v in css.items()}
+        fg, bg = css.get("color"), css.get("background-color") or css.get("background")
+        if fg and bg and norm(fg) == norm(bg):
+            return m.group(0).replace(m.group(2), m.group(2) + ";display:none", 1)
+        return m.group(0)
+    return _STYLE_TAG.sub(mark, text)
 _MD_COMMENT = re.compile(r"^[ \t]*\[(?://|comment)\]:\s*(?:#|<>).*$", re.M | re.I)
 
 
 def _remove_hidden_elements(text: str) -> tuple[str, int]:
     """Remove each element hidden with HTML/CSS together with everything inside it, nested elements of the same tag included."""
     removed = 0
+    text = _same_colour_hidden(text)
     while True:
         m = _HIDDEN_OPEN.search(text)
         if not m:
@@ -97,8 +120,11 @@ def sanitize(text: str) -> tuple[str, list[str]]:
         text, n = rx.subn("", text)
         if n:
             notes.append(f"{n} {what} removed")
+    text, n = _LINK_TITLE.subn(r"\1", text)
+    if n:
+        notes.append(f"{n} link-definition title(s) removed")
     for rx, what in ((_NEVER_RENDERED, "script/style/template element(s)"), (_HIDDEN_INPUT, "hidden form input(s)"),
-                     (_DATA_ATTR, "data-* attribute(s)")):
+                     (_DATA_ATTR, "data-*, alt, title or aria-label attribute(s)")):
         text, n = _subn_outside_code(rx, text)
         if n:
             notes.append(f"{n} {what} removed")
