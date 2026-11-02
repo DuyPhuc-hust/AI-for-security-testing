@@ -67,7 +67,7 @@ McNemar chính xác. Với cỡ này chỉ phát hiện được chênh lệch c
 **CHƯA ĐO:** độ chính xác của bước AI chọn policy và chất lượng policy do AI soạn. Cần đáp án chuẩn: 10-15 dự án
 công khai, hai người chấm độc lập từng policy là áp dụng hay không (xem kế hoạch trong phần nghiên cứu).
 
-## 4.3 RQ1 - Design review và threat model (đã đo)
+## 4.3 RQ1 - Design review và threat model (số liệu dưới đây đo bằng công cụ chấm cũ, cần đo lại)
 
 | Chỉ số | Kết quả |
 |---|---|
@@ -77,6 +77,31 @@ công khai, hai người chấm độc lập từng policy là áp dụng hay kh
 Đáp án: `eval/ground_truth_design.yaml`; chấm: `eval/evaluate_design.py`. Các mục model báo mà script không khớp
 từ khoá được đọc tay: phần lớn là phát hiện thật, diễn đạt khác đáp án. Thảo luận: cả hai điểm sót cùng nằm ở một
 link, gợi ý lỗ hổng ở cách mô hình xử lý luồng ra dịch vụ ngoài. **Cần kiểm chứng bằng nhiều thiết kế hơn một.**
+
+**Số liệu trên cần đo lại.** Chúng được tính bằng `eval/evaluate_design.py` trước ngày 2026-11-02. Bản đó đọc cả câu trích nguyên văn từ thiết kế
+(nên một threat trích đúng câu có chứa từ khóa là trúng), không đòi đúng loại STRIDE, và cho một mục báo cáo trúng nhiều đáp án cùng lúc. Một
+threat Tampering về script CDN chứa các chữ "spoofed", "repudiation", "xss" đủ để được tính trúng bốn đáp án, recall 0,36 từ một threat. Bản
+sửa chỉ đọc tiêu đề và mô tả, đòi đúng loại STRIDE, mỗi mục chỉ tính một lần, loại mục có bằng chứng không nằm trong thiết kế và từ chối đáp án
+không có từ khóa. Recall thật với công cụ mới có thể thấp hơn 0,82 và chưa biết bao nhiêu.
+
+#### Rà soát module 3 (2026-11-02): lỗi tìm thấy và đã sửa
+
+Một agent độc lập đọc mã module 3 và báo 14 mục; tôi chạy lại độc lập các mục chính (1, 2, 3, 4, 12) trước khi sửa và cả năm đều tái hiện được.
+Điều đáng nói nhất là các lỗi khiến một chỗ trống bị báo là đã được phủ:
+
+- **Khớp chuỗi con:** "một threat có tên thành phần chứa tên phần tử" nên "Payment API Gateway" tính cho "API", "Feedback form" tính cho "DB" ("db" nằm trong "feedback");
+  một threat trên luồng "User -> Web" tính cho cả hai đầu. Nay chỉ khớp theo tên đầy đủ (bỏ phần trong ngoặc, tách danh sách "Web, API"), và threat của luồng chỉ tính cho luồng.
+- **Loại phần tử đoán từ từ khóa:** "login page" thành kho dữ liệu (chứa "log"), "Payment service" thành thực thể ngoài, nên bảng STRIDE theo phần tử sai. Threat Dragon, pytm và
+  Threagile đều để người mô hình hóa khai báo loại; nay model khai báo `element_type` và `is_log`, regex chỉ còn là phương án dự phòng và dùng cả từ. Kho log nay có thêm Repudiation.
+- **Model tự xóa chỗ trống của mình:** dòng "No threat identified for ..." do model viết được `uncovered_elements` chấp nhận; nay chỉ bước hoàn thiện (do code gọi) ghi vào `ruled_out`.
+- **Gộp các phần của design dài** giữ giá trị đầu tiên nên một luồng "mã hóa" ở phần một che mất "không mã hóa" ở phần hai, làm luật `unencrypted-communication` im lặng; nay giữ phát biểu yếu hơn và ghi sự khác biệt.
+- Id threat trùng nhau, `unaddressed` rỗng khi không chạy `--complete`, luật cấu trúc báo oan "health check" (chứa "health") hoặc "discard" (chứa "card") và im lặng với mật khẩu qua ranh giới khi mã hóa là "unknown",
+  vùng "non-public subnet" bị coi là không tin cậy.
+- Xuất Threat Dragon làm mất luồng có đầu mút lạ mà không báo, gán threat vào thành phần đầu tiên khi tên rỗng, id trùng; thiết kế rỗng vẫn tới model; tên có xuống dòng trong báo cáo tạo được heading và link riêng.
+- Công cụ chấm (nêu ở trên).
+
+Có 11 test cho nhóm khớp tên và loại phần tử, 8 cho xuất Threat Dragon, 4 cho công cụ chấm, 1 cho markdown, 1 cho thiết kế rỗng. Hiệu năng với 5.000 thành phần: 17,6 giây (sau khi sửa lần đầu, do một vòng lặp lồng nhau) xuống 1,7 giây.
+**Chưa sửa:** `quote_in` coi một câu nằm trong khối code của tài liệu là phát biểu của thiết kế (mức thấp, đã ghi nhận). **Chưa đo lại** bằng model thật sau các thay đổi này.
 
 ## 4.4 RQ2 - Code review và PR review
 
