@@ -201,3 +201,31 @@ và không phải bản thân khung MAESTRO: cả ba chỉ trích dẫn id, khô
 kiểm bằng code như bước design review; (5) công cụ chấm `eval/evaluate_design.py` nhận nhiều lần chạy và in độ chồng lấn giữa các lần.
 **Không làm:** xuất thêm định dạng threat-composer (đã có Threat Dragon), tải ACSE-Eval, nhúng văn bản OWASP LLM Top 10.
 Còn mở: ánh xạ STRIDE-CAPEC không có nguồn chính thức (XML của CAPEC không có từ "STRIDE"), nên không khẳng định có.
+
+## 13. Vòng nghiên cứu cho module 4 (review code và PR), 2026-11-02
+
+Ba hướng nghiên cứu độc lập, mỗi hướng đọc mã nguồn thật trong bản clone (không chạy mã), rồi tôi tự kiểm lại các điểm quyết định trong clone trước khi dùng.
+Số đo F1 của các bài báo chỉ đọc ở mức tóm tắt, trên model mạnh và bài toán lọc cảnh báo của bộ quét tĩnh, nên **chưa dùng làm bằng chứng** cho hệ thống này.
+
+| Hướng | Dự án (giấy phép) | Lấy gì | Không lấy gì và vì sao |
+|---|---|---|---|
+| Đầu vào PR | reviewdog (MIT) | `unquoteCStyle` chuyển sang Python (`secai/pr_review.py`); ý tưởng bản đồ (đường dẫn mới, dòng mới) để biết dòng nào neo được | phần Go còn lại |
+| | unidiff (MIT) | dùng làm dependency để đọc diff theo số dòng của header `@@` | whatthepatch: yếu hơn (`splitlines`, không có tách đường dẫn quote) |
+| | PR-Agent (MIT) | cách tách dòng chỉ theo `\n`; thông báo file bị bỏ trong prompt | gói theo ngân sách token |
+| | claude-code-security-review (MIT) | chỉ làm ví dụ ngược: chỉ lấy tối đa 100 file, loại cả file nếu chứa `@generated` (kẻ tấn công lợi dụng được) | |
+| Kiểm chứng, giảm báo nhầm | claude-code-security-review (MIT) | 8 tiền lệ đưa vào bước xác minh (`PRECEDENTS` trong `secai/llm.py`) | tiền lệ "không cần rate limiting" (mâu thuẫn POL-12), "secrets trên đĩa", "audit log"; và cách xử lý lỗi **fail-open** (giữ finding với điểm 10.0) |
+| | PR-Agent (MIT) | ý tưởng chấm lại từng đề xuất ở lượt thứ hai | điểm số 0–10: chưa có số đo nào cho thấy nó có ích; vết nguồn→đích kiểm bằng code chặt hơn |
+| | IRIS (MIT) | ý tưởng gợi ý theo CWE và phải nêu nguồn, đích; thành danh sách kiểm tra phân quyền trong prompt PR (`AUTHZ_CHECK`, tự viết) | |
+| | vulnhuntr (AGPL-3.0) | chỉ ý tưởng (xin thêm ngữ cảnh khi cần) | không chép mã hay prompt |
+| Bảo vệ reviewer | ruff, rustc (MIT) | danh sách ký tự bidi và ký tự ẩn (`secai/hidden_chars.py`) | |
+| | PR-Agent (MIT) | kiểm tra tác giả comment trạng thái; một marker duy nhất; thoát `-->`; chỉ giải quyết khi head SHA đổi | đọc cấu hình từ nhánh mặc định: chưa cần vì secai nhận cấu hình từ dòng lệnh |
+
+**Phát hiện nhờ nghiên cứu:** luật loại trừ "dịch vụ không cần rate limiting" mà `secai/exclusions.py` lấy từ Anthropic mâu thuẫn với POL-12 ("Login must be rate limited"),
+và có thể góp phần vào việc sót CWE-307; đã sửa. Phần gợi ý theo CWE chỉ được đưa vào prompt khi bộ quét tĩnh đã tìm ra finding thuộc CWE đó, nên với lỗi **thiếu kiểm tra**
+(CWE-307, 639, 862) model không được nhắc đi tìm; đã thêm danh sách kiểm tra vào prompt PR.
+
+**Chưa kiểm chứng bằng số đo:** tác động của tiền lệ trong bước xác minh lên tỷ lệ báo nhầm trên PR sạch, và của danh sách kiểm tra phân quyền lên recall CWE-307/639/862.
+
+**Những tấn công mà không biện pháp nào ở trên chặn được (hạn chế phải ghi vào luận văn):** chỉ thị bằng chữ thường trong comment, docstring, tên file, tiêu đề PR mà model làm theo;
+tách payload qua nhiều file hoặc nhiều lần push; mã độc viết sao cho model cho là lành; payload mã hóa (base64); ký tự giống nhau (homoglyph); file bị bỏ vì quá lớn;
+token của bot bị lộ hoặc maintainer sửa comment của bot; PR từ fork làm lộ secrets nếu workflow cấu hình sai.
