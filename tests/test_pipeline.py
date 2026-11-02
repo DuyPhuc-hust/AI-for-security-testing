@@ -283,7 +283,7 @@ def pr_repo(tmp_path):
 
 
 def test_parse_added_lines():
-    diff = "--- a/x.py\n+++ b/x.py\n@@ -1,3 +1,4 @@\n a\n+b\n c\n+d\n"
+    diff = "--- a/x.py\n+++ b/x.py\n@@ -1,2 +1,4 @@\n a\n+b\n c\n+d\n"
     assert parse_added_lines(diff) == {"x.py": {2, 4}}
 
 

@@ -19,7 +19,7 @@ def f(message="m", file="app.py", cwe=None, source="llm", rationale="", rule="r"
 def test_default_drops_the_known_noise_classes():
     cases = {
         "Denial of service via a huge upload": "denial of service",
-        "Missing rate limiting on login": "rate-limiting",
+        "Missing rate limiting on the search endpoint": "rate-limiting",
         "Unclosed file handle in export": "resource-management",
         "Regular expression denial of service in slug": "denial of service",      # two rules match; the first wins
         "Regex injection in the search filter": "regex injection",
@@ -60,7 +60,7 @@ def test_open_redirect_and_ssrf_need_the_strict_level():
 
 
 def test_apply_marks_findings_and_they_leave_the_report_with_a_reason():
-    a, b = f("Missing rate limiting on login"), f("SQL injection", cwe="CWE-89")
+    a, b = f("Missing rate limiting on the search endpoint"), f("SQL injection", cwe="CWE-89")
     b.id = "F2"
     counts = apply_exclusions([a, b])
     assert counts == {"generic rate-limiting recommendation": 1} and a.excluded_by and not a.reported and b.reported
