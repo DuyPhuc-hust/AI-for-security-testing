@@ -67,6 +67,27 @@ McNemar chính xác. Với cỡ này chỉ phát hiện được chênh lệch c
 **CHƯA ĐO:** độ chính xác của bước AI chọn policy và chất lượng policy do AI soạn. Cần đáp án chuẩn: 10-15 dự án
 công khai, hai người chấm độc lập từng policy là áp dụng hay không (xem kế hoạch trong phần nghiên cứu).
 
+#### Rà soát module 1–2 (2026-11-02): lỗi tìm thấy và đã sửa
+
+Một agent độc lập đọc mã module 1–2 và báo 10 mục; tôi chạy lại độc lập các mục 1, 2 và 3 trước khi sửa, và cả ba tái hiện được. Điều nghiêm trọng nhất là các cách làm
+một chính sách bị **loại hoặc cho qua** mà không có bằng chứng thật:
+
+- **Một câu có chứa đúng chữ là đủ để loại một chính sách.** Câu có điều kiện ("If we ever decide so, the system does not call any LLM"), kế hoạch, tiêu đề, hàng bảng, câu hỏi,
+  câu nói về thành phần khác ("The marketing site uses no database. The billing service uses PostgreSQL.") hay câu bị rút lại ngay sau đó đều cho kết quả `not_applicable`. Nay câu trích
+  phải là một câu khẳng định đơn, và phần còn lại của thiết kế không được nói ngược lại (bộ quét đặc trưng đọc phủ định như vắng mặt). Từ điển đặc trưng `database` trước đó không nhận
+  "PostgreSQL"; đã bổ sung.
+- **Một điều kiện dễ là đủ để `pass`.** Model tự liệt kê điều kiện, nên "uses an ORM" làm POL-03 `pass` dù tiêu chí còn đòi "đầu vào không bao giờ được nối vào câu truy vấn". Nay code tách các
+  điều kiện từ dòng "Compliant if ..." của chính sách (tối đa 2 điều kiện mỗi chính sách, 22 trên 48 chính sách có 2) và chỉ `pass` khi mỗi điều kiện được một câu trả lời có trích dẫn phủ.
+- **Engine áp dụng loại chính sách theo một câu nhắc loại hệ thống.** "A nightly scheduled job ... Customers sign in with a password" bị xếp là `cli`, 17 chính sách bị loại, gồm POL-12 và POL-30; tương tự
+  với "mobile". Nay có đăng nhập, phiên, cookie, CORS, HTML hoặc JWT thì không loại chính sách web/API, dù loại hệ thống đoán ra là gì (một câu phủ nhận như "no login" vẫn không tính).
+- Các chính sách không có tiêu chí lấy nguyên kết luận của model, không có trích dẫn và không qua `decide`: nay luôn là `needs_review` kèm lời nói rõ. Hai lỗ hổng trong báo cáo (văn bản model sinh ra thành heading, link,
+  ảnh hoặc làm lệch cột bảng) và trong `requirements --draft` (id trùng, không kiểm tra, file chuẩn không phải UTF-8 làm sập, `category` lạ thành id OSCAL không hợp lệ) cũng đã sửa.
+- Văn bản ẩn còn sót: tiêu đề trong định nghĩa liên kết, thuộc tính `alt`/`title`/`aria-label`, chữ trắng trên nền trắng, `height:0` với `overflow:hidden`, cỡ chữ 1px, class `d-none`/`hidden`/`invisible`.
+  Gộp các phần của design dài trước đó làm mất flaw thứ hai khi hai flaw trùng tiêu đề; công cụ chấm khớp từ khóa theo chuỗi con ("git" trong "digital"); `criteria_eval.py` bỏ im lặng ô chỉ một người gán nhãn. Đã sửa.
+
+Có 13 test mới. **Chưa sửa có chủ ý:** `quote_in` vẫn chấp nhận câu nằm trong khối code, vì một đoạn cấu hình trong thiết kế có thể là bằng chứng thật. **Chưa đo lại** bằng model thật: các quy tắc mới làm
+hệ thống thận trọng hơn, nên số `pass` và `not_applicable` có thể giảm và `needs_review` tăng so với các lần chạy agent ở trên.
+
 ## 4.3 RQ1 - Design review và threat model (số liệu dưới đây đo bằng công cụ chấm cũ, cần đo lại)
 
 | Chỉ số | Kết quả |
