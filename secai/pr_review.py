@@ -12,7 +12,8 @@ from pathlib import Path
 
 from .code_scan import MAX_FILE_CHARS, SKIP_DIRS, SOURCE_SUFFIXES
 from .diff_view import deleted_files, numbered_hunks
-from .evidence import verify_evidence
+from .evidence import split_lines, verify_evidence
+from .hidden_chars import find_hidden, show_hidden
 from .llm import NOISE_RULES, UNTRUSTED_NOTE, StructuredLLM, wrap_artifact
 from .models import SEVERITY_ORDER, Finding, Policy, PRComment, PRReview
 
@@ -48,35 +49,54 @@ class Change:
     files: dict[str, str]                 # path -> new content
     added_lines: dict[str, set[int]] = field(default_factory=dict)
     skipped: list[str] = field(default_factory=list)
+    not_reviewed: list[str] = field(default_factory=list)   # changed files of a type or folder that is not reviewed (listed, never silent)
     tier: str | None = None               # trivial | lite | full, when reviewed with tiering
     head_sha: str = ""                    # resolved commit of `head`, for cross-run finding state
     large: set[str] = field(default_factory=set)   # files too big to send whole: reviewed from their hunks only
 
 
 def _git(repo: Path, *args: str) -> str:
-    proc = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
+    # core.quotepath=off: git then prints a path like é.py as it is, not as "\\303\\251.py" in quotes (which hid it from the
+    # suffix test); a file that is not UTF-8 is decoded with replacement, so one such file cannot abort the whole review
+    proc = subprocess.run(["git", "-C", str(repo), "-c", "core.quotepath=off", *args], capture_output=True)
     if proc.returncode != 0:
-        raise ValueError(f"git {args[0]} failed: {proc.stderr.strip()[:300]}")
-    return proc.stdout
+        raise ValueError(f"git {args[0]} failed: {proc.stderr.decode('utf-8', 'replace').strip()[:300]}")
+    return proc.stdout.decode("utf-8", errors="replace")
+
+
+_HUNK_HEADER = re.compile(r"@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
 def parse_added_lines(diff: str) -> dict[str, set[int]]:
-    """Map each file to the line numbers (new side) that the diff adds or changes."""
+    """Map each file to the line numbers (new side) that the diff adds or changes. Inside a hunk the lines are read by
+    the counts its `@@` header declares, so an added line that looks like a file header (`++ b/other.py`, shown by git as
+    `+++ b/other.py`) is still just an added line of this file."""
     out: dict[str, set[int]] = {}
-    path, line = None, 0
-    for raw in diff.splitlines():
+    path, line, old_left, new_left = None, 0, 0, 0
+    for raw in split_lines(diff):
+        if old_left > 0 or new_left > 0:
+            if raw.startswith("\\"):                          # "\ No newline at end of file"
+                continue
+            if raw.startswith("+"):
+                if path:
+                    out[path].add(line)
+                line, new_left = line + 1, new_left - 1
+            elif raw.startswith("-"):
+                old_left -= 1
+            else:
+                line, old_left, new_left = line + 1, old_left - 1, new_left - 1
+            continue
         if raw.startswith("+++ "):
-            path = None if raw == "+++ /dev/null" else raw[6:] if raw.startswith("+++ b/") else raw[4:]
+            name = raw[4:].strip('"')
+            path = None if name == "/dev/null" else name[2:] if name.startswith("b/") else name
             if path:
                 out.setdefault(path, set())
         elif raw.startswith("@@"):
-            m = re.search(r"\+(\d+)", raw)
-            line = int(m.group(1)) if m else 0
-        elif path and raw.startswith("+"):
-            out[path].add(line)
-            line += 1
-        elif path and raw.startswith(" "):
-            line += 1
+            m = _HUNK_HEADER.match(raw)
+            if m:
+                line = int(m.group(2))
+                old_left = int(m.group(1)) if m.group(1) is not None else 1
+                new_left = int(m.group(3)) if m.group(3) is not None else 1
     return out
 
 
@@ -86,17 +106,46 @@ def load_change(repo: Path, base: str, head: str) -> Change:
             raise ValueError(f"invalid git ref {ref!r}")
     repo = repo.resolve()
     diff = _git(repo, "diff", "--unified=3", f"{base}...{head}")
-    changed = [f for f in _git(repo, "diff", "--name-only", "--diff-filter=AM", f"{base}...{head}").splitlines()
-               if Path(f).suffix in SOURCE_SUFFIXES and not (IGNORED_DIRS & set(Path(f).parts))
+    # A, C, M and R: a file renamed and edited in the same PR is a changed file too
+    touched = [f for f in _git(repo, "diff", "--name-only", "-z", "--diff-filter=ACMR", f"{base}...{head}").split("\0") if f]
+    changed = [f for f in touched if Path(f).suffix in SOURCE_SUFFIXES and not (IGNORED_DIRS & set(Path(f).parts))
                and not f.endswith((".min.js", ".bundle.js"))]
     change = Change(base, head, diff, {}, parse_added_lines(diff))
+    change.not_reviewed = [f for f in touched if f not in changed]
     change.head_sha = _git(repo, "rev-parse", head).strip()
     for f in changed:
         text = _git(repo, "show", f"{head}:{f}")
         change.files[f] = text                     # always kept: comment lines are verified against it locally
         if len(text) > MAX_FILE_CHARS:
             change.large.add(f)                    # ...but not sent whole; the model reads this file's hunks instead
+    if diff.strip() and not change.files:
+        change.skipped.append("no changed file of a reviewed type (see the list of files not reviewed)")
     return change
+
+
+def add_hidden_character_comments(review: PRReview, change: Change, limit: int = 10) -> None:
+    """Bidirectional controls, zero-width characters or tag characters on a line this change adds are reported by code,
+    not left to the model: a model cannot be relied on to see what is not displayed (Trojan Source, CVE-2021-42574), and
+    the text it is shown has them replaced by <U+XXXX>. A review that would have approved becomes a comment."""
+    found = []
+    for path, text in change.files.items():
+        lines = split_lines(text)
+        for n in sorted(change.added_lines.get(path, ())):
+            if 1 <= n <= len(lines) and find_hidden(lines[n - 1]):
+                found.append((path, n, lines[n - 1]))
+    for path, n, line in found[:limit]:
+        review.comments.append(PRComment(
+            file=path, line=n, severity="high", cwe="CWE-1007", policy_ids=[],
+            comment=f"The added line holds invisible characters ({', '.join(find_hidden(line))}): it can read one way and "
+                    "run another, or carry text that only a model sees.",
+            suggestion="Remove the characters. If the text really needs them (right-to-left strings), write them as escape "
+                       "sequences such as \\u202e so a reviewer can see them.",
+            evidence=show_hidden(line).strip(), evidence_verified=True, verification="confirmed",
+            verification_reason="found by code in the added line, not by the model"))
+    if found and review.verdict == "approve":
+        review.verdict = "comment"
+    if len(found) > limit:
+        review.summary += f" ({len(found) - limit} more lines with invisible characters not listed)"
 
 
 def split_diff(diff: str) -> dict[str, str]:
@@ -145,7 +194,7 @@ def _request(change: Change, paths: list[str], policies: list[dict], known: list
     files = "\n\n".join(
         wrap_artifact(path, f"(the full file is {len(change.files[path])} characters, too large to send: judge it from "
                             "the hunks above, using the line numbers shown there)" if path in change.large else
-                      "\n".join(f"{i:4d} | {l}" for i, l in enumerate(change.files[path].splitlines(), 1)))
+                      "\n".join(f"{i:4d} | {l}" for i, l in enumerate(split_lines(change.files[path]), 1)))
         for path in paths)
     return (f"# Security requirements\n{json.dumps(policies, indent=2)}\n\n"
             f"# Known findings in touched files\n{json.dumps(touched, indent=2) if touched else 'none'}\n\n"
@@ -187,11 +236,12 @@ def review_pr(repo: Path, base: str, head: str, llm: StructuredLLM, requirements
         if text is None:
             c.evidence_verified = False
             continue
-        c.evidence_verified, c.line = verify_evidence(text.splitlines(), c.line, c.evidence)
+        c.evidence_verified, c.line = verify_evidence(split_lines(text), c.line, c.evidence, change.added_lines.get(c.file))
 
     if verify or exclusions:
         from .pr_verify import refine_review
         refine_review(review, change.files, llm, verify=verify, exclusions=exclusions)
+    add_hidden_character_comments(review, change)
     known_ids = {f.id for f in known or []}
     review.fixed_finding_ids = [i for i in review.fixed_finding_ids if i in known_ids]
     review.remaining_finding_ids = [i for i in review.remaining_finding_ids if i in known_ids]

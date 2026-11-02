@@ -205,7 +205,8 @@ def _pr(args, llm):
         print("[pr] warning: the previous review's state marker is malformed - starting fresh, nothing is "
               "marked resolved", file=sys.stderr)
     # complete = every changed file was reviewed; a partial review must never declare a finding resolved
-    rec = pr_state.reconcile(parsed.state, pr.comments, complete=not change.skipped, head_sha=change.head_sha)
+    rec = pr_state.reconcile(parsed.state, pr.comments, complete=not change.skipped, head_sha=change.head_sha,
+                             files=change.files, dropped=pr.dropped_comments)
     md = pr_state.with_state(md, rec, previous_present=parsed.state is not None)
     paths = report.write(args.out, "pr_review", md, pr.model_dump() | {"review_state": rec.state})
     print(f"[pr] verdict {pr.verdict}: {len(pr.comments)} comments, {len(pr.fixed_finding_ids)} known findings fixed -> {paths[0]}")

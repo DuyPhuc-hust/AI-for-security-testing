@@ -192,7 +192,10 @@ def pr_markdown(review: PRReview, change, known_by_id: dict) -> str:
     if getattr(change, "large", None):
         out += ["", "**Reviewed from the changed hunks only (file too large to send whole):** " + ", ".join(sorted(change.large))]
     if change.skipped:
-        out += ["", "**Not reviewed (the changes alone are too large):** " + ", ".join(change.skipped)]
+        out += ["", "**Not reviewed:** " + ", ".join(change.skipped)]
+    if getattr(change, "not_reviewed", None):
+        out += ["", "**Changed files outside the reviewed types or folders (not read by the reviewer):** "
+                + ", ".join(change.not_reviewed[:30]) + (f" and {len(change.not_reviewed) - 30} more" if len(change.not_reviewed) > 30 else "")]
     if review.refinement:
         r = review.refinement
         out += ["", "_Second look at each comment: " + f"{r.get('confirmed', 0)} confirmed, "

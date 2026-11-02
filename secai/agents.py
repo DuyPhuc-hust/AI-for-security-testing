@@ -23,7 +23,7 @@ from .criteria_judge import judge_policy
 from .design_input import load_design_checked
 from .design_review import DESIGN_SYSTEM, THREAT_SYSTEM, finish_threat_model, flaw_quality, verify_flaws
 from .dynamic_scan import DEFAULT_MAX_REQUESTS, JUDGE_SYSTEM
-from .evidence import verify_evidence
+from .evidence import split_lines, verify_evidence
 from .http_target import load_manifest, running_target
 from .llm import wrap_artifact
 from .models import (SEVERITY_ORDER, ThreatCheck, DesignReview, EntryPoint, Finding, GeneratedSuite, NewIssue, NotTestable,
@@ -31,7 +31,7 @@ from .models import (SEVERITY_ORDER, ThreatCheck, DesignReview, EntryPoint, Find
                      ThreatModel, TriageVerdict)
 from .pr_review import SYSTEM as PR_SYSTEM
 from .diff_view import deleted_files, numbered_hunks
-from .pr_review import Change, _git, load_change, split_diff
+from .pr_review import Change, _git, add_hidden_character_comments, load_change, split_diff
 from .requirements import RECOMMEND_SYSTEM
 from .security_test import SYSTEM_HTTP, SYSTEM_INPROCESS, execute, harness_description
 
@@ -50,6 +50,14 @@ def _opened(run: AgentRun, tool: str = "read_file") -> set[str]:
     return {str(s.input.get("path", "")).strip().removeprefix("./") for s in run.trace if s.tool == tool and not s.error}
 
 
+def _inside(root: Path, rel: str) -> bool:
+    """A file the model named, that exists inside the project: `../secret.py` is a real file too, but not the project's."""
+    try:
+        return (root / rel).resolve().is_relative_to(root.resolve()) and (root / rel).is_file()
+    except (OSError, ValueError):
+        return False
+
+
 def _unread(wanted: list[str], opened: set[str], cap: int = 10) -> str:
     left = [f for f in dict.fromkeys(wanted) if f not in opened]
     return ", ".join(left[:cap]) + (f" (+{len(left) - cap} more)" if len(left) > cap else "")
@@ -58,7 +66,7 @@ def _unread(wanted: list[str], opened: set[str], cap: int = 10) -> str:
 def document_tools(path: Path, text: str | None = None) -> list[Tool]:
     """read_document / search_document for one text file (design doc, project summary). `text` is the document as the
     reviewer may see it (hidden content already removed); without it the file is read as UTF-8 text."""
-    lines = (path.read_text(encoding="utf-8") if text is None else text).splitlines()
+    lines = split_lines(path.read_text(encoding="utf-8") if text is None else text)
 
     def read(args: dict) -> str:
         start = max(int(args.get("start", 1)), 1)
@@ -230,12 +238,12 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
         f = by_id.get(v.finding_id)
         if f is not None:
             f.verdict, f.confidence, f.severity, f.rationale, f.fix = v.verdict, v.confidence, v.severity, v.rationale, v.fix
-    scan.entry_points = [ep.model_dump() for ep in run.result.entry_points if (root / ep.file).is_file()]
+    scan.entry_points = [ep.model_dump() for ep in run.result.entry_points if _inside(root, ep.file)]
     scan.threat_coverage = summarize_threat_checks(
         threats, [(c.file or "(project)", ThreatCheck(**c.model_dump(exclude={"file"}))) for c in run.result.threat_checks])
-    for n, issue in enumerate((i for i in run.result.new_issues if (root / i.file).is_file()
+    for n, issue in enumerate((i for i in run.result.new_issues if _inside(root, i.file)
                                and Path(i.file).name not in INFRA_FILES), 1):
-        lines = (root / issue.file).read_text(encoding="utf-8", errors="replace").splitlines()
+        lines = split_lines((root / issue.file).read_text(encoding="utf-8", errors="replace"))
         verified, line = verify_evidence(lines, issue.line, issue.evidence)
         scan.findings.append(Finding(
             id=f"L{n:03d}", source="llm", rule_id=issue.title, file=issue.file, line=line, severity=issue.severity,
@@ -273,7 +281,7 @@ def _pr_tools(repo: Path, change: Change) -> list[Tool]:
         if ref is None or path.startswith(("-", "/")) or ".." in Path(path).parts:
             raise ValueError("version must be 'base' or 'head'; path must be repository-relative")
         text = _git(repo, "show", f"{ref}:{path}")
-        lines = text.splitlines()
+        lines = split_lines(text)
         start = max(int(args.get("start", 1)), 1)
         end = min(int(args.get("end", start + 399)), start + 399, len(lines))
         return wrap_artifact(f"{path}@{args.get('version', 'head')}:{start}-{end} of {len(lines)}",
@@ -341,10 +349,11 @@ def agent_pr(repo: Path, base: str, head: str, llm, requirements: list[Policy],
         if text is None:
             c.evidence_verified = False
             continue
-        c.evidence_verified, c.line = verify_evidence(text.splitlines(), c.line, c.evidence)
+        c.evidence_verified, c.line = verify_evidence(split_lines(text), c.line, c.evidence)
     if verify or exclusions:
         from .pr_verify import refine_review
         refine_review(review, change.files, llm, verify=verify, exclusions=exclusions)
+    add_hidden_character_comments(review, change)
     known_ids = {f.id for f in known or []}
     review.fixed_finding_ids = [i for i in review.fixed_finding_ids if i in known_ids]
     review.remaining_finding_ids = [i for i in review.remaining_finding_ids if i in known_ids]

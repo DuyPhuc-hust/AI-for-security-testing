@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .paths import DATA_ROOT
-from .evidence import verify_evidence
+from .evidence import split_lines, verify_evidence
 from .hints import hints_block
 from . import ledger as cov
 from .hunters import hunt_file
@@ -74,7 +74,7 @@ def iter_source_files(root: Path) -> list[Path]:
 
 def _snippet(root: Path, rel: str, line: int, context: int = 1) -> str:
     try:
-        lines = (root / rel).read_text(encoding="utf-8", errors="replace").splitlines()
+        lines = split_lines((root / rel).read_text(encoding="utf-8", errors="replace"))
     except OSError:
         return ""
     lo, hi = max(0, line - 1 - context), min(len(lines), line + context)
@@ -239,7 +239,7 @@ For EVERY candidate decide keep or drop:
 
 
 def _numbered(text: str) -> str:
-    return "\n".join(f"{i:4d} | {line}" for i, line in enumerate(text.splitlines(), 1))
+    return "\n".join(f"{i:4d} | {line}" for i, line in enumerate(split_lines(text), 1))
 
 
 THREAT_NOTE = ("\n\nThreat-driven review: the design's threat model lists threats (below). For EVERY threat return one "
@@ -432,7 +432,7 @@ def scan_code(
                 continue  # ignore verdicts for ids that were not in this file
             f.verdict, f.confidence, f.severity = v.verdict, v.confidence, v.severity
             f.rationale, f.fix = v.rationale, v.fix
-        lines = source.splitlines()
+        lines = split_lines(source)
         for issue in batch.new_issues:
             new_count += 1
             findings.append(_issue_to_finding(issue, f"L{new_count:03d}", "llm", root, rel, lines))

@@ -17,7 +17,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from .evidence import verify_evidence
+from .evidence import split_lines, verify_evidence
 
 _FORBIDDEN_CHARS = re.compile(r"[\x00-\x1f\x7f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]")
 _WIN_RESERVED = re.compile(r"^(?:con|prn|aux|nul|clock\$|conin\$|conout\$|com[1-9]|lpt[1-9])(?:\.|$)", re.IGNORECASE)
@@ -43,8 +43,13 @@ def is_safe_relative_path(value: str) -> bool:
                for seg in value.split("/"))
 
 
-def check_trace(trace: list[TraceStep], root: Path) -> list[str]:
-    """Problems that stop `trace` from backing a `confirmed` verdict; an empty list means it holds up."""
+SLACK = 3             # a trace step may be this many lines off its stated line (the code itself must be where it says)
+ANCHOR_SLACK = 10     # and some step must lie this close to the line the finding was reported at
+
+
+def check_trace(trace: list[TraceStep], root: Path, anchor: tuple[str, int] | None = None) -> list[str]:
+    """Problems that stop `trace` from backing a `confirmed` verdict; an empty list means it holds up. `anchor` is the
+    (file, line) the finding was reported at: a trace that never touches it proves something else."""
     if not trace:
         return ["no source-to-sink trace was given"]
     if len(trace) > MAX_STEPS:
@@ -74,13 +79,16 @@ def check_trace(trace: list[TraceStep], root: Path) -> list[str]:
         if not path.is_file() or not path.is_relative_to(root):
             problems.append(f"step {i}: {s.file} is not a file of this project")
             continue
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        lines = split_lines(path.read_text(encoding="utf-8", errors="replace"))
         if not 1 <= s.line <= len(lines):
             problems.append(f"step {i}: {s.file} has {len(lines)} lines, no line {s.line}")
             continue
-        found, _line = verify_evidence(lines, s.line, s.code)
-        if not found:
-            problems.append(f"step {i}: the quoted code was not found near {s.file}:{s.line}")
+        found, at = verify_evidence(lines, s.line, s.code)
+        if not found or abs(at - s.line) > SLACK:
+            problems.append(f"step {i}: the quoted code was not found near {s.file}:{s.line}"
+                            + (f" (it is at line {at})" if found else ""))
+    if anchor and not any(s.file == anchor[0] and abs(s.line - anchor[1]) <= ANCHOR_SLACK for s in trace):
+        problems.append(f"no step of the trace is at the reported finding {anchor[0]}:{anchor[1]}")
     return problems
 
 

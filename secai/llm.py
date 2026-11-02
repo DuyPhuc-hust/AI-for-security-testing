@@ -13,6 +13,7 @@ import time
 from typing import Protocol, TypeVar
 
 import anthropic
+from .hidden_chars import show_hidden
 from anthropic import transform_schema
 from pydantic import BaseModel, ValidationError
 
@@ -299,4 +300,5 @@ _ARTIFACT_TAG = re.compile(r"<(?=\s*/?\s*artifact)", re.IGNORECASE)
 
 def wrap_artifact(name: str, content: str) -> str:
     safe_name = re.sub(r'["<>\r\n]', "'", name)
+    content = show_hidden(content)               # invisible characters (bidi controls, tag block) become visible code points
     return f'<artifact name="{safe_name}">\n{_ARTIFACT_TAG.sub("<" + chr(0x200b), content)}\n</artifact>'

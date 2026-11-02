@@ -79,3 +79,48 @@ def test_known_noise_is_dropped_without_a_call():
     r = _review("comment", _c(3, "denial of service: no rate limit on this endpoint", "CWE-770"))
     counts = refine_review(r, FILES, judge, verify=True)
     assert counts["excluded"] == 1 and judge.calls == 0 and not r.comments
+
+
+def test_a_serious_finding_is_not_dropped_for_an_unrelated_word_in_its_suggestion():
+    c = PRComment(file="app.py", line=4, severity="critical", cwe="CWE-89", policy_ids=[],
+                  comment="SQL injection: the query is built by concatenation",
+                  suggestion="Use parameters; also see the denial of service notes and the out of bounds checks",
+                  evidence="query = 'select ' + name")
+    r = _review("request_changes", c)
+    refine_review(r, FILES, Judge({"SQL injection": "confirmed"}))
+    assert [x.line for x in r.comments] == [4] and r.dropped_comments == [] and r.verdict == "request_changes"
+
+
+def test_a_finding_of_another_class_is_not_dropped_by_a_keyword_of_the_noise_rules():
+    c = PRComment(file="app.py", line=4, severity="critical", cwe="CWE-89", policy_ids=[],
+                  comment="SQL injection, and a buffer overflow style out of bounds read is also possible",
+                  suggestion="Use parameters", evidence="query = 'select ' + name")
+    r = _review("request_changes", c)
+    refine_review(r, FILES, Judge({"SQL injection": "confirmed"}))
+    assert [x.line for x in r.comments] == [4]
+
+
+def test_the_verdict_is_not_turned_into_approve_while_a_known_finding_is_still_open():
+    c = PRComment(file="app.py", line=3, severity="medium", cwe="CWE-307", policy_ids=[],
+                  comment="Login has no brute-force protection", suggestion="Add rate limiting to the login",
+                  evidence="os.system('ls ' + name)")
+    r = _review("request_changes", c)
+    r.remaining_finding_ids = ["F001"]
+    refine_review(r, FILES, Judge({"Login has": "rejected"}))                              # the only new comment is disproved
+    assert r.comments == [] and r.verdict == "request_changes"                           # F001 is still open
+    r2 = _review("request_changes", c.model_copy())
+    refine_review(r2, FILES, Judge({"Login has": "rejected"}))
+    assert r2.verdict == "approve"                                                       # nothing open: approve as before
+
+
+def test_a_trace_must_be_where_it_says_and_must_reach_the_reported_line(tmp_path):
+    from secai.trace_check import TraceStep, check_trace
+    src = "\n".join(["pad = 0"] * 49 + ["name = request.args['n']", "os.system('ls ' + name)"]) + "\n"      # lines 50 and 51
+    (tmp_path / "app.py").write_text(src)
+    step = lambda kind, line, code: TraceStep(kind=kind, file="app.py", line=line, code=code)       # noqa: E731
+    good = [step("entrypoint", 50, "name = request.args['n']"), step("sink", 51, "os.system('ls ' + name)")]
+    assert check_trace(good, tmp_path, ("app.py", 51)) == []
+    far = [step("entrypoint", 2, "name = request.args['n']"), step("sink", 3, "os.system('ls ' + name)")]
+    assert any("is at line" in p for p in check_trace(far, tmp_path))                              # real code, wrong place
+    assert any("no step of the trace is at the reported finding" in p for p in check_trace(good, tmp_path, ("app.py", 5)))
+    assert any("no step of the trace is at the reported finding" in p for p in check_trace(good, tmp_path, ("other.py", 51)))

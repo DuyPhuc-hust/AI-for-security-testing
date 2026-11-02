@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import re
 
+from .evidence import split_lines
+
 _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$")
 _NO_NEWLINE = "\\ No newline at end of file"
 
@@ -40,7 +42,7 @@ def numbered_hunks(file_diff: str, path: str) -> str:
             out.append("Removed by this change:")
             out.extend(removed)
 
-    for line in file_diff.splitlines():
+    for line in split_lines(file_diff):
         m = _HUNK.match(line)
         if m:
             if in_hunk:

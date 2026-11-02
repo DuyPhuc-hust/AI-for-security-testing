@@ -153,3 +153,25 @@ def test_cli_pr_run_carries_state_between_pushes(tmp_path, monkeypatch):
     assert "resolved by this push: **1**" in review2 and review2.count("<!-- secai-review-state") == 1
     data = json.loads((out2 / "pr_review.json").read_text())
     assert [f["state"] for f in data["review_state"]["findings"]] == ["RESOLVED"]
+
+
+def test_a_finding_the_reviewer_missed_or_the_verifier_dropped_is_not_resolved():
+    first = pr_state.reconcile(None, [c(evidence="os.system(cmd)")], complete=True, head_sha="a")
+    fid = first.state["findings"][0]["finding_id"]
+    path = first.state["findings"][0]["path"]
+    # the same code is still in the file, the reviewer simply did not report it this time
+    missed = pr_state.reconcile(first.state, [], complete=True, head_sha="b", files={path: "x = 1\nos.system(cmd)\n"})
+    assert missed.resolved_ids == () and missed.still_open_ids == (fid,)
+    # the verifier removed the comment: dropped, not fixed
+    dropped = pr_state.reconcile(first.state, [], complete=True, head_sha="b", dropped=[c(evidence="os.system(cmd)")])
+    assert dropped.resolved_ids == ()
+    # the quoted code is gone from the file: now it is resolved
+    fixed = pr_state.reconcile(first.state, [], complete=True, head_sha="b", files={path: "x = 1\nsafe(cmd)\n"})
+    assert fixed.resolved_ids == (fid,)
+
+
+def test_a_quoted_unterminated_marker_in_the_review_text_cannot_reset_the_state():
+    rec = pr_state.reconcile(None, [c()], complete=True, head_sha="a")
+    md = pr_state.with_state("# Review\n\nThe diff adds `<!-- secai-review-state:v1 {` which is odd.\n", rec, previous_present=False)
+    parsed = pr_state.parse_state(md)
+    assert parsed.present and parsed.valid and parsed.state is not None

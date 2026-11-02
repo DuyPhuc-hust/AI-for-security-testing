@@ -43,7 +43,8 @@ class Verifier:
 
 
 def _finding(i, file="app.py", verdict="true_positive"):
-    return Finding(id=f"F{i:03d}", source="semgrep", rule_id="r", file=file, line=10 + i, severity="high",
+    # the line is where the sample's sink is: a trace must reach the line the finding was reported at
+    return Finding(id=f"F{i:03d}", source="semgrep", rule_id="r", file=file, line=_line("SELECT")[0], severity="high",
                    message=f"issue {i}", cwe="CWE-89", verdict=verdict, rationale=f"claim {i}")
 
 

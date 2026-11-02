@@ -77,7 +77,10 @@ def refine_review(review: PRReview, files: dict[str, str], llm: StructuredLLM, v
 
     if verify and review.verdict == "request_changes" and not any(c.verification == "confirmed" for c in kept):
         # nothing survived the attempt to disprove it: do not block the PR on comments that are only plausible
-        review.verdict = "comment" if kept else "approve"
-    elif not kept and review.verdict != "approve":
-        review.verdict = "approve"
+        if kept:
+            review.verdict = "comment"
+        elif not review.remaining_finding_ids:       # not while a known finding is still open in a touched file
+            review.verdict = "approve"
+    elif not kept and review.verdict != "approve" and not review.remaining_finding_ids:
+        review.verdict = "approve"                   # not while a known finding is still open in a touched file
     return counts
