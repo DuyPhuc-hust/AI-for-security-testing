@@ -32,7 +32,7 @@ FEATURES: dict[str, str] = {
     "web_forms": r"<form\b|\bcsrf|render_template|csrf_token",
     "html_output": r"render_template|innerhtml|text/html|<html|jinja2?\b|markup\(|mark_safe|v-html|dangerouslysetinnerhtml",
     "database": r"\b(sql|sqlite|mysql|mariadb|postgres(ql)?|psycopg|sqlalchemy|select\s+.+\s+from|insert\s+into|cursor\(|mongodb|"
-                r"dynamodb|cassandra|database|orm)\b",
+                r"dynamodb|cassandra|redis|s3|database|orm)\b",
     "os_commands": r"\b(os\.system|subprocess|popen|shell=true|child_process|exec\(|runtime\.exec)\b",
     "deserialization": r"\b(pickle|yaml\.load|marshal|objectinputstream|unserialize|jsonpickle|readobject)\b",
     "xml": r"\b(xml|lxml|etree|saxparser|documentbuilder|xxe)\b",
@@ -91,7 +91,8 @@ def _plural(rx: str) -> str:
 # A design document is prose: "Sessions expire after 30 minutes" names the feature in plain words. Source code is read
 # with the stricter patterns above (a bare "session" is Streamlit state, "secret" a sample record name, "crypto" a lab title).
 _PROSE_WORDS: dict[str, str] = {
-    "login": r"\b(log(s|ged|ging)?[- ]?in|sign(s|ed|ing)?[- ]?in|authenticate|authentication|user accounts?)\b",
+    "login": r"\b(log(s|ged|ging)?[- ]?in|sign(s|ed|ing)?[- ]?in|single sign[- ]on|sso|oauth2?|openid|oidc|saml|okta|"
+             r"authenticate|authentication|bearer|api[- ]?keys?|user accounts?)\b",
     "sessions": r"\b(session|set[_-]cookie|session_id|sessionid|flask_login|express-session)\b",
     "secrets": r"\b(api[_-]?key|secret|token|private[_ -]?key|vault|\.env|credentials?)\b",
     "tokens": r"\b(token|nonce|otp|csrf[_-]?token|reset[_-]?code|random|secrets\.token|uuid)\b",
@@ -132,15 +133,23 @@ class Profile:
         return "; ".join(found)
 
 
-_NEGATOR = re.compile(r"\b(no|not|without|never|neither|nor|none|cannot|can't|isn't|aren't|doesn't|don't|does not|do not|"
+_NEGATOR = re.compile(r"\b(no(?!\s+longer)|not|without|never|neither|nor|none|cannot|can't|isn't|aren't|doesn't|don't|does not|do not|"
                       r"is not|are not|nothing)\b", re.I)
 _NEGATION_REACH = 45          # characters before the match that may hold the negator, never across a sentence break
+# A word that turns to something else ends the reach of a negator: "no login at the moment, BUT users sign in", "no login EXCEPT for admins".
+_CONTRAST = re.compile(r"\b(but|however|except|yet|although|though|whereas|while|instead|apart from|other than|besides)\b", re.I)
+
+
+_DOUBLE_NEGATIVE = re.compile(rf"(?:{_NEGATOR.pattern})\s+(?:{_NEGATOR.pattern})", re.I)
 
 
 def _negated(text: str, start: int) -> bool:
-    """The match is mentioned only to say it is absent ("no login", "does not use cookies", "stores no credentials")."""
+    """The match is mentioned only to say it is absent ("no login", "does not use cookies", "stores no credentials"). A contrast
+    word between the negator and the match ends the negation, "no longer" is not one, and a double negative is not absence."""
     before = text[max(start - _NEGATION_REACH, 0):start]
     before = re.split(r"[.;:!?\n]", before)[-1]
+    before = _CONTRAST.split(before)[-1]
+    before = _DOUBLE_NEGATIVE.sub(" ", before)        # "not no login" cancels itself; "no users, no login" is a list, not a double
     return bool(_NEGATOR.search(before))
 
 

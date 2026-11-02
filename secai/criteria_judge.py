@@ -217,14 +217,30 @@ _HYPOTHETICAL = re.compile(r"\b(if|when|unless|plan(?:s|ned|ning)? to|will|would
                            r"future|eventually|ever|should)\b|\?", re.IGNORECASE)
 
 
+_BLOCKED_SECTION = re.compile(r"\b(future|roadmap|planned|alternatives?|options?|considered|rejected|not in scope|out of scope|"
+                              r"non-goals?|appendix|examples?)\b", re.IGNORECASE)
+
+
 def mark_sentences(document: str) -> tuple[str, set[str]]:
     """The document with a sentence break wherever a heading, a table row, a list item or a blank line starts or ends, and the set of
-    normalised heading and table-row lines. `_norm` alone runs a heading that has no full stop into the sentence after it, so a
-    negation in the heading would change what the next sentence is read to say."""
+    normalised lines that are labels and not statements: headings, table rows, block quotes, everything inside a code fence, and
+    everything under a heading about the future, an alternative, an option or an example. `_norm` alone runs a heading that has no
+    full stop into the sentence after it, so a negation in the heading would change what the next sentence is read to say."""
     out, labels = [], set()
+    in_fence = blocked = False
     for line in document.split("\n"):
         stripped = line.lstrip()
-        if stripped.startswith(("#", "|")):
+        if stripped.startswith("```"):
+            in_fence = not in_fence
+            out.append(" . ")
+        elif in_fence:
+            labels.add(_norm(line))
+            out.append(" . " + line + " . ")
+        elif stripped.startswith("#"):
+            blocked = bool(_BLOCKED_SECTION.search(stripped))
+            labels.add(_norm(line))
+            out.append(" . " + line + " . ")
+        elif stripped.startswith(("|", ">")) or (blocked and stripped):
             labels.add(_norm(line))
             out.append(" . " + line + " . ")
         elif not stripped or re.match(r"([-*+]|\d+[.)])\s", stripped):
@@ -238,6 +254,7 @@ def _claim_sentence(document: str, quote: str) -> str | None:
     """The one sentence of the document that holds the quote, or None when the quote spans two sentences, or is a heading or
     a table row (those are labels, not statements)."""
     marked, labels = mark_sentences(document)
+    labels = {x.strip(" .") for x in labels}
     q = _norm(quote).rstrip(".;:!? ")
     for sentence in re.split(r"(?<=[.!?])\s+", _norm(marked)):
         if q and q in sentence:
