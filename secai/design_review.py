@@ -265,15 +265,22 @@ def stride_gaps(tm: ThreatModel) -> dict[str, list[str]]:
 COMPLETION_BUDGET = FLAW_WINDOW_CHARS     # a longer document goes to the completion call as its most relevant excerpts
 
 
+_WEAKNESS = re.compile(r"\b(http(?!s)|plain(?:text)?|clear.?text|unencrypted|unauthenticated|md5|sha-?1|hard.?coded)\b", re.IGNORECASE)
+
+
 def _shows(document: str, n) -> bool:
-    """A "no threat applies" reason counts only when the sentence it quotes is in the design word for word (a near match is
-    not enough to drop a cell) and is about the element it rules out: it shares a content word with the element's name. It does not prove the
-    control is real; the sentence is printed with the reason so a reader can judge it."""
+    """A "no threat applies" reason counts only when the sentence it quotes (1) is in the design word for word (a near match
+    is not enough to drop a cell), (2) is about the element it rules out (shares a content word with its name), (3) says what
+    the reason claims (shares a content word with the reason beyond the element's own name: "mitigated by tokens and logs"
+    is not backed by a sentence that mentions neither) and (4) does not itself show a weakness ("call each other over
+    HTTP", plaintext, MD5, hard-coded). It does not prove the control is real; the sentence is printed with the reason so a
+    reader can judge it."""
     from .criteria_judge import _exact_claim, _norm, _stems
     quoted = _norm(n.evidence).rstrip(".;:!? ")
     if len(quoted) < 8 or quoted not in _norm(document) or not _exact_claim(_norm(document), quoted):
         return False                       # word for word, unlike quote_in: a changed word is not the design's sentence
-    return bool(_stems(n.evidence) & _stems(n.element.replace("->", " ")))
+    element, evidence, reason = _stems(n.element.replace("->", " ")), _stems(n.evidence), _stems(n.reason)
+    return bool(evidence & element) and bool((evidence & reason) - element) and not _WEAKNESS.search(n.evidence)
 
 
 def complete_threat_model(tm: ThreatModel, text: str, llm: StructuredLLM, doc_name: str = "design",

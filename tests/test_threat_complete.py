@@ -71,7 +71,7 @@ def test_cells_pass_names_the_stride_categories_that_still_hold_no_threat():
     assert uncovered_elements(tm) == []
     stub = Stub(ThreatCompletion(
         threats=[_t("T99", "API", "Spoofing")],
-        not_applicable=[NotApplicable(element="Web", category="Repudiation", reason="no state change is made here",
+        not_applicable=[NotApplicable(element="Web", category="Repudiation", reason="the page only displays static text and changes no state",
                                       evidence="The Web page only displays static text."),
                         NotApplicable(element="Web", category="Invented", reason="not offered", evidence="x")]))
     out = complete_threat_model(tm, "The Web page only displays static text.", stub, cells=True)
@@ -128,3 +128,22 @@ def test_a_reason_without_a_sentence_of_the_design_rules_nothing_out():
     assert {("Web", "Repudiation"), ("Web", "Spoofing"), ("Web", "Elevation of Privilege"), ("Web", "Information Disclosure")} <= open_cells
     assert sum(a.startswith("Reason not accepted for Web") for a in out.assumptions) >= 4
     assert not any(k.startswith("web|") for k in out.ruled_out)         # nothing of Web was ruled out
+
+
+def test_a_reason_must_be_backed_by_its_sentence_and_a_sentence_that_shows_a_weakness_backs_nothing():
+    from secai.design_review import _shows
+    doc = ("Inside the cluster the services call each other over HTTP. A REST API lets partner systems create and query shipments. "
+           "Browsers reach the load balancer over HTTPS.")
+    na = lambda element, reason, ev: NotApplicable(element=element, reason=reason, evidence=ev)         # noqa: E731
+    # a sentence about a weakness cannot justify "trusted zone"
+    assert not _shows(doc, na("Internal Service", "Internal service runs in a trusted internal zone.",
+                              "Inside the cluster the services call each other over HTTP."))
+    # even with a matching reason, a sentence that says HTTP (not HTTPS) is not a control
+    assert not _shows(doc, na("Internal Service", "the services call each other over a protected channel",
+                              "Inside the cluster the services call each other over HTTP."))
+    # the sentence does not mention tokens or logs, so it does not back a claim about them
+    assert not _shows(doc, na("Partner", "mitigated by access tokens and server-side logs",
+                              "A REST API lets partner systems create and query shipments."))
+    # a sentence that states the control and says what the reason says is accepted
+    assert _shows(doc, na("Browser -> Load Balancer", "HTTPS protects the channel from browsers to the load balancer",
+                          "Browsers reach the load balancer over HTTPS."))
