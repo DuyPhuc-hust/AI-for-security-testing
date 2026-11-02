@@ -124,3 +124,22 @@ def test_a_trace_must_be_where_it_says_and_must_reach_the_reported_line(tmp_path
     assert any("is at line" in p for p in check_trace(far, tmp_path))                              # real code, wrong place
     assert any("no step of the trace is at the reported finding" in p for p in check_trace(good, tmp_path, ("app.py", 5)))
     assert any("no step of the trace is at the reported finding" in p for p in check_trace(good, tmp_path, ("other.py", 51)))
+
+
+def test_a_missing_attempt_limit_on_login_is_not_dropped_as_a_generic_rate_limit_note():
+    from secai.exclusions import exclusion_reason
+    from secai.models import Finding
+    f = lambda msg, cwe=None: Finding(id="X", source="pr-review", rule_id="pr-comment", file="app.py", line=3, severity="medium",  # noqa: E731
+                                      message=msg, cwe=cwe, snippet="x", verdict="uncertain")
+    assert exclusion_reason(f("The login endpoint has no rate limiting, so passwords can be guessed")) is None
+    assert exclusion_reason(f("Missing rate limiting", "CWE-307")) is None
+    assert exclusion_reason(f("Add rate limiting to the public search endpoint")) is not None      # the generic note is still dropped
+
+
+def test_the_verifier_carries_the_precedents_and_the_finder_carries_the_authorisation_checklist():
+    from secai.llm import AUTHZ_CHECK, PRECEDENTS
+    from secai.pr_review import SYSTEM
+    from secai.verify import VERIFY_SYSTEM
+    assert PRECEDENTS in VERIFY_SYSTEM and "UUIDs can be assumed" in VERIFY_SYSTEM
+    assert AUTHZ_CHECK in SYSTEM and "CWE-639" in SYSTEM and "attempt limit" in SYSTEM
+    assert "rate limiting" not in PRECEDENTS.lower() or "need rate limiting" not in PRECEDENTS.lower()     # not the rule that clashes with POL-12

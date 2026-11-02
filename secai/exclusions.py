@@ -25,6 +25,10 @@ LEVELS = ("off", "default", "strict")
 _DOC_SUFFIXES = (".md", ".rst", ".txt", ".adoc", ".ipynb")
 _TEST_PATH = re.compile(r"(^|/)(tests?|__tests__|spec|specs)/|(^|/)(test_[^/]+|[^/]+_test\.\w+|[^/]+\.(test|spec)\.\w+|conftest\.py)$",
                         re.IGNORECASE)
+# A finding about logging in, passwords, codes or brute force is never "a generic rate-limiting recommendation": POL-12 of
+# the catalog requires an attempt limit on login, and the benchmark counts CWE-307 as a real weakness.
+_AUTH_CONTEXT = re.compile(r"\b(log.?in|sign.?in|password|credential|otp|2fa|mfa|brute|authenticat|account lock|lockout)",
+                           re.IGNORECASE)
 _MEMORY_UNSAFE = {".c", ".cc", ".cpp", ".cxx", ".h", ".hpp", ".m", ".mm"}
 
 # (reason, text patterns, CWE ids). Text is matched against title + analysis, case-insensitively.
@@ -76,6 +80,8 @@ def exclusion_reason(f: Finding, level: str = "default") -> str | None:
     cwe = (f.cwe or "").upper()
     for rule in (*_RULES, *(_STRICT_RULES if level == "strict" else ())):
         reason, _patterns, cwes = rule
+        if reason.startswith("generic rate-limiting") and (cwe == "CWE-307" or _AUTH_CONTEXT.search(text)):
+            continue
         by_keyword = (not cwe or not cwes or cwe in cwes) and any(rx.search(text) for rx in _COMPILED[id(rule)])
         if cwe in cwes or by_keyword:
             return reason

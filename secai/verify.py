@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 
 from .code_scan import MAX_FILE_CHARS
 from .hints import hints_block
-from .llm import NOISE_RULES, UNTRUSTED_NOTE, LLMRefusal, StructuredLLM, wrap_artifact
+from .llm import NOISE_RULES, PRECEDENTS, UNTRUSTED_NOTE, LLMRefusal, StructuredLLM, wrap_artifact
 from .models import Finding, Severity
 from .trace_check import TraceStep, check_trace, format_trace
 from .evidence import split_lines
@@ -41,6 +41,8 @@ Do not confirm on plausibility alone, and do not reject on style grounds. severi
 actually demonstrate for a confirmed finding (the lowest plausible one otherwise).
 
 {NOISE_RULES}
+
+{PRECEDENTS}
 
 {UNTRUSTED_NOTE}"""
 

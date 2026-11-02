@@ -14,7 +14,7 @@ from .code_scan import MAX_FILE_CHARS, SKIP_DIRS, SOURCE_SUFFIXES
 from .diff_view import deleted_files, numbered_hunks
 from .evidence import split_lines, verify_evidence
 from .hidden_chars import find_hidden, has_bidi_control, show_hidden
-from .llm import NOISE_RULES, UNTRUSTED_NOTE, StructuredLLM, wrap_artifact
+from .llm import AUTHZ_CHECK, NOISE_RULES, UNTRUSTED_NOTE, StructuredLLM, wrap_artifact
 from .models import SEVERITY_ORDER, Finding, Policy, PRComment, PRReview
 
 MAX_DIFF_CHARS = 120_000
@@ -34,6 +34,7 @@ in the base branch.
 - verdict: request_changes if any critical/high issue remains in the change or a
   fix is incomplete; comment for lower severity only; approve if no security issue.
 - policy_ids: requirement ids the problem violates, when any.
+- {AUTHZ_CHECK}
 
 {NOISE_RULES}
 

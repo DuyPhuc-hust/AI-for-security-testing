@@ -43,6 +43,40 @@ NOISE_RULES = (
 )
 
 
+# Precedents for the VERIFIER only (the finder keeps its recall; the second look removes what is almost always noise).
+# Taken from anthropics/claude-code-security-review (MIT, (c) 2025 Anthropic; see THIRD_PARTY_NOTICES.md), the items of its
+# PRECEDENTS and HARD EXCLUSIONS lists that do not contradict a secai requirement. Left out on purpose: "services do not
+# need rate limiting" (POL-12 requires it on login), "secrets on disk are managed separately" (secai scans for them) and
+# "audit logs are not critical".
+PRECEDENTS = (
+    "Precedents (a finding that rests only on one of these is not a vulnerability):\n"
+    "- UUIDs can be assumed to be unguessable and do not need to be validated. If a vulnerability requires guessing a "
+    "UUID, it is not valid.\n"
+    "- Environment variables and CLI flags are trusted values. Attackers are not able to modify them in a secure "
+    "environment. Any attack that relies on controlling an environment variable is invalid.\n"
+    "- React is generally secure against XSS. Do not report XSS in React components or tsx files unless they use "
+    "dangerouslySetInnerHTML or similar unsafe methods.\n"
+    "- A lack of permission checking or authentication in client-side code is not a vulnerability: client-side code is not "
+    "trusted and the server is responsible for these checks and for validating all input.\n"
+    "- Path traversal with ../ is generally not a problem when triggering HTTP requests; it matters when reading files.\n"
+    "- A lack of hardening measures is not a vulnerability: code is not expected to implement every best practice, only to "
+    "avoid obvious vulnerabilities.\n"
+    "- Code that crashes but is not exploitable (an undefined or null variable) is not a vulnerability.\n"
+    "- Only keep a MEDIUM finding if it is an obvious and concrete issue."
+)
+
+# For the PR finder: the class of finding that nothing in a diff points at, because the flaw is a check that is missing.
+# secai's own wording; the idea of a per-CWE authorization hint is IRIS's (iris-sast/iris, MIT).
+AUTHZ_CHECK = (
+    "Missing checks are the class reviewers miss most, because nothing in the diff looks wrong. For each added or changed "
+    "route, handler or function: (a) if it reads or changes a record by an id taken from the request, look for the line "
+    "that ties that record to the caller (owner, tenant or role); (b) if it is reachable over the network, look for the "
+    "authentication a decorator, middleware or framework setting applies; (c) if it checks a password, code or token, "
+    "look for an attempt limit or lockout. When the check is absent, report the handler line as the evidence "
+    "(CWE-639, CWE-862 or CWE-306, CWE-307). When it may sit outside the code shown, say that instead of assuming either way."
+)
+
+
 # Truthful context sent with every request. It must describe what the tool ACTUALLY does on every path, or
 # it stops being honest context and becomes a misrepresentation to the safety system: the dynamic paths send
 # real HTTP and may run real scanning tools (nuclei/sqlmap/...) or a shell, so the old "no network, only a
