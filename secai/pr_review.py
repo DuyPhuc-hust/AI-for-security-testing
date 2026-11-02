@@ -13,7 +13,7 @@ from pathlib import Path
 from .code_scan import MAX_FILE_CHARS, SKIP_DIRS, SOURCE_SUFFIXES
 from .diff_view import deleted_files, numbered_hunks
 from .evidence import split_lines, verify_evidence
-from .hidden_chars import find_hidden, show_hidden
+from .hidden_chars import find_hidden, has_bidi_control, show_hidden
 from .llm import NOISE_RULES, UNTRUSTED_NOTE, StructuredLLM, wrap_artifact
 from .models import SEVERITY_ORDER, Finding, Policy, PRComment, PRReview
 
@@ -126,7 +126,9 @@ def load_change(repo: Path, base: str, head: str) -> Change:
 def add_hidden_character_comments(review: PRReview, change: Change, limit: int = 10) -> None:
     """Bidirectional controls, zero-width characters or tag characters on a line this change adds are reported by code,
     not left to the model: a model cannot be relied on to see what is not displayed (Trojan Source, CVE-2021-42574), and
-    the text it is shown has them replaced by <U+XXXX>. A review that would have approved becomes a comment."""
+    the text it is shown has them replaced by <U+XXXX>. A bidirectional control is high severity (it can reorder the code a
+    reviewer reads); the others medium, since a zero-width joiner or a variation selector also occurs in honest text. A
+    review that would have approved becomes a comment."""
     found = []
     for path, text in change.files.items():
         lines = split_lines(text)
@@ -135,7 +137,7 @@ def add_hidden_character_comments(review: PRReview, change: Change, limit: int =
                 found.append((path, n, lines[n - 1]))
     for path, n, line in found[:limit]:
         review.comments.append(PRComment(
-            file=path, line=n, severity="high", cwe="CWE-1007", policy_ids=[],
+            file=path, line=n, severity="high" if has_bidi_control(line) else "medium", cwe="CWE-1007", policy_ids=[],
             comment=f"The added line holds invisible characters ({', '.join(find_hidden(line))}): it can read one way and "
                     "run another, or carry text that only a model sees.",
             suggestion="Remove the characters. If the text really needs them (right-to-left strings), write them as escape "

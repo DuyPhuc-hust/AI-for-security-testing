@@ -134,3 +134,18 @@ def test_secret_scan_reads_a_file_with_a_stray_byte_and_says_which_files_it_did_
     findings, notes = secrets.scan_secrets(tmp_path)
     assert any(f.file == "b.py" for f in findings)
     assert any("not scanned for secrets" in n and "c.py" in n for n in notes)
+
+
+def test_hidden_characters_are_graded_and_honest_emoji_are_left_alone(tmp_path):
+    from secai.hidden_chars import find_hidden, has_bidi_control
+    from secai.models import PRReview
+    from secai.pr_review import add_hidden_character_comments
+    assert find_hidden("thumbs " + chr(0xfe0f) + " up") == []                          # emoji presentation selector: not flagged
+    assert find_hidden("x" + chr(0x61c)) == ["U+061C"] and has_bidi_control("x" + chr(0x61c))
+    assert {"U+2028", "U+FE01", "U+034F"} <= set(find_hidden(chr(0x2028) + chr(0xfe01) + chr(0x34f)))
+    d = _repo(tmp_path, {"a.py": "a = 1\n"})
+    (d / "a.py").write_text("a = 1\nname = 'x" + chr(0x200b) + "y'\nrole = 'u" + chr(0x2066) + "'\n")
+    _commit(d)
+    review = PRReview(summary="s", verdict="approve", comments=[], fixed_finding_ids=[], remaining_finding_ids=[])
+    add_hidden_character_comments(review, load_change(d, "main", "pr"))
+    assert {(c.line, c.severity) for c in review.comments} == {(2, "medium"), (3, "high")}
