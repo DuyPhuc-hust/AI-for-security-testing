@@ -548,3 +548,31 @@ def test_agent_recommend_decides_clear_cases_by_code_and_asks_the_agent_only_abo
     out, run = agent_recommend("x", plain, ScriptedLLM([]), profile=Profile(), workdir=tmp_path)
     assert run is None and [s.policy_id for s in out] == [p.id for p in plain]
     assert all(s.reason.startswith("Automatic:") for s in out)
+
+
+def test_agent_design_facts_the_agent_records_switch_requirements_off_by_code_with_no_model_call(tmp_path):
+    design = tmp_path / "d.md"
+    design.write_text("# Tool\nA command-line tool, run by cron, converts CSV files.\n"
+                      "It has no users, no login and no network access.\n")
+    policies = [p for p in load_catalog() if "design" in p.applies_to and p.compliance_criteria]
+    sentence = "It has no users, no login and no network access."
+    calls = []
+
+    class Guarded(ScriptedLLM):
+        def structured(self, system, user, schema):
+            calls.append(user.split("\n", 1)[0])
+            return schema(answers=[])
+
+    llm = Guarded([[("record_fact", {"name": "has_login", "present": False, "quote": sentence})],
+                   [("record_fact", {"name": "has_network", "present": False, "quote": "It has no network"})],      # not verbatim
+                   [("submit_result", {"summary": "s", "flaws": [], "checklist": []})]])
+    result, run = agent_design(design, llm, policies)
+    by_id = {r.policy_id: r for r in result.checklist}
+    assert by_id["POL-12"].status == "not_applicable" and "has_login = no" in by_id["POL-12"].rationale     # brute force: no login
+    assert by_id["POL-12"].evidence[0].detail == sentence
+    assert by_id["POL-14"].status == "needs_review"                    # JWT needs "no network" too, and that fact was refused
+    assert not any("POL-12" in c for c in calls)                       # the judge was never asked about it
+    assert [s.error for s in run.trace] == [False, True]               # the unverbatim fact came back as an error
+    assert "word for word" in run.trace[1].output
+    still_judged = [r.policy_id for r in result.checklist if r.status == "needs_review"]
+    assert still_judged and "POL-12" not in still_judged               # what the facts do not cover is judged as before

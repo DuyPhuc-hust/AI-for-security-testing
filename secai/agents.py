@@ -20,6 +20,7 @@ from .agent import (DEFAULT_MAX_STEPS, DEFAULT_MAX_TOKENS, DEFAULT_TIMEOUT, Agen
 from .code_scan import (INFRA_FILES, iter_source_files, THREAT_NOTE, TRIAGE_SYSTEM, ScanResult, _norm_cwe, _snippet, dedupe, scan_code,
                         summarize_threat_checks, threats_block)
 from .criteria_judge import judge_policy
+from .design_facts import FactStore, fact_names, question
 from .design_input import load_design_checked
 from .design_review import DESIGN_SYSTEM, THREAT_SYSTEM, finish_threat_model, flaw_quality, verify_flaws
 from .dynamic_scan import DEFAULT_MAX_REQUESTS, JUDGE_SYSTEM
@@ -114,7 +115,30 @@ def agent_recommend(project_summary: str, library: list[Policy], llm, profile=No
 # 2 + 3. design review and threat model
 # --------------------------------------------------------------------------
 
-def judge_tool(policies: list[Policy], text: str, name: str, llm, results: dict[str, PolicyResult]) -> Tool:
+def facts_tools(store: FactStore) -> list[Tool]:
+    """record_fact / list_facts: the agent states facts about the system, each with a sentence of the design. A fact that fails a
+    check comes back as an error with the reason (and the lines that contradict it), so the agent can correct it or give it up."""
+    def record(args: dict) -> str:
+        present = args.get("present")
+        if not isinstance(present, bool):
+            raise ValueError("present must be true (the design shows it) or false (the design says it is absent)")
+        return store.record(str(args.get("name", "")), present, str(args.get("quote", "")))
+
+    def list_facts(args: dict) -> str:
+        rows = [f"{n}: {question(n)}  [{'yes' if f.present else 'no'}]" if (f := store.facts.get(n)) else f"{n}: {question(n)}  [not recorded]"
+                for n in fact_names()]
+        return "\n".join(rows)
+
+    return [Tool("list_facts", "The facts you may record about the system, and which are recorded.", _schema(), list_facts),
+            Tool("record_fact", "Record a fact: name (from list_facts), present (true if the design shows it, false if the design "
+                 "says it is absent) and quote (ONE sentence copied exactly from the design). A claim of absence is checked hard: "
+                 "the sentence must say so plainly and nothing else in the design may mention the thing. Requirements the "
+                 "recorded facts switch off are decided by code and need no judging.",
+                 _schema(name={"type": "string"}, present={"type": "boolean"}, quote={"type": "string"}), record)]
+
+
+def judge_tool(policies: list[Policy], text: str, name: str, llm, results: dict[str, PolicyResult],
+               store: FactStore | None = None) -> Tool:
     """judge_requirement: the agent asks for a requirement to be checked; the verdict comes from the criteria judge
     (code-derived, quotes verified in the document), never from the agent's own say-so."""
     by_id = {p.id: p for p in policies if p.compliance_criteria}
@@ -123,12 +147,24 @@ def judge_tool(policies: list[Policy], text: str, name: str, llm, results: dict[
         p = by_id.get(str(args.get("id")))
         if p is None:
             raise KeyError(f"no requirement with criteria {args.get('id')!r}")
+        if store is not None:
+            verdict, reason, evidence = store.decide(p)
+            if verdict == "not_applicable":          # the recorded facts rule it out: no model call, and the facts are the evidence
+                results[p.id] = r = PolicyResult(policy_id=p.id, status="not_applicable", evidence=evidence, remediation="",
+                                                 rationale=reason)
+                return json.dumps(r.model_dump())
         results[p.id] = r = judge_policy(p, text, name, llm)
         return json.dumps(r.model_dump())
 
     return Tool("judge_requirement", "Check one requirement against the design with its criteria. Returns the verified "
                 "verdict (pass/fail/not_applicable/needs_review) and its evidence; it cannot be overridden.",
                 _schema(id={"type": "string"}), judge)
+
+
+def _by_facts(p: Policy, store: FactStore) -> PolicyResult | None:
+    verdict, reason, evidence = store.decide(p)
+    return (PolicyResult(policy_id=p.id, status="not_applicable", evidence=evidence, remediation="", rationale=reason)
+            if verdict == "not_applicable" else None)
 
 
 def agent_design(design_path: Path, llm, requirements: list[Policy], **limits) -> tuple[DesignReview, AgentRun]:
@@ -138,11 +174,14 @@ def agent_design(design_path: Path, llm, requirements: list[Policy], **limits) -
     policies = [p for p in requirements if "design" in p.applies_to]
     text, input_notes = load_design_checked(design_path)
     judged: dict[str, PolicyResult] = {}
-    run = _loop(llm, [*document_tools(design_path, text), *policy_tools(policies),
-                      judge_tool(policies, text, design_path.name, llm, judged)], limits).run(
-        DESIGN_SYSTEM, f"Review the design document {design_path.name}. Read all of it (read_document), "
-        "check each requirement (list_policies/get_policy; judge_requirement for the ones with criteria), then submit "
-        "one checklist entry per requirement id.", DesignReview)
+    store = FactStore(text)
+    run = _loop(llm, [*document_tools(design_path, text), *policy_tools(policies), *facts_tools(store),
+                      judge_tool(policies, text, design_path.name, llm, judged, store)], limits).run(
+        DESIGN_SYSTEM, f"Review the design document {design_path.name}. Read all of it (read_document). Then record the facts "
+        "about the system that the design states (list_facts, record_fact): search the text first (search_document) for what you "
+        "are about to call absent, and copy the sentence exactly; a requirement that the facts rule out is decided by code. "
+        "Then check each remaining requirement (list_policies/get_policy; judge_requirement for the ones with criteria) and "
+        "submit one checklist entry per requirement id.", DesignReview)
     review = run.result
     review.flaws.sort(key=lambda f: SEVERITY_ORDER[f.severity])
     verify_flaws(review, text)
@@ -153,7 +192,7 @@ def agent_design(design_path: Path, llm, requirements: list[Policy], **limits) -
     got = {r.policy_id: r for r in review.checklist}
     for p in policies:
         if p.compliance_criteria:
-            got[p.id] = judged.get(p.id) or judge_policy(p, text, design_path.name, llm)
+            got[p.id] = judged.get(p.id) or _by_facts(p, store) or judge_policy(p, text, design_path.name, llm)
     review.checklist = [got.get(p.id) or PolicyResult(
         policy_id=p.id, status="needs_review", evidence=[], remediation="",
         rationale="The agent returned no result for this requirement.") for p in policies]
