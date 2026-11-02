@@ -5,8 +5,9 @@
 
 Unlike eval/evaluate.py (module 4), there is no file:line to match against here - a design flaw or threat is
 free-form text. Matching is therefore a declared heuristic, not an exact comparison: a ground-truth item
-counts as found (a hit) when some AI-reported item's title + description/evidence (lowercased) contains
-EVERY one of that item's `keywords`. This is recall only. Precision is NOT computed the same way: an AI item
+counts as found (a hit) when some AI-reported item's title + description (lowercased; the quoted design evidence is not
+read, it repeats the design's own words) contains EVERY one of that item's `keywords`, for a threat in the same STRIDE
+category, and each reported item credits at most one ground-truth entry. This is recall only. Precision is NOT computed the same way: an AI item
 matching no ground-truth entry might be a real issue this ground truth missed, not a false positive - that
 judgement needs a human to read the unmatched item against samples/design/shop_design.md. The script prints
 the unmatched AI items for exactly that manual pass.
@@ -25,22 +26,38 @@ GROUND_TRUTH = Path(__file__).with_name("ground_truth_design.yaml")
 
 def _hit(item_text: str, keywords: list[str]) -> bool:
     text = item_text.lower()
-    return all(k.lower() in text for k in keywords)
+    return bool(keywords) and all(k.lower() in text for k in keywords)
 
 
-def _score(ground_truth: list[dict], reported: list[dict], text_fields: tuple[str, ...]) -> dict:
-    texts = [" ".join(str(r.get(f, "")) for f in text_fields) for r in reported]
+def _score(ground_truth: list[dict], reported: list[dict], text_fields: tuple[str, ...], by_stride: bool = False) -> dict:
+    """Recall of the ground truth by keyword matching, with four guards against crediting what was not found:
+    keywords are read in the reported title and description only (the design-evidence quote repeats the design's own
+    words, so it would match anything that quotes the right sentence); with `by_stride` the reported STRIDE category must
+    equal the ground-truth one; one reported item credits at most one ground-truth entry (the first, in file order); an
+    item whose evidence is known not to be in the design is not counted. An entry without keywords is an error."""
+    for g in ground_truth:
+        if not g.get("keywords"):
+            raise ValueError(f"ground-truth item {g.get('id', '?')} has no keywords: it would match any report")
+    eligible = [r for r in reported if r.get("evidence_verified") is not False]
+    texts = [" ".join(str(r.get(f, "")) for f in text_fields) for r in eligible]
+    used: set[int] = set()
     found, missed = [], []
     for g in ground_truth:
-        if any(_hit(t, g["keywords"]) for t in texts):
-            found.append(g["id"])
-        else:
+        hit = next((i for i, t in enumerate(texts) if i not in used and _hit(t, g["keywords"])
+                    and (not by_stride or eligible[i].get("stride") == g.get("stride"))), None)
+        if hit is None:
             missed.append(g["id"])
-    matched_report_idx = {i for i, t in enumerate(texts) if any(_hit(t, g["keywords"]) for g in ground_truth)}
-    unmatched_reported = [reported[i] for i in range(len(reported)) if i not in matched_report_idx]
-    recall = len(found) / len(ground_truth) if ground_truth else 0.0
-    return {"recall": recall, "found": found, "missed": missed,
-           "reported": len(reported), "unmatched_reported": unmatched_reported}
+        else:
+            used.add(hit)
+            found.append(g["id"])
+    unmatched_reported = [eligible[i] for i in range(len(eligible)) if i not in used]
+    recall = len(found) / len(ground_truth) if ground_truth else None
+    return {"recall": recall, "found": found, "missed": missed, "reported": len(reported),
+            "unverified_excluded": len(reported) - len(eligible), "unmatched_reported": unmatched_reported}
+
+
+def _recall(r: dict) -> str:
+    return "n/a (no ground truth)" if r["recall"] is None else f"{r['recall']:.2f}"
 
 
 def main() -> None:
@@ -57,9 +74,10 @@ def main() -> None:
 
     if args.design:
         flaws = json.loads(args.design.read_text(encoding="utf-8")).get("flaws", [])
-        r = _score(truth["design_flaws"], flaws, ("title", "description", "design_evidence"))
-        print(f"Design flaws: recall {r['recall']:.2f} ({len(r['found'])}/{len(truth['design_flaws'])}) "
-             f"- {r['reported']} reported by the model")
+        r = _score(truth["design_flaws"], flaws, ("title", "description"))
+        print(f"Design flaws: recall {_recall(r)} ({len(r['found'])}/{len(truth['design_flaws'])}) "
+             f"- {r['reported']} reported by the model"
+             + (f", {r['unverified_excluded']} not counted (evidence not in the design)" if r["unverified_excluded"] else ""))
         if r["missed"]:
             print(f"  missed: {', '.join(r['missed'])}")
         if r["unmatched_reported"]:
@@ -73,10 +91,11 @@ def main() -> None:
         for path in args.threats:
             doc = json.loads(path.read_text(encoding="utf-8"))
             threats = doc.get("threats", [])
-            r = _score(truth["threats"], threats, ("title", "description", "design_evidence"))
+            r = _score(truth["threats"], threats, ("title", "description"), by_stride=True)
             found_sets.append(set(r["found"]))
-            print(f"\nSTRIDE threats ({path.name}): recall {r['recall']:.2f} ({len(r['found'])}/{len(truth['threats'])}) "
-                  f"- {r['reported']} reported by the model")
+            print(f"\nSTRIDE threats ({path.name}): recall {_recall(r)} ({len(r['found'])}/{len(truth['threats'])}) "
+                  f"- {r['reported']} reported by the model"
+                  + (f", {r['unverified_excluded']} not counted (evidence not in the design)" if r["unverified_excluded"] else ""))
             by_cat: dict[str, int] = {}
             for g in truth["threats"]:
                 by_cat.setdefault(g["stride"], [0, 0])
@@ -111,7 +130,9 @@ def _label_free(doc: dict) -> None:
     checks = doc.get("checks") or {}
     if checks:
         cells = checks["stride_cells"]
-        print(f"  STRIDE cells with a threat (Microsoft 2006 table): {cells['expected'] - len(cells['missing'])}/{cells['expected']}")
+        ruled = cells.get("ruled_out", 0)
+        print(f"  STRIDE cells with a threat (Microsoft 2006 table): {cells['expected'] - len(cells['missing']) - ruled}/{cells['expected']}"
+              + (f" (+{ruled} explained away by the completeness pass)" if ruled else ""))
         rules = checks["rules"]
         print(f"  structural rules met: {sum(1 for r in rules if r['met'])}/{len(rules)}")
         refs = checks["references"]

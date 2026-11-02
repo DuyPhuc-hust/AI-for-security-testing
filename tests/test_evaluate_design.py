@@ -52,3 +52,46 @@ def test_label_free_checks_are_read_from_the_report(capsys):
                             "references": {"checked": 4, "unknown": [["T01", "CWE-99999"]]}}})
     out = capsys.readouterr().out
     assert "1/2" in out and "9/10" in out and "1/2" in out and "3/4" in out
+
+
+# ---- audit of 2026-11-02: what the scorer must not credit -----------------------------------------------------------------
+
+def _t(title, stride, description="", evidence="", verified=None):
+    d = {"title": title, "stride": stride, "description": description, "design_evidence": evidence}
+    if verified is not None:
+        d["evidence_verified"] = verified
+    return d
+
+
+def test_the_quoted_design_sentence_does_not_match_keywords():
+    from evaluate_design import _score
+    truth = [{"id": "G1", "stride": "Spoofing", "keywords": ["backup", "public"]}]
+    unrelated = _t("Forged caller", "Spoofing", "An attacker impersonates the API",
+                   evidence="Every service logs the full request body; backup of the card database is public")
+    r = _score(truth, [unrelated], ("title", "description"), by_stride=True)
+    assert r["found"] == [] and r["missed"] == ["G1"]
+
+
+def test_the_stride_category_must_agree_and_one_report_credits_one_entry():
+    from evaluate_design import _score
+    truth = [{"id": "A", "stride": "Spoofing", "keywords": ["token"]}, {"id": "B", "stride": "Spoofing", "keywords": ["token"]},
+             {"id": "C", "stride": "Tampering", "keywords": ["token"]}]
+    one = [_t("Token forged", "Spoofing", "a token can be forged")]
+    r = _score(truth, one, ("title", "description"), by_stride=True)
+    assert r["found"] == ["A"] and r["missed"] == ["B", "C"]               # not A, B and C from one threat
+    assert _score(truth, one, ("title", "description"), by_stride=False)["found"] == ["A"]
+
+
+def test_a_threat_whose_evidence_is_not_in_the_design_is_not_counted():
+    from evaluate_design import _score
+    truth = [{"id": "A", "stride": "Spoofing", "keywords": ["token"]}]
+    r = _score(truth, [_t("Token forged", "Spoofing", "", verified=False)], ("title",), by_stride=True)
+    assert r["found"] == [] and r["unverified_excluded"] == 1
+
+
+def test_an_entry_without_keywords_is_an_error_and_an_empty_truth_has_no_recall():
+    import pytest
+    from evaluate_design import _score
+    with pytest.raises(ValueError, match="no keywords"):
+        _score([{"id": "A", "keywords": []}], [_t("x", "Spoofing")], ("title",))
+    assert _score([], [_t("x", "Spoofing")], ("title",))["recall"] is None
