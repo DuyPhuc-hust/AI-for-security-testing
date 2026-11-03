@@ -401,3 +401,45 @@ def test_probe_runner_works_from_a_directory_other_than_slash_tests(tmp_path):
     proc = subprocess.run([sys.executable, str(work / "run_probes.py")], env=env, capture_output=True, text=True, timeout=60)
     srv.shutdown()
     assert (out / "probe_results.json").exists() and (out / "requests.log").exists(), proc.stderr[-500:]
+
+
+def test_health_probe_accepts_any_answer_below_500(tmp_path):
+    """The probe is Python that runs inside the target container: a 4xx on the health path is an app that is up, a 5xx is not."""
+    import http.server
+    import threading
+    from secai import http_target
+
+    def serve(code):
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(code); self.end_headers()
+            def log_message(self, *a): pass
+        srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        return srv
+
+    captured = {}
+    for code, healthy in ((200, True), (400, True), (404, True), (503, False)):
+        srv = serve(code)
+        m = http_target.TargetManifest(start=["x"], port=srv.server_port, health_path="/")
+        calls = []
+        orig = http_target._run
+
+        def fake(cmd, **kw):
+            calls.append(cmd)
+            import subprocess, sys
+            if "-c" not in cmd:                       # `docker inspect`: the container is running
+                return subprocess.CompletedProcess(cmd, 0, "true", "")
+            return subprocess.run([sys.executable, "-c", cmd[cmd.index("-c") + 1]], capture_output=True, text=True, timeout=20)
+
+        http_target._run = fake
+        try:
+            if healthy:
+                http_target._wait_healthy("c", m, __import__("time").time() + 5)
+            else:
+                import pytest
+                with pytest.raises(http_target.TargetError):
+                    http_target._wait_healthy("c", m, __import__("time").time() + 0.5)
+        finally:
+            http_target._run = orig
+            srv.shutdown()

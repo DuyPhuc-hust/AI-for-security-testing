@@ -124,8 +124,12 @@ def build_image(target: Path, manifest: TargetManifest, tag: str) -> None:
 
 
 def _wait_healthy(container: str, manifest: TargetManifest, deadline: float) -> None:
-    probe = ("import urllib.request,sys\n"
-             f"urllib.request.urlopen('http://127.0.0.1:{manifest.port}{manifest.health_path}', timeout=2)")
+    # any HTTP answer below 500 means the app is up (a 400/401/403/404 on the health path is an answer; `urlopen` raises on them)
+    probe = ("import urllib.request,urllib.error\n"
+             "try:\n"
+             f"    urllib.request.urlopen('http://127.0.0.1:{manifest.port}{manifest.health_path}', timeout=2)\n"
+             "except urllib.error.HTTPError as e:\n"
+             "    raise SystemExit(0 if e.code < 500 else 1)\n")
     last_err = ""
     while time.time() < deadline:
         try:
