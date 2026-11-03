@@ -237,13 +237,18 @@ def threat_gate(tm: ThreatModel, text: str) -> str | None:
     return " ".join(parts) or None
 
 
-def agent_threats(design_path: Path, llm, catalog: bool = False, **limits) -> tuple[ThreatModel, AgentRun]:
+def agent_threats(design_path: Path, llm, catalog: bool = False, complete: bool = True, **limits) -> tuple[ThreatModel, AgentRun]:
     from .threatlib import catalog_block
     text, input_notes = load_design_checked(design_path)
     run = _loop(llm, document_tools(design_path, text), limits).run(
         THREAT_SYSTEM, (catalog_block() if catalog else "") + f"Build a STRIDE threat model of {design_path.name}. Read all of it (read_document) "
         "before you submit; use search_document to find every mention of a component or data flow.", ThreatModel,
         gate=lambda result, _run: threat_gate(result, text))
+    if complete:
+        # the agent may stop early (three measured runs on one design gave 23, 6 and 6 threats, two of them with elements still
+        # uncovered after only two tool calls): the completeness pass is code-owned and always follows, as for the pipeline's --complete
+        from .design_review import complete_threat_model
+        run.result = complete_threat_model(run.result, text, llm, design_path.name, cells=True)
     run.result.threats.sort(key=lambda t: SEVERITY_ORDER[t.severity])
     finish_threat_model(run.result, text, input_notes)
     return run.result, run

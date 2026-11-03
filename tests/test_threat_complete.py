@@ -185,7 +185,34 @@ def test_agent_threats_is_sent_back_once_and_accepts_the_corrected_model(tmp_pat
     llm = ScriptedLLM([[("submit_result", base | {"threats": [threat("The API signs every request.")]})],   # quote not in the design
                        [("submit_result", good)],                                                          # STRIDE cells still empty
                        [("submit_result", good)]])                                                         # third time: accepted
-    result, run = agent_threats(design, llm)
+    result, run = agent_threats(design, llm, complete=False)
     assert run.gated == 2 and run.stopped == "submitted" and result.threats[0].evidence_verified
     assert "not in the document" in llm.seen[1]["last"]["results"][0]["content"]
     assert "STRIDE categories" in llm.seen[2]["last"]["results"][0]["content"]
+
+
+def test_agent_threats_is_completed_by_code_after_the_agent_submits(tmp_path):
+    """An agent that submits early (measured: 6 threats after two tool calls, elements uncovered) is followed by the same
+    code-owned completeness pass as the pipeline's --complete: one extra call for what it left out."""
+    from secai.agents import agent_threats
+    from secai.models import Threat, ThreatCompletion
+    from tests.test_agent import ScriptedLLM
+    design = tmp_path / "d.md"
+    design.write_text("The API stores orders in the database. Customers reach the API over the internet.\n")
+    comps = [{"name": "API", "kind": "api", "trust_zone": "z"}, {"name": "Database", "kind": "database", "trust_zone": "z"}]
+    threat = lambda comp, quote: {"id": "T01", "title": f"t {comp}", "stride": "Tampering", "component": comp, "description": "d",   # noqa: E731
+                                 "design_evidence": quote, "likelihood": "high", "impact": "high", "severity": "high",
+                                 "mitigation": "m", "references": []}
+    one = {"system_summary": "s", "assumptions": [], "components": comps, "threats": [threat("API", "The API stores orders in the database.")]}
+
+    class Both(ScriptedLLM):
+        asked = []
+        def structured(self, system, user, schema):
+            Both.asked.append(user)
+            assert schema is ThreatCompletion
+            return ThreatCompletion(threats=[Threat(**threat("Database", "The API stores orders in the database."))])
+
+    llm = Both([[("submit_result", one)]] * 3)
+    result, run = agent_threats(design, llm)
+    assert Both.asked and "Database" in Both.asked[0]
+    assert {t.component for t in result.threats} == {"API", "Database"}
