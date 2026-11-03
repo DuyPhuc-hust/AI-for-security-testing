@@ -412,3 +412,17 @@ Chấm bằng `eval/criteria_eval.py` (`score_method`) với nhãn đã duyệt 
 
 **Đọc kết quả:** việc siết bộ kiểm quote **không làm hỏng** số đo (không pass sai) và không làm tốt hơn đáng kể. Hệ thống rất bảo thủ: chỉ 2 trong 14 ô tuân thủ được nói là đạt; các ô mà nhãn có kết luận lại bị gửi sang review (26, xem dưới). Có 29 ô lệch nhãn: **26 là `needs_review` khi nhãn có kết luận** (thiếu quyết định, không phải quyết định sai; nên hệ thống bỏ lỡ 26 ô có kết luận, hơn 24 như ghi ở trên chỉ tính nhóm "tuân thủ" so với số `pass`), và **3 là quyết định khác nhãn**: d3 POL-01 (hệ thống `fail` vì khoá API băm MD5; nhãn `not_applicable` vì thiết kế không có mật khẩu), d3 POL-44 (hệ thống `fail`; nhãn `insufficient` kèm ghi chú "nghiêng về không tuân thủ"), d4 POL-51 (hệ thống `not_applicable`; nhãn `insufficient`, ô đã biết từ trước). Hai ô d3 đều có thể bảo vệ được từ phía hệ thống, nên đáng để tác giả xem lại nhãn, nhưng tôi **không** đổi nhãn.
 
+#### Vì sao module 2 gửi 145 ô sang review (2026-11-03, từ kết quả đã lưu, không gọi model; `eval/abstention_report.py`)
+
+Chia các ô `needs_review` theo lý do ghi trong kết quả và theo nhãn đã duyệt:
+
+| Lý do | Ô | Gửi review đúng (nhãn "không đủ") | Bỏ lỡ một quyết định |
+|---|---|---|---|
+| Câu trích của model không có trong tài liệu (đã hỏi lại một lần) | 8 | 4 | **4**, cả bốn nhãn "tuân thủ" |
+| Không nêu được điều kiện nào kiểm được | 3 | 2 | 1 |
+| Tài liệu không nêu điều kiện (`Missing:`) | 128 | 112 | 16 (7 `not_applicable`, 7 "tuân thủ", 2 "không tuân thủ") |
+| Khác | 6 | 1 | 5 |
+| **Cộng** | **145** | **119** | **26** |
+
+**Đọc:** 119 trong 145 lần gửi review khớp với nhãn, nên bộ chấm không "bỏ cuộc" bừa; phần lớn tài liệu thật sự không nêu đủ. Nhưng **bốn trong 14 ô nhãn "tuân thủ" bị mất vì câu trích bị từ chối** (d1 POL-11, POL-06; d2 POL-14, POL-58), tức bằng chứng đúng ý nhưng sai chữ. Đây là chỗ sửa có triển vọng nhất (trần tăng từ 2 lên tối đa 6 ô được nói là đạt), nhưng **chưa sửa và chưa đo**: kết quả đã lưu không giữ câu model trích, nên phải chạy lại bốn chính sách này với model để xem model viết gì so với tài liệu. 16 ô `missing_statement` bị bỏ lỡ có thể là nhãn dễ dãi hơn tài liệu; công cụ liệt kê để tác giả đọc, không coi là lỗi. Gợi ý "câu gần nhất" cho lần hỏi lại đã có sẵn trong `criteria_judge._nearest`.
+
