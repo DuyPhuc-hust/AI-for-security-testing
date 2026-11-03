@@ -155,7 +155,9 @@ def test_a_single_file_too_big_to_review_whole_is_reported_not_truncated(tmp_pat
     llm = BatchLLM()
     review, change = review_pr(tmp_path, "main", "pr", llm, [])
     assert any(s.startswith("huge.py") for s in change.skipped)
-    assert "huge.py" not in "".join(llm.users).replace("huge.py (", "")        # never sent, never truncated
+    sent = "".join(llm.users)
+    assert 'artifact name="huge.py"' not in sent and "NOT shown here" in sent          # never sent, never truncated, but named
+    assert sent.count("huge.py") == 1
     monkeypatch.setattr(pr, "MAX_DIFF_CHARS", 100)
     import pytest
     with pytest.raises(ValueError, match="every changed file is larger"):

@@ -225,6 +225,37 @@ Agent loop (`--agent`, 10 PR, cùng model): recall 0,79 bằng chế độ một
 và ~2,5 lần thời gian; tác tử chỉ dùng trung bình 4,3 bước theo một đường cố định, `read_file` 1 lần trong 10 PR (xem 4.7).
 Chế độ agent **chưa được đo cùng bước kiểm chứng**.
 
+#### Rà soát module 4 (2026-11-02): lỗi tìm thấy và đã sửa
+
+Một agent độc lập đọc mã module 4 và báo 12 lỗi; tôi chạy lại độc lập các lỗi nghiêm trọng nhất trên một repo git tạm trước khi sửa, và cả sáu đều tái hiện được.
+Phần lớn là lỗi xử lý đầu vào khiến một PR có lỗi vẫn được báo "APPROVE" mà không có ghi chú:
+
+- file vừa đổi tên vừa sửa không bao giờ được review (bộ lọc `--diff-filter=AM` thiếu `R`); file có tên không phải ASCII bị loại vì git trả về đường dẫn dạng quote;
+- số dòng lệch khi file chứa form feed hoặc U+2028 (`str.splitlines` tách ở những ký tự đó, git thì không), nên bình luận neo sai dòng, và kẻ tấn công cố ý làm được;
+- một dòng được thêm bắt đầu bằng `++ ` bị đọc như header file khác; file không phải UTF-8 làm cả review sập;
+- kiểm tra bằng chứng nhận chuỗi 4 ký tự hoặc dời comment 290 dòng; vết kiểm chứng không bị buộc phải ở gần dòng đã báo;
+- bộ loại trừ từ khóa xét cả phần gợi ý sửa, nên một lỗi SQL injection nghiêm trọng bị loại vì phần gợi ý có chữ "denial of service"; phán quyết tự thành "approve" khi còn lỗi đang mở;
+- trạng thái giữa các lần chạy ghi "đã giải quyết" chỉ vì model không báo lại lần này; ký tự Unicode ẩn (bidi, vùng tag) tới model nguyên vẹn; đường dẫn do model sinh có thể thoát khỏi thư mục dự án.
+
+Sau đó là vòng nghiên cứu các dự án tương tự (`docs/related_work.md` mục 13), thay phần tự viết bằng cách làm đã được kiểm chứng: `unidiff` đọc diff, giải mã đường dẫn của reviewdog,
+danh sách ký tự ẩn của ruff và rustc, kiểm tra tác giả comment trạng thái của PR-Agent, tiền lệ của Anthropic trong bước xác minh. Tổng cộng 27 test mới (`tests/test_pr_input.py` và bổ sung cho
+`test_pr_verify.py`, `test_pr_state.py`, `test_verify.py`, `test_workflow.py`). **Chưa đo lại** recall và tỷ lệ báo nhầm sau các thay đổi này (hết hạn mức API trong ngày); các số trong 4.4 ở trên
+là của phiên bản trước rà soát.
+
+
+#### Rà soát module 4 lần hai (2026-11-03): 8 lỗi tái hiện được, đã sửa
+
+Một agent độc lập đọc lại mã module 4 (không gọi model, chỉ stub) và báo 8 lỗi không trùng với 12 lỗi vòng trước; tôi chạy lại từng lệnh tái hiện trên máy và cả tám đều tái hiện trước khi sửa. Mỗi lỗi có test hồi quy trong `tests/test_module4_audit2.py` (11 test). **Không có lần chạy model nào; đây là kiểm toán mã, không phải số đo hiệu quả.**
+
+- **Verdict do mã quyết, không do model:** một câu "approve" của model (kể cả do prompt injection) vẫn đi qua dù có comment critical. Giờ `enforce_verdict` không để verdict nhẹ hơn comment nặng nhất, và không để "approve" khi còn comment mở, có file bị bỏ qua (`skipped`), hoặc có file CI/script/Dockerfile/deploy chưa được đọc. Tài liệu và ảnh chưa đọc không chặn approve.
+- **`split_diff` và `parse_added_lines`:** đường dẫn có khoảng trắng, chứa " b/", hoặc được git bọc trong dấu nháy làm mất hunk của file (model không thấy mã mà vẫn approve), và một file mới trong thư mục có khoảng trắng làm cả review dừng. Giờ tên file lấy từ dòng `---`/`+++`.
+- **Agent bị cắt bởi giới hạn bước/token/thời gian** vẫn được tính là review đầy đủ và làm finding cũ thành RESOLVED. Giờ đó là review một phần: không approve, không resolve.
+- **Ký tự ẩn trong tên file** tới model nguyên dạng và không bị báo. Giờ hiển thị `<U+...>` và có comment CWE-1007 do mã tạo.
+- **Văn bản của model trong comment PR:** một `<!--` không đóng che mất phần còn lại cho tới marker trạng thái. Giờ `<!--` và `-->` trong các trường model viết được escape.
+- **Bằng chứng chứa credential nằm trong marker công khai của trạng thái PR** (còn lại sau force-push). Giờ chỉ lưu hash; finding vẫn coi là còn khi file còn credential.
+
+**Nghi ngờ, chưa tái hiện (cần chạy trên GitHub thật), chưa sửa:** workflow chạy mã `secai` của chính nhánh PR cùng khoá API (chỉ người có quyền ghi nhánh); workflow không dùng `--fail-on-request-changes` nên kết quả chỉ mang tính tư vấn; bộ lọc tác giả `github-actions` nhận comment từ workflow khác; đường agent gọi `verify_evidence` không ưu tiên dòng đã thay đổi.
+
 ## 4.5 RQ3 - Security testing
 
 **CHƯA ĐO** ở quy mô đủ để báo cáo (tỷ lệ test hợp lệ / lỗi / bị chặn, số lỗ hổng xác nhận khi chạy thật, so với test

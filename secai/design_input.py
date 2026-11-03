@@ -22,6 +22,8 @@ import zipfile
 from pathlib import Path
 from xml.etree import ElementTree
 
+from .hidden_chars import INVISIBLE
+
 MAX_FILES = 5
 MAX_FILE_BYTES = 2 * 1024 * 1024
 MAX_TEXT_FILE_BYTES = 512 * 1024
@@ -34,8 +36,7 @@ class DesignInputError(ValueError):
     """The design could not be read; the message says why and what to do."""
 
 
-_INVISIBLE = re.compile("[\u00ad\u115f\u1160\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\u3164\ufeff\uffa0"
-                        "\U000e0000-\U000e007f]")
+_INVISIBLE = INVISIBLE
 _HIDDEN_OPEN = re.compile(
     r"<(\w+)\b(?=[^>]*(?:\shidden(?:\s*=\s*[^\s>]+)?(?=[\s>/])|aria-hidden\s*=\s*[\"']?true|display\s*:\s*none|"
     r"visibility\s*:\s*hidden|font-size\s*:\s*[01](?:\.\d+)?(?:px|pt)?(?![\d.])|opacity\s*:\s*0(?:\.0*)?(?![.\d])|"

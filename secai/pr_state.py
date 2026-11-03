@@ -26,6 +26,7 @@ from datetime import datetime, timezone
 from typing import Any, Iterable
 
 from .models import PRComment
+from .secrets import scan_text
 
 STATE_VERSION = 1
 MAX_RESOLVED = 20
@@ -58,10 +59,18 @@ def finding_id(path: str, cwe: str | None, evidence: str, comment: str) -> str:
     return hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
 
 
+def _stored_evidence(path: str, evidence: str) -> str:
+    """The state marker is public and outlives a force-push: evidence that holds a credential is kept as a hash only."""
+    quoted = _WS.sub(" ", evidence or "").strip()[:300]
+    if quoted and scan_text(path, quoted):
+        return "sha256:" + hashlib.sha256(quoted.encode("utf-8")).hexdigest()
+    return quoted
+
+
 def normalize(c: PRComment) -> dict[str, Any]:
     return {"finding_id": finding_id(c.file, c.cwe, c.evidence, c.comment), "state": "ACTIVE", "path": c.file,
             "line": c.line, "severity": c.severity, "cwe": c.cwe or "", "title": _WS.sub(" ", c.comment).strip()[:200],
-            "reopened_count": 0}
+            "evidence": _stored_evidence(c.file, c.evidence), "reopened_count": 0}
 
 
 def _valid(state: Any) -> bool:
@@ -111,16 +120,21 @@ def serialize_state(state: dict) -> str:
     # An HTML comment ends at the first "-->" (or "--!>"), and a finding may quote whatever the diff contains;
     # escaping the ">" keeps the marker one comment, and json.loads turns the escape back into ">".
     payload = payload.replace("-->", "--\\u003e").replace("--!>", "--!\\u003e")
+    payload = payload.replace("<!--", "\\u003c!--")                 # a quoted marker opener must not count as a second marker
     return f"{_MARKER_NS}:v{STATE_VERSION}\n{payload}\n-->"
 
 
 def reconcile(previous: dict | None, comments: Iterable[PRComment], *, complete: bool, head_sha: str = "",
-              timestamp: str | None = None, max_resolved: int = MAX_RESOLVED) -> Reconciliation:
+              timestamp: str | None = None, max_resolved: int = MAX_RESOLVED, files: dict[str, str] | None = None,
+              dropped: Iterable[PRComment] = ()) -> Reconciliation:
     """Previous state + this run's comments -> new state.
 
     `complete` must be True only when this run reviewed every changed file (nothing skipped, no batch failed): a
     finding that is absent from a partial review may simply not have been looked at. Resolution additionally needs
-    both head commits known and different - re-running the same commit never "resolves" anything."""
+    both head commits known and different - re-running the same commit never "resolves" anything. A finding is also
+    not resolved when this run only dropped it (`dropped`: comments the verifier or an exclusion rule removed), or when
+    `files` (the new text of the reviewed files) still holds the code it quoted: a reviewer that missed it this time is
+    not a fix."""
     now = timestamp or datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     current: dict[str, dict] = {}
     for c in comments:
@@ -129,6 +143,14 @@ def reconcile(previous: dict | None, comments: Iterable[PRComment], *, complete:
     prev_by_id = {f["finding_id"]: f for f in (previous or {}).get("findings", [])}
     prev_head = ((previous or {}).get("last_run") or {}).get("head_sha", "")
     may_resolve = complete and bool(prev_head) and bool(head_sha) and prev_head != head_sha
+    dropped_ids = {normalize(c)["finding_id"] for c in dropped}
+
+    def still_there(old: dict) -> bool:
+        quoted = _WS.sub(" ", old.get("evidence") or "").strip()
+        text = (files or {}).get(old.get("path", ""))
+        if quoted.startswith("sha256:"):        # a credential was quoted: it is still there while the file holds a credential
+            return old["finding_id"] in dropped_ids or bool(text is not None and scan_text(old.get("path", ""), text))
+        return old["finding_id"] in dropped_ids or bool(quoted and text is not None and quoted in _WS.sub(" ", text))
 
     out: dict[str, dict] = {}
     new, still, reopened, resolved = [], [], [], []
@@ -152,7 +174,9 @@ def reconcile(previous: dict | None, comments: Iterable[PRComment], *, complete:
         if fid in current:
             continue
         rec = copy.deepcopy(old)
-        if rec["state"] == "ACTIVE" and may_resolve:
+        if rec["state"] == "ACTIVE" and still_there(old):
+            still.append(fid)                          # not reported this time, but not fixed either
+        elif rec["state"] == "ACTIVE" and may_resolve:
             rec |= {"state": "RESOLVED", "resolved_at": now, "resolved_head_sha": head_sha}
             resolved.append(fid)
         out[fid] = rec
@@ -186,6 +210,7 @@ def status_markdown(rec: Reconciliation, previous_present: bool) -> str:
 
 def with_state(markdown: str, rec: Reconciliation, previous_present: bool) -> str:
     """The review markdown, plus the status section and the hidden state marker (replacing any marker already in it)."""
-    body = _MARKER_RE.sub("", markdown).rstrip()
+    body = _MARKER_RE.sub("", markdown)
+    body = body.replace(_MARKER_NS, "<!-\u200b- secai-review-state").rstrip()     # a quoted, unterminated marker must not become state
     sections = [body, status_markdown(rec, previous_present).rstrip(), serialize_state(rec.state)]
     return "\n\n".join(s for s in sections if s) + "\n"

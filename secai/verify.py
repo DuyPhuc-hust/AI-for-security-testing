@@ -19,9 +19,10 @@ from pydantic import BaseModel, Field
 
 from .code_scan import MAX_FILE_CHARS
 from .hints import hints_block
-from .llm import NOISE_RULES, UNTRUSTED_NOTE, LLMRefusal, StructuredLLM, wrap_artifact
+from .llm import NOISE_RULES, PRECEDENTS, UNTRUSTED_NOTE, LLMRefusal, StructuredLLM, wrap_artifact
 from .models import Finding, Severity
 from .trace_check import TraceStep, check_trace, format_trace
+from .evidence import split_lines
 
 VERIFY_SYSTEM = f"""You are an independent security verifier. A different reviewer reported the candidate
 vulnerability below. You did not find it and owe it nothing: your job is to try to DISPROVE it.
@@ -40,6 +41,8 @@ Do not confirm on plausibility alone, and do not reject on style grounds. severi
 actually demonstrate for a confirmed finding (the lowest plausible one otherwise).
 
 {NOISE_RULES}
+
+{PRECEDENTS}
 
 {UNTRUSTED_NOTE}"""
 
@@ -71,14 +74,14 @@ def verify_findings(findings: list[Finding], root: Path, llm: StructuredLLM) -> 
         claim = {"file": f.file, "line": f.line, "cwe": f.cwe, "reported_issue": f.message,
                  "reporter_reasoning (a claim to test, not evidence)": f.rationale}
         user = (hints_block([f.cwe]) + f"# Candidate to disprove\n{json.dumps(claim, indent=2)}\n\n"
-                + wrap_artifact(f.file, "\n".join(f"{i:4d} | {l}" for i, l in enumerate(text.splitlines(), 1))))
+                + wrap_artifact(f.file, "\n".join(f"{i:4d} | {l}" for i, l in enumerate(split_lines(text), 1))))
         try:
             v = llm.structured(VERIFY_SYSTEM, user, VerifyVerdict)
         except LLMRefusal:
             counts["skipped"] += 1
             continue
         if v.verdict == "confirmed":
-            problems = check_trace(v.trace, root)
+            problems = check_trace(v.trace, root, (f.file, f.line))
             if problems:  # "confirmed" without a trace that holds up against the real files is not confirmed
                 v = v.model_copy(update={"verdict": "needs_validation", "missing_fact":
                                          "the verifier called it confirmed but its trace did not hold up: "

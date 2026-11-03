@@ -211,7 +211,9 @@ def scan_text(rel: str, text: str, rs: RuleSet | None = None) -> list[SecretHit]
     return hits
 
 
-def iter_scannable(root: Path) -> list[Path]:
+def iter_scannable(root: Path, too_large: list[str] | None = None) -> list[Path]:
+    """Files worth scanning. A file over MAX_FILE_BYTES is not scanned; when `too_large` is given its path is added there,
+    so the caller can say so instead of reporting a clean result for it."""
     root = root.resolve()
     out = []
     for p in sorted(root.rglob("*")):
@@ -220,6 +222,8 @@ def iter_scannable(root: Path) -> list[Path]:
         if p.suffix.lower() in SCAN_SUFFIXES or p.name.startswith(".env"):
             if p.stat().st_size <= MAX_FILE_BYTES:
                 out.append(p)
+            elif too_large is not None:
+                too_large.append(str(p.relative_to(root)))
     return out
 
 
@@ -228,15 +232,19 @@ def scan_secrets(root: Path, rs: RuleSet | None = None) -> tuple[list[Finding], 
     redacted) and a list of notes (rules Python could not compile)."""
     rs, root = rs or load_rules(), root.resolve()
     findings: list[Finding] = []
-    for p in iter_scannable(root):
+    too_large: list[str] = []
+    for p in iter_scannable(root, too_large):
         rel = str(p.relative_to(root))
         try:
-            text = p.read_text(encoding="utf-8")
-        except (UnicodeDecodeError, OSError):
+            text = p.read_text(encoding="utf-8", errors="replace")     # a stray non-UTF-8 byte must not hide a key beside it
+        except OSError:
             continue
         for h in scan_text(rel, text, rs):
             findings.append(Finding(
                 id="", source="gitleaks-rules", rule_id=h.rule_id, file=h.file, line=h.line, severity="high",
                 message=f"{h.description} ({h.redacted})", cwe=CWE_HARDCODED_CREDENTIAL))
     notes = [f"secret rules not usable in Python regex and skipped: {', '.join(rs.skipped)}"] if rs.skipped else []
+    if too_large:
+        notes.append(f"not scanned for secrets (over {MAX_FILE_BYTES // 1024} KB): " + ", ".join(too_large[:20])
+                     + (f" and {len(too_large) - 20} more" if len(too_large) > 20 else ""))
     return findings, notes

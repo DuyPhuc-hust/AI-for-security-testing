@@ -25,6 +25,10 @@ LEVELS = ("off", "default", "strict")
 _DOC_SUFFIXES = (".md", ".rst", ".txt", ".adoc", ".ipynb")
 _TEST_PATH = re.compile(r"(^|/)(tests?|__tests__|spec|specs)/|(^|/)(test_[^/]+|[^/]+_test\.\w+|[^/]+\.(test|spec)\.\w+|conftest\.py)$",
                         re.IGNORECASE)
+# A finding about logging in, passwords, codes or brute force is never "a generic rate-limiting recommendation": POL-12 of
+# the catalog requires an attempt limit on login, and the benchmark counts CWE-307 as a real weakness.
+_AUTH_CONTEXT = re.compile(r"\b(log.?in|sign.?in|password|credential|otp|2fa|mfa|brute|authenticat|account lock|lockout)",
+                           re.IGNORECASE)
 _MEMORY_UNSAFE = {".c", ".cc", ".cpp", ".cxx", ".h", ".hpp", ".m", ".mm"}
 
 # (reason, text patterns, CWE ids). Text is matched against title + analysis, case-insensitively.
@@ -69,14 +73,21 @@ def exclusion_reason(f: Finding, level: str = "default") -> str | None:
         return "finding in a documentation file"
     if _TEST_PATH.search(f.file) and f.source != "gitleaks-rules":
         return "finding in test code"
-    text = f"{f.message} {f.rule_id} {f.rationale or ''}".lower()
+    # Keywords are read in the finding's own statement and rule id only. The suggested fix and the analysis mention
+    # other things in passing ("also see denial of service notes"), and a critical SQL injection must not vanish because
+    # of that. A finding whose CWE is some other class is not dropped by a keyword of this rule either.
+    text = f"{f.message} {f.rule_id}".lower()
     cwe = (f.cwe or "").upper()
     for rule in (*_RULES, *(_STRICT_RULES if level == "strict" else ())):
         reason, _patterns, cwes = rule
-        if cwe in cwes or any(rx.search(text) for rx in _COMPILED[id(rule)]):
+        if reason.startswith("generic rate-limiting") and (cwe == "CWE-307" or _AUTH_CONTEXT.search(text)):
+            continue
+        by_keyword = (not cwe or not cwes or cwe in cwes) and any(rx.search(text) for rx in _COMPILED[id(rule)])
+        if cwe in cwes or by_keyword:
             return reason
     ext = "." + path.rsplit(".", 1)[-1] if "." in path else ""
-    if ext not in _MEMORY_UNSAFE and (cwe in _MEMORY_CWES or any(rx.search(text) for rx in _MEMORY_RX)):
+    memory_text = (not cwe or cwe in _MEMORY_CWES) and any(rx.search(text) for rx in _MEMORY_RX)
+    if ext not in _MEMORY_UNSAFE and (cwe in _MEMORY_CWES or memory_text):
         return "memory-safety finding in a memory-safe language"
     return None
 

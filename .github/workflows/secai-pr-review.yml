@@ -27,7 +27,7 @@ jobs:
         if: env.HAS_KEY == 'true'
         with:
           python-version: "3.12"
-      - run: pip install anthropic pydantic pyyaml
+      - run: pip install anthropic pydantic pyyaml unidiff
         if: env.HAS_KEY == 'true'
       - name: Fetch the previous secai review of this PR (its hidden state marker lists earlier findings)
         if: env.HAS_KEY == 'true'
@@ -35,8 +35,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p reports
+          # Only a comment written by this workflow's own bot counts: anyone who can comment on a PR can paste the marker,
+          # and a forged state would decide which findings are "resolved" (the author check pr-agent also makes).
           gh pr view "${{ github.event.pull_request.number }}" --json comments \
-            --jq '[.comments[] | select(.body | contains("<!-- secai-review-state"))] | last // empty' > reports/previous.json
+            --jq '[.comments[] | select(.author.login == "github-actions" and (.body | contains("<!-- secai-review-state")))] | last // empty' > reports/previous.json
           if [ -s reports/previous.json ]; then
             jq -r '.body' reports/previous.json > reports/previous_review.md
             jq -r '.url | split("issuecomment-")[1]' reports/previous.json > reports/previous_id.txt
