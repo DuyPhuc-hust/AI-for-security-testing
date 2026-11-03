@@ -270,7 +270,8 @@ def trace_markdown(run: AgentRun) -> str:
 
 
 def trace_data(run: AgentRun) -> dict:
-    return {"steps": run.steps, "stopped": run.stopped, "trace": [vars(s) for s in run.trace]}
+    return {"steps": run.steps, "stopped": run.stopped, "gated": run.gated, "rejected": run.rejected,
+            "trace": [vars(s) for s in run.trace]}
 
 
 # --------------------------------------------------------------------------
