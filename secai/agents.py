@@ -220,6 +220,11 @@ def threat_gate(tm: ThreatModel, text: str) -> str | None:
         parts.append("these threats quote a design sentence that is not in the document (copy one sentence exactly, found with "
                      "search_document, or leave the quote out of the claim): "
                      + "; ".join(f"{t.id} {t.title[:50]!r}" for t in bad[:8]))
+    from .threat_grounding import ground_threats
+    ungrounded = ground_threats(tm, text)
+    if ungrounded:
+        parts.append("these threats rest on something the design does not hold (remove the claim, or quote the sentence that "
+                     "supports it): " + "; ".join(f"{i}: {'; '.join(r)}" for i, r in list(ungrounded.items())[:6]))
     left = uncovered_elements(tm)
     if left:
         parts.append("no threat names these components or boundary-crossing flows: " + ", ".join(left[:10])

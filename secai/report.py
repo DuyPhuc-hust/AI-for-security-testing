@@ -439,6 +439,8 @@ def scan_markdown(report, tests_dir: Path) -> str:
         if f.scale:
             out.append(f"**Scale:** {f.scale}")
         out += ["", f"**Reproduction:** {f.reproduction}", "", f"**Remediation:** {f.remediation}"]
+        if f.evidence_quote:
+            out += ["", f"**Quoted evidence:** `{f.evidence_quote[:200]}`" + ("" if f.quote_verified else " *(not found in the recorded response)*")]
         if f.counterevidence:
             out += ["", f"**Counterevidence considered:** {f.counterevidence}"]
     if report.secure_entry_points:

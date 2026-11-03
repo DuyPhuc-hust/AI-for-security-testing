@@ -229,6 +229,13 @@ def design_files(path: Path) -> list[Path]:
     return files
 
 
+_PLACEHOLDER = re.compile(r"\[(?:todo|tbd|insert|fill|describe|your)[^\]\n]{0,60}\]|<(?:insert|fill|your|describe)[^>\n]{0,60}>|\{\{[^}\n]{1,60}\}\}|\bTBD\b|\bTODO\b", re.IGNORECASE)
+
+
+def unfilled_placeholders(text: str) -> int:
+    return len(_PLACEHOLDER.findall(text))
+
+
 def load_design_checked(path: Path) -> tuple[str, list[str]]:
     """(text, notes): the visible text of the design, and what hidden content was removed from it. A single file is
     returned as it is; several are joined with file headers."""
@@ -244,6 +251,13 @@ def load_design_checked(path: Path) -> tuple[str, list[str]]:
         text = "\n\n".join(f"=== file: {f.name} ===\n{t}" for f, (t, _) in zip(files, read))
     if not re.sub(r"=== file: [^\n]*===", "", text).strip():       # nothing but whitespace, or only what was hidden
         raise DesignInputError(f"{path}: no text is left to review" + (f" ({'; '.join(notes)})" if notes else ""))
+    holes = unfilled_placeholders(text)
+    body = [ln for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+    if holes >= 5 and holes * 2 >= len(body):
+        raise DesignInputError(f"{path}: looks like an unfilled template ({holes} placeholders such as [TBD] or {{{{ name }}}} in "
+                               f"{len(body)} lines of text); a review of it would only be a review of the template")
+    if holes:
+        notes.append(f"{holes} unfilled placeholder(s) (TBD, TODO, [insert ...]) left in the design: they are not evidence")
     return text, notes
 
 

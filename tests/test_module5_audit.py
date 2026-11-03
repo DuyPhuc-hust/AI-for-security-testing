@@ -316,11 +316,14 @@ def test_identical_repeated_call_is_refused_then_the_agent_is_forced_to_submit()
     assert run.stopped == "repeated_calls" and run.repeated >= 4 and run.steps < 20
 
 
-def test_repeating_a_stateful_tool_is_not_treated_as_a_loop():
+def test_repeating_a_stateful_tool_is_allowed_a_few_times_then_bounded():
+    """A rate-limit test legitimately repeats one request, so http_request gets MAX_STATEFUL_REPEATS repeats (not 2) before the call is
+    not sent again."""
+    from secai.agent import MAX_STATEFUL_REPEATS
     loop, R, ran = _loop_with(("http_request", {"path": "/login"}))
     loop.max_steps = 8
     run = loop.run("sys", "task", R)
-    assert run.repeated == 0 and run.stopped == "max_steps"
+    assert len(ran) == MAX_STATEFUL_REPEATS + 1 and run.repeated == 2 and run.stopped == "max_steps"
 
 
 def test_run_ids_are_fresh_by_default():

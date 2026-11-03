@@ -296,3 +296,32 @@ Không nguồn nào đo tỷ lệ "không áp dụng" sai trên tài liệu thi�
 
 **Giấy phép:** hiện chỉ lấy ý tưởng và trích dẫn, không chép mã, nên chưa cần thêm vào `THIRD_PARTY_NOTICES.md`; nếu sau này chép mã MIT/Apache thì thêm dòng bản quyền của chủ repo (tên chính xác cần đọc LICENSE từng repo).
 
+## 16. Vòng nghiên cứu thứ tư, đọc mã nguồn (2026-11-03)
+
+Ba agent con đọc mã đã clone (chỉ đọc, không chạy), mỗi nhận định ghi rõ **đã kiểm trong mã** (V), **chỉ README** hoặc **không tìm thấy**; tôi tự kiểm lại các điểm quyết định (bộ phát hiện lặp của PentAGI, `_exact_receipt_slice` của PentestGPT, `existing_request_ids` của Strix, `score_grounding` của SecOpsTM, cờ `NET_ADMIN` của Strix, các tệp LICENSE). Không tải mô hình, không chạy mã của dự án khác.
+
+**Kết quả âm tính đáng ghi:** không có dự án mã nguồn mở nào kiểm một tài liệu thiết kế theo danh mục yêu cầu rồi trả pass/fail/not-applicable/needs-review kèm bằng chứng (chỉ có code review, sinh threat model, hoặc "skill" chỉ có prompt); không có benchmark cho bài toán đó với nhãn not-applicable; không có công cụ threat model LLM kiểu DFD-trước nào có đánh giá recall/precision đã công bố. Phạm vi tìm kiếm là tìm web và clone, nên có thể sót repo năm 2026.
+
+| Dự án | Giấy phép (tệp LICENSE) | Cơ chế đã đọc trong mã | Dùng trong secai |
+|---|---|---|---|
+| SecOpsTM (`ai_threat_grounding.score_grounding`) | Apache-2.0 | cờ offline: CVE không có trong đầu vào, công nghệ mâu thuẫn với thẻ thành phần; độ tin cậy từ tín hiệu kiểm được | `secai/threat_grounding.py`, nối vào `threat_gate` (viết lại, không chép) |
+| SecOpsTM (`docs/evaluation.md`, V ở mức tài liệu, chưa đọc `metrics.py`) | Apache-2.0 | độ ổn định giữa các lần chạy: Dice, tỷ lệ threat có mặt ở mọi lần, CV số threat; chính họ báo Dice 0,09-0,40 với Mistral | `run_stability` trong `eval/evaluate_design.py` (công thức viết lại từ mô tả) |
+| SecOpsTM (`core/debate_engine.py`) | Apache-2.0 | tranh luận Red/Blue; tài liệu của họ ghi "nghiêng về tiêu cực" | không dùng; dẫn làm bằng chứng phản đối tự phản biện bằng model |
+| PentestGPT (agent mới `pentestgpt_agent/`) | MIT, © 2023 Grey_D | bằng chứng phải là trích nguyên văn từ biên nhận hành động do runtime ghi (`_exact_receipt_slice`); EXPLOIT phải trích TEST mới nhất | `ScanFinding.evidence_quote` + `quote_verified` trong `keep_traceable` |
+| Strix | Apache-2.0 | finding bị loại nếu id request trích dẫn không tồn tại (`existing_request_ids`); phạm vi chỉ bằng prompt; container thêm `NET_ADMIN`/`NET_RAW`, người dùng trong nhóm sudo | đã có tương đương (id probe phải có phản hồi); **không** bắt chước sandbox của họ |
+| PentAGI | MIT, © 2025 PentAGI Development Team (`EULA.md` chưa đọc) | cùng lời gọi lặp liên tiếp: ở lần thứ 3 trả lại câu trả lời thật trước đó, hủy ở lần 7 (`repeatingDetector`); 100/20 lời gọi công cụ cho agent chung/giới hạn | `MAX_STATEFUL_REPEATS`: lời gọi `http_request` lặp lần thứ 6 không gửi nữa và trả lại câu trả lời trước |
+| CAI (`guardrails.py`) | MIT cho phần dẫn xuất openai-agents-python **cộng** giấy phép nghiên cứu cho `src/cai` (chỉ ý tưởng) | `sanitize_external_content`: gộp chuỗi `=`/`-` dài để chống giả mạo ranh giới | `wrap_artifact` gộp chuỗi 10 ký tự trở lên |
+| Shannon | AGPL-3.0 | "exploited/blocked" là schema + prompt, không phải xác thực tất định | chỉ ý tưởng |
+| Gemini CLI security extension | Apache-2.0 | bộ lọc 5 câu đều phải Yes; số dòng lấy từ đoạn trích nguyên văn; tệp `vuln_allowlist.txt` (V ở `analyze.toml`, chưa đọc thân công cụ MCP) | **chưa làm**: allowlist cho `pr_state` (đề xuất) |
+| seclab-taskflows (GitHub) | MIT | định nghĩa sanitizer/nguồn đầu vào theo từng loại lỗi; đường đi bắt buộc file:dòng; lượt kiểm lại hàm nhắc tới có thật | **chưa làm**: khóa `sanitizers:`, `user_inputs:` trong `cwe_hints.yaml` (đề xuất) |
+| oss-fuzz-gen | Apache-2.0 | tìm ngược người gọi từ sink về entry point, độ sâu giới hạn | **chưa làm** (vừa) |
+| adr-compliance-benchmark | MIT (162 văn bản ADR có giấy phép riêng, không phân phối lại) | LLM trả lời tiêu chí nhị phân/thứ tự, **mã** tính lớp tổng bằng số học chính xác; macro-F1 0,56, kappa 0,32 | độc lập ủng hộ thiết kế của secai; chấm lại offline là đề xuất |
+| aireg-bench | **không có LICENSE** trong bản clone (chỉ ý tưởng) | sinh tài liệu từ phác thảo × yêu cầu × (vi phạm cài sẵn hoặc "tuân thủ"), nhãn đúng theo cấu tạo | **chưa làm**: bộ sinh thiết kế có lỗi cài sẵn để đo pass nhầm (vừa) |
+| Kademos | METADATA ghi MIT, tệp LICENSE ghi Apache-2.0 (mâu thuẫn) | ánh xạ regex đặc trưng sang chương ASVS | chỉ làm test phủ định cho `FEATURES` |
+
+**Dữ liệu đánh giá.** CVEfixes (mã MIT, dữ liệu CC BY 4.0, cần ghi công; chất lượng nhãn chưa kiểm) hợp để dựng "PR có lỗi" bằng cách revert commit sửa lỗi; đây là đề xuất, **chưa làm**. PrimeVul: mã MIT, dữ liệu không nêu giấy phép nên không đóng gói; chỉ mượn cách chấm VD-S. CyberSecEval: giấy phép Llama 3.2, sai loại bài toán. XBOW validation benchmarks (Apache-2.0, 104 thử thách có cờ tiêm vào, chấm tất định, nhưng chính repo ghi đã bão hòa) và Juice Shop (danh sách thử thách làm đáp án) là lựa chọn đầu cho module 5. SEVRA-BENCH, PRWeaver, malicious-pull-requests: chỉ thấy qua đoạn trích tìm kiếm, giấy phép chưa biết.
+
+**Đính chính §15** (đọc mã thay vì README): bộ phát hiện lặp của PentAGI không bị tắt mặc định ở đường mã đã đọc (ngưỡng 3 và 7); phạm vi của Strix chỉ bằng prompt và có kiểm tra id request mà §15 không nêu; "no exploit, no report" của Shannon là luật schema và prompt, không phải xác thực tất định; agent hiện tại của PentestGPT gần ý XBOW hơn nhiều so với Task Tree cũ mà §15 mô tả; giấy phép CAI là MIT cộng giấy phép nghiên cứu. Về tầng công cụ và mạng, trong mã đã đọc của Strix, PentAGI, PentestGPT và Shannon không nơi nào cưỡng chế phạm vi đích ở lớp công cụ hay mạng: đó là chỗ secai đã đi trước (client chỉ nhận đường dẫn, mạng nội bộ, runner không phải root).
+
+**Đã làm sau vòng này (có test, chưa đo trên model thật):** cờ grounding cho threat; chỉ số ổn định giữa các lần chạy; trích dẫn bằng chứng của module 5 phải có trong phản hồi ghi lại; giới hạn lặp `http_request`; gộp chuỗi phân cách dài; từ chối bản mẫu chưa điền; test phủ định cho từ vựng đặc trưng (không tìm thấy khớp nhầm trong từ thường).
+

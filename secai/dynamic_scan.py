@@ -22,6 +22,7 @@ a way to run arbitrary code or open its own network connections - see validate_t
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import yaml
@@ -109,6 +110,9 @@ request/response evidence alone whether a probe demonstrates a real weakness.
   check, and no rate limit were present on this path" counts, stated specifically, not just "none". Finding a
   real constraint narrows `severity`/`scale`, it does not delete the finding; finding nothing despite looking
   is also worth recording, not an empty field.
+- Put in `evidence_quote` a short passage copied EXACTLY from a cited probe's response body or headers (or a
+  scenario step) that shows the problem. It is compared with what the target really returned; a paraphrase
+  or an invented line is shown as not found.
 - Calibrate `severity` against what evidence actually proves, not the worst case you can imagine chaining
   from it: critical/high need a demonstrated, realistic path to broad impact (another identity's data at
   scale, full auth bypass, privileged action with no check) with no unauthenticated/role precondition left
@@ -506,14 +510,30 @@ def run_scenarios(scenarios: list[Scenario], target: Path, manifest: TargetManif
     return json.loads(results_path.read_text()) if results_path.exists() else []
 
 
+def _evidence_texts(runs: list[ProbeRun], scenario_runs: list[dict]) -> dict[str, str]:
+    """What the target really returned for each citable id: body and headers of a probe, the whole recorded step of a scenario."""
+    texts = {r.probe.id: r.body_snippet + "\n" + json.dumps(r.headers) for r in runs if r.status is not None and not r.error}
+    for sr in scenario_runs:
+        for s in sr["steps"]:
+            if s["op"] == "send" and not s.get("error"):
+                texts[f"{sr['scenario']['id']}.{s['step_id']}"] = json.dumps(s)
+    return texts
+
+
+def _squash(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip().lower()
+
+
 def keep_traceable(report: ScanReport, runs: list[ProbeRun], scenario_runs: list[dict]) -> None:
     """Drop what the model cites that never happened: an id it invented, or a probe or step that got no response (status None or an
-    error) is no evidence, and a finding left with no evidence is removed."""
-    known = {r.probe.id for r in runs if r.status is not None and not r.error}
-    known |= {f"{sr['scenario']['id']}.{s['step_id']}" for sr in scenario_runs for s in sr["steps"]
-              if s["op"] == "send" and not s.get("error")}
+    error) is no evidence, and a finding left with no evidence is removed. A quote the model gives as evidence is marked verified only
+    if it appears in what a cited probe or step really returned (idea from PentestGPT's exact-receipt rule and Strix's check that
+    cited request ids exist); an unverified quote does not remove the finding but is shown as unverified."""
+    texts = _evidence_texts(runs, scenario_runs)
     for f in report.findings:
-        f.evidence_probe_ids = [i for i in f.evidence_probe_ids if i in known]
+        f.evidence_probe_ids = [i for i in f.evidence_probe_ids if i in texts]
+        quote = _squash(f.evidence_quote)
+        f.quote_verified = (any(quote in _squash(texts[i]) for i in f.evidence_probe_ids) if quote else None)
     report.findings = [f for f in report.findings if f.evidence_probe_ids]
 
 

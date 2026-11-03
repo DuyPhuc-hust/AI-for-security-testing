@@ -42,6 +42,7 @@ _NESTED_QUANTIFIER = re.compile(r"\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)[+*{]"
 MAX_GATE_REFUSALS = 2            # times a coverage gate may send a submit_result back before it is accepted anyway
 MAX_REPEATS = 2                  # times the SAME tool call (same arguments) is run again before it is refused
 STATEFUL_TOOLS = {"http_request", "run_in_target"}   # repeating these can change the answer (rate limits, state) and they have their own budgets
+MAX_STATEFUL_REPEATS = 5         # ...but not without limit: from the sixth identical call the earlier answer is returned and nothing is sent (PentAGI's repeat handling)
 MAX_REPEAT_REFUSALS = 4          # refused repeats before the agent is forced to submit what it has
 MAX_REJECTED = 3                 # refused submit/tool calls before falling back to structured output
 FALLBACK_EVIDENCE_CHARS = 24_000
@@ -216,11 +217,14 @@ class AgentLoop:
                                f"{'; '.join(str(x) for x in e.errors()[:5])}. Fix them and call it again.")
                         results.append({"id": call.id, "name": call.name, "content": msg, "is_error": True})
                     continue
-                same = 0 if call.name in STATEFUL_TOOLS else sum(1 for t in run.trace if t.tool == call.name and t.input == call.input and not t.output.startswith("repeated call"))
-                if same > MAX_REPEATS:        # a loop: the answer will not change, so the call is not run again
+                stateful = call.name in STATEFUL_TOOLS
+                earlier = [t for t in run.trace if t.tool == call.name and t.input == call.input and not t.output.startswith("repeated call")]
+                same = len(earlier)
+                if same > (MAX_STATEFUL_REPEATS if stateful else MAX_REPEATS):   # a loop: the answer will not change, so nothing is run again
                     run.repeated += 1
-                    out, err = (f"repeated call: you already ran {call.name} with exactly these arguments {same} times and "
-                                "got the same answer. Do something different, or submit your result."), True
+                    again = (f" The answer was: {earlier[-1].output[:1500]}" if stateful else "")
+                    out, err = (f"repeated call: you already ran {call.name} with exactly these arguments {same} times; it was not sent "
+                                f"again.{again} Do something different, or submit your result."), True
                 else:
                     out, err = self._execute(call, specs)
                 run.trace.append(TraceStep(run.steps, call.name, call.input, out, err))

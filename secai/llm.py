@@ -332,7 +332,11 @@ def _anthropic_messages(history: list[dict]) -> list[dict]:
 _ARTIFACT_TAG = re.compile(r"<(?=\s*/?\s*artifact)", re.IGNORECASE)
 
 
+_DELIMITER_RUN = re.compile(r"(?:={10,}|-{10,}|#{10,}|\*{10,}|_{10,})")
+
+
 def wrap_artifact(name: str, content: str) -> str:
     safe_name = re.sub(r'["<>\r\n]', "'", show_hidden(name))
     content = show_hidden(content)               # invisible characters (bidi controls, tag block) become visible code points
+    content = _DELIMITER_RUN.sub(lambda m: m.group(0)[:3], content)   # a run of = or - can fake the end of a section (CAI's sanitize_external_content does the same)
     return f'<artifact name="{safe_name}">\n{_ARTIFACT_TAG.sub("<" + chr(0x200b), content)}\n</artifact>'

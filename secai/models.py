@@ -292,6 +292,10 @@ class ScanFinding(BaseModel):
     reproduction: str = Field(description="exact steps to reproduce from the evidence, for a developer")
     remediation: str
     confidence: float = Field(description="0.0-1.0")
+    evidence_quote: str = Field(default="", description="a short passage copied EXACTLY from the response body or headers of a cited "
+                                "probe/step that shows the problem (checked against what the target really returned; a paraphrase "
+                                "fails the check)")
+    quote_verified: Optional[bool] = Field(default=None, description="Set by the tool, leave null")
     counterevidence: str = Field(default="", description="the strongest case AGAINST this being a real/severe "
                                  "finding that was actually checked (a specific control, precondition, or "
                                  "narrowed scope) and why it did not clear the finding - empty only if nothing "

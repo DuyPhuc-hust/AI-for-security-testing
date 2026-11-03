@@ -163,6 +163,63 @@ def main() -> None:
             print(f"\nRun-to-run: {len(found_sets)} runs; ground-truth threats found in every run {len(common)}, "
                   f"in at least one run {len(union)}"
                   + (f" (overlap {len(common) / len(union):.2f})" if union else ""))
+            all_runs = [json.loads(Path(p).read_text(encoding="utf-8")).get("threats", []) for p in args.threats]
+            for loose in (False, True):
+                st = run_stability(all_runs, loose)
+                print(f"Run-to-run stability with no ground truth ({'loose' if loose else 'strict'} match): Dice {st['dice']:.2f}, "
+                      f"share of threats present in every run {st['recurrence_full']:.2f}, spread of threat count (CV) {st['count_cv']:.2f}")
+
+
+def _tokens(title: str) -> set[str]:
+    return {_stem(w) for w in re.findall(r"[a-z]{3,}", title.lower())}
+
+
+def _same_threat(a: dict, b: dict, loose: bool = False) -> bool:
+    """The same threat in two runs. Strict: same STRIDE category and at least half the title words in common (the fuzzy match SecOpsTM's
+    docs/evaluation.md describes; re-derived here from that description, not copied). Loose: same category and two shared word stems
+    in the title and the affected component - models paraphrase titles, so strict understates the agreement."""
+    if a.get("stride") != b.get("stride"):
+        return False
+    if loose:
+        ta = _tokens(a.get("title", "") + " " + a.get("component", ""))
+        tb = _tokens(b.get("title", "") + " " + b.get("component", ""))
+        return len(ta & tb) >= 2
+    ta, tb = _tokens(a.get("title", "")), _tokens(b.get("title", ""))
+    return bool(ta and tb) and len(ta & tb) / len(ta | tb) >= 0.5
+
+
+def run_stability(runs: list[list[dict]], loose: bool = False) -> dict:
+    """How much repeated runs of the same design agree, with no ground truth: `dice` (mean over pairs of runs of 2*matched/(|A|+|B|)),
+    `recurrence_full` (share of distinct threats that appear in every run), `count_cv` (spread of the number of threats). Low values
+    mean any one run is a sample of a larger set, so a difference between two methods smaller than this spread is not evidence."""
+    import statistics
+    from itertools import combinations
+    pairs = []
+    for a, b in combinations(runs, 2):
+        used, matched = set(), 0
+        for x in a:
+            j = next((j for j, y in enumerate(b) if j not in used and _same_threat(x, y, loose)), None)
+            if j is not None:
+                used.add(j)
+                matched += 1
+        pairs.append(2 * matched / (len(a) + len(b)) if a or b else 1.0)
+    clusters: list[list[int]] = []          # each cluster: the runs it appears in
+    reps: list[dict] = []
+    for r, threats in enumerate(runs):
+        for t in threats:
+            for k, rep in enumerate(reps):
+                if _same_threat(t, rep, loose):
+                    clusters[k].append(r)
+                    break
+            else:
+                reps.append(t)
+                clusters.append([r])
+    full = sum(1 for c in clusters if len(set(c)) == len(runs))
+    counts = [len(r) for r in runs]
+    mean = statistics.mean(counts) if counts else 0
+    return {"runs": len(runs), "loose": loose, "dice": statistics.mean(pairs) if pairs else None,
+            "recurrence_full": full / len(clusters) if clusters else None,
+            "count_cv": (statistics.pstdev(counts) / mean) if mean else None}
 
 
 def _label_free(doc: dict) -> None:
