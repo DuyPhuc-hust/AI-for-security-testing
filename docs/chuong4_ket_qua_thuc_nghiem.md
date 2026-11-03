@@ -260,7 +260,7 @@ thật trên GitHub**.
 
 - **Lỗ hổng tìm thấy bằng thử nghiệm tất định, không cần model.** Với POL-01, câu nguyên văn "Passwords are reset through an emailed link" được tính là bằng chứng cho điều kiện "mật khẩu được băm bằng bcrypt/scrypt/Argon2/PBKDF2 kèm salt riêng" và cho ra `pass`, vì quy tắc "cùng chủ đề" chỉ đòi câu trích chung một từ gốc với điều kiện. Điều kiện dài do model chép nguyên từ policy, nên lỗ hổng không phụ thuộc vào retry. Đã siết: điều kiện từ 5 từ nội dung trở lên cần ít nhất hai từ gốc có trong câu trích (`LONG_CONDITION` trong `secai/criteria_judge.py`), có test hồi quy. **Chưa biết** ảnh hưởng lên số đo: hướng của thay đổi là thận trọng hơn (có thể tăng `needs_review`, không thể tăng `pass`), nhưng 162/192 và 75% ở trên là của mã trước thay đổi này.
 - **Module 3 ở chế độ agent** có cổng kiểm tra (`threat_gate`): bản nộp bị gửi lại tối đa hai lần nếu có câu trích không nằm trong thiết kế, thành phần hoặc luồng đi qua ranh giới không có mối đe dọa, hoặc còn ô STRIDE trống. Chỉ có test đơn vị; **chưa có số đo recall nào cho chế độ agent**, số 0.26 / 0.48 là của pipeline cố định.
-- **Module 1 (chọn policy):** không có đáp án để đo độ chọn đúng. Đây là giới hạn của luận văn, không phải kết quả: phần đã có là kiểm toán mã (10 lỗi đã sửa) và bộ test, không phải độ chính xác của việc chọn.
+- **Module 1 (chọn policy):** đã có lần đo đầu cho tầng tất định (xem mục "Module 1: lần đo đầu tiên" bên dưới); bộ chọn bằng LLM chưa đo.
 
 ### Bộ chấm module 3 chấm thấp một mục (2026-11-03)
 
@@ -269,6 +269,20 @@ thật trên GitHub**.
 **Thiên lệch cần nói rõ:** thay đổi này được nghĩ ra sau khi tôi thấy một kết quả cụ thể. Để kiểm tra, các lần chạy pipeline cố định k1-k5 (20 lần chạy mà lúc sửa tôi chưa xem) được chấm lại bằng cả hai bộ từ khoá: bộ cũ tái tạo đúng 0.264 (chặt) và 0.482 (tính cả nhóm STRIDE khác); bộ mới cho **0.291 và 0.509** (tăng 3 mục trên 110, tất cả ở d1; d2, d3, d4 không đổi). Bộ cũ có chấm thấp, nhưng mức tăng nhỏ và không làm đổi kết luận.
 
 **Chế độ agent trên d1** (3 lần chạy, cổng kiểm tra bật): recall chặt 3/7, 2/7, 2/7 (trung bình 0.33), so với pipeline cố định trên d1 là 8/35 = 0.23. Độ chênh nằm trong dao động giữa các lần chạy, nên **chưa có bằng chứng** rằng chế độ agent hay cổng kiểm tra tốt hơn. Số mối đe dọa dao động 23, 6, 6. Các thiết kế d2-d4 ở chế độ agent chưa chạy (hết hạn mức Gemini trong ngày).
+
+### Module 1: lần đo đầu tiên của việc chọn policy (2026-11-03, tầng tất định, nhãn nháp AI)
+
+**Đáp án:** 10 dự án mã nguồn mở khác loại (`eval/selection_projects.yaml`) × 61 policy = 610 ô, nhãn `applicable / not_applicable / unsure` do 5 agent AI soạn nháp (mỗi agent đọc README và lướt mã của 2 dự án, không được xem kết quả chọn của secai), file `eval/labelling/selection_labels_A_ai_draft.csv`. **Chưa được tác giả duyệt**, chỉ một người gán nhãn nên không có độ đồng thuận giữa hai người (kappa); 29 ô `unsure` bị loại; 403/581 ô (69%) là `applicable`. Các dự án nổi tiếng nên có thể nằm trong dữ liệu huấn luyện của model (chỉ ảnh hưởng bộ chọn bằng LLM, chưa đo).
+
+| Cách chọn | Precision | Recall | F2 | Số policy chọn |
+|---|---|---|---|---|
+| chọn tất cả | 0.694 | 1.000 | 0.919 | 581 |
+| tầng tất định, chỉ `applicable` | 0.885 | 0.864 | 0.868 | 393 |
+| tầng tất định + `uncertain` | 0.694 | 1.000 | 0.919 | 581 |
+
+**Đọc kết quả:** vì 69% policy vốn đã áp dụng, "chọn tất cả" khó bị vượt theo F2. Tầng tất định nâng precision từ 0.69 lên 0.89 nhưng bỏ lỡ 13.6% policy áp dụng, nên F2 thấp hơn chọn tất cả; nhóm `uncertain` thực tế là mọi policy còn lại (precision về lại 0.694). **Bộ chọn bằng LLM chưa được đo** (cần key).
+
+**Hai kiểu sai nhìn thấy (đọc từ so sánh với nhãn, chưa sửa):** (1) bỏ sót các policy phổ quát mà dự án web nào cũng có nhưng văn bản không nhắc tới từ khoá: business rules (POL-40), không ghi log dữ liệu nhạy cảm (POL-09), mã hoá đầu ra (POL-16, POL-51), HSTS (POL-54), nhật ký sự kiện (POL-37); (2) chọn thừa trên dự án dòng lệnh httpie (16 policy thừa, vì từ "http" khớp các đặc trưng web). Nhãn có xu hướng gán `applicable` cho các mối quan tâm chung của ứng dụng web (CORS, HSTS, giới hạn tốc độ), nên nhãn có thể làm cho "chọn tất cả" trông tốt hơn thực tế.
 
 ## 4.9 Đe doạ tính hợp lệ và việc còn lại
 
