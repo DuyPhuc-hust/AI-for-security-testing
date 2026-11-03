@@ -104,8 +104,12 @@ thêm một **vết từng bước** (`*_agent_trace.md/json`).
 - **Điều agent mode không làm**: không chạy mã tùy ý trên máy chủ. Test do agent viết vẫn qua `validate_test`
   (AST allow-list) và chạy trong Docker; `http_request` không đổi được host. Bất biến "AI không viết/chạy code ở
   bước dò quét" của 5b vẫn đúng ở agent mode (agent chỉ chọn *request kế tiếp*, dữ liệu thuần).
-- **Chưa có số liệu**: mới được kiểm bằng LLM giả lập (và vài lần chạy thật ngắn); chưa có lần `--agent scan`/
-  `--agent test` nào ra báo cáo đầy đủ với model thật vì hết hạn mức API.
+- **Số liệu**: module 3 chế độ agent đã đo trên d1-d4 × 3 lần (chương 4, mục "Module 3: đo chế độ agent kèm
+  completeness"); `--agent scan`/`--agent test` và module 4/5 chưa có số đo với model thật.
+- **Bất biến của vòng lặp**: cổng `gate` có thể gửi một bản nộp trở lại tối đa 2 lần; lời gọi công cụ trùng
+  hệt bị từ chối sau 2 lần chạy lại (`http_request`/`run_in_target` sau 5 lần, và khi đó trả lại câu trả lời cũ);
+  sau 4 lần bị từ chối vì lặp, agent buộc phải nộp (`stopped = repeated_calls`, tính là review một phần). Với module 3, bước
+  completeness do mã chạy luôn sau khi agent nộp.
 
 ### Đa nhà cung cấp LLM
 
@@ -285,15 +289,23 @@ và trở thành regression test. Kiến trúc:
   không làm mất hết các finding còn lại (tối đa 1 + N lệnh gọi, N = số finding).
 2. `validate_test()`: kiểm tra tĩnh bằng AST trước khi cho chạy — allow-list import (`ALLOWED_IMPORTS`/
   `ALLOWED_IMPORTS_HTTP`), cấm xóa file/`exec`/`eval`/mở socket trực tiếp, tên test phải khớp quy ước. Test
-  không qua được kiểm tra này bị loại, không bao giờ chạy.
+  không qua được kiểm tra này bị loại, không bao giờ chạy. **Lớp này chỉ là bộ sàng lọc, không phải ranh giới
+  bảo mật** (kiểm toán 2026-11-03 tìm được nhiều cách vượt allow-list; Python không tự nhốt được từ bên trong).
+  Ranh giới thật là container ở bước 3.
 3. **Thực thi**: hai chế độ —
   - `inprocess` (mặc định): `secai_harness.py` của chính target dựng app qua Flask test client, không mạng,
     không mount thư mục máy host (code được copy vào container), container không có đường ra internet,
-    user không phải root, giới hạn RAM/CPU/số process.
+    user không phải root, bỏ mọi capability, `no-new-privileges`, giới hạn RAM/CPU/số process.
   - `http`: target được build thành image riêng, chạy trên mạng Docker `--internal` (không gateway, không
     route internet, không publish port ra host); test gửi HTTP thật qua một client Python bị giới hạn cứng
-    số request (`--max-requests`) và ghi log từng request.
-  - `--sandbox none`: chạy trực tiếp trên máy, có cảnh báo rõ ràng — không phải mặc định, và là nhánh duy
+    số request (`--max-requests`) và ghi log từng request. Container chạy test không phải root (`--user 65534`);
+    log và kết quả ghi ra `SECAI_OUT_DIR` (mặc định `/tmp`), dữ liệu vào đọc từ `SECAI_TESTS_DIR`. Client chỉ nhận
+    đường dẫn (không URL tuyệt đối, không theo redirect). Ở chế độ này một kết luận cần có log request thật: bài test
+    không gửi request nào không thể ra `vulnerable`. Manifest của target có thể dùng Dockerfile riêng của app
+    (`dockerfile`, `build_context`, `build_args`), với danh sách quyền cho phép cố định (không có `NET_ADMIN`, `NET_RAW`,
+    `SYS_PTRACE`).
+  - `--sandbox none`: chạy trực tiếp trên máy mã do AI viết. **Bị từ chối** trừ khi có `--allow-host-exec` (hoặc
+    `SECAI_ALLOW_HOST_EXEC=1`) và môi trường tối thiểu; chỉ dùng cho target và model đáng tin. Đây là nhánh duy
     nhất từng bị chính tầng an toàn của Claude Code chặn trong quá trình phát triển dự án này.
 4. **Đo độ hợp lệ**: cùng một bộ test được chạy lại trên bản đã vá (`--fixed`); test hợp lệ = fail trên bản
   gốc **và** pass trên bản vá (`SecurityTestResult.valid`).
