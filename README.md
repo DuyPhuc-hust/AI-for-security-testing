@@ -295,6 +295,20 @@ Tùy chọn chung: `--model` (mặc định `claude-opus-5-5`), `--effort low|me
   [secai_target_start.py](samples/vuln_shop/secai_target_start.py) (seed DB rồi chạy app). Test vẫn chỉ sinh từ
   lỗi mà module 4 đã tìm ra — đây là xác nhận lỗi đã biết qua HTTP thật, không phải agent tự dò tấn công mới.
 
+## Trạng thái từng module (2026-11-03)
+
+Phân biệt rõ **đã kiểm toán mã** (một agent độc lập đọc mã với vai đối kháng, lỗi tái hiện được đều đã sửa, có test hồi quy), **đã đo trên model thật** (có số và độ lệch giữa các lần chạy), và **chưa đo**. Số liệu và các bước đo nằm ở [docs/chuong4_ket_qua_thuc_nghiem.md](docs/chuong4_ket_qua_thuc_nghiem.md).
+
+| Module | Kiểm toán mã | Đo trên model thật | Còn mở |
+|---|---|---|---|
+| 1 Yêu cầu / policy | có | bước chọn tất định đã đo trên 10 dự án (nhãn do AI soạn, tác giả duyệt); **bộ chọn bằng LLM chưa đo** | đo bộ chọn LLM |
+| 2 Design review | có | đã đo, nhưng **trước khi siết bộ kiểm quote** (`_on_topic`); phải đo lại | đo lại trên mã hiện tại |
+| 3 Threat model (STRIDE) | có | pipeline đã đo; **chế độ agent mới chạy 1 thiết kế (3 lần), chưa thấy khác biệt vượt độ lệch**; d2-d4 chưa chạy | chạy d2-d4 |
+| 4 Code / PR review | **2 vòng** (12 + 8 lỗi) | SAST + AI đã đo trên `vuln_shop` (mẫu nhỏ); **PR review bằng LLM chưa đo** | đo PR review; workflow chạy mã của nhánh PR cùng khoá API (quyết định thiết kế) |
+| 5 Pentest | có (1 vòng, nay không còn mục tái hiện được) | chưa có số đo hiệu quả | đo; cách agent chạy lệnh (quyết định thiết kế) |
+
+Nhãn và tiêu chí do AI soạn được tác giả duyệt và ghi là **duyệt**, không phải gán nhãn độc lập.
+
 ## Kết quả hiện có
 
 | Thực nghiệm | Kết quả |
@@ -321,8 +335,9 @@ Tùy chọn chung: `--model` (mặc định `claude-opus-5-5`), `--effort low|me
   (allow-list import, cấm xóa file/exec) trước khi chạy, và test chỉ sinh từ lỗi module 4 đã tìm ra, không phải agent
   tự do dò tìm kỹ thuật tấn công mới.
   - Chế độ `inprocess`: không mạng, không mount thư mục máy (code copy vào container), user không phải root, giới hạn RAM/CPU/process.
+  - Lớp kiểm tra AST chỉ là **lớp sàng lọc, không phải ranh giới bảo mật**; ranh giới thật là container (không `docker.sock`, mạng nội bộ, bỏ hết capability, giới hạn tài nguyên). `--sandbox none` chạy code AI viết trực tiếp trên máy và phải có `--allow-host-exec`.
   - Chế độ `http`: app chạy trong container riêng trên mạng Docker `--internal` (không có đường ra internet, không
-    publish port ra máy host); container chạy test chỉ reach được đúng container đó. Toàn bộ traffic đi qua một
+    publish port ra máy host); container chạy test (không phải root) chỉ reach được đúng container đó. Toàn bộ traffic đi qua một
     client Python bị giới hạn cứng số request (`--max-requests`) và ghi log từng request (method, URL, status,
     thời gian) vào báo cáo; import `requests`/`socket`/`urllib.request` trong code AI sinh bị cấm nên không thể
     lách qua client để tự mở kết nối khác.
