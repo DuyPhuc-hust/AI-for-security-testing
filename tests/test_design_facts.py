@@ -84,7 +84,10 @@ def test_a_fact_of_presence_needs_only_a_verbatim_sentence_and_switches_nothing_
 def test_a_command_line_tool_has_no_web_interface_unless_the_design_shows_one():
     st = FactStore(D4)
     assert "recorded" in st.record("is_command_line_tool", True, CLI)
-    assert st.absent("has_web_ui") is not None and {"POL-11", "POL-54"} & _na(st)
+    assert st.absent("has_web_ui") is not None and "POL-51" in _na(st)       # output encoding asks for html_output or web_forms: both need a web UI
+    # cookies need a web UI OR a network (adopted 2026-11-03): an API without a web UI can still use cookie sessions, so "no web interface"
+    # alone no longer switches the cookie policies off
+    assert not {"POL-11", "POL-54"} & _na(st)
     web = "A batch job converts files. Customers sign in with a password and see a page.\nIt is a command-line tool run by cron."
     with pytest.raises(FactError, match="served application"):
         FactStore(web).record("is_command_line_tool", True, "It is a command-line tool run by cron.")

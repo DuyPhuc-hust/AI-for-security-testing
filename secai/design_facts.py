@@ -21,8 +21,10 @@ A fact that says a thing is PRESENT only needs a verbatim sentence: it can only 
 claim of absence for the same name is refused. Before a requirement is switched off, the design is also scanned for each feature the
 requirement asks for.
 
-The two tables `ENABLED_BY` and `ABSENCE_WORDS` were drafted by an AI (Claude, 2026-11-02) for review; they are data, change them
-freely. Nothing here has been adopted by the thesis author yet.
+The tables `ENABLED_BY` and `NOUNS` were drafted by an AI (Claude, 2026-11-02) and adopted by the thesis author (DuyPhuc-hust) on
+2026-11-03 after one change: `cookies` needs a web UI OR a network (an API without a web UI can still use cookie sessions), so a "no web
+pages" fact no longer switches the cookie requirements off. This is adoption of an AI draft, not independent authorship; they are data,
+change them freely.
 """
 
 from __future__ import annotations
@@ -48,7 +50,7 @@ BASE_FACTS: dict[str, str] = {
 ENABLED_BY: dict[str, list[str]] = {
     "login": ["has_login"], "passwords": ["has_login"], "password_reset": ["has_login"], "sessions": ["has_login"],
     "jwt": ["has_login", "has_network"], "tokens": ["has_login", "has_network"],
-    "cookies": ["has_web_ui"], "html_output": ["has_web_ui"], "web_forms": ["has_web_ui"],
+    "cookies": ["has_web_ui", "has_network"], "html_output": ["has_web_ui"], "web_forms": ["has_web_ui"],
     "cors": ["has_web_ui", "has_network"],
     "admin": ["has_users"], "file_upload": ["has_users", "has_network"],
     # Not here on purpose: business_logic and payments (a batch tool that processes order files has business rules without
