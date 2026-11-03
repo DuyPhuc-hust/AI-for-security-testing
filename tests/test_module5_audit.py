@@ -238,3 +238,45 @@ def test_a_host_run_gets_a_minimal_environment_without_api_keys(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-secret")
     env = minimal_env()
     assert "OPENAI_API_KEY" not in env and "ANTHROPIC_API_KEY" not in env and "PATH" in env
+
+
+# --- manifest and target lifecycle (suspected in the audit, now reproduced and fixed) ---
+
+def _manifest(tmp_path, **over):
+    import yaml
+    from secai.http_target import load_manifest
+    data = {"start": ["python", "app.py"], "port": 8000, **over}
+    (tmp_path / "secai_target.yaml").write_text(yaml.safe_dump(data))
+    return load_manifest(tmp_path)
+
+
+def test_manifest_requirements_file_cannot_inject_into_dockerfile(tmp_path):
+    import pytest
+    from secai.http_target import TargetError
+    for bad in ("r.txt\nRUN curl evil", "../../etc/passwd", "/etc/passwd", "a b", "x; rm -rf /"):
+        with pytest.raises(TargetError):
+            _manifest(tmp_path, requirements_file=bad)
+    assert _manifest(tmp_path, requirements_file="deploy/req.txt").requirements_file == "deploy/req.txt"
+
+
+def test_start_command_is_valid_json_in_dockerfile(tmp_path, monkeypatch):
+    import json
+    from secai import http_target
+    m = _manifest(tmp_path, start=["python", "-c", "print('it\"s')"])
+    seen = {}
+    monkeypatch.setattr(http_target, "_run", lambda cmd, **kw: seen.setdefault("df", Path(cmd[cmd.index("-f") + 1]).read_text())
+                        and subprocess.CompletedProcess(cmd, 0, "", ""))
+    http_target.build_image(tmp_path, m, "t")
+    assert json.dumps(m.start) in seen["df"]
+
+
+def test_network_create_failure_is_reported(tmp_path, monkeypatch):
+    import pytest
+    from secai import http_target
+    m = _manifest(tmp_path)
+    monkeypatch.setattr(http_target, "build_image", lambda *a: None)
+    monkeypatch.setattr(http_target, "_run", lambda cmd, **kw: subprocess.CompletedProcess(
+        cmd, 1 if "network" in cmd else 0, "", "exists"))
+    with pytest.raises(http_target.TargetError, match="network"):
+        with http_target.running_target(tmp_path, m, "x"):
+            pass

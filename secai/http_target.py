@@ -8,6 +8,8 @@ from the code review (secai/security_test.py), the request count is capped, and 
 
 from __future__ import annotations
 
+import json
+import re
 import subprocess
 import sys
 import time
@@ -23,6 +25,7 @@ TARGET_MANIFEST = "secai_target.yaml"
 TARGET_DOCKERFILE_TEMPLATE = DATA_ROOT / "docker" / "target.Dockerfile.tmpl"
 START_TIMEOUT = 60
 HEALTH_POLL_SECONDS = 1.0
+HEALTH_EXEC_TIMEOUT = 15
 
 
 class TargetError(RuntimeError):
@@ -57,6 +60,11 @@ def load_manifest(target: Path) -> TargetManifest:
         raise TargetError(f"{path}: 'port' must be a valid TCP port number")
     if not isinstance(manifest.env, dict) or not all(isinstance(v, str) for v in manifest.env.values()):
         raise TargetError(f"{path}: 'env' must be a flat mapping of string to string")
+    rf = manifest.requirements_file
+    if not isinstance(rf, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_./-]*", rf) or ".." in rf.split("/"):
+        raise TargetError(f"{path}: 'requirements_file' must be a plain relative path inside the target (got {rf!r})")
+    if not all(isinstance(a, str) for a in manifest.start):
+        raise TargetError(f"{path}: every item of 'start' must be a string")
     return manifest
 
 
@@ -69,7 +77,7 @@ def build_image(target: Path, manifest: TargetManifest, tag: str) -> None:
     dockerfile = TARGET_DOCKERFILE_TEMPLATE.read_text(encoding="utf-8").format(
         requirements_file=manifest.requirements_file if req.exists() else "",
         pip_install=f"RUN pip install --no-cache-dir -r {manifest.requirements_file}" if req.exists() else "RUN true",
-        start_cmd=repr(manifest.start).replace("'", '"'))
+        start_cmd=json.dumps(manifest.start))
     tmp = target / f".secai_target.Dockerfile.{uuid.uuid4().hex[:8]}"
     tmp.write_text(dockerfile, encoding="utf-8")
     try:
@@ -85,7 +93,12 @@ def _wait_healthy(container: str, manifest: TargetManifest, deadline: float) -> 
              f"urllib.request.urlopen('http://127.0.0.1:{manifest.port}{manifest.health_path}', timeout=2)")
     last_err = ""
     while time.time() < deadline:
-        proc = _run(["docker", "exec", container, "python3", "-c", probe])
+        try:
+            proc = _run(["docker", "exec", container, "python3", "-c", probe], timeout=HEALTH_EXEC_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            last_err = "health check command timed out"
+            time.sleep(HEALTH_POLL_SECONDS)
+            continue
         if proc.returncode == 0:
             return
         last_err = (proc.stderr or proc.stdout).strip().splitlines()[-1:] or [""]
@@ -106,7 +119,10 @@ def running_target(target: Path, manifest: TargetManifest, run_id: str):
     net = f"secai-net-{run_id}"
     container = f"secai-target-{run_id}"
     build_image(target, manifest, tag)
-    _run(["docker", "network", "create", "--internal", net], check=False)
+    made = _run(["docker", "network", "create", "--internal", net])
+    if made.returncode != 0:
+        raise TargetError(f"failed to create the isolated network {net!r} (a leftover from an earlier run with the "
+                          f"same run id?):\n{made.stderr[-500:]}")
     env_args = [a for k, v in manifest.env.items() for a in ("-e", f"{k}={v}")]
     create = _run(["docker", "run", "-d", "--name", container, "--network", net, "--network-alias", "target",
                   "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp",
