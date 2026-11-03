@@ -355,3 +355,13 @@ Một agent đọc mã module 5 (`security_test.py`, `dynamic_scan.py`, `_http_c
 - `docker network create` lỗi (ví dụ mạng cũ cùng `run_id` còn sót) bị bỏ qua; giờ báo `TargetError`.
 - Health check qua `docker exec` không có timeout; giờ có (15 s) và tính là một lần thử lại.
 - 3 test hồi quy mới trong `tests/test_module5_audit.py`. Chưa sửa: `run_id` mặc định không đổi giữa các lần chạy (chỉ ảnh hưởng khi chạy song song), runner HTTP vẫn là root, `sandbox=none` chế độ inprocess.
+
+
+### Bốn việc nhỏ sau kiểm toán (2026-11-03, chưa đo trên model thật)
+
+- **Agent lặp lại đúng một lời gọi công cụ** (cùng tên, cùng tham số): sau lần chạy lại thứ hai, lời gọi bị từ chối mà không chạy; sau 4 lần từ chối agent buộc phải nộp kết quả (`stopped = repeated_calls`, tính là review một phần ở module 4). `http_request` và `run_in_target` được loại trừ vì lặp lại chúng có thể đổi kết quả (giới hạn tốc độ, trạng thái) và đã có ngân sách riêng.
+- **`run_id` mặc định không đổi** nay là id ngẫu nhiên cho từng lần chạy, nên hai lần chạy cùng lúc hay một lần chạy sau khi crash không đụng tên container và mạng.
+- **Đường agent của module 4** nay ưu tiên dòng đã thay đổi khi gắn bằng chứng (trước đây một trích dẫn xuất hiện cả ở dòng không đổi có thể bị gắn nhầm).
+- **Workflow PR** ghim phiên bản `pip install` (anthropic 2.3.0, pydantic 2.14.1, pyyaml 6.0.3, unidiff 0.7.5, đúng bản đã chạy test). Vẫn **không** bật `--fail-on-request-changes`: đó là quyết định của tác giả luận văn.
+
+4 test hồi quy mới trong `tests/test_module5_audit.py`; toàn bộ 646 test pass (gồm Docker).

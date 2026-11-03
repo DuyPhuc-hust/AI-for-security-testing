@@ -68,6 +68,12 @@ def load_manifest(target: Path) -> TargetManifest:
     return manifest
 
 
+def new_run_id(prefix: str = "run") -> str:
+    """A fresh id for each run: a fixed default would make two runs at once (or a run after a crash) collide on the
+    container and network names."""
+    return f"{prefix}-{uuid.uuid4().hex[:8]}"
+
+
 def _run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, capture_output=True, text=True, **kw)
 

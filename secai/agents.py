@@ -25,7 +25,7 @@ from .design_input import load_design_checked
 from .design_review import DESIGN_SYSTEM, THREAT_SYSTEM, finish_threat_model, flaw_quality, verify_flaws
 from .dynamic_scan import DEFAULT_MAX_REQUESTS, JUDGE_SYSTEM
 from .evidence import split_lines, verify_evidence
-from .http_target import load_manifest, running_target
+from .http_target import load_manifest, new_run_id, running_target
 from .llm import wrap_artifact
 from .models import (SEVERITY_ORDER, ThreatCheck, DesignReview, EntryPoint, Finding, GeneratedSuite, NewIssue, NotTestable,
                      Policy, PolicyResult, PolicySelection, PRReview, ScanReport, SecurityTestResult,
@@ -422,7 +422,7 @@ def agent_pr(repo: Path, base: str, head: str, llm, requirements: list[Policy],
         if text is None:
             c.evidence_verified = False
             continue
-        c.evidence_verified, c.line = verify_evidence(split_lines(text), c.line, c.evidence)
+        c.evidence_verified, c.line = verify_evidence(split_lines(text), c.line, c.evidence, change.added_lines.get(c.file))
     if verify or exclusions:
         from .pr_verify import refine_review
         refine_review(review, change.files, llm, verify=verify, exclusions=exclusions)
@@ -552,7 +552,7 @@ def _playbook_tool() -> Tool:
 
 
 def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_requests: int = DEFAULT_MAX_REQUESTS,
-               run_id: str = "agent-scan", allow_shell: bool = False, allow_tools: bool = True,
+               run_id: str | None = None, allow_shell: bool = False, allow_tools: bool = True,
                skills: bool = False, **limits) -> tuple[ScanReport, AgentRun]:
     """`allow_shell=True` (opt-in, secai scan --agent --shell): also give the agent `run_in_target`, which runs
     an arbitrary shell command INSIDE the sandboxed target container (never on the host). The container is the
@@ -566,6 +566,7 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
 
     `skills=True` (`secai scan --skills`): also give the agent `get_playbook`, Strix's per-weakness playbook for one
     category (how to test it; what counts as proof; what to rule out). On demand, so it costs tokens only when used."""
+    run_id = run_id or new_run_id("agent")
     from .external_scanners import scanner_tool
 
     target = target.resolve()

@@ -30,7 +30,7 @@ from . import skill_lib
 from .paths import DATA_ROOT
 from ._http_client import read_log as _read_request_log
 from ._scenario_runner import MAX_REPEAT, MAX_STEPS, validate_scenario
-from .http_target import TargetManifest, load_manifest, running_target
+from .http_target import TargetManifest, load_manifest, new_run_id, running_target
 from .llm import UNTRUSTED_NOTE, LLMRefusal, StructuredLLM, wrap_artifact
 from .models import NotTestable, Probe, ProbePlan, ProbeRun, ScanFinding, ScanReport, Scenario, ScenarioPlan
 from .security_test import RUNNER_IMAGE, RUN_TIMEOUT, HTTP_CLIENT_MODULE, _ensure_image, _run_in_container, minimal_env
@@ -255,10 +255,11 @@ def plan_probes_multi(entry_points: list[dict], manifest: TargetManifest, llm: S
 
 def run_probes(probes: list[Probe], target: Path, manifest: TargetManifest, seed: dict, work_dir: Path,
               sandbox: str = "docker", max_requests: int = DEFAULT_MAX_REQUESTS,
-              run_id: str = "scan") -> list[ProbeRun]:
+              run_id: str | None = None) -> list[ProbeRun]:
     """Execute probes deterministically inside the isolated network; returns one ProbeRun per probe
     (in the order requested, matched by id - never by position, since execution can skip entries on error).
     `work_dir` is the caller's own scratch directory (e.g. reports/.../dynamic_scan), never inside `target`."""
+    run_id = run_id or new_run_id("run")
     if not probes:
         return []
     work = Path(work_dir).resolve()
@@ -463,7 +464,8 @@ def plan_scenarios(entry_points: list[dict], manifest: TargetManifest, llm: Stru
 
 def run_scenarios(scenarios: list[Scenario], target: Path, manifest: TargetManifest, work_dir: Path,
                   sandbox: str = "docker", max_requests: int = DEFAULT_MAX_REQUESTS,
-                  run_id: str = "scenario") -> list[dict]:
+                  run_id: str | None = None) -> list[dict]:
+    run_id = run_id or new_run_id("run")
     if not scenarios:
         return []
     work = Path(work_dir).resolve()
@@ -541,7 +543,7 @@ def interpret(probes: list[Probe], runs: list[ProbeRun], llm: StructuredLLM,
 def dynamic_scan(target: Path, llm: StructuredLLM, entry_points: list[dict], work_dir: Path,
                  sandbox: str = "docker", max_requests: int = DEFAULT_MAX_REQUESTS,
                  max_probes: int = DEFAULT_MAX_TOTAL_PROBES, max_per_entry: int = DEFAULT_MAX_PROBES_PER_ENTRY,
-                 run_id: str = "scan", rounds: int = 2, use_scenarios: bool = True,
+                 run_id: str | None = None, rounds: int = 2, use_scenarios: bool = True,
                  max_scenarios: int = DEFAULT_MAX_SCENARIOS,
                  specialize_by_category: bool = False, skills: bool = False) -> tuple[ScanReport, list[ProbeRun]]:
     """`rounds=2` (default): each round beyond the first is a bounded follow-up that re-examines only entry
@@ -563,6 +565,7 @@ def dynamic_scan(target: Path, llm: StructuredLLM, entry_points: list[dict], wor
     `skills=False` (default): when True, add Strix's per-weakness playbooks (secai/skill_lib.py): the testing
     method to the planner's focus note, and the validation / false-positive rules to the judge. Without
     `specialize_by_category` there is one generalist plan, so the judge gets the three classes that plan covers."""
+    run_id = run_id or new_run_id("dynamic")
     manifest = load_manifest(target)
     judged = (tuple(CATEGORY_HINTS) if specialize_by_category else ("access_control", "injection", "auth_session")) \
         if skills else ()

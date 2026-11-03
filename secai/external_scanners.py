@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from .http_target import load_manifest, running_target
+from .http_target import load_manifest, new_run_id, running_target
 from .models import ScanFinding
 
 SCANNER_IMAGE = "secai-scanner"
@@ -249,12 +249,13 @@ def _run_tool(scanner: Scanner, net: str, base_url: str, timeout: int) -> tuple[
     return proc.stdout, None
 
 
-def run_external_scanners(target: Path, work_dir: Path, run_id: str = "scan-tools",
+def run_external_scanners(target: Path, work_dir: Path, run_id: str | None = None,
                           tools: list[Scanner] | None = None, timeout: int = DEFAULT_TOOL_TIMEOUT,
                           start: int = 1) -> tuple[list[ScanFinding], list[str]]:
     """Build+start the target once, run EVERY registered tool against it inside the isolated network, and
     return (findings, tool_errors). `tools=None` means the whole suite - the default, so a scan uses
     everything available without the user choosing. Findings are numbered D{start}, D{start+1}, ..."""
+    run_id = run_id or new_run_id("run")
     tools = tools if tools is not None else TOOLS
     manifest = load_manifest(target)
     work_dir = Path(work_dir)

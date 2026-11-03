@@ -205,7 +205,7 @@ def test_one_turn_cannot_run_hundreds_of_tool_calls():
     from tests.test_agent import Answer, ScriptedLLM
     ran = []
     ping = Tool("ping", "p", _schema(), lambda a: ran.append(1) or "pong")
-    llm = ScriptedLLM([[("ping", {})] * 500, [("submit_result", {"verdict": "done"})]])
+    llm = ScriptedLLM([[("ping", {"n": i}) for i in range(500)], [("submit_result", {"verdict": "done"})]])
     run = AgentLoop(llm, [ping]).run("sys", "go", Answer)
     assert len(ran) == MAX_CALLS_PER_TURN and run.result.verdict == "done"
 
@@ -280,3 +280,71 @@ def test_network_create_failure_is_reported(tmp_path, monkeypatch):
     with pytest.raises(http_target.TargetError, match="network"):
         with http_target.running_target(tmp_path, m, "x"):
             pass
+
+
+# --- agent loop detection, run ids, agent PR evidence on changed lines ---
+
+def _loop_with(calls_per_turn):
+    from secai.agent import AgentLoop, Tool, Turn, ToolCall
+    from pydantic import BaseModel
+
+    class R(BaseModel):
+        ok: bool = True
+
+    ran = []
+    tools = [Tool("read_file", "x", {"type": "object", "properties": {}}, lambda a: ran.append(a) or "same"),
+             Tool("http_request", "x", {"type": "object", "properties": {}}, lambda a: ran.append(("h", a)) or "resp")]
+
+    class LLM:
+        usage = {"input_tokens": 0, "output_tokens": 0}
+        provider = model = "stub"
+        n = 0
+        def agent_turn(self, system, history, specs):
+            self.n += 1
+            if len(specs) == 1 and specs[0].name == "submit_result":     # only submit is accepted once a limit is hit
+                return Turn("", [ToolCall("s", "submit_result", {"ok": True})])
+            return Turn("", [ToolCall(f"c{self.n}", *calls_per_turn)])
+
+    return AgentLoop(LLM(), tools, max_steps=40, max_tokens=10**9, timeout=60), R, ran
+
+
+def test_identical_repeated_call_is_refused_then_the_agent_is_forced_to_submit():
+    loop, R, ran = _loop_with(("read_file", {"path": "a.py"}))
+    run = loop.run("sys", "task", R)
+    assert len(ran) == 3                      # the first run and two repeats; the rest are refused without running
+    assert run.stopped == "repeated_calls" and run.repeated >= 4 and run.steps < 20
+
+
+def test_repeating_a_stateful_tool_is_not_treated_as_a_loop():
+    loop, R, ran = _loop_with(("http_request", {"path": "/login"}))
+    loop.max_steps = 8
+    run = loop.run("sys", "task", R)
+    assert run.repeated == 0 and run.stopped == "max_steps"
+
+
+def test_run_ids_are_fresh_by_default():
+    from secai.http_target import new_run_id
+    assert new_run_id("scan") != new_run_id("scan")
+    import inspect
+    from secai import dynamic_scan, agents, external_scanners
+    for f in (dynamic_scan.run_probes, dynamic_scan.run_scenarios, dynamic_scan.dynamic_scan,
+              external_scanners.run_external_scanners, agents.agent_scan):
+        assert inspect.signature(f).parameters["run_id"].default is None
+
+
+def test_agent_pr_prefers_the_changed_line_when_a_quote_occurs_twice(tmp_path, monkeypatch):
+    import subprocess as sp
+    from secai import agents
+    from secai.agent import AgentRun
+    from secai.models import PRComment, PRReview
+
+    def git(*a): sp.run(["git", "-C", str(tmp_path), *a], check=True, capture_output=True)
+    git("init", "-q", "-b", "main"); git("config", "user.email", "a@b"); git("config", "user.name", "a")
+    (tmp_path / "a.py").write_text("import os\nos.system(x)\nz = 1\n"); git("add", "-A"); git("commit", "-qm", "b")
+    git("checkout", "-q", "-b", "pr")
+    (tmp_path / "a.py").write_text("import os\nos.system(x)\nz = 1\nos.system(x)\n"); git("add", "-A"); git("commit", "-qm", "p")
+    c = PRComment(file="a.py", line=4, severity="low", policy_ids=[], comment="c", suggestion="s", evidence="os.system(x)")
+    res = PRReview(summary="s", verdict="comment", comments=[c], fixed_finding_ids=[], remaining_finding_ids=[])
+    monkeypatch.setattr(agents, "_loop", lambda *a, **k: type("L", (), {"run": lambda *x, **y: AgentRun(result=res)})())
+    review, _, _ = agents.agent_pr(tmp_path, "main", "pr", None, [])
+    assert review.comments[0].line == 4          # the added line, not the identical unchanged one on line 2

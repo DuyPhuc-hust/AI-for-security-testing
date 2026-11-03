@@ -40,6 +40,9 @@ MAX_CALLS_PER_TURN = 20           # tool calls run from one model turn; the rest
 GREP_LINE_CHARS = 2000           # grep reads this much of a line
 _NESTED_QUANTIFIER = re.compile(r"\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)[+*{]")   # (a+)+ , (a*)* , (a+){2,}: the shapes behind exponential backtracking
 MAX_GATE_REFUSALS = 2            # times a coverage gate may send a submit_result back before it is accepted anyway
+MAX_REPEATS = 2                  # times the SAME tool call (same arguments) is run again before it is refused
+STATEFUL_TOOLS = {"http_request", "run_in_target"}   # repeating these can change the answer (rate limits, state) and they have their own budgets
+MAX_REPEAT_REFUSALS = 4          # refused repeats before the agent is forced to submit what it has
 MAX_REJECTED = 3                 # refused submit/tool calls before falling back to structured output
 FALLBACK_EVIDENCE_CHARS = 24_000
 KEEP_RECENT_RESULTS = 4          # older tool results are shown to the model in short form only
@@ -104,9 +107,10 @@ class AgentRun:
     result: Any
     trace: list[TraceStep] = field(default_factory=list)
     steps: int = 0
-    stopped: str = "submitted"         # submitted | max_steps | max_tokens | timeout | structured_fallback
+    stopped: str = "submitted"         # submitted | max_steps | max_tokens | timeout | repeated_calls | structured_fallback
     rejected: int = 0                  # submit_result attempts / tool calls that were refused
     gated: int = 0                     # submit_result attempts sent back by the coverage gate
+    repeated: int = 0                  # tool calls refused because the identical call had already run
 
 
 # --------------------------------------------------------------------------
@@ -150,6 +154,8 @@ class AgentLoop:
                     limit_hit = "max_tokens"
                 elif time.monotonic() - started > self.timeout:
                     limit_hit = "timeout"
+                elif run.repeated >= MAX_REPEAT_REFUSALS:
+                    limit_hit = "repeated_calls"
                 if limit_hit:  # one last turn in which only submit_result is accepted
                     specs = [submit]
                     history.append({"role": "user", "text": f"Budget exhausted ({limit_hit}). Call "
@@ -210,7 +216,13 @@ class AgentLoop:
                                f"{'; '.join(str(x) for x in e.errors()[:5])}. Fix them and call it again.")
                         results.append({"id": call.id, "name": call.name, "content": msg, "is_error": True})
                     continue
-                out, err = self._execute(call, specs)
+                same = 0 if call.name in STATEFUL_TOOLS else sum(1 for t in run.trace if t.tool == call.name and t.input == call.input and not t.output.startswith("repeated call"))
+                if same > MAX_REPEATS:        # a loop: the answer will not change, so the call is not run again
+                    run.repeated += 1
+                    out, err = (f"repeated call: you already ran {call.name} with exactly these arguments {same} times and "
+                                "got the same answer. Do something different, or submit your result."), True
+                else:
+                    out, err = self._execute(call, specs)
                 run.trace.append(TraceStep(run.steps, call.name, call.input, out, err))
                 results.append({"id": call.id, "name": call.name, "content": out, "is_error": err})
             history.append({"role": "tool", "results": results})
