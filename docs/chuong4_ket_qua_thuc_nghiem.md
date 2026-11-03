@@ -272,7 +272,7 @@ thật trên GitHub**.
 
 ### Module 1: lần đo đầu tiên của việc chọn policy (2026-11-03, tầng tất định, nhãn nháp AI)
 
-**Đáp án:** 10 dự án mã nguồn mở khác loại (`eval/selection_projects.yaml`) × 61 policy = 610 ô, nhãn `applicable / not_applicable / unsure` do 5 agent AI soạn nháp (mỗi agent đọc README và lướt mã của 2 dự án, không được xem kết quả chọn của secai), file `eval/labelling/selection_labels_A_ai_draft.csv`. **Chưa được tác giả duyệt**, chỉ một người gán nhãn nên không có độ đồng thuận giữa hai người (kappa); 29 ô `unsure` bị loại; 403/581 ô (69%) là `applicable`. Các dự án nổi tiếng nên có thể nằm trong dữ liệu huấn luyện của model (chỉ ảnh hưởng bộ chọn bằng LLM, chưa đo).
+**Đáp án:** 10 dự án mã nguồn mở khác loại (`eval/selection_projects.yaml`) × 61 policy = 610 ô, nhãn `applicable / not_applicable / unsure` do 5 agent AI soạn nháp (mỗi agent đọc README và lướt mã của 2 dự án, không được xem kết quả chọn của secai), file `eval/labelling/selection_labels_A_ai_draft.csv`. **Tác giả (`DuyPhuc-hust`) đã chấp nhận nguyên văn ngày 2026-11-03** (file `eval/labelling/selection_labels_A.csv`, giống bản nháp; đây là chấp nhận nhãn do AI soạn, không phải gán nhãn độc lập của một người đọc lại từng dự án), chỉ một người gán nhãn nên không có độ đồng thuận giữa hai người (kappa); 29 ô `unsure` bị loại; 403/581 ô (69%) là `applicable`. Các dự án nổi tiếng nên có thể nằm trong dữ liệu huấn luyện của model (chỉ ảnh hưởng bộ chọn bằng LLM, chưa đo).
 
 | Cách chọn | Precision | Recall | F2 | Số policy chọn |
 |---|---|---|---|---|
