@@ -147,3 +147,45 @@ def test_a_reason_must_be_backed_by_its_sentence_and_a_sentence_that_shows_a_wea
     # a sentence that states the control and says what the reason says is accepted
     assert _shows(doc, na("Browser -> Load Balancer", "HTTPS protects the channel from browsers to the load balancer",
                           "Browsers reach the load balancer over HTTPS."))
+
+
+# ---- agent mode: the submitted threat model is checked by code and sent back with the reasons ---------------------------------
+
+def test_threat_gate_names_a_quote_not_in_the_design_and_the_elements_without_a_threat():
+    from secai.agents import threat_gate
+    tm = _model()
+    tm.threats[0].design_evidence = "The Web tier validates every token."
+    reason = threat_gate(tm, "The Web tier serves pages. The API calls Payment.")
+    assert "T01" in reason and "not in the document" in reason
+    assert "Payment" in reason and "API -> Payment" in reason          # elements no threat names
+
+
+def test_threat_gate_asks_for_stride_cells_only_when_every_element_has_a_threat():
+    from secai.agents import threat_gate
+    tm = _model()
+    tm.threats += [_t("T03", "Payment"), _t("T04", "API -> Payment", "Spoofing")]
+    for t in tm.threats:
+        t.design_evidence = "doc text"
+    reason = threat_gate(tm, "doc text")
+    assert reason and "STRIDE categories" in reason and "do not invent" in reason
+    assert threat_gate(ThreatModel(system_summary="s", assumptions=[], components=[], data_flows=[], threats=[]), "x") is None
+
+
+def test_agent_threats_is_sent_back_once_and_accepts_the_corrected_model(tmp_path):
+    from secai.agents import agent_threats
+    from tests.test_agent import ScriptedLLM
+    design = tmp_path / "d.md"
+    design.write_text("The API stores orders.\n")
+    comp = [{"name": "API", "kind": "api", "trust_zone": "z"}]
+    threat = lambda quote: {"id": "T01", "title": "t", "stride": "Tampering", "component": "API", "description": "d",   # noqa: E731
+                            "design_evidence": quote, "likelihood": "high", "impact": "high", "severity": "high",
+                            "mitigation": "m", "references": []}
+    base = {"system_summary": "s", "assumptions": [], "components": comp}
+    good = base | {"threats": [threat("The API stores orders.")]}
+    llm = ScriptedLLM([[("submit_result", base | {"threats": [threat("The API signs every request.")]})],   # quote not in the design
+                       [("submit_result", good)],                                                          # STRIDE cells still empty
+                       [("submit_result", good)]])                                                         # third time: accepted
+    result, run = agent_threats(design, llm)
+    assert run.gated == 2 and run.stopped == "submitted" and result.threats[0].evidence_verified
+    assert "not in the document" in llm.seen[1]["last"]["results"][0]["content"]
+    assert "STRIDE categories" in llm.seen[2]["last"]["results"][0]["content"]

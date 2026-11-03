@@ -200,12 +200,37 @@ def agent_design(design_path: Path, llm, requirements: list[Policy], **limits) -
     return review, run
 
 
+def threat_gate(tm: ThreatModel, text: str) -> str | None:
+    """Why a submitted threat model is sent back, or None. Code names what it found, as for a rejected judge answer: threats whose
+    design quote is not in the document, and elements or STRIDE cells that hold no threat. The agent cannot rule a cell out
+    (that stays with the completeness check); it may add threats the design supports, or submit anyway after the gate's limit."""
+    from .design_review import stride_gaps, uncovered_elements
+    from .criteria_judge import quote_in
+    parts = []
+    bad = [t for t in tm.threats if not quote_in(text, t.design_evidence)]
+    if bad:
+        parts.append("these threats quote a design sentence that is not in the document (copy one sentence exactly, found with "
+                     "search_document, or leave the quote out of the claim): "
+                     + "; ".join(f"{t.id} {t.title[:50]!r}" for t in bad[:8]))
+    left = uncovered_elements(tm)
+    if left:
+        parts.append("no threat names these components or boundary-crossing flows: " + ", ".join(left[:10])
+                     + ". Add a threat for each the design supports.")
+    gaps = stride_gaps(tm)
+    if gaps and not left:
+        parts.append("STRIDE categories that apply to an element and hold no threat yet: "
+                     + "; ".join(f"{e}: {', '.join(c)}" for e, c in list(gaps.items())[:8])
+                     + ". Add a threat where the design supports one; do not invent one.")
+    return " ".join(parts) or None
+
+
 def agent_threats(design_path: Path, llm, catalog: bool = False, **limits) -> tuple[ThreatModel, AgentRun]:
     from .threatlib import catalog_block
     text, input_notes = load_design_checked(design_path)
     run = _loop(llm, document_tools(design_path, text), limits).run(
         THREAT_SYSTEM, (catalog_block() if catalog else "") + f"Build a STRIDE threat model of {design_path.name}. Read all of it (read_document) "
-        "before you submit; use search_document to find every mention of a component or data flow.", ThreatModel)
+        "before you submit; use search_document to find every mention of a component or data flow.", ThreatModel,
+        gate=lambda result, _run: threat_gate(result, text))
     run.result.threats.sort(key=lambda t: SEVERITY_ORDER[t.severity])
     finish_threat_model(run.result, text, input_notes)
     return run.result, run
