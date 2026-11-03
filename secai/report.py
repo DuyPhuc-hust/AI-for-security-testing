@@ -190,7 +190,7 @@ def requirements_markdown(policies: list[Policy], problems: list[str]) -> str:
     return "\n".join(out) + "\n"
 
 
-def _md(text: str) -> str:
+def _pr_text(text: str) -> str:
     """Text the model wrote goes into a PR comment that also carries an HTML comment (the review state). An unclosed
     `<!--` in it would hide everything up to the state marker's `-->`, so a finding could vanish from what GitHub shows."""
     return (text or "").replace("<!--", "&lt;!--").replace("-->", "--&gt;")
@@ -199,7 +199,7 @@ def _md(text: str) -> str:
 def pr_markdown(review: PRReview, change, known_by_id: dict) -> str:
     from .pr_review import comment_on_diff
     badge = {"approve": "APPROVE", "comment": "COMMENT", "request_changes": "REQUEST CHANGES"}[review.verdict]
-    out = [f"# Security review of {change.base}...{change.head}", "", f"**Verdict: {badge}**", "", _md(review.summary)]
+    out = [f"# Security review of {change.base}...{change.head}", "", f"**Verdict: {badge}**", "", _pr_text(review.summary)]
     if getattr(change, "tier", None):
         out += ["", f"_Risk tier: **{change.tier}** - review depth scaled to the size and sensitivity of this change._"]
     if review.fixed_finding_ids:
@@ -225,10 +225,10 @@ def pr_markdown(review: PRReview, change, known_by_id: dict) -> str:
         where = (f"`{c.file}:{c.line}`" + ("" if comment_on_diff(change, c.file, c.line) else " *(not on a changed line)*")
                  + (" *(quoted code not found)*" if c.evidence_verified is False else ""))
         meta = " · ".join(x for x in (c.severity, c.cwe or "", ", ".join(c.policy_ids)) if x)
-        out += ["", f"### {where} — {meta}", _md(c.comment), "", f"**Suggestion:** {_md(c.suggestion)}"]
+        out += ["", f"### {where} — {meta}", _pr_text(c.comment), "", f"**Suggestion:** {_pr_text(c.suggestion)}"]
         if c.verification and review.refinement:
             out += ["", {"confirmed": "**Verified:** a separate check traced it end to end. ",
-                         "needs_validation": "**Needs validation:** "}.get(c.verification, "") + _md(c.verification_reason[:300])]
+                         "needs_validation": "**Needs validation:** "}.get(c.verification, "") + _pr_text(c.verification_reason[:300])]
     if review.dropped_comments:
         out += ["", f"<details><summary>{len(review.dropped_comments)} comment(s) dropped after a second look</summary>", ""]
         out += [f"- `{c.file}:{c.line}` {c.comment[:120]} — {c.verification_reason[:160]}" for c in review.dropped_comments]
