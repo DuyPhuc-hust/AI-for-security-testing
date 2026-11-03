@@ -262,6 +262,14 @@ thật trên GitHub**.
 - **Module 3 ở chế độ agent** có cổng kiểm tra (`threat_gate`): bản nộp bị gửi lại tối đa hai lần nếu có câu trích không nằm trong thiết kế, thành phần hoặc luồng đi qua ranh giới không có mối đe dọa, hoặc còn ô STRIDE trống. Chỉ có test đơn vị; **chưa có số đo recall nào cho chế độ agent**, số 0.26 / 0.48 là của pipeline cố định.
 - **Module 1 (chọn policy):** không có đáp án để đo độ chọn đúng. Đây là giới hạn của luận văn, không phải kết quả: phần đã có là kiểm toán mã (10 lỗi đã sửa) và bộ test, không phải độ chính xác của việc chọn.
 
+### Bộ chấm module 3 chấm thấp một mục (2026-11-03)
+
+Đọc tay một lần chạy agent trên d1 cho thấy mối đe dọa "nghe lén lưu lượng không mã hoá giữa Flask Monolith và PostgreSQL" chính là D1-T01 (mức tin cậy cao), nhưng từ khoá `plain` không có trong chữ `unencrypted` nên không được tính. Đã cho phép từ khoá liệt kê từ đồng nghĩa bằng dấu `|` (`eval/evaluate_design.py`, có test) và đổi đúng hai mục nói về "không mã hoá" (D1-T01, D1-T02) thành `plain|unencrypted|cleartext|clear text|not encrypted`; các mục khác không đổi.
+
+**Thiên lệch cần nói rõ:** thay đổi này được nghĩ ra sau khi tôi thấy một kết quả cụ thể. Để kiểm tra, các lần chạy pipeline cố định k1-k5 (20 lần chạy mà lúc sửa tôi chưa xem) được chấm lại bằng cả hai bộ từ khoá: bộ cũ tái tạo đúng 0.264 (chặt) và 0.482 (tính cả nhóm STRIDE khác); bộ mới cho **0.291 và 0.509** (tăng 3 mục trên 110, tất cả ở d1; d2, d3, d4 không đổi). Bộ cũ có chấm thấp, nhưng mức tăng nhỏ và không làm đổi kết luận.
+
+**Chế độ agent trên d1** (3 lần chạy, cổng kiểm tra bật): recall chặt 3/7, 2/7, 2/7 (trung bình 0.33), so với pipeline cố định trên d1 là 8/35 = 0.23. Độ chênh nằm trong dao động giữa các lần chạy, nên **chưa có bằng chứng** rằng chế độ agent hay cổng kiểm tra tốt hơn. Số mối đe dọa dao động 23, 6, 6. Các thiết kế d2-d4 ở chế độ agent chưa chạy (hết hạn mức Gemini trong ngày).
+
 ## 4.9 Đe doạ tính hợp lệ và việc còn lại
 
 - Đáp án vuln_shop và design do nhóm viết; mẫu nhỏ; chưa lặp để đo dao động LLM.

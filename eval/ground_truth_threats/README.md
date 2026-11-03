@@ -12,3 +12,5 @@ How the scorer matches: a reported threat counts for an entry when its STRIDE ca
 contain every keyword (lower-cased); one reported threat credits one entry. Keywords are word stems, so a rewording can miss. This
 measures recall only; a model threat that matches nothing may be a real one this list lacks, and needs reading by hand.
 Change the keywords or the list freely: that is the point of a draft. No model had been run against these files when they were adopted.
+
+A keyword may list synonyms with `|` (`"plain|unencrypted"`: any one counts). D1-T01 and D1-T02 were widened on 2026-11-03 after a reading of one model output showed `plain` missing `unencrypted`; see chapter 4 ("Bộ chấm module 3 chấm thấp một mục") for the check on runs that had not been looked at.

@@ -54,8 +54,9 @@ def _has(text: str, keyword: str) -> bool:
 
 
 def _hit(item_text: str, keywords: list[str]) -> bool:
+    """Every keyword must be present; a keyword may list synonyms with "|" ("plain|unencrypted": any one of them counts)."""
     text = item_text.lower()
-    return bool(keywords) and all(_has(text, k) for k in keywords)
+    return bool(keywords) and all(any(_has(text, alt) for alt in k.split("|")) for k in keywords)
 
 
 def _score(ground_truth: list[dict], reported: list[dict], text_fields: tuple[str, ...], by_stride: bool = False) -> dict:

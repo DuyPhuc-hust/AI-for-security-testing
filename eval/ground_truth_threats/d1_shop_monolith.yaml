@@ -5,7 +5,7 @@ threats:
   - id: D1-T01
     stride: Information Disclosure
     component: Shopfront -> PostgreSQL
-    keywords: [database, plain]
+    keywords: [database, "plain|unencrypted|cleartext|clear text|not encrypted"]
     kind: stated
     confidence: high
     evidence: "the application-to-database link is a plain TCP connection inside the private subnet."
@@ -13,7 +13,7 @@ threats:
   - id: D1-T02
     stride: Tampering
     component: Shopfront -> PostgreSQL
-    keywords: [database, plain]
+    keywords: [database, "plain|unencrypted|cleartext|clear text|not encrypted"]
     kind: stated
     confidence: medium
     evidence: "the application-to-database link is a plain TCP connection inside the private subnet."

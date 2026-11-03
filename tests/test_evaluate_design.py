@@ -126,3 +126,12 @@ def test_a_right_threat_in_another_stride_category_is_reported_apart_not_as_miss
     r = _score(truth, rep, ("title", "description"), by_stride=True)
     assert r["found"] == ["B"] and r["other_category"] == ["A"] and r["missed"] == ["C"]
     assert r["recall"] == 1 / 3 and r["recall_any_category"] == 2 / 3
+
+
+def test_a_keyword_may_list_synonyms_and_any_one_counts():
+    from evaluate_design import _hit      # eval/ is on the path in this test module
+    kw = ["database", "plain|unencrypted|cleartext"]
+    assert _hit("Sniffing of unencrypted traffic to the database", kw)
+    assert _hit("The database link is plain TCP", kw)
+    assert not _hit("The database link uses TLS", kw)
+    assert not _hit("Unencrypted traffic to the cache", kw)         # the other keyword is still required
