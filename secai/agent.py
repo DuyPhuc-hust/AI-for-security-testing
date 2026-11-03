@@ -18,6 +18,7 @@ import json
 import re
 import time
 import subprocess
+import threading
 import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -35,6 +36,9 @@ DEFAULT_MAX_STEPS = 30
 DEFAULT_MAX_TOKENS = 600_000     # input + output tokens across the whole run (a ceiling, not a target)
 DEFAULT_TIMEOUT = 1800           # seconds of wall-clock time
 MAX_TOOL_RESULT_CHARS = 8000
+MAX_CALLS_PER_TURN = 20           # tool calls run from one model turn; the rest are refused (max_steps counts turns, not calls)
+GREP_LINE_CHARS = 2000           # grep reads this much of a line
+_NESTED_QUANTIFIER = re.compile(r"\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)[+*{]")   # (a+)+ , (a*)* , (a+){2,}: the shapes behind exponential backtracking
 MAX_GATE_REFUSALS = 2            # times a coverage gate may send a submit_result back before it is accepted anyway
 MAX_REJECTED = 3                 # refused submit/tool calls before falling back to structured output
 FALLBACK_EVIDENCE_CHARS = 24_000
@@ -184,7 +188,11 @@ class AgentLoop:
                 continue
 
             results, finished = [], None
-            for call in turn.calls:
+            for number, call in enumerate(turn.calls):
+                if number >= MAX_CALLS_PER_TURN and call.name != SUBMIT:       # refused, but not counted as a rejected answer
+                    results.append({"id": call.id, "name": call.name, "is_error": True,
+                                    "content": f"too many tool calls in one turn (at most {MAX_CALLS_PER_TURN}); make fewer calls"})
+                    continue
                 if call.name == SUBMIT:
                     try:
                         finished = schema.model_validate(call.input)
@@ -310,13 +318,18 @@ def file_tools(root: Path, only: set[str] | None = None) -> list[Tool]:
         pattern = str(args.get("pattern", ""))
         if not pattern or len(pattern) > 200:
             raise ValueError("pattern must be 1-200 characters")
+        if _NESTED_QUANTIFIER.search(pattern):
+            raise ValueError("pattern has a repeated group inside a repeat, which can take exponential time: simplify it")
         rx = re.compile(pattern)
         hits = []
+        base = root.resolve()
         for p in iter_source_files(root) if root.is_dir() else [root]:
             if p.stat().st_size > MAX_FILE_CHARS * 4:
                 continue
+            if root.is_dir() and not p.resolve().is_relative_to(base):
+                continue                                   # a symlink to a file outside the project (read_file refuses these too)
             for i, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-                if rx.search(line):
+                if rx.search(line[:GREP_LINE_CHARS]):
                     hits.append(f"{p.relative_to(root) if root.is_dir() else p.name}:{i}: {line.strip()[:200]}")
                     if len(hits) >= 60:
                         return wrap_artifact("grep", "\n".join(hits) + "\n... (first 60 matches)")
@@ -409,6 +422,33 @@ DEFAULT_SHELL_BUDGET = 40
 SHELL_TIMEOUT = 20
 
 
+SHELL_OUTPUT_BYTES = 200_000     # what is kept of a command's output (the rest is dropped and the command stopped)
+
+
+def exec_argv(container: str, cmd: str, timeout: int) -> list[str]:
+    """`docker exec` with the command in an environment variable and run under `timeout` when the image has it, so the process in
+    the container ends with the call: killing the docker client alone would leave it running."""
+    script = ('if command -v timeout >/dev/null 2>&1; then exec timeout %d sh -c "$SECAI_CMD"; else exec sh -c "$SECAI_CMD"; fi' % timeout)
+    return ["docker", "exec", "-e", f"SECAI_CMD={cmd}", container, "sh", "-c", script]
+
+
+def run_bounded(argv: list[str], timeout: float, cap: int = SHELL_OUTPUT_BYTES) -> tuple[int, str, bool]:
+    """(exit code, output, cut): stdout and stderr together, at most `cap` bytes kept in memory; the process is killed when it
+    produces more or runs past `timeout`."""
+    proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    timer = threading.Timer(timeout, proc.kill)
+    timer.start()
+    try:
+        data = proc.stdout.read(cap + 1)
+        cut = len(data) > cap
+        if cut:
+            proc.kill()
+        proc.wait()
+    finally:
+        timer.cancel()
+    return proc.returncode, data[:cap].decode("utf-8", errors="replace"), cut
+
+
 def shell_tool(container: str, budget: int = DEFAULT_SHELL_BUDGET, timeout: int = SHELL_TIMEOUT) -> Tool:
     state = {"used": 0}
 
@@ -419,10 +459,9 @@ def shell_tool(container: str, budget: int = DEFAULT_SHELL_BUDGET, timeout: int 
         if state["used"] >= budget:
             raise RuntimeError(f"shell budget of {budget} commands used up - submit your result")
         state["used"] += 1
-        proc = subprocess.run(["docker", "exec", container, "sh", "-c", cmd],
-                              capture_output=True, text=True, timeout=timeout)
-        body = (proc.stdout + proc.stderr).strip() or "(no output)"
-        return wrap_artifact(f"run_in_target exit={proc.returncode}", body)
+        code, text, cut = run_bounded(exec_argv(container, cmd, timeout), timeout)
+        body = text.strip() or "(no output)"
+        return wrap_artifact(f"run_in_target exit={code}" + (" (output cut)" if cut else ""), body)
 
     return Tool(
         "run_in_target",
@@ -452,13 +491,20 @@ class TargetHTTP:
         self.log_path, self.count = Path(log_path), 0
         self.ids: set[str] = set()
         self._cookies: dict[str, dict[str, str]] = {}
+        self._logged_in: set[str] = set()
 
     def _login(self, identity: str) -> None:
+        """Log in once per identity. A login that raises or answers with an error is not remembered: the next request tries again
+        instead of going out unauthenticated under an identity label."""
         users, login = self.seed.get("users", {}), self.seed.get("login", {})
-        if identity != "none" and identity in users and identity not in self._cookies:
-            self._cookies[identity] = {}
-            self._send(identity, login.get("method", "POST"), login.get("path", "/login"), {}, {},
-                       users[identity], as_form=login.get("form", True), log=False)
+        if identity != "none" and identity in users and identity not in self._logged_in:
+            self._cookies.pop(identity, None)
+            out = self._send(identity, login.get("method", "POST"), login.get("path", "/login"), {}, {},
+                             users[identity], as_form=login.get("form", True), log=False)
+            if out["status"] >= 400:
+                self._cookies.pop(identity, None)
+                raise RuntimeError(f"login as {identity} failed with status {out['status']}")
+            self._logged_in.add(identity)
 
     def _send(self, identity: str, method: str, path: str, headers: dict, query: dict, body,
               as_form: bool = False, log: bool = True) -> dict:

@@ -33,7 +33,7 @@ from ._scenario_runner import MAX_REPEAT, MAX_STEPS, validate_scenario
 from .http_target import TargetManifest, load_manifest, running_target
 from .llm import UNTRUSTED_NOTE, LLMRefusal, StructuredLLM, wrap_artifact
 from .models import NotTestable, Probe, ProbePlan, ProbeRun, ScanFinding, ScanReport, Scenario, ScenarioPlan
-from .security_test import RUNNER_IMAGE, RUN_TIMEOUT, HTTP_CLIENT_MODULE, _ensure_image, _run_in_container
+from .security_test import RUNNER_IMAGE, RUN_TIMEOUT, HTTP_CLIENT_MODULE, _ensure_image, _run_in_container, minimal_env
 
 DEFAULT_MAX_PROBES_PER_ENTRY = 5
 DEFAULT_MAX_TOTAL_PROBES = 120
@@ -150,11 +150,14 @@ results = []
 for p in probes:
     entry = {"probe_id": p["id"]}
     try:
+        client._session.cookies.clear()   # one probe, one identity: the cookies of the previous probe must not carry over
         identity = p.get("identity", "none")
         if identity != "none" and identity in users:
             lm = getattr(client, login.get("method", "POST").lower())
-            lm(login.get("path", "/login"), **({"json": users[identity]} if not login.get("form", True)
-                                               else {"data": users[identity]}))
+            lr = lm(login.get("path", "/login"), **({"json": users[identity]} if not login.get("form", True)
+                                                    else {"data": users[identity]}))
+            if lr.status_code >= 400:   # not logged in: the probe would run unauthenticated under an identity label
+                raise RuntimeError(f"login as {identity} failed with status {lr.status_code}")
         kwargs = {}
         if p.get("headers"):
             kwargs["headers"] = p["headers"]
@@ -284,7 +287,7 @@ def run_probes(probes: list[Probe], target: Path, manifest: TargetManifest, seed
         import subprocess
         import sys
         with running_target(target, manifest, run_id) as (_net, port):
-            env = os.environ | {"SECAI_BASE_URL": f"http://127.0.0.1:{port}", "SECAI_MAX_REQUESTS": str(max_requests)}
+            env = minimal_env() | {"SECAI_BASE_URL": f"http://127.0.0.1:{port}", "SECAI_MAX_REQUESTS": str(max_requests)}
             subprocess.run([sys.executable, "run_probes.py"], cwd=work, env=env, timeout=RUN_TIMEOUT)
 
     out = json.loads((work / "probe_results.json").read_text()) if (work / "probe_results.json").exists() else []
@@ -420,8 +423,10 @@ for sc in scenarios:
         if identity in logged_in or identity not in users:
             return
         lm = getattr(client, login_spec.get("method", "POST").lower())
-        lm(login_spec.get("path", "/login"), **({"json": users[identity]} if not login_spec.get("form", True)
-                                                else {"data": users[identity]}))
+        lr = lm(login_spec.get("path", "/login"), **({"json": users[identity]} if not login_spec.get("form", True)
+                                                     else {"data": users[identity]}))
+        if lr.status_code >= 400:
+            raise RuntimeError(f"login as {identity} failed with status {lr.status_code}")
         logged_in.add(identity)
 
     results.append(run_scenario(sc, client, login=login))
@@ -469,6 +474,7 @@ def run_scenarios(scenarios: list[Scenario], target: Path, manifest: TargetManif
     (work / "_secai_http_client.py").write_text(HTTP_CLIENT_MODULE.read_text(encoding="utf-8"), encoding="utf-8")
     (work / "_secai_scenario_runner.py").write_text(SCENARIO_RUNNER_MODULE.read_text(encoding="utf-8"), encoding="utf-8")
     (work / "requests.log").unlink(missing_ok=True)
+    (work / "scenario_results.json").unlink(missing_ok=True)       # a crashed runner must not leave an older run's results to be read as new
 
     if sandbox == "docker":
         _ensure_image()
@@ -485,11 +491,22 @@ def run_scenarios(scenarios: list[Scenario], target: Path, manifest: TargetManif
         import subprocess
         import sys
         with running_target(target, manifest, run_id) as (_net, port):
-            env = os.environ | {"SECAI_BASE_URL": f"http://127.0.0.1:{port}", "SECAI_MAX_REQUESTS": str(max_requests)}
+            env = minimal_env() | {"SECAI_BASE_URL": f"http://127.0.0.1:{port}", "SECAI_MAX_REQUESTS": str(max_requests)}
             subprocess.run([sys.executable, "run_scenarios.py"], cwd=work, env=env, timeout=RUN_TIMEOUT)
 
     results_path = work / "scenario_results.json"
     return json.loads(results_path.read_text()) if results_path.exists() else []
+
+
+def keep_traceable(report: ScanReport, runs: list[ProbeRun], scenario_runs: list[dict]) -> None:
+    """Drop what the model cites that never happened: an id it invented, or a probe or step that got no response (status None or an
+    error) is no evidence, and a finding left with no evidence is removed."""
+    known = {r.probe.id for r in runs if r.status is not None and not r.error}
+    known |= {f"{sr['scenario']['id']}.{s['step_id']}" for sr in scenario_runs for s in sr["steps"]
+              if s["op"] == "send" and not s.get("error")}
+    for f in report.findings:
+        f.evidence_probe_ids = [i for i in f.evidence_probe_ids if i in known]
+    report.findings = [f for f in report.findings if f.evidence_probe_ids]
 
 
 def interpret(probes: list[Probe], runs: list[ProbeRun], llm: StructuredLLM,
@@ -505,11 +522,12 @@ def interpret(probes: list[Probe], runs: list[ProbeRun], llm: StructuredLLM,
                          "expected_if_secure": sr["scenario"]["expected_if_secure"],
                          "aborted_reason": sr.get("aborted_reason", ""),
                          "steps": sr["steps"]} for sr in (scenario_runs or [])]
-    user = f"# Probe results ({len(evidence)})\n{json.dumps(evidence, indent=2)}"
+    user = f"# Probe results ({len(evidence)})\n" + wrap_artifact("probe results (data returned by the target)", json.dumps(evidence, indent=2))
     if scenario_evidence:
         user += (f"\n\n# Multi-step scenario results ({len(scenario_evidence)}) - each 'steps' entry is what "
                 f"REALLY happened (send/extract/assert); evidence_probe_ids for a scenario finding should be "
-                f"'<scenario_id>.<step_id>' for the send steps that demonstrate it\n{json.dumps(scenario_evidence, indent=2)}")
+                f"'<scenario_id>.<step_id>' for the send steps that demonstrate it\n"
+                + wrap_artifact("scenario results (data returned by the target)", json.dumps(scenario_evidence, indent=2)))
     try:
         system = JUDGE_SYSTEM
         if judge_categories and (notes := skill_lib.judging_notes(judge_categories)):
@@ -584,10 +602,5 @@ def dynamic_scan(target: Path, llm: StructuredLLM, entry_points: list[dict], wor
                 _merge_round_log(work_dir, scenario_dir)
 
     report = interpret(plan.probes, runs, llm, scenario_runs, judge_categories=judged)
-    known = {p.id for p in plan.probes}
-    known |= {f"{sr['scenario']['id']}.{s['step_id']}" for sr in scenario_runs for s in sr["steps"]
-             if s["op"] == "send" and not s.get("error")}
-    for f in report.findings:  # an id the model invented cannot be traced to real evidence - drop the finding
-        f.evidence_probe_ids = [i for i in f.evidence_probe_ids if i in known]
-    report.findings = [f for f in report.findings if f.evidence_probe_ids]
+    keep_traceable(report, runs, scenario_runs)
     return report, runs

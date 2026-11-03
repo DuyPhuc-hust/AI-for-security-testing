@@ -39,8 +39,12 @@ class BudgetedClient:
             raise RequestBudgetExceeded(
                 f"request budget of {self.budget} exceeded - the test tried to send another {method.upper()} "
                 f"request to {path!r}. Narrow the test or raise --max-requests.")
+        if not path.startswith("/") or path.startswith("//") or "://" in path or "@" in path.split("?")[0] \
+                or any(c in path for c in "\r\n "):
+            raise ValueError(f"path must be a path on the target only, starting with a single '/' (got {path!r})")
         self.count += 1
-        url = self.base_url + path if path.startswith("/") else path
+        url = self.base_url + path
+        kwargs["allow_redirects"] = False      # a redirect could lead to another host; the test sees the 3xx and may ask for the Location path
         kwargs.setdefault("timeout", self.timeout)
         started = time.time()
         try:

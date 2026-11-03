@@ -453,7 +453,7 @@ def agent_tests(target: Path, findings: list[Finding], llm, out_dir: Path, threa
             rid = f"agt{uuid.uuid4().hex[:8]}"
             with running_target(target, manifest, rid) as (_net, port):
                 http = TargetHTTP(docker_transport(f"secai-target-{rid}", port), manifest.seed,
-                                  min(max_requests, 100), out_dir / "agent_requests.log")
+                                  min(max_requests, 100), out_dir.parent / f"{out_dir.name}_agent_requests.log")   # outside out_dir: write_suite empties it
                 run = _loop(llm, [*tools, http.tool()], limits).run(SYSTEM_HTTP, task, GeneratedSuite)
         runs.append(run)
         return run.result

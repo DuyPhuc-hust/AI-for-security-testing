@@ -15,10 +15,13 @@ In both modes:
    PASSES once fixed - the suite doubles as a security regression suite. Tests are generated only for
    findings/threats the review already surfaced: this stays confirmation testing, not open-ended
    autonomous discovery or exploit chaining against arbitrary targets.
-2. Generated code is statically checked (AST allow-list) before it is run.
-3. Tests run in a throw-away Docker container: no host mounts (code is copied in), non-root user,
-   dropped capabilities and resource limits. inprocess mode has no network at all; http mode can reach
-   only the one target container, on a network with no egress to anything else.
+2. Generated code is statically checked (AST allow-list) before it is run. This is a screen for mistakes and obvious abuse, NOT
+   a security boundary (Python cannot be sandboxed from inside Python); the boundary is item 3.
+3. Tests run in a throw-away Docker container: no host mounts (code is copied in), dropped capabilities and resource limits.
+   inprocess mode has no network at all and runs as a non-root user; http mode can reach only the one target container, on a
+   network with no egress to anything else, but its runner container is NOT non-root (it must write the request log; open item
+   in chapter 4). `sandbox=none` runs generated code on the host with a minimal environment and is for trusted code only.
+4. In HTTP mode a verdict needs execution evidence: the request log must show a request (see parse_junit).
 """
 
 from __future__ import annotations
@@ -53,6 +56,15 @@ ALLOWED_IMPORTS = {"os", "json", "pickle", "base64", "pathlib", "re", "hashlib",
 ALLOWED_IMPORTS_HTTP = {"json", "re", "time", "urllib.parse", "html", "string", "base64"}
 FORBIDDEN_CALLS = {"rmtree", "remove", "unlink", "rmdir", "kill", "system", "popen", "exec", "eval",
                    "__import__", "socket", "urlopen"}
+# The AST check is a screen for mistakes and obvious abuse, NOT a security boundary: Python cannot be sandboxed from inside Python
+# (an audit of 2026-11-03 got past the first version with string-built names, `getattr` and already-loaded modules). The boundary is the
+# container: no docker.sock, an internal network with only the target on it, dropped capabilities, resource limits. These
+# lists close the tricks that audit found.
+FORBIDDEN_NAMES = {"__builtins__", "__import__", "getattr", "setattr", "delattr", "vars", "globals", "locals", "compile", "breakpoint",
+                   "type", "super", "memoryview", "input", "exec", "eval"}
+FORBIDDEN_NAMES_HTTP = FORBIDDEN_NAMES | {"open"}      # an HTTP test has no files to read, and `open` could rewrite the request log
+FORBIDDEN_ATTRS = {"execv", "execve", "execvp", "execl", "execlp", "spawnl", "spawnv", "fork", "forkpty", "_exit",
+                                     "environ", "getenv", "putenv", "sys", "modules", "enum", "builtins", "request"}
 
 COMMON_RULES = f"""- It asserts the SECURE behaviour. On the current (vulnerable) code it must fail
   with an AssertionError whose message states what was exploited; after a correct
@@ -177,11 +189,15 @@ def validate_test(name: str, code: str, mode: str = "inprocess") -> str | None:
         return "code must be exactly one function named like the test"
     if not {a.arg for a in funcs[0].args.args} <= allowed_fixtures:
         return "unknown fixture in signature"
+    banned_names = FORBIDDEN_NAMES_HTTP if mode == "http" else FORBIDDEN_NAMES
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             mods = [a.name for a in node.names]
         elif isinstance(node, ast.ImportFrom):
             mods = [node.module or ""]
+            wrong = [a.name for a in node.names if a.name == "*" or a.name in FORBIDDEN_ATTRS or a.name in FORBIDDEN_CALLS or a.name.startswith("_")]
+            if wrong:
+                return f"import not allowed: {', '.join(wrong)} (from {node.module})"
         else:
             mods = []
         bad = [m for m in mods if m not in allowed_imports]
@@ -192,6 +208,17 @@ def validate_test(name: str, code: str, mode: str = "inprocess") -> str | None:
             called = fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", "")
             if called in FORBIDDEN_CALLS:
                 return f"call not allowed: {called}()"
+        if isinstance(node, ast.Name) and node.id in banned_names:
+            return f"name not allowed: {node.id}"
+        if isinstance(node, ast.Attribute):
+            if node.attr.startswith("_"):
+                return f"attribute not allowed: {node.attr} (names starting with an underscore are internals)"
+            if node.attr in FORBIDDEN_ATTRS:
+                return f"attribute not allowed: {node.attr}"
+            if isinstance(node.ctx, ast.Store) and isinstance(node.value, ast.Name) and node.value.id == "client":
+                return "the client fixture may not be modified (its request budget and log are enforced by it)"
+            if node.attr == "loads" and isinstance(node.value, ast.Name) and node.value.id == "pickle":
+                return "pickle.loads is not allowed: build the payload, send it, and assert on the response or the marker"
     return None
 
 
@@ -313,6 +340,15 @@ def _run_in_container(create_cmd: list[str], tests_dir: Path, target: Path | Non
     return output
 
 
+KEPT_ENV = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "VIRTUAL_ENV", "SYSTEMROOT")
+
+
+def minimal_env() -> dict[str, str]:
+    """The environment a test or probe runner gets when it runs on the host (`sandbox=none`): what Python needs to start, and
+    nothing else. The full environment holds API keys, which code an AI wrote could read and put in a report."""
+    return {k: os.environ[k] for k in KEPT_ENV if k in os.environ}
+
+
 def run_suite(tests_dir: Path, target: Path, sandbox: str = "docker", mode: str = "inprocess",
              manifest: TargetManifest | None = None, max_requests: int = DEFAULT_MAX_REQUESTS,
              run_id: str | None = None) -> tuple[Path, str]:
@@ -324,7 +360,7 @@ def run_suite(tests_dir: Path, target: Path, sandbox: str = "docker", mode: str 
     pytest_args = ["-q", "-p", "no:cacheprovider", "-o", "addopts=", "--junitxml"]
 
     if sandbox == "none":
-        env = os.environ | {"SECAI_TARGET": str(target), "PYTHONDONTWRITEBYTECODE": "1"}
+        env = minimal_env() | {"SECAI_TARGET": str(target), "PYTHONDONTWRITEBYTECODE": "1"}
         if mode == "http":
             manifest = manifest or load_manifest(target)
             with running_target(target, manifest, run_id or uuid.uuid4().hex[:10]) as (_net, port):
@@ -361,7 +397,9 @@ def run_suite(tests_dir: Path, target: Path, sandbox: str = "docker", mode: str 
 MAX_JUNIT_BYTES = 5_000_000
 
 
-def parse_junit(junit: Path, results: list[SecurityTestResult], output: str) -> list[SecurityTestResult]:
+def parse_junit(junit: Path, results: list[SecurityTestResult], output: str, mode: str = "inprocess") -> list[SecurityTestResult]:
+    """In HTTP mode a verdict needs execution evidence: the request log must show at least one request, so a test that only
+    raises AssertionError('IDOR confirmed') (or one that wipes the log) is an error, not a finding."""
     if not junit.exists():
         for r in results:
             if r.status != "rejected":
@@ -384,16 +422,28 @@ def parse_junit(junit: Path, results: list[SecurityTestResult], output: str) -> 
             r.detail = "test was not collected"
             continue
         failure, error, skipped = case.find("failure"), case.find("error"), case.find("skipped")
-        if failure is not None and "AssertionError" in (failure.get("message", "") + (failure.text or "")):
+        if mode == "http" and failure is not None and not _requests_made(junit):
+            r.status, r.detail = "error", "no request reached the target (the request log is empty): a verdict needs execution evidence"
+        elif failure is not None and "AssertionError" in (failure.get("message", "") + (failure.text or "")):
             r.status, r.detail = "vulnerable", failure.get("message", "")[:400]
         elif failure is not None or error is not None:
             node = failure if failure is not None else error
             r.status, r.detail = "error", (node.get("message", "") or "")[:400]
         elif skipped is not None:
             r.status, r.detail = "error", "skipped: " + skipped.get("message", "")
+        elif mode == "http" and not _requests_made(junit):
+            r.status, r.detail = "error", "the test passed without sending a request, so it shows nothing about the target"
         else:
             r.status, r.detail = "secure", "secure behaviour observed - weakness not reproduced"
     return results
+
+
+def _requests_made(junit: Path) -> bool:
+    from ._http_client import read_log
+    try:
+        return bool(read_log(junit.parent / "requests.log"))
+    except (OSError, ValueError):
+        return False
 
 
 def execute(suite: GeneratedSuite, target: Path, out_dir: Path, sandbox: str, mode: str = "inprocess",
@@ -402,7 +452,7 @@ def execute(suite: GeneratedSuite, target: Path, out_dir: Path, sandbox: str, mo
     results = write_suite(suite, out_dir, mode, seed=manifest.seed if manifest else None)
     if any(r.status != "rejected" for r in results):
         junit, output = run_suite(out_dir, target, sandbox, mode, manifest, max_requests, run_id)
-        parse_junit(junit, results, output)
+        parse_junit(junit, results, output, mode)
     return results
 
 

@@ -284,6 +284,25 @@ thật trên GitHub**.
 
 **Hai kiểu sai nhìn thấy (đọc từ so sánh với nhãn, chưa sửa):** (1) bỏ sót các policy phổ quát mà dự án web nào cũng có nhưng văn bản không nhắc tới từ khoá: business rules (POL-40), không ghi log dữ liệu nhạy cảm (POL-09), mã hoá đầu ra (POL-16, POL-51), HSTS (POL-54), nhật ký sự kiện (POL-37); (2) chọn thừa trên dự án dòng lệnh httpie (16 policy thừa, vì từ "http" khớp các đặc trưng web). Nhãn có xu hướng gán `applicable` cho các mối quan tâm chung của ứng dụng web (CORS, HSTS, giới hạn tốc độ), nên nhãn có thể làm cho "chọn tất cả" trông tốt hơn thực tế.
 
+### Module 5: kiểm toán độc lập ngày 2026-11-03
+
+Một agent đọc mã module 5 (`security_test.py`, `dynamic_scan.py`, `_http_client.py`, `agent.py`) với vai đối kháng và viết lệnh tái hiện cho từng lỗi; tôi chạy lại các lệnh đó trên máy và xác nhận lỗi 1-8 trước khi sửa. **Không có lần chạy model nào, không có số đo hiệu quả của module 5**; đây chỉ là kiểm toán mã.
+
+**Đã xác nhận và đã sửa (mỗi lỗi có test hồi quy trong `tests/test_module5_audit.py`, 25 test, trong đó cookie của probe chạy trên server cục bộ thật):**
+1. Một bài test chỉ `raise AssertionError('IDOR confirmed')` mà không gửi request nào vẫn ra `vulnerable`. Nay ở chế độ HTTP, kết luận `vulnerable` hoặc `secure` cần log request có ít nhất một dòng (không có thì `error`); log bị xoá cũng thành `error`.
+2. Danh sách cho phép AST chỉ chặn theo tên hàm gọi và tên module, bị vượt bằng `__builtins__['__imp'+'ort__']`, `getattr`, `client._session`, `re.enum.sys.modules`, `__subclasses__()`, `from os import system as s`, `os.execvp`, `pickle.loads`. Nay chặn tên nguy hiểm, mọi thuộc tính bắt đầu bằng dấu gạch dưới, các thuộc tính `sys/modules/enum/request/environ`, tên import nguy hiểm, và việc gán thuộc tính của `client`. **Giới hạn nói rõ:** đây chỉ là lớp sàng lọc, không phải ranh giới bảo mật, vì Python không thể tự cô lập trong Python; ranh giới là container.
+3. Client có ngân sách bị vô hiệu bằng `client.budget = ...`, nhận URL tuyệt đối, theo redirect sang host khác. Nay client chỉ nhận đường dẫn bắt đầu bằng một dấu `/`, không bao giờ theo redirect. Việc gán thuộc tính bị AST chặn; **nhưng một test chạy cùng tiến trình với client thì không thể bị ngăn tuyệt đối bằng mã Python**, tác hại thực tế được giới hạn bởi mạng nội bộ của container.
+4. Cookie của identity trước rò sang probe `identity=none` (một `Session` dùng chung), tạo dương tính giả "thiếu xác thực" cho mọi điểm vào cần đăng nhập, ảnh hưởng trực tiếp số đo module. Nay xoá cookie trước mỗi probe, và đăng nhập thất bại (status >= 400) làm probe thành lỗi thay vì chạy không xác thực.
+5. Một finding vẫn được giữ khi trích probe chưa từng nhận phản hồi. Nay chỉ id của probe hoặc bước có phản hồi mới được tính (`keep_traceable`).
+6. Phản hồi của target được đưa vào prompt của judge không có dấu phân tách (chèn `</artifact>` được). Nay bọc bằng `wrap_artifact`.
+7. `run_scenarios` trả về file kết quả cũ khi runner crash. Nay xoá file trước khi chạy.
+8. `TargetHTTP._login` nhớ là đã đăng nhập dù lần đăng nhập lỗi. Nay không nhớ, và status >= 400 là lỗi.
+9. Nhóm lỗi tài nguyên của agent: `grep` đọc symlink ra ngoài dự án (nay bỏ qua); `grep` dễ ReDoS (nay từ chối mẫu có nhóm lặp trong phép lặp như `(a+)+`, quy tắc thận trọng nên từ chối cả vài mẫu an toàn như `\w+(\.\w+)*`, và chỉ đọc 2000 ký tự mỗi dòng); một lượt model chạy được hàng trăm lệnh gọi (nay tối đa 20, phần dư bị từ chối); đầu ra của `run_in_target` không giới hạn (nay giữ 200 KB, dừng lệnh khi vượt hoặc quá giờ, chạy dưới `timeout` trong container); log khám phá của agent bị `write_suite` xoá (nay nằm ngoài thư mục đó); `sandbox=none` truyền toàn bộ biến môi trường, gồm API key (nay chỉ PATH, HOME, LANG...).
+
+**Chưa sửa (mở):** (a) runner HTTP và probe runner chạy bằng root trong container (thêm `--user` cần ghi được `/tests/requests.log`, chưa làm; docstring đã sửa cho đúng); (b) `sandbox=none` với chế độ inprocess vẫn chạy mã do AI viết trên máy chủ (chỉ dùng cho mã tin cậy); (c) chưa có phát hiện lặp (cùng một lệnh gọi N lần) cho agent; (d) nghi vấn chưa tái hiện: `requirements_file` và `start` trong manifest được ghép vào Dockerfile (chèn lệnh nếu manifest không đáng tin), `run_id` mặc định là hằng nên chạy song song trùng tên container, `docker network create` lỗi bị bỏ qua, health-check `docker exec` không có timeout, chuỗi "AssertionError" trong traceback của lỗi khác có thể bị tính là `vulnerable`.
+
+**Ghi chú về việc kiểm toán:** lần chạy pytest của agent kiểm toán đã kích hoạt test Docker thật và để lại hai container `secai-target-*` (cùng một container từ lần test bị kẹt buổi sáng); tôi đã xoá chúng và các mạng tạm tương ứng.
+
 ## 4.9 Đe doạ tính hợp lệ và việc còn lại
 
 - Đáp án vuln_shop và design do nhóm viết; mẫu nhỏ; chưa lặp để đo dao động LLM.

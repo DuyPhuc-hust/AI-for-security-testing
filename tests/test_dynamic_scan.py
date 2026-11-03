@@ -24,6 +24,11 @@ ENTRY_POINTS = [
 ]
 
 
+
+def _artifact_body(text: str) -> str:
+    """The judge prompt wraps the target's data in <artifact ...>...</artifact>; the stub judges read what is inside."""
+    return text.split(">\n", 1)[1].rsplit("\n</artifact>", 1)[0] if text.lstrip().startswith("<artifact") else text
+
 def docker_ready() -> bool:
     if shutil.which("docker") is None:
         return False
@@ -264,7 +269,7 @@ def test_dynamic_scan_end_to_end_real_probes_against_vuln_shop(tmp_path):
     def judge(user, schema):
         assert schema is ScanReport
         import json
-        evidence = json.loads(user.split("# Probe results (", 1)[1].split(")\n", 1)[1])
+        evidence = json.loads(_artifact_body(user.split("# Probe results (", 1)[1].split(")\n", 1)[1]))
         by_id = {e["probe_id"]: e for e in evidence}
         findings, secure = [], []
         if by_id["P1"]["actual_status"] == 200:
@@ -327,7 +332,7 @@ def test_dynamic_scan_round_two_deepens_only_suspicious_entry_points_real_docker
 
     def judge(user, schema):
         import json
-        evidence = json.loads(user.split("# Probe results (", 1)[1].split(")\n", 1)[1])
+        evidence = json.loads(_artifact_body(user.split("# Probe results (", 1)[1].split(")\n", 1)[1]))
         by_entry = {}
         for e in evidence:
             by_entry.setdefault(e["entry_point"], []).append(e)
@@ -418,7 +423,7 @@ def test_dynamic_scan_rounds_three_keeps_deepening_then_stops_itself_real_docker
 
     def judge(user, schema):
         import json
-        evidence = json.loads(user.split("# Probe results (", 1)[1].split(")\n", 1)[1])
+        evidence = json.loads(_artifact_body(user.split("# Probe results (", 1)[1].split(")\n", 1)[1]))
         hits = [e["probe_id"] for e in evidence if e["actual_status"] == 200]
         if hits:
             return ScanReport(findings=[ScanFinding(id="D1", title="IDOR", cwe="CWE-639", severity="critical",
@@ -456,7 +461,7 @@ def test_dynamic_scan_detects_missing_bruteforce_protection_real_docker(tmp_path
 
     def judge(user, schema):
         import json as j
-        evidence = j.loads(user.split("# Probe results (", 1)[1].split(")\n", 1)[1])
+        evidence = j.loads(_artifact_body(user.split("# Probe results (", 1)[1].split(")\n", 1)[1]))
         statuses = [e["actual_status"] for e in evidence]
         if 429 in statuses or 423 in statuses:
             return ScanReport(findings=[], secure_entry_points=["/login"], not_probed=[])
@@ -510,7 +515,7 @@ def test_scenario_engine_demonstrates_idor_with_extracted_values_real_docker(tmp
     def judge(user, schema):
         import json as j
         block = user.split("that demonstrate it\n", 1)[1]
-        evidence = j.loads(block)
+        evidence = j.loads(_artifact_body(block))
         sc = evidence[0]
         asserts = {s["step_id"]: s["assert_passed"] for s in sc["steps"] if s["op"] == "assert"}
         s4 = next(s for s in sc["steps"] if s["step_id"] == "S4")
@@ -567,7 +572,7 @@ def test_scenario_chains_idor_leak_into_a_different_route_real_docker(tmp_path):
     def judge(user, schema):
         import json as j
         block = user.split("that demonstrate it\n", 1)[1]
-        sc = j.loads(block)[0]
+        sc = j.loads(_artifact_body(block))[0]
         by_id = {s["step_id"]: s for s in sc["steps"]}
         s1, s3 = by_id["S1"], by_id["S3"]
         if s1.get("status") == 200 and by_id["S4"].get("assert_passed"):

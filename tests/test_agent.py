@@ -188,24 +188,20 @@ def test_file_tools_are_confined_to_the_root():
 def test_shell_tool_runs_in_the_target_container_only(monkeypatch):
     calls = []
 
-    class Done:
-        returncode, stdout, stderr = 0, "uid=0(root)\n", ""
+    def fake_run(argv, timeout, cap=0):
+        calls.append(argv)
+        return 0, "uid=0(root)\n", False
 
-    def fake_run(cmd, **kw):
-        calls.append(cmd)
-        return Done()
-
-    monkeypatch.setattr("secai.agent.subprocess.run", fake_run)
+    monkeypatch.setattr("secai.agent.run_bounded", fake_run)
     tool = shell_tool("secai-target-abc", budget=2)
     out = tool.handler({"command": "id"})
-    # it goes through `docker exec <that container> sh -c <cmd>` - never the host shell
-    assert calls == [["docker", "exec", "secai-target-abc", "sh", "-c", "id"]]
+    # it goes through `docker exec <that container>` with the command in SECAI_CMD - never the host shell
+    assert len(calls) == 1 and calls[0][:5] == ["docker", "exec", "-e", "SECAI_CMD=id", "secai-target-abc"]
     assert "uid=0(root)" in out
 
 
 def test_shell_tool_rejects_empty_and_enforces_budget(monkeypatch):
-    monkeypatch.setattr("secai.agent.subprocess.run",
-                        lambda cmd, **kw: type("R", (), {"returncode": 0, "stdout": "ok", "stderr": ""})())
+    monkeypatch.setattr("secai.agent.run_bounded", lambda argv, timeout, cap=0: (0, "ok", False))
     tool = shell_tool("c", budget=1)
     with pytest.raises(ValueError):
         tool.handler({"command": "   "})
