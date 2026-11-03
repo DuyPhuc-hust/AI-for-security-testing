@@ -9,9 +9,12 @@ from secai.llm import NOISE_RULES, LLMRefusal, wrap_artifact
 from secai.models import Finding
 from secai.pr_review import SYSTEM as PR_SYSTEM
 from secai.trace_check import TraceStep
-from secai.verify import VERIFY_SYSTEM, VerifyVerdict, verify_findings
+from secai.verify import FinalFilter, VERIFY_SYSTEM, VerifyVerdict, verify_findings
 
 SAMPLE = Path(__file__).resolve().parent.parent / "samples" / "vuln_shop"
+
+
+ALL_YES = FinalFilter(in_executable_non_test_code=True, exact_lines=True, direct_evidence=True, fixable_here=True, plausible_impact=True)
 
 
 def test_wrap_artifact_cannot_be_closed_from_inside():
@@ -66,7 +69,7 @@ def good_trace():
 def _v(verdict, **kw):
     if verdict == "confirmed" and "trace" not in kw:
         kw["trace"] = good_trace()
-    return VerifyVerdict(verdict=verdict, reason=kw.pop("reason", "because"), severity=kw.pop("severity", "high"), **kw)
+    return VerifyVerdict(verdict=verdict, reason=kw.pop("reason", "because"), severity=kw.pop("severity", "high"), final_filter=kw.pop("final_filter", ALL_YES), **kw)
 
 
 def test_verifier_rejects_confirms_and_leaves_unproven_labelled():

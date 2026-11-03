@@ -1,8 +1,11 @@
 from secai.models import PRComment, PRReview
 from secai.pr_verify import refine_review
-from secai.verify import VerifyVerdict
+from secai.verify import FinalFilter, VerifyVerdict
 
 FILES = {"app.py": "import os\nname = 'x'\nos.system('ls ' + name)\nquery = 'select ' + name\n"}
+
+
+ALL_YES = FinalFilter(in_executable_non_test_code=True, exact_lines=True, direct_evidence=True, fixable_here=True, plausible_impact=True)
 
 
 def _c(line, text, cwe="CWE-78"):
@@ -26,7 +29,7 @@ class Judge:
                 if v == "confirmed":
                     trace = [{"file": "app.py", "line": 2, "code": "name = 'x'", "kind": "entrypoint"},
                              {"file": "app.py", "line": 3, "code": "os.system('ls ' + name)", "kind": "sink"}]
-                    return VerifyVerdict(verdict=v, reason="traced", trace=trace, severity="high")
+                    return VerifyVerdict(verdict=v, reason="traced", trace=trace, severity="high", final_filter=ALL_YES)
                 return VerifyVerdict(verdict=v, reason=f"because {word}", severity="low", missing_fact="x" if v == "needs_validation" else "")
         raise RuntimeError("no verdict configured")
 
@@ -55,7 +58,7 @@ def test_a_confirmation_without_a_real_trace_is_downgraded():
         def structured(self, system, user, schema):
             trace = [{"file": "app.py", "line": 2, "code": "not the real line", "kind": "entrypoint"},
                      {"file": "app.py", "line": 3, "code": "os.system('ls ' + name)", "kind": "sink"}]
-            return VerifyVerdict(verdict="confirmed", reason="r", trace=trace, severity="high")
+            return VerifyVerdict(verdict="confirmed", reason="r", trace=trace, severity="high", final_filter=ALL_YES)
 
     r = _review("request_changes", _c(3, "command injection via name"))
     refine_review(r, FILES, Liar({}))

@@ -201,6 +201,14 @@ def _pr(args, llm):
     else:
         pr, change = review_pr(args.repo, args.base, args.head, llm, _policies(args), known, tiered=args.tiered,
                               verify=args.verify, exclusions=args.exclusions)
+    if getattr(args, "allowlist", None):
+        from .allowlist import apply_allowlist, load_allowlist, settle_verdict
+        from .pr_review import enforce_verdict
+        accepted = apply_allowlist(pr, load_allowlist(args.allowlist))
+        if accepted:
+            settle_verdict(pr)
+            enforce_verdict(pr, change)
+            print(f"[pr] {accepted} comment(s) accepted by the allowlist (listed with their justification)", file=sys.stderr)
     md = report.pr_markdown(pr, change, {f.id: f for f in known})
     parsed = pr_state.parse_state(args.previous.read_text(encoding="utf-8")) if args.previous and args.previous.exists() \
         else pr_state.ParsedState(None, present=False, valid=True)
@@ -385,6 +393,8 @@ def main(argv: list[str] | None = None) -> int:
                     "marker lets this run report what is new, still open, or resolved by the latest push")
     pr.add_argument("--tiered", action="store_true", help="scale the review to the risk of the change: trivial (1 "
                     "reviewer), lite (+2 specialists), full (+4; always for auth/crypto/db/admin paths), then merge")
+    pr.add_argument("--allowlist", type=Path, help="YAML list of accepted findings (file, optional cwe/evidence_contains, a required "
+                    "justification); a matching comment is listed as accepted, not reported")
     pr.add_argument("--fail-on-request-changes", action="store_true", help="exit 1 on request_changes (for CI)")
 
     sc.add_argument("--review", type=Path, default=Path("reports/code_review.json"),

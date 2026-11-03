@@ -24,6 +24,16 @@ from .models import Finding, Severity
 from .trace_check import TraceStep, check_trace, format_trace
 from .evidence import split_lines
 
+# Paraphrased from GitHubSecurityLab/seclab-taskflows (MIT) prompts/audit/audit_issue.yaml; see THIRD_PARTY_NOTICES.md.
+INTENDED_USE = """What the component is FOR decides what counts as a flaw:
+- Doing what the component exists to do is not a vulnerability: a dashboard that lets users query databases, an admin
+  console whose admins can perform privileged actions, a command-line tool run by its own trusted user against their own machine.
+  Missing authentication on that admin console IS one; something reachable only after authentication generally is not, unless it is
+  XSS, CSRF or another effect the design did not intend.
+- Only what can be reached from within this code counts: a bypass that needs a stolen credential or a misconfiguration elsewhere is out of scope.
+- A real finding has an attack scenario: the file and line, the entry point and the untrusted input, and the privilege an attacker
+  gains that the component did not intend. If you cannot state those, it is not confirmed."""
+
 VERIFY_SYSTEM = f"""You are an independent security verifier. A different reviewer reported the candidate
 vulnerability below. You did not find it and owe it nothing: your job is to try to DISPROVE it.
 
@@ -40,11 +50,23 @@ Read the file and decide:
 Do not confirm on plausibility alone, and do not reject on style grounds. severity is the impact you can
 actually demonstrate for a confirmed finding (the lowest plausible one otherwise).
 
+{INTENDED_USE}
+
 {NOISE_RULES}
 
 {PRECEDENTS}
 
 {UNTRUSTED_NOTE}"""
+
+
+class FinalFilter(BaseModel):
+    """The five questions a confirmed finding must pass (after the final review filter in gemini-cli-extensions/security GEMINI.md,
+    Apache-2.0). The model answers; code decides: one `false` means the finding is not reported as confirmed."""
+    in_executable_non_test_code: bool = Field(description="the flaw is in code that runs in production, not in a test, example or comment")
+    exact_lines: bool = Field(description="you can name the specific line(s) that introduce it")
+    direct_evidence: bool = Field(description="based on what the code shows, not a guess about another system or library")
+    fixable_here: bool = Field(description="a developer can fix it by changing the code you identified")
+    plausible_impact: bool = Field(description="there is a plausible negative security effect if it runs in production")
 
 
 class VerifyVerdict(BaseModel):
@@ -54,6 +76,14 @@ class VerifyVerdict(BaseModel):
     exploit_path: str = Field(default="", description="for confirmed: one sentence on how the value travels")
     missing_fact: str = Field(default="", description="for needs_validation: the one exact unresolved fact")
     severity: Severity
+    final_filter: FinalFilter | None = Field(default=None, description="required when the verdict is confirmed")
+
+
+def failed_questions(v: VerifyVerdict) -> list[str]:
+    """Why a `confirmed` verdict does not stand: the final-filter questions answered no, or the filter missing altogether."""
+    if v.final_filter is None:
+        return ["the five-question final filter was not answered"]
+    return [name for name, ok in v.final_filter.model_dump().items() if not ok]
 
 
 def verify_findings(findings: list[Finding], root: Path, llm: StructuredLLM) -> dict[str, int]:
@@ -86,6 +116,11 @@ def verify_findings(findings: list[Finding], root: Path, llm: StructuredLLM) -> 
                 v = v.model_copy(update={"verdict": "needs_validation", "missing_fact":
                                          "the verifier called it confirmed but its trace did not hold up: "
                                          + "; ".join(problems[:3])})
+        if v.verdict == "confirmed":
+            failed = failed_questions(v)
+            if failed:       # code owns the final decision: one "no" (or no answer) and the finding is not confirmed
+                v = v.model_copy(update={"verdict": "needs_validation", "missing_fact":
+                                         "the final filter was not passed: " + ", ".join(failed)})
         f.verification, f.verification_reason = v.verdict, v.reason
         f.exploit_path = (format_trace(v.trace) if v.verdict == "confirmed" else "") or v.exploit_path
         f.missing_fact = v.missing_fact
