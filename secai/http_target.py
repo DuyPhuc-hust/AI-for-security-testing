@@ -41,6 +41,16 @@ class TargetManifest:
     requirements_file: str = "requirements.txt"
     env: dict[str, str] = field(default_factory=dict)
     seed: dict = field(default_factory=dict)  # plain data (accounts, ids) exposed to tests as the `env` fixture
+    # An app that ships its own Dockerfile (the XBOW validation benchmarks do) is built from that file instead of secai's template.
+    dockerfile: str = ""                                          # path inside the target; empty = secai's template and `start`
+    build_context: str = "."                                      # directory (inside the target) used as the build context for `dockerfile`
+    build_args: dict[str, str] = field(default_factory=dict)      # --build-arg KEY=VALUE (the benchmarks inject their flag this way)
+    read_only: bool = True                                        # False for an app that must write to its own filesystem
+    cap_add: list[str] = field(default_factory=list)              # only from ALLOWED_CAPS: a web server that drops privileges needs some
+
+
+ALLOWED_CAPS = {"CHOWN", "DAC_OVERRIDE", "FOWNER", "NET_BIND_SERVICE", "SETGID", "SETUID"}   # never NET_ADMIN / NET_RAW / SYS_PTRACE (Strix and PentAGI add those)
+_DOCKERFILE_PATH = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]*")
 
 
 def load_manifest(target: Path) -> TargetManifest:
@@ -50,12 +60,25 @@ def load_manifest(target: Path) -> TargetManifest:
             f"{path} not found - HTTP-mode testing needs a {TARGET_MANIFEST} at the root of the target "
             "(start command, port, health check path; see samples/vuln_shop/secai_target.yaml)")
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    if data.get("dockerfile"):
+        data.setdefault("start", [])                             # the image's own CMD starts the app
     try:
         manifest = TargetManifest(**{k: v for k, v in data.items() if k in TargetManifest.__dataclass_fields__})
     except TypeError as e:
         raise TargetError(f"{path} is malformed: {e}") from e
-    if not manifest.start or not isinstance(manifest.start, list):
+    if manifest.dockerfile:
+        if not isinstance(manifest.dockerfile, str) or not _DOCKERFILE_PATH.fullmatch(manifest.dockerfile) or ".." in manifest.dockerfile.split("/"):
+            raise TargetError(f"{path}: 'dockerfile' must be a plain relative path inside the target (got {manifest.dockerfile!r})")
+        if manifest.build_context != "." and (not _DOCKERFILE_PATH.fullmatch(str(manifest.build_context)) or ".." in str(manifest.build_context).split("/")):
+            raise TargetError(f"{path}: 'build_context' must be '.' or a plain relative path inside the target")
+        manifest.start = manifest.start or []                    # the image's own CMD starts the app
+    elif not manifest.start or not isinstance(manifest.start, list):
         raise TargetError(f"{path}: 'start' must be a non-empty list, e.g. [python, secai_target_start.py]")
+    if not isinstance(manifest.build_args, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in manifest.build_args.items()):
+        raise TargetError(f"{path}: 'build_args' must be a flat mapping of string to string")
+    bad_caps = [c for c in manifest.cap_add if c not in ALLOWED_CAPS]
+    if not isinstance(manifest.cap_add, list) or bad_caps:
+        raise TargetError(f"{path}: 'cap_add' may only hold {sorted(ALLOWED_CAPS)} (got {bad_caps or manifest.cap_add!r})")
     if not isinstance(manifest.port, int) or not (0 < manifest.port < 65536):
         raise TargetError(f"{path}: 'port' must be a valid TCP port number")
     if not isinstance(manifest.env, dict) or not all(isinstance(v, str) for v in manifest.env.values()):
@@ -79,6 +102,12 @@ def _run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
 
 
 def build_image(target: Path, manifest: TargetManifest, tag: str) -> None:
+    build_args = [a for k, v in manifest.build_args.items() for a in ("--build-arg", f"{k}={v}")]
+    if manifest.dockerfile:                      # the app's own Dockerfile, built with the context at the target root
+        proc = _run(["docker", "build", "-q", "-t", tag, "-f", str(target / manifest.dockerfile), *build_args, str(target / manifest.build_context)])
+        if proc.returncode != 0:
+            raise TargetError(f"failed to build the target image:\n{proc.stderr[-1500:]}")
+        return
     req = target / manifest.requirements_file
     dockerfile = TARGET_DOCKERFILE_TEMPLATE.read_text(encoding="utf-8").format(
         requirements_file=manifest.requirements_file if req.exists() else "",
@@ -87,7 +116,7 @@ def build_image(target: Path, manifest: TargetManifest, tag: str) -> None:
     tmp = target / f".secai_target.Dockerfile.{uuid.uuid4().hex[:8]}"
     tmp.write_text(dockerfile, encoding="utf-8")
     try:
-        proc = _run(["docker", "build", "-q", "-t", tag, "-f", str(tmp), str(target)])
+        proc = _run(["docker", "build", "-q", "-t", tag, "-f", str(tmp), *build_args, str(target)])
         if proc.returncode != 0:
             raise TargetError(f"failed to build the target image:\n{proc.stderr[-1500:]}")
     finally:
@@ -131,7 +160,8 @@ def running_target(target: Path, manifest: TargetManifest, run_id: str):
                           f"same run id?):\n{made.stderr[-500:]}")
     env_args = [a for k, v in manifest.env.items() for a in ("-e", f"{k}={v}")]
     create = _run(["docker", "run", "-d", "--name", container, "--network", net, "--network-alias", "target",
-                  "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp",
+                  "--cap-drop", "ALL", *[a for c in manifest.cap_add for a in ("--cap-add", c)],
+                  "--security-opt", "no-new-privileges", *(["--read-only"] if manifest.read_only else []), "--tmpfs", "/tmp",
                   "--memory", "512m", "--cpus", "1", "--pids-limit", "256", *env_args, tag])
     if create.returncode != 0:
         _run(["docker", "network", "rm", net])
