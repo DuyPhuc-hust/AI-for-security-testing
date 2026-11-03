@@ -380,3 +380,21 @@ Chỉ số không cần đáp án (`run_stability` trong `eval/evaluate_design.p
 
 Đọc lại vết của 3 lần chạy d1: agent chỉ gọi **hai công cụ** (`search_document`, `read_document`) rồi nộp, tổng 5-6 lượt gọi model. Lần 1 nộp 23 threat; lần 2 và 3 nộp 6 threat và còn để trống 3 thành phần/luồng (`unaddressed`). Chênh lệch 23 so với 6 giải thích CV số threat 0,69 và việc chế độ agent không hơn pipeline trong độ lệch: agent dừng sớm, không phải thiết kế khó. Thay đổi: sau khi agent nộp, mã luôn chạy bước completeness (một lượt gọi cho các phần tử và ô STRIDE còn trống), giống `--complete` của pipeline (`agent_threats(..., complete=True)` mặc định). Giả thuyết cần đo: recall chặt trên d1-d4 tăng và CV số threat giảm; chưa có số.
 
+### Module 3: đo chế độ agent kèm completeness, d1-d4 × 3 lần (2026-11-03, Gemini `gemini-3.5-flash-lite`, mã tại commit 83b2383)
+
+Bốn thiết kế, mỗi thiết kế 3 lần chạy, chấm bằng `eval/evaluate_design.py` với đáp án D1-D4 (22 mục chuẩn × 3 lần = 66 phép chấm mỗi phương pháp). Khoảng tin cậy Wilson 95% coi mỗi phép chấm là độc lập; thực ra cùng 22 mục lặp lại qua các lần chạy nên **khoảng thật rộng hơn**.
+
+| Phương pháp | Recall chặt | Recall tính cả nhóm STRIDE khác |
+|---|---|---|
+| Pipeline cố định k1-k5 (20 lần chạy cũ, không rõ có `--complete`) | 32/110 = 0,291 [0,21-0,38] | 56/110 = 0,509 [0,42-0,60] |
+| **Pipeline `--complete`** (chạy mới cùng ngày) | 24/66 = 0,364 [0,26-0,48] | 37/66 = 0,561 [0,44-0,67] |
+| **Agent + completeness** (chạy mới) | 29/66 = 0,439 [0,33-0,56] | 43/66 = 0,652 [0,53-0,76] |
+
+Theo thiết kế (chặt, agent + completeness so với pipeline `--complete`): d1 6/21 so với 6/21; d2 5/15 so với 6/15; d3 15/24 so với 9/24; d4 3/6 so với 3/6. Số threat mỗi lần: agent d1 10, 9, 9 (trước khi thêm completeness: 23, 6, 6); pipeline `--complete` d1 3, 7, 4. CV số threat của agent từ 0,00 đến 0,31; Dice khớp lỏng giữa các lần chạy của agent 0,52-0,71.
+
+**Đọc kết quả:**
+- Chênh lệch agent so với pipeline `--complete` là +0,075 (chặt) và +0,09 (tính cả nhóm khác), **các khoảng tin cậy chồng nhau nhiều**: chưa có bằng chứng thống kê rằng agent tốt hơn pipeline. Phần chênh nằm gần như hoàn toàn ở d3; d1 và d4 bằng nhau, d2 agent thấp hơn.
+- Bước completeness có vẻ có ích cho cả hai (pipeline 0,291 → 0,364 chặt, nhưng lần chạy cũ không rõ cờ nên so sánh này yếu).
+- Điều thay đổi rõ nhất là **số threat nhất quán hơn ở agent** (d1: 23/6/6 → 10/9/9), phù hợp với giả thuyết agent dừng sớm đã được vá. Chưa thấy lợi ích recall lớn.
+- Đây là một model nhỏ, bốn thiết kế do tác giả viết, đáp án do tác giả duyệt; chưa lặp trên model khác.
+
