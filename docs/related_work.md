@@ -242,3 +242,29 @@ Không nguồn nào đo tỷ lệ "không áp dụng" sai trên tài liệu thi�
 **Không làm:** bảng suy ra thủ công ("không có đăng nhập thì không có phiên"), công cụ `ask_user` và giao diện chat (tác giả chọn agent chạy một mạch đến cuối), bộ xác minh LLM riêng (chưa có số đo an toàn).
 **Bảng ánh xạ** đặc trưng sang sự kiện (`ENABLED_BY`, `ABSENCE_WORDS`) do AI soạn nháp, **chưa được tác giả duyệt**; lần mô phỏng đầu đã loại nhầm 5 chính sách vì hai ánh xạ quá rộng và đã gỡ.
 
+## 15. Module 5 (pentest agent): vòng nghiên cứu ngày 2026-11-03
+
+**Nguồn và độ tin cậy.** Do một agent con đọc README các repo qua công cụ tóm tắt (WebFetch), nên chỉ mức README được coi là đã xem; chi tiết cấp mã (vòng lặp, giá trị ngân sách) **chưa kiểm chứng** và phải đọc mã trước khi dựa vào. HexStrike chưa nghiên cứu. Bài trắng của XBOW chưa đọc trực tiếp (chỉ qua tìm kiếm: xbow.com/platform, darkreading.com).
+
+| Dự án | Giấy phép | Điều README nêu | Điều README không nêu |
+|---|---|---|---|
+| Strix (usestrix/strix) | Apache-2.0 | nhiều agent (recon / exploit / post-exploit) chia sẻ phát hiện; Docker bắt buộc; chạy PoC bằng Python; chế độ diff-scope cho CI; thoát mã khác 0 khi có lỗ hổng | cưỡng chế phạm vi bằng mã (chỉ có lời dặn "stay within scope"); giá trị ngân sách |
+| PentAGI (vxcontrol/pentagi) | MIT theo trang repo (có `EULA.md`, chưa đọc) | nhiều vai (Pentester, Coder, Searcher, Adviser, Reflector...); mọi lệnh chạy trong container; cảnh báo mount `docker.sock` = quyền host; `MAX_GENERAL_AGENT_TOOL_CALLS`=100, `MAX_LIMITED_AGENT_TOOL_CALLS`=20; bộ theo dõi lặp (beta, tắt mặc định) | allowlist đích, cách xác minh finding |
+| Shannon (KeygraphHQ/shannon) | **AGPL-3.0** (chỉ lấy ý tưởng) | pipeline 6 pha (recon, phân tích mã, đối chiếu và loại trùng, exploit, validate, báo cáo); "No exploit, no report"; CI chỉ tính `status: exploited` | giới hạn chi phí cứng |
+| PentestGPT (GreyDGL) | MIT | pipeline theo giai đoạn trên Claude Code / Codex CLI; bản cũ có Pentesting Task Tree | cưỡng chế phạm vi, xác minh finding |
+| CAI (aliasrobotics/cai) | "MIT + độc quyền" (phần dẫn xuất openai-agents-python là MIT, phần thêm chỉ cho nghiên cứu; SPDX chưa xác minh) | handoff, tracing, guardrail chống prompt injection (arXiv:2508.21669, chưa đọc); repo đã archived | số liệu độc lập |
+| XBOW (đóng) | không mở | agent khám phá, bộ validator tất định quyết định cái gì là finding; "can't be proven, doesn't ship" | chi tiết kỹ thuật |
+
+**Quyết định thiết kế đề xuất cho module 5** (chưa thực hiện; cần quyết định của tác giả về cách agent chạy lệnh):
+1. Một finding chỉ được báo khi có bằng chứng thực thi do **mã tất định** kiểm tra (dấu canary lặp lại trong phản hồi, mã trạng thái, so sánh trước/sau); agent chỉ đề xuất. Trạng thái `hypothesis` / `exploited`, chỉ `exploited` vào cổng CI (ý từ XBOW và Shannon).
+2. Phạm vi cưỡng chế **bằng mã** ở tầng công cụ (allowlist host/cổng, từ chối request ngoài phạm vi) và tầng mạng của container. README của Strix, PentAGI, PentestGPT chỉ dựa vào lời dặn, đây là chỗ secai có thể làm tốt hơn.
+3. Giới hạn cứng nhiều lớp: số lần gọi công cụ, token, thời gian, số request tới đích (ý từ PentAGI).
+4. Chặn lặp vô ích (cùng một lệnh gọi lặp N lần) và có bước "reflect" khi model không ra lệnh gọi công cụ (ý từ PentAGI; chi tiết ngưỡng chưa kiểm chứng ở mã).
+5. Tách vai theo quyền (vai chỉ lập kế hoạch khác vai có shell), whitelist công cụ theo vai.
+6. Sandbox: container riêng, không mount `docker.sock`, mạng cô lập, không chạy bằng root.
+7. Ghi vết đầy đủ từng bước, kèm các bước tái hiện trong báo cáo (secai đã có `trace_markdown`).
+
+**Không làm:** coi lời dặn "stay in scope" là biện pháp duy nhất; để LLM tự xác nhận finding của chính nó; mount `docker.sock`; chép mã Shannon (AGPL) hoặc phần độc quyền của CAI; dùng số liệu tự công bố ("zero false positive") làm bằng chứng.
+
+**Giấy phép:** hiện chỉ lấy ý tưởng và trích dẫn, không chép mã, nên chưa cần thêm vào `THIRD_PARTY_NOTICES.md`; nếu sau này chép mã MIT/Apache thì thêm dòng bản quyền của chủ repo (tên chính xác cần đọc LICENSE từng repo).
+
