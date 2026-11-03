@@ -256,6 +256,12 @@ bằng cách giải nén wheel ở nơi không có repo (`scripts/check_wheel.py
 Chrome headless, phát hiện và sửa lỗi CSP chặn style nội tuyến. Hai workflow GitHub (test, PR review) **chưa chạy
 thật trên GitHub**.
 
+### Thay đổi ngày 2026-11-03 (chưa đo trên model thật)
+
+- **Lỗ hổng tìm thấy bằng thử nghiệm tất định, không cần model.** Với POL-01, câu nguyên văn "Passwords are reset through an emailed link" được tính là bằng chứng cho điều kiện "mật khẩu được băm bằng bcrypt/scrypt/Argon2/PBKDF2 kèm salt riêng" và cho ra `pass`, vì quy tắc "cùng chủ đề" chỉ đòi câu trích chung một từ gốc với điều kiện. Điều kiện dài do model chép nguyên từ policy, nên lỗ hổng không phụ thuộc vào retry. Đã siết: điều kiện từ 5 từ nội dung trở lên cần ít nhất hai từ gốc có trong câu trích (`LONG_CONDITION` trong `secai/criteria_judge.py`), có test hồi quy. **Chưa biết** ảnh hưởng lên số đo: hướng của thay đổi là thận trọng hơn (có thể tăng `needs_review`, không thể tăng `pass`), nhưng 162/192 và 75% ở trên là của mã trước thay đổi này.
+- **Module 3 ở chế độ agent** có cổng kiểm tra (`threat_gate`): bản nộp bị gửi lại tối đa hai lần nếu có câu trích không nằm trong thiết kế, thành phần hoặc luồng đi qua ranh giới không có mối đe dọa, hoặc còn ô STRIDE trống. Chỉ có test đơn vị; **chưa có số đo recall nào cho chế độ agent**, số 0.26 / 0.48 là của pipeline cố định.
+- **Module 1 (chọn policy):** không có đáp án để đo độ chọn đúng. Đây là giới hạn của luận văn, không phải kết quả: phần đã có là kiểm toán mã (10 lỗi đã sửa) và bộ test, không phải độ chính xác của việc chọn.
+
 ## 4.9 Đe doạ tính hợp lệ và việc còn lại
 
 - Đáp án vuln_shop và design do nhóm viết; mẫu nhỏ; chưa lặp để đo dao động LLM.

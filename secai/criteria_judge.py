@@ -164,11 +164,15 @@ def _fix_kinds(policy: Policy, answers: list[CriterionAnswer]) -> list[Criterion
     return fixed
 
 
+LONG_CONDITION = 5        # a condition of this many content words needs two of them in its quote (see _on_topic)
+
+
 def _on_topic(a: CriterionAnswer) -> bool:
     """A "yes" shows its condition only if the quote shares a content word with it: a verbatim sentence about something else
     (the JWT check offered as proof of "deny by default") shows nothing. Not asked of conditions too short to hold a word."""
     cond = _stems(a.condition)
-    return len(cond) < 3 or a.kind == "not_applicable" or bool(cond & _stems(a.quote))
+    need = 2 if len(cond) >= LONG_CONDITION else 1          # one shared word ("passwords") is also in a sentence about password reset
+    return len(cond) < 3 or a.kind == "not_applicable" or len(cond & _stems(a.quote)) >= need
 
 
 def _na_agrees(policy: Policy, a: CriterionAnswer) -> bool:

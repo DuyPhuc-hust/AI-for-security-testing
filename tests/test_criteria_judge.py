@@ -516,3 +516,17 @@ def test_the_clause_check_stays_fast_on_a_document_that_repeats_the_quote_many_t
     started = time.monotonic()
     assert quote_in(doc, "the service stores data.") is False        # every occurrence sits in a clause with another negation
     assert time.monotonic() - started < 2.0
+
+
+# ---- 2026-11-03: one shared word is not support (found by a scripted probe, no model needed) ---------------------------------------
+
+def test_a_sentence_about_password_reset_is_not_evidence_that_passwords_are_hashed():
+    from secai.criteria_judge import decide, required_conditions
+    from secai.library import load_catalog
+    pol = next(p for p in load_catalog() if p.id == "POL-01")
+    cond = required_conditions(pol)[0]                     # the policy's own long condition, which a model can copy
+    doc = "Users sign in with a password. Passwords are reset through an emailed link. Orders live in a table."
+    off_topic = CriteriaJudgement(answers=[A("compliant", "yes", "Passwords are reset through an emailed link", cond=cond)])
+    assert decide(pol, off_topic, doc).status == "needs_review"
+    on_topic = CriteriaJudgement(answers=[A("compliant", "yes", "Passwords are hashed with Argon2id and a per-user salt", cond=cond)])
+    assert decide(pol, on_topic, doc + " Passwords are hashed with Argon2id and a per-user salt.").status == "pass"
