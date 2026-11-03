@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from dataclasses import asdict
 from pathlib import Path
@@ -418,7 +419,10 @@ def main(argv: list[str] | None = None) -> int:
     for p in (t, a):
         p.add_argument("--fixed", type=Path, help="fixed build of the target, to validate the generated tests")
         p.add_argument("--sandbox", choices=["docker", "none"], default="docker",
-                       help="where tests run; 'none' runs attack payloads on this machine")
+                       help="where tests run; 'none' runs the AI-written tests on this machine and needs --allow-host-exec")
+        p.add_argument("--allow-host-exec", action="store_true",
+                       help="permit --sandbox none: AI-written code runs on this machine with no container (the AST "
+                       "screen is not a security boundary). Only for a trusted target and model.")
         p.add_argument("--mode", choices=["inprocess", "http"], default="inprocess",
                        help="inprocess: Flask test client via secai_harness.py (default). "
                        "http: start the target in its own container on an isolated, internet-less network "
@@ -427,6 +431,8 @@ def main(argv: list[str] | None = None) -> int:
                        help="http mode only: hard cap on requests a test run may send to the target")
 
     args = ap.parse_args(argv)
+    if getattr(args, "allow_host_exec", False):
+        os.environ["SECAI_ALLOW_HOST_EXEC"] = "1"
     if args.cmd == "serve":
         import uvicorn
 

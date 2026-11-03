@@ -136,13 +136,15 @@ import json
 import os
 import sys
 
-sys.path.insert(0, "/tests")
+TESTS = os.environ.get("SECAI_TESTS_DIR", "/tests")
+OUT = os.environ.get("SECAI_OUT_DIR", "/tmp")
+sys.path.insert(0, TESTS)
 from _secai_http_client import BudgetedClient
 
-probes = json.load(open("/tests/probes.json"))
-seed = json.load(open("/tests/seed.json"))
+probes = json.load(open(os.path.join(TESTS, "probes.json")))
+seed = json.load(open(os.path.join(TESTS, "seed.json")))
 client = BudgetedClient(os.environ["SECAI_BASE_URL"], int(os.environ.get("SECAI_MAX_REQUESTS", "400")),
-                        "/tests/requests.log")
+                        os.path.join(OUT, "requests.log"))
 login = seed.get("login", {})
 users = seed.get("users", {})
 results = []
@@ -174,7 +176,7 @@ for p in probes:
         entry |= {"status": None, "error": str(e)[:300]}
     results.append(entry)
 
-with open("/tests/probe_results.json", "w") as fh:
+with open(os.path.join(OUT, "probe_results.json"), "w") as fh:
     json.dump(results, fh)
 '''
 
@@ -278,7 +280,7 @@ def run_probes(probes: list[Probe], target: Path, manifest: TargetManifest, seed
         with running_target(target, manifest, run_id) as (net, port):
             create_cmd = ["docker", "create", "--network", net, "--cap-drop", "ALL",
                          "--security-opt", "no-new-privileges", "--memory", "512m", "--cpus", "1",
-                         "--pids-limit", "256", "-e", f"SECAI_BASE_URL=http://target:{port}",
+                         "--pids-limit", "256", "--user", "65534:65534", "-e", f"SECAI_BASE_URL=http://target:{port}",
                          "-e", f"SECAI_MAX_REQUESTS={max_requests}", "-e", "PYTHONDONTWRITEBYTECODE=1",
                          "-w", "/tests", RUNNER_IMAGE, "python", "/tests/run_probes.py"]
             _run_in_container(create_cmd, work, None, work / "_unused_junit.xml",
@@ -288,7 +290,8 @@ def run_probes(probes: list[Probe], target: Path, manifest: TargetManifest, seed
         import subprocess
         import sys
         with running_target(target, manifest, run_id) as (_net, port):
-            env = minimal_env() | {"SECAI_BASE_URL": f"http://127.0.0.1:{port}", "SECAI_MAX_REQUESTS": str(max_requests)}
+            env = minimal_env() | {"SECAI_BASE_URL": f"http://127.0.0.1:{port}", "SECAI_MAX_REQUESTS": str(max_requests),
+                                   "SECAI_TESTS_DIR": str(work), "SECAI_OUT_DIR": str(work)}
             subprocess.run([sys.executable, "run_probes.py"], cwd=work, env=env, timeout=RUN_TIMEOUT)
 
     out = json.loads((work / "probe_results.json").read_text()) if (work / "probe_results.json").exists() else []
@@ -401,15 +404,17 @@ import json
 import os
 import sys
 
-sys.path.insert(0, "/tests")
+TESTS = os.environ.get("SECAI_TESTS_DIR", "/tests")
+OUT = os.environ.get("SECAI_OUT_DIR", "/tmp")
+sys.path.insert(0, TESTS)
 from _secai_http_client import BudgetedClient
 from _secai_scenario_runner import run_scenario
 
-scenarios = json.load(open("/tests/scenarios.json"))
-seed = json.load(open("/tests/seed.json"))
+scenarios = json.load(open(os.path.join(TESTS, "scenarios.json")))
+seed = json.load(open(os.path.join(TESTS, "seed.json")))
 base_url = os.environ["SECAI_BASE_URL"]
 total_budget = int(os.environ.get("SECAI_MAX_REQUESTS", "400"))
-log_path = "/tests/requests.log"
+log_path = os.path.join(OUT, "requests.log")
 results = []
 
 login_spec = seed.get("login", {})
@@ -432,7 +437,7 @@ for sc in scenarios:
 
     results.append(run_scenario(sc, client, login=login))
 
-with open("/tests/scenario_results.json", "w") as fh:
+with open(os.path.join(OUT, "scenario_results.json"), "w") as fh:
     json.dump(results, fh)
 '''
 
@@ -483,7 +488,7 @@ def run_scenarios(scenarios: list[Scenario], target: Path, manifest: TargetManif
         with running_target(target, manifest, run_id) as (net, port):
             create_cmd = ["docker", "create", "--network", net, "--cap-drop", "ALL",
                          "--security-opt", "no-new-privileges", "--memory", "512m", "--cpus", "1",
-                         "--pids-limit", "256", "-e", f"SECAI_BASE_URL=http://target:{port}",
+                         "--pids-limit", "256", "--user", "65534:65534", "-e", f"SECAI_BASE_URL=http://target:{port}",
                          "-e", f"SECAI_MAX_REQUESTS={max_requests}", "-e", "PYTHONDONTWRITEBYTECODE=1",
                          "-w", "/tests", RUNNER_IMAGE, "python", "/tests/run_scenarios.py"]
             _run_in_container(create_cmd, work, None, work / "_unused_junit.xml",
@@ -493,7 +498,8 @@ def run_scenarios(scenarios: list[Scenario], target: Path, manifest: TargetManif
         import subprocess
         import sys
         with running_target(target, manifest, run_id) as (_net, port):
-            env = minimal_env() | {"SECAI_BASE_URL": f"http://127.0.0.1:{port}", "SECAI_MAX_REQUESTS": str(max_requests)}
+            env = minimal_env() | {"SECAI_BASE_URL": f"http://127.0.0.1:{port}", "SECAI_MAX_REQUESTS": str(max_requests),
+                                   "SECAI_TESTS_DIR": str(work), "SECAI_OUT_DIR": str(work)}
             subprocess.run([sys.executable, "run_scenarios.py"], cwd=work, env=env, timeout=RUN_TIMEOUT)
 
     results_path = work / "scenario_results.json"

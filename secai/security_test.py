@@ -269,12 +269,12 @@ from _secai_http_client import BudgetedClient
 @pytest.fixture(scope="session")
 def client():
     return BudgetedClient(os.environ["SECAI_BASE_URL"], int(os.environ.get("SECAI_MAX_REQUESTS", "200")),
-                          "/tests/requests.log")
+                          os.path.join(os.environ.get("SECAI_OUT_DIR", "/tmp"), "requests.log"))
 
 
 @pytest.fixture(scope="session")
 def env():
-    with open("/tests/seed.json") as fh:
+    with open(os.path.join(os.environ.get("SECAI_TESTS_DIR", "/tests"), "seed.json")) as fh:
         return json.load(fh)
 '''
 
@@ -317,7 +317,7 @@ def _ensure_image() -> None:
 def _run_in_container(create_cmd: list[str], tests_dir: Path, target: Path | None, junit: Path,
                       extra_copy_back: tuple[str, ...] = ()) -> str:
     """Create+copy+start+collect for one already-built `docker create` command; always removes the
-    container. `extra_copy_back`: further /tests/<name> container paths to copy back to tests_dir/<name>."""
+    container. `extra_copy_back`: further /tmp/<name> container paths to copy back to tests_dir/<name>."""
     create = subprocess.run(create_cmd, capture_output=True, text=True)
     if create.returncode != 0:
         raise TargetError(f"failed to create the test-runner container:\n{create.stderr[-1000:]}")
@@ -332,9 +332,9 @@ def _run_in_container(create_cmd: list[str], tests_dir: Path, target: Path | Non
         except subprocess.TimeoutExpired:
             output = f"test run exceeded {RUN_TIMEOUT}s and was killed"
         subprocess.run(["docker", "cp", f"{cid}:/tmp/results.xml", str(junit)], capture_output=True)
-        subprocess.run(["docker", "cp", f"{cid}:/tests/requests.log", str(tests_dir / "requests.log")], capture_output=True)
+        subprocess.run(["docker", "cp", f"{cid}:/tmp/requests.log", str(tests_dir / "requests.log")], capture_output=True)
         for name in extra_copy_back:
-            subprocess.run(["docker", "cp", f"{cid}:/tests/{name}", str(tests_dir / name)], capture_output=True)
+            subprocess.run(["docker", "cp", f"{cid}:/tmp/{name}", str(tests_dir / name)], capture_output=True)
     finally:
         subprocess.run(["docker", "rm", "-f", cid], capture_output=True)
     return output
@@ -360,11 +360,16 @@ def run_suite(tests_dir: Path, target: Path, sandbox: str = "docker", mode: str 
     pytest_args = ["-q", "-p", "no:cacheprovider", "-o", "addopts=", "--junitxml"]
 
     if sandbox == "none":
+        if os.environ.get("SECAI_ALLOW_HOST_EXEC") != "1":
+            raise RuntimeError("--sandbox none runs the tests an AI wrote directly on this machine, without a container. "
+                               "The AST screen is not a security boundary. Use the default docker sandbox, or pass "
+                               "--allow-host-exec (or set SECAI_ALLOW_HOST_EXEC=1) if the code under test and the model are trusted.")
         env = minimal_env() | {"SECAI_TARGET": str(target), "PYTHONDONTWRITEBYTECODE": "1"}
         if mode == "http":
             manifest = manifest or load_manifest(target)
             with running_target(target, manifest, run_id or uuid.uuid4().hex[:10]) as (_net, port):
-                env |= {"SECAI_BASE_URL": f"http://127.0.0.1:{port}", "SECAI_MAX_REQUESTS": str(max_requests)}
+                env |= {"SECAI_BASE_URL": f"http://127.0.0.1:{port}", "SECAI_MAX_REQUESTS": str(max_requests),
+                        "SECAI_TESTS_DIR": str(tests_dir), "SECAI_OUT_DIR": str(tests_dir)}
                 proc = subprocess.run([sys.executable, "-m", "pytest", *pytest_args, str(junit), str(tests_dir)],
                                       capture_output=True, text=True, timeout=RUN_TIMEOUT, env=env, cwd=tests_dir)
             return junit, proc.stdout + proc.stderr
@@ -379,7 +384,7 @@ def run_suite(tests_dir: Path, target: Path, sandbox: str = "docker", mode: str 
         with running_target(target, manifest, run_id or uuid.uuid4().hex[:10]) as (net, port):
             create_cmd = ["docker", "create", "--network", net, "--cap-drop", "ALL",
                          "--security-opt", "no-new-privileges", "--memory", "512m", "--cpus", "1",
-                         "--pids-limit", "256", "-e", f"SECAI_BASE_URL=http://target:{port}",
+                         "--pids-limit", "256", "--user", "65534:65534", "-e", f"SECAI_BASE_URL=http://target:{port}",
                          "-e", f"SECAI_MAX_REQUESTS={max_requests}", "-e", "PYTHONDONTWRITEBYTECODE=1",
                          "-w", "/tests", RUNNER_IMAGE, "python", "-m", "pytest", *pytest_args,
                          "/tmp/results.xml", "/tests"]

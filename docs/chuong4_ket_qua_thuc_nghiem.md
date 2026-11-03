@@ -365,3 +365,9 @@ Một agent đọc mã module 5 (`security_test.py`, `dynamic_scan.py`, `_http_c
 - **Workflow PR** ghim phiên bản `pip install` (anthropic 2.3.0, pydantic 2.14.1, pyyaml 6.0.3, unidiff 0.7.5, đúng bản đã chạy test). Vẫn **không** bật `--fail-on-request-changes`: đó là quyết định của tác giả luận văn.
 
 4 test hồi quy mới trong `tests/test_module5_audit.py`; toàn bộ 646 test pass (gồm Docker).
+
+### Hai mục còn mở của module 5 đã đóng (2026-11-03)
+
+- **Runner HTTP và probe/scenario runner không còn chạy bằng root** trong container (`--user 65534:65534`). Vì người dùng đó không ghi được vào `/tests`, log request và kết quả nay được ghi vào thư mục `SECAI_OUT_DIR` (mặc định `/tmp` trong container) và `docker cp` lấy từ đó; dữ liệu vào đọc từ `SECAI_TESTS_DIR` (mặc định `/tests`). Hệ quả phụ: nhánh `--sandbox none` với `--mode http` trước đây trỏ cứng vào `/tests` nên không chạy được trên máy; nay đặt hai biến đó về thư mục làm việc.
+- **`--sandbox none` cần chủ động cho phép:** chạy mã do AI viết thẳng trên máy chủ nay bị từ chối trừ khi có `--allow-host-exec` (hoặc `SECAI_ALLOW_HOST_EXEC=1`). Bộ AST chỉ là lớp sàng lọc, không phải ranh giới bảo mật.
+- Chạy lại toàn bộ test (650, gồm Docker thật): pass, không còn container sót lại. Mục còn mở duy nhất của kiểm toán module 5 là những gì thuộc về quyết định thiết kế (agent chạy lệnh thế nào) và chưa có số đo trên model thật.

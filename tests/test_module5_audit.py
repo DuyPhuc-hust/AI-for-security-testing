@@ -120,11 +120,12 @@ def test_a_probe_without_identity_does_not_inherit_the_cookies_of_the_previous_p
             {"id": "P2", "method": "GET", "path": "/me", "identity": "none"}]))
         (d / "seed.json").write_text(json.dumps({"users": {"alice": {"u": "a"}}, "login": {"path": "/login", "method": "POST", "form": True}}))
         runner = d / "run.py"
-        runner.write_text(PROBE_RUNNER.replace('"/tests', f'"{d}').replace("'/tests", f"'{d}"))
+        runner.write_text(PROBE_RUNNER)
         import shutil
         shutil.copy(Path(__file__).resolve().parent.parent / "secai" / "_http_client.py", d / "_secai_http_client.py")
         subprocess.run([sys.executable, str(runner)], cwd=d, timeout=60, check=True,
-                       env={"SECAI_BASE_URL": f"http://127.0.0.1:{srv.server_port}", "SECAI_MAX_REQUESTS": "20", "PATH": ""})
+                       env={"SECAI_BASE_URL": f"http://127.0.0.1:{srv.server_port}", "SECAI_MAX_REQUESTS": "20", "PATH": "",
+                            "SECAI_TESTS_DIR": str(d), "SECAI_OUT_DIR": str(d)})
         got = {r["probe_id"]: r["status"] for r in json.loads((d / "probe_results.json").read_text())}
         assert got == {"P1": 200, "P2": 401}
     finally:
@@ -348,3 +349,52 @@ def test_agent_pr_prefers_the_changed_line_when_a_quote_occurs_twice(tmp_path, m
     monkeypatch.setattr(agents, "_loop", lambda *a, **k: type("L", (), {"run": lambda *x, **y: AgentRun(result=res)})())
     review, _, _ = agents.agent_pr(tmp_path, "main", "pr", None, [])
     assert review.comments[0].line == 4          # the added line, not the identical unchanged one on line 2
+
+
+# --- host execution needs an explicit opt-in; runner containers are not root ---
+
+def test_sandbox_none_is_refused_without_the_explicit_opt_in(tmp_path, monkeypatch):
+    from secai.security_test import run_suite
+    monkeypatch.delenv("SECAI_ALLOW_HOST_EXEC", raising=False)
+    (tmp_path / "t").mkdir()
+    with pytest.raises(RuntimeError, match="allow-host-exec"):
+        run_suite(tmp_path / "t", tmp_path, sandbox="none")
+
+
+def test_allow_host_exec_flag_sets_the_opt_in(monkeypatch, tmp_path):
+    import secai.cli as cli
+    monkeypatch.delenv("SECAI_ALLOW_HOST_EXEC", raising=False)
+    monkeypatch.setattr(cli.Settings, "make_llm", lambda self: (_ for _ in ()).throw(RuntimeError("stop here")))
+    with pytest.raises(BaseException):               # the command stops at the model; the flag was read before that
+        cli.main(["test", "--allow-host-exec", str(tmp_path)])
+    assert __import__("os").environ.get("SECAI_ALLOW_HOST_EXEC") == "1"
+    monkeypatch.delenv("SECAI_ALLOW_HOST_EXEC", raising=False)
+
+
+def test_http_runner_containers_do_not_run_as_root():
+    import inspect
+    from secai import dynamic_scan, security_test
+    for fn in (security_test.run_suite, dynamic_scan.run_probes, dynamic_scan.run_scenarios):
+        assert inspect.getsource(fn).count('"--user", "65534:65534"') >= (2 if fn is security_test.run_suite else 1)
+
+
+def test_probe_runner_works_from_a_directory_other_than_slash_tests(tmp_path):
+    """The runner reads and writes under SECAI_TESTS_DIR / SECAI_OUT_DIR, so a runner that is not root (and cannot write
+    /tests) and a run on the host both work: the request log and results land in the output directory."""
+    srv = HTTPServer(("127.0.0.1", 0), type("H", (BaseHTTPRequestHandler,), {
+        "do_GET": lambda self: (self.send_response(200), self.end_headers(), self.wfile.write(b"ok")),
+        "log_message": lambda *a: None}))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    from secai.dynamic_scan import HTTP_CLIENT_MODULE
+    work, out = tmp_path / "w", tmp_path / "o"
+    work.mkdir(); out.mkdir()
+    (work / "probes.json").write_text(json.dumps([{"id": "p1", "entry_point": "x", "method": "GET", "path": "/", "identity": "none",
+                                                   "purpose": "t", "weakness": "w"}]))
+    (work / "seed.json").write_text("{}")
+    (work / "_secai_http_client.py").write_text(HTTP_CLIENT_MODULE.read_text())
+    (work / "run_probes.py").write_text(PROBE_RUNNER)
+    env = {"PATH": "/usr/bin:/bin", "SECAI_BASE_URL": f"http://127.0.0.1:{srv.server_port}", "SECAI_TESTS_DIR": str(work),
+           "SECAI_OUT_DIR": str(out)}
+    proc = subprocess.run([sys.executable, str(work / "run_probes.py")], env=env, capture_output=True, text=True, timeout=60)
+    srv.shutdown()
+    assert (out / "probe_results.json").exists() and (out / "requests.log").exists(), proc.stderr[-500:]
