@@ -426,3 +426,21 @@ Chia các ô `needs_review` theo lý do ghi trong kết quả và theo nhãn đ�
 
 **Đọc:** 119 trong 145 lần gửi review khớp với nhãn, nên bộ chấm không "bỏ cuộc" bừa; phần lớn tài liệu thật sự không nêu đủ. Nhưng **bốn trong 14 ô nhãn "tuân thủ" bị mất vì câu trích bị từ chối** (d1 POL-11, POL-06; d2 POL-14, POL-58), tức bằng chứng đúng ý nhưng sai chữ. Đây là chỗ sửa có triển vọng nhất (trần tăng từ 2 lên tối đa 6 ô được nói là đạt), nhưng **chưa sửa và chưa đo**: kết quả đã lưu không giữ câu model trích, nên phải chạy lại bốn chính sách này với model để xem model viết gì so với tài liệu. 16 ô `missing_statement` bị bỏ lỡ có thể là nhãn dễ dãi hơn tài liệu; công cụ liệt kê để tác giả đọc, không coi là lỗi. Gợi ý "câu gần nhất" cho lần hỏi lại đã có sẵn trong `criteria_judge._nearest`.
 
+### Module 4: số đo PR review đầu tiên, một phần (2026-11-03, Gemini `gemini-3.5-flash-lite`, `secai pr` không `--verify`)
+
+Chạy `eval/run_pr_eval.py --reviewer llm` bằng CLI thật, chấm bằng `eval/evaluate_pr.py`. Hai phần: (a) 2 ca `vuln_shop` (PR đưa lỗi vào, PR sửa lỗi): recall 7/10, precision có bằng chứng 1,00, PR sạch không bị báo nhầm, phát hiện đã biết được xác nhận 10/10. (b) **19 trong 30 ca benchmark đã định** (stratified, `--sample 30`): **bị dừng do hết quota ngày của Gemini** (HTTP 429 mức ngày; bộ chạy tự thử lại im lặng nên trông như treo, tôi dừng nó sau khi xác nhận bằng một lệnh gọi trực tiếp). Cấu hình `--verify` (bộ lọc 5 câu, quy tắc "chức năng có chủ đích") **chưa chạy**.
+
+Trên 19 ca đã chạy (18 chấm được; 1 ca lỗi do model trả sai schema sau 3 lần, không tính là "không tìm thấy gì"):
+
+| Chỉ số | Giá trị |
+|---|---|
+| Recall (khớp cùng file, lệch dòng ≤ 3, CWE tương đương) | 11/23 = **0,48** [0,29-0,67] |
+| Precision có bằng chứng | **0,69** [0,44-0,86]; 5 comment không khớp mục nào (không ca nào nằm trên dòng "đã biết là an toàn") |
+| PR sạch bị báo | **0/4** |
+| Comment nằm trên dòng PR đã thay đổi | 0,94 (16 comment) |
+| Câu trích có thật trong file | 1,00 |
+| Kết luận chấp nhận được | 0,61 [0,39-0,80] trên 18 PR |
+| Phát hiện đã biết, PR sửa lỗi | recall 1,00, precision 1,00 (10/10) |
+
+Recall theo loại lỗi (vài ca mỗi loại, chỉ để định hướng): tốt ở CWE-22, 327, 328, 502, 862, 89; **0 ở CWE-307, 489, 601, 614, 639, 79, 798, 90, 94**. Điểm mạnh là không báo nhầm trên PR sạch và câu trích luôn có thật; điểm yếu là bỏ sót hơn một nửa lỗi, nhất là các loại không có "dòng nguy hiểm" rõ (thiếu cơ chế, cấu hình, cookie, redirect). Mẫu nhỏ và chưa lặp lại nên khoảng tin cậy rộng; chưa so sánh với baseline SAST trong cùng lần chạy.
+
