@@ -26,6 +26,7 @@ from datetime import datetime, timezone
 from typing import Any, Iterable
 
 from .models import PRComment
+from .secrets import scan_text
 
 STATE_VERSION = 1
 MAX_RESOLVED = 20
@@ -58,10 +59,18 @@ def finding_id(path: str, cwe: str | None, evidence: str, comment: str) -> str:
     return hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
 
 
+def _stored_evidence(path: str, evidence: str) -> str:
+    """The state marker is public and outlives a force-push: evidence that holds a credential is kept as a hash only."""
+    quoted = _WS.sub(" ", evidence or "").strip()[:300]
+    if quoted and scan_text(path, quoted):
+        return "sha256:" + hashlib.sha256(quoted.encode("utf-8")).hexdigest()
+    return quoted
+
+
 def normalize(c: PRComment) -> dict[str, Any]:
     return {"finding_id": finding_id(c.file, c.cwe, c.evidence, c.comment), "state": "ACTIVE", "path": c.file,
             "line": c.line, "severity": c.severity, "cwe": c.cwe or "", "title": _WS.sub(" ", c.comment).strip()[:200],
-            "evidence": _WS.sub(" ", c.evidence or "").strip()[:300], "reopened_count": 0}
+            "evidence": _stored_evidence(c.file, c.evidence), "reopened_count": 0}
 
 
 def _valid(state: Any) -> bool:
@@ -139,6 +148,8 @@ def reconcile(previous: dict | None, comments: Iterable[PRComment], *, complete:
     def still_there(old: dict) -> bool:
         quoted = _WS.sub(" ", old.get("evidence") or "").strip()
         text = (files or {}).get(old.get("path", ""))
+        if quoted.startswith("sha256:"):        # a credential was quoted: it is still there while the file holds a credential
+            return old["finding_id"] in dropped_ids or bool(text is not None and scan_text(old.get("path", ""), text))
         return old["finding_id"] in dropped_ids or bool(quoted and text is not None and quoted in _WS.sub(" ", text))
 
     out: dict[str, dict] = {}

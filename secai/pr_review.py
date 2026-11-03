@@ -114,6 +114,39 @@ def _diff_path(path: str) -> str:
     return path
 
 
+# git ends the ---/+++ header lines of a path that holds a space with a tab; unidiff rejects that header
+_HEADER_TAB = re.compile(r'(?m)^((?:---|\+\+\+) (?:a/|b/|/dev/null|")[^\n]*?)\t$')
+
+
+_SPACE = "\ue000"      # stands for a space inside a path while unidiff reads the diff (its header regex splits at any " b/")
+
+
+def clean_diff(diff: str) -> str:
+    """The diff as unidiff can read it. git puts a tab after a path that holds a space, and the two paths of a
+    `diff --git` line cannot be told apart when one holds " b/". So the tab is dropped, spaces inside paths become
+    `_SPACE`, and the `diff --git` and ---/+++ lines are rebuilt from the file's one unquoted name (read back with `_unspace`)."""
+    out = []
+    for chunk in re.split(r"(?m)^(?=diff --git )", _HEADER_TAB.sub(r"\1", diff)):
+        if chunk.startswith("diff --git "):
+            path = _raw_chunk_path(chunk)
+            lines = chunk.split("\n")
+            for i, line in enumerate(lines):
+                if line.startswith("@@"):
+                    break
+                if path and line.startswith(("--- ", "+++ ")) and line[4:] != "/dev/null":
+                    lines[i] = line[:4] + ("a/" if line[0] == "-" else "b/") + path.replace(" ", _SPACE)
+            if path:
+                safe = path.replace(" ", _SPACE)
+                lines[0] = f"diff --git a/{safe} b/{safe}"
+            chunk = "\n".join(lines)
+        out.append(chunk)
+    return "".join(out)
+
+
+def _unspace(path: str) -> str:
+    return path.replace(_SPACE, " ")
+
+
 def parse_added_lines(diff: str) -> dict[str, set[int]]:
     """Map each file to the line numbers (new side) that the diff adds or changes. The diff is read by `unidiff` (MIT, (c)
     2012 Matias Bordese), which follows each hunk by the line counts of its `@@` header: an added line that looks like a
@@ -121,13 +154,13 @@ def parse_added_lines(diff: str) -> dict[str, set[int]]:
     instead of giving a wrong map (a review that cannot place its comments must not look finished)."""
     out: dict[str, set[int]] = {}
     try:
-        patch = PatchSet(diff)
+        patch = PatchSet(clean_diff(diff))
     except UnidiffParseError as e:
         raise ValueError(f"could not read the diff: {e}") from e
     for f in patch:
         if f.is_removed_file or f.is_binary_file:
             continue
-        out.setdefault(_diff_path(f.path), set()).update(
+        out.setdefault(_unspace(f.path), set()).update(
             line.target_line_no for hunk in f for line in hunk if line.is_added and line.target_line_no)
     return out
 
@@ -176,19 +209,67 @@ def add_hidden_character_comments(review: PRReview, change: Change, limit: int =
                        "sequences such as \\u202e so a reviewer can see them.",
             evidence=show_hidden(line).strip(), evidence_verified=True, verification="confirmed",
             verification_reason="found by code in the added line, not by the model"))
+    for path in [*change.files, *change.not_reviewed]:
+        if find_hidden(path):
+            review.comments.append(PRComment(
+                file=path, line=1, severity="high" if has_bidi_control(path) else "medium", cwe="CWE-1007", policy_ids=[],
+                comment=f"The file name holds invisible characters ({', '.join(find_hidden(path))}): it can read as another "
+                        "name, or carry text that only a model sees.",
+                suggestion="Rename the file.", evidence=show_hidden(path), evidence_verified=True,
+                verification="confirmed", verification_reason="found by code in the file name, not by the model"))
+            found.append((path, 1, path))
     if found and review.verdict == "approve":
         review.verdict = "comment"
     if len(found) > limit:
         review.summary += f" ({len(found) - limit} more lines with invisible characters not listed)"
 
 
+_QUOTED_PAIR = re.compile(r'^("(?:[^"\\]|\\.)*") ("(?:[^"\\]|\\.)*")$')
+
+
+def _strip_prefix(raw: str) -> str:
+    raw = unquote_c_style(raw) if raw.startswith('"') else raw
+    return raw[2:] if raw.startswith(("a/", "b/")) else raw
+
+
+def _raw_chunk_path(chunk: str) -> str | None:
+    """The path one `diff --git` part is about: from its ---/+++ lines (the new name, the old one for a deletion); a part
+    without them (a mode change, a binary file) is read from the header, where a path may itself hold " b/" or be quoted."""
+    old = new = None
+    for line in chunk.split("\n"):
+        if line.startswith("@@"):
+            break
+        if line.startswith("--- "):
+            old = line[4:]
+        elif line.startswith("+++ "):
+            new = line[4:]
+    for raw in (new, old):
+        if raw and raw != "/dev/null":
+            return _strip_prefix(raw)
+    head = chunk.split("\n", 1)[0][len("diff --git "):]
+    if (m := _QUOTED_PAIR.match(head)):
+        return _strip_prefix(m.group(2))
+    if head.startswith("a/"):
+        rest = head[2:]
+        n = (len(rest) - 3) // 2
+        if n > 0 and len(rest) == 2 * n + 3 and rest[n:n + 3] == " b/" and rest[:n] == rest[n + 3:]:
+            return rest[:n]
+    m = re.match(r"a/.+? b/(.+)", head)
+    return m.group(1).strip() if m else None
+
+
+def _chunk_path(chunk: str) -> str | None:
+    return _raw_chunk_path(_HEADER_TAB.sub(r"\1", chunk))
+
+
 def split_diff(diff: str) -> dict[str, str]:
     """A unified diff -> {new path: that file's part of the diff}. Parts keep their `diff --git` header."""
     parts: dict[str, str] = {}
     for chunk in re.split(r"(?m)^(?=diff --git )", diff):
-        m = re.match(r"diff --git a/.+? b/(.+)", chunk)
-        if m:
-            parts[m.group(1).strip()] = chunk
+        if chunk.startswith("diff --git "):
+            path = _chunk_path(chunk)
+            if path:
+                parts[path] = chunk
     return parts
 
 
@@ -293,6 +374,7 @@ def review_pr(repo: Path, base: str, head: str, llm: StructuredLLM, requirements
         from .pr_verify import refine_review
         refine_review(review, change.files, llm, verify=verify, exclusions=exclusions)
     add_hidden_character_comments(review, change)
+    enforce_verdict(review, change)
     known_ids = {f.id for f in known or []}
     review.fixed_finding_ids = [i for i in review.fixed_finding_ids if i in known_ids]
     review.remaining_finding_ids = [i for i in review.remaining_finding_ids if i in known_ids]
@@ -327,6 +409,28 @@ def classify_risk(change: Change) -> str:
     if any(SENSITIVE_PATH.search(f) for f in change.files) or changed > 100 or len(change.files) > 20:
         return "full"
     return "trivial" if changed <= 10 and len(change.files) <= 5 else "lite"
+
+
+RISKY_UNREVIEWED_SUFFIXES = {".sh", ".bash", ".yml", ".yaml", ".tf", ".toml", ".ini", ".cfg", ".json", ".sql", ".ps1", ".bat", ".gradle"}
+RISKY_UNREVIEWED_NAMES = ("Dockerfile", "Makefile", "Jenkinsfile")
+
+
+def risky_unreviewed(paths: list[str]) -> list[str]:
+    """Changed files the reviewer never read that can still run code or change what runs (CI workflows, scripts,
+    Dockerfiles, deployment config). Documentation and images are not in this list."""
+    return [f for f in paths if Path(f).suffix.lower() in RISKY_UNREVIEWED_SUFFIXES or ".github" in Path(f).parts
+            or Path(f).name.startswith(RISKY_UNREVIEWED_NAMES)]
+
+
+def enforce_verdict(review: PRReview, change: Change) -> None:
+    """The verdict is what the code can stand behind, not what the model wrote (a prompt-injected "approve" must not
+    pass a critical comment): it is never softer than the worst comment, and never "approve" while a comment is open,
+    part of the change was skipped, or a CI/script/deploy file was not read."""
+    worst = min((SEVERITY_ORDER[c.severity] for c in review.comments), default=None)
+    if worst is not None and worst <= SEVERITY_ORDER["high"]:
+        review.verdict = "request_changes"
+    elif review.verdict == "approve" and (review.comments or change.skipped or risky_unreviewed(change.not_reviewed)):
+        review.verdict = "comment"
 
 
 def merge_reviews(reviews: list[PRReview], generals: list[PRReview] | None = None) -> PRReview:

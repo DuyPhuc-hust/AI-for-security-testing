@@ -31,7 +31,7 @@ from .models import (SEVERITY_ORDER, ThreatCheck, DesignReview, EntryPoint, Find
                      ThreatModel, TriageVerdict)
 from .pr_review import SYSTEM as PR_SYSTEM
 from .diff_view import deleted_files, numbered_hunks
-from .pr_review import Change, _git, add_hidden_character_comments, load_change, not_reviewed_notice, split_diff
+from .pr_review import Change, _git, add_hidden_character_comments, enforce_verdict, load_change, not_reviewed_notice, split_diff
 from .requirements import RECOMMEND_SYSTEM
 from .security_test import SYSTEM_HTTP, SYSTEM_INPROCESS, execute, harness_description
 
@@ -349,6 +349,9 @@ def agent_pr(repo: Path, base: str, head: str, llm, requirements: list[Policy],
 
     run = _loop(llm, [*_pr_tools(repo, change), *policy_tools(policies)], limits).run(PR_SYSTEM, task, PRReview, gate=gate)
     review = run.result
+    if run.stopped not in ("submitted", "structured_fallback"):
+        # a review cut off by a step/token/time limit covered an unknown part of the change: it neither approves nor resolves
+        change.skipped.append(f"the agent stopped early ({run.stopped}); the review of this change is partial")
     for c in review.comments:
         text = change.files.get(c.file)
         if text is None:
@@ -359,6 +362,7 @@ def agent_pr(repo: Path, base: str, head: str, llm, requirements: list[Policy],
         from .pr_verify import refine_review
         refine_review(review, change.files, llm, verify=verify, exclusions=exclusions)
     add_hidden_character_comments(review, change)
+    enforce_verdict(review, change)
     known_ids = {f.id for f in known or []}
     review.fixed_finding_ids = [i for i in review.fixed_finding_ids if i in known_ids]
     review.remaining_finding_ids = [i for i in review.remaining_finding_ids if i in known_ids]
