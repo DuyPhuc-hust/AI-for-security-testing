@@ -398,3 +398,17 @@ Theo thiết kế (chặt, agent + completeness so với pipeline `--complete`):
 - Điều thay đổi rõ nhất là **số threat nhất quán hơn ở agent** (d1: 23/6/6 → 10/9/9), phù hợp với giả thuyết agent dừng sớm đã được vá. Chưa thấy lợi ích recall lớn.
 - Đây là một model nhỏ, bốn thiết kế do tác giả viết, đáp án do tác giả duyệt; chưa lặp trên model khác.
 
+### Module 2: đo lại trên mã đã siết (2026-11-03, Gemini `gemini-3.5-flash-lite`, chế độ agent, một lần mỗi thiết kế, mã tại commit b8ebd49 trở đi)
+
+Chấm bằng `eval/criteria_eval.py` (`score_method`) với nhãn đã duyệt `eval/labelling/criteria_labels_A.csv`, 192 ô trên d1-d4. Chỉ **một lần chạy mỗi thiết kế** nên không có độ lệch giữa các lần chạy (tỷ lệ lật bằng 0 là tầm thường, không phải bằng chứng ổn định).
+
+| Chỉ số | Mã trước khi siết `_on_topic` (2026-11-02) | Mã đã siết (lần đo này) |
+|---|---|---|
+| Khớp với nhãn | 162/192 = 0,844 | **163/192 = 0,849** (d1 41/48, d2 35/48, d3 43/48, d4 44/48) |
+| Pass sai (nói đạt khi nhãn là không đạt) | 0 | **0** |
+| Gửi sang `needs_review` | 75% | **75,5%** (145 ô; nhãn "không đủ thông tin" là 121 ô) |
+| Tổng số `pass` | không ghi | **2** trên 14 ô nhãn "tuân thủ" |
+| Lượt gọi model | không ghi riêng | 101, 105, 101, 53 (d1-d4) |
+
+**Đọc kết quả:** việc siết bộ kiểm quote **không làm hỏng** số đo (không pass sai) và không làm tốt hơn đáng kể. Hệ thống rất bảo thủ: chỉ 2 trong 14 ô tuân thủ được nói là đạt; 24 ô mà nhãn có kết luận lại bị gửi sang review. Có 29 ô lệch nhãn: 25 là `needs_review` khi nhãn có kết luận (thiếu quyết định, không phải quyết định sai), và 4 là quyết định khác nhãn: d3 POL-01 (hệ thống `fail` vì khoá API băm MD5; nhãn `not_applicable` vì thiết kế không có mật khẩu), d3 POL-44 (hệ thống `fail`; nhãn `insufficient` kèm ghi chú "nghiêng về không tuân thủ"), d4 POL-51 (hệ thống `not_applicable`; nhãn `insufficient`, ô đã biết từ trước) và một ô nữa cùng loại. Hai ô d3 đều có thể bảo vệ được từ phía hệ thống, nên đáng để tác giả xem lại nhãn, nhưng tôi **không** đổi nhãn.
+

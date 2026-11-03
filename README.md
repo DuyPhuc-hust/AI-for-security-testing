@@ -302,7 +302,7 @@ Phân biệt rõ **đã kiểm toán mã** (một agent độc lập đọc mã 
 | Module | Kiểm toán mã | Đo trên model thật | Còn mở |
 |---|---|---|---|
 | 1 Yêu cầu / policy | có | bước chọn tất định đã đo trên 10 dự án (nhãn do AI soạn, tác giả duyệt); **bộ chọn bằng LLM chưa đo** | đo bộ chọn LLM |
-| 2 Design review | có | đã đo, nhưng **trước khi siết bộ kiểm quote** (`_on_topic`); phải đo lại | đo lại trên mã hiện tại |
+| 2 Design review | có | đo lại trên mã đã siết (2026-11-03, 1 lần mỗi thiết kế): 163/192 khớp nhãn, 0 pass sai, 75,5% gửi review, chỉ 2/14 ô tuân thủ được nói là đạt | lặp lại nhiều lần để có độ lệch; `mutation_eval` |
 | 3 Threat model (STRIDE) | có | pipeline đã đo; **chế độ agent mới chạy 1 thiết kế (3 lần), chưa thấy khác biệt vượt độ lệch**; d2-d4 chưa chạy | chạy d2-d4 |
 | 4 Code / PR review | **2 vòng** (12 + 8 lỗi) | SAST + AI đã đo trên `vuln_shop` (mẫu nhỏ); **PR review bằng LLM chưa đo** | đo PR review; workflow chạy mã của nhánh PR cùng khoá API (quyết định thiết kế) |
 | 5 Pentest | có (1 vòng, nay không còn mục tái hiện được) | chưa có số đo hiệu quả | đo; cách agent chạy lệnh (quyết định thiết kế) |
