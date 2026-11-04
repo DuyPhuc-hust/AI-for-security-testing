@@ -893,3 +893,37 @@ def test_replay_resends_only_safe_requests_and_a_quote_that_does_not_come_back_i
     report3 = ScanReport(findings=[finding("D03", ["R02"], "anon")], secure_entry_points=[])
     keep_cited(report3, http.texts)
     assert replay_check(report3, http.replay)["not_replayable"] == 1 and report3.findings[0].reproduced is None
+
+
+def test_variant_leads_flag_a_safe_site_built_like_a_site_with_a_finding():
+    from secai.models import Finding
+    from secai.sinks import arg_shape, variant_leads
+
+    class D:
+        def __init__(self, d): self.disposition, self.reason = d, "looked fine"
+    assert arg_shape('db.execute(f"SELECT {x}")') == "fstring" and arg_shape('db.execute("a %s" % x)') == "percent"
+    assert arg_shape('db.execute(query, (x,))') == "var" and arg_shape('"a" + x') == "concat"
+    sinks = [{"id": "S001", "kind": "sql", "file": "a.py", "line": 10, "code": 'db.execute("a %s" % x)'},
+             {"id": "S002", "kind": "sql", "file": "a.py", "line": 30, "code": 'cur.execute("b %s" % y)'},
+             {"id": "S003", "kind": "sql", "file": "a.py", "line": 50, "code": 'cur.execute(q, (y,))'},
+             {"id": "S004", "kind": "command", "file": "a.py", "line": 70, "code": 'os.system("a %s" % y)'}]
+    finding = Finding(id="F1", source="llm", rule_id="r", file="a.py", line=10, severity="high", message="m", cwe="CWE-89", snippet="s", verdict="true_positive")
+    given = {"S001": D("tainted"), "S002": D("safe"), "S003": D("safe"), "S004": D("safe")}
+    got = variant_leads(sinks, given, [finding])
+    assert [v["site"].split()[0] for v in got] == ["S002"]           # S003 is parameterised (shape var); S004 is another kind
+    assert variant_leads(sinks, given, []) == []
+
+
+def test_high_priority_files_must_be_read_even_when_no_tool_flagged_them(tmp_path):
+    from secai.agents import agent_review
+    (tmp_path / "views.py").write_text('@app.route("/a")\ndef a():\n    return request.args["x"]\n')
+    (tmp_path / "api.py").write_text('@app.route("/b")\ndef b():\n    return request.form["y"]\n')
+    from secai.file_rank import rank_files
+    assert all(r["priority"] >= 2.5 for r in rank_files(tmp_path))
+    from test_agent import ScriptedLLM
+    out = {"entry_points": [], "verdicts": [], "new_issues": [], "sink_dispositions": []}
+    llm = ScriptedLLM([[("read_file", {"path": "views.py"})], [("get_lens", {"name": "missing-controls"})], [("submit_result", out)],
+                       [("read_file", {"path": "api.py"})], [("submit_result", out)]])
+    scan, run = agent_review(tmp_path, llm, use_semgrep=False, use_bandit=False)
+    refusal = llm.seen[3]["last"]["results"][0]["content"]
+    assert run.gated == 1 and "api.py" in refusal and "views.py" not in refusal

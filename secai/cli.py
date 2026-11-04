@@ -338,6 +338,11 @@ def main(argv: list[str] | None = None) -> int:
                            "component / boundary-crossing flow the first pass left without a threat; the model adds "
                            "threats or states why none applies, and what stays unaddressed is listed in the report")
 
+    td = sub.add_parser("threats-diff", help="3b. what changed between two threat_model.json files (no LLM); exit 1 on a new threat at --fail-on")
+    td.add_argument("old", type=Path)
+    td.add_argument("new", type=Path)
+    td.add_argument("--fail-on", choices=["critical", "high", "medium", "low"], help="exit with status 1 if a threat at this severity or worse is new or rose to it")
+
     sv = sub.add_parser("serve", help="start the web app")
     sv.add_argument("--host", default="127.0.0.1", help="bind address (there is no login: keep it local)")
     sv.add_argument("--port", type=int, default=8000)
@@ -455,6 +460,18 @@ def main(argv: list[str] | None = None) -> int:
         args.budget = Budget(args.total_steps, args.total_agent_tokens, args.total_agent_timeout)
     if getattr(args, "allow_host_exec", False):
         os.environ["SECAI_ALLOW_HOST_EXEC"] = "1"
+    if args.cmd == "threats-diff":
+        from .threat_diff import diff_markdown, diff_threat_models, new_at_or_above
+        old, new = (ThreatModel(**json.loads(p.read_text(encoding="utf-8"))) for p in (args.old, args.new))
+        diff = diff_threat_models(old, new)
+        text = diff_markdown(diff, args.old.name, args.new.name)
+        args.out.mkdir(parents=True, exist_ok=True)
+        (args.out / "threat_model_diff.md").write_text(text, encoding="utf-8")
+        print(text)
+        worse = new_at_or_above(diff, args.fail_on) if args.fail_on else []
+        if worse:
+            print(f"[threats-diff] {len(worse)} threat(s) at {args.fail_on} or worse are new: {', '.join(t.id for t in worse)}", file=sys.stderr)
+        return 1 if worse else 0
     if args.cmd == "serve":
         import uvicorn
 

@@ -37,4 +37,4 @@ def test_the_agent_is_shown_the_ranked_list_and_the_gate_names_the_top_unread_fi
     assert "Files in the order they are worth reading" in task
     assert task.index("routes.py") < task.index("db.py") < task.index("notes.py")
     refusal = llm.seen[1]["last"]["results"][0]["content"]
-    assert "for example: routes.py, db.py" in refusal and run.gated == 2
+    assert "routes.py" in refusal and run.gated == 2      # the top-ranked file is named (the high-priority rule fires before the floor of reads)

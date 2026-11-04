@@ -29,7 +29,8 @@ MAX_FILE_BYTES = 2 * 1024 * 1024
 MAX_TEXT_FILE_BYTES = 512 * 1024
 MAX_TOTAL_BYTES = 6 * 1024 * 1024
 TEXT_SUFFIXES = {".md", ".markdown", ".txt", ".mmd", ".mermaid", ".puml", ".plantuml", ".json", ".yaml", ".yml"}
-SUPPORTED = TEXT_SUFFIXES | {".docx", ".pdf"}
+DRAWIO_SUFFIXES = {".drawio", ".dio"}
+SUPPORTED = TEXT_SUFFIXES | DRAWIO_SUFFIXES | {".docx", ".pdf"}
 
 
 class DesignInputError(ValueError):
@@ -201,6 +202,12 @@ def read_design_file_checked(path: Path) -> tuple[str, list[str]]:
         text, notes = _docx_text(path)
     elif suffix == ".pdf":
         text, notes = _pdf_text(path), []
+    elif suffix in DRAWIO_SUFFIXES:
+        from .drawio import DrawioError, drawio_text
+        try:
+            text, notes = drawio_text(path.read_bytes(), path.name)
+        except DrawioError as e:
+            raise DesignInputError(f"{path.name}: {e}") from e
     else:
         raw = path.read_bytes()
         try:

@@ -616,6 +616,7 @@ class TargetHTTP:
         self.log_path, self.count = Path(log_path), 0
         self.ids: set[str] = set()
         self.texts: dict[str, str] = {}        # request id -> what the model was shown (headers + body start), to check quotes against
+        self.oracle_results: list = []         # what `run_oracle` confirmed or not (secai.oracles.OracleResult)
         self.specs: dict[str, dict] = {}       # request id -> the request as sent, so code can send a safe one again (`replay`)
         self._cookies: dict[str, dict[str, str]] = {}
         self._logged_in: set[str] = set()
@@ -671,6 +672,14 @@ class TargetHTTP:
         shown = {k: v for k, v in headers_out.items() if k.lower() in EVIDENCE_HEADERS}
         return {"n": n, "status": resp["status"], "headers": shown, "body": resp["body"][:BODY_CHARS]}
 
+    def record(self, out: dict, spec: dict) -> str:
+        """Give a response (the dict `_send` returns; its 'n' is removed) its request id, and keep what was shown and how it was sent."""
+        rid = f"R{out.pop('n'):02d}"
+        self.ids.add(rid)
+        self.texts[rid] = json.dumps(out["headers"]) + "\n" + out["body"]
+        self.specs[rid] = spec
+        return rid
+
     def replay(self, rid: str) -> str | None:
         """Send request `rid` again and return what the response shows, in the form `texts` holds. Only a safe, idempotent request is re-sent
         (GET or HEAD, never the login): a request that writes is not sent twice, so the answer is None. The re-send is code's, outside the
@@ -700,11 +709,8 @@ class TargetHTTP:
             out = self._send(identity, str(args.get("method", "GET")), path, args.get("headers") or {},
                              args.get("query") or {}, args.get("body"),
                              as_form=path == login.get("path") and login.get("form", True))
-            rid = f"R{out.pop('n'):02d}"
-            self.ids.add(rid)
-            self.texts[rid] = json.dumps(out["headers"]) + "\n" + out["body"]
-            self.specs[rid] = {"identity": identity, "method": str(args.get("method", "GET")).upper(), "path": path,
-                               "headers": args.get("headers") or {}, "query": args.get("query") or {}, "body": args.get("body")}
+            rid = self.record(out, {"identity": identity, "method": str(args.get("method", "GET")).upper(), "path": path,
+                                    "headers": args.get("headers") or {}, "query": args.get("query") or {}, "body": args.get("body")})
             return wrap_artifact(f"response {rid}", json.dumps({"request_id": rid} | out, ensure_ascii=False))
 
         return Tool(

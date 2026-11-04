@@ -143,6 +143,41 @@ def control_present(kind: str, root: Path, site: dict | None = None) -> str:
     return ""
 
 
+def arg_shape(code: str) -> str:
+    """How the argument of a dangerous call is built: fstring, percent (`"..." % x`), format, concat or var. Two sites of one kind and one shape
+    are built the same way, so a flaw in one is a lead for the other."""
+    if re.search(r"\bf['\"]", code):
+        return "fstring"
+    if re.search(r"['\"]\s*%\s*[\w(]", code):
+        return "percent"
+    if re.search(r"\.format\(", code):
+        return "format"
+    if re.search(r"['\"]\s*\+|\+\s*['\"]", code):
+        return "concat"
+    return "var"
+
+
+def variant_leads(sinks: list[dict], dispositions: dict, findings: list) -> list[dict]:
+    """Sites the agent called constant, safe or unreachable although a site of the same kind and the same argument shape has a finding: [{"site",
+    "like", "why"}]. A lead to look at again, not a finding. The idea is variant analysis after a confirmed bug (Trail of Bits variant-analysis,
+    CC BY-SA, idea only; raptor `hunt.md`, MIT): search for the same pattern elsewhere. Here the pattern is the code-made one (kind, shape) and the
+    candidates are the inventory, so nothing can be invented."""
+    def covered(x):
+        return next((f for f in findings if f.file == x["file"] and abs(f.line - x["line"]) <= 3 and f.verdict not in ("false_positive",)), None)
+    bad = [(x, covered(x)) for x in sinks if x["kind"] not in CWE_OF and covered(x) is not None]
+    out = []
+    for x in sinks:
+        d = dispositions.get(x["id"])
+        if d is None or d.disposition not in ("constant", "safe", "unreachable") or x["kind"] in CWE_OF or covered(x) is not None:
+            continue
+        for y, f in bad:
+            if y["kind"] == x["kind"] and arg_shape(y["code"]) == arg_shape(x["code"]) and arg_shape(x["code"]) != "var":
+                out.append({"site": f"{x['id']} {x['file']}:{x['line']}", "like": f"{f.id} at {y['file']}:{y['line']}",
+                            "why": f"called {d.disposition} ({d.reason[:100]}) but built the same way ({arg_shape(x['code'])}) as a {x['kind']} site with a finding"})
+                break
+    return out
+
+
 def sink_inventory(root: Path, limit: int = MAX_SINKS) -> list[dict]:
     """[{"id": "S001", "kind", "file", "line", "code"}] for every call of a dangerous kind outside comments, the files of highest priority
     first (secai.file_rank), at most `limit`. Empty for a single file that cannot be read."""

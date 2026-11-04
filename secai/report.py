@@ -291,11 +291,12 @@ def code_markdown(scan: ScanResult, policies: list[Policy] | None = None) -> str
             out += ["", f"**{label}:**"] + [f"- {i}" for i in items]
 
     if scan.entry_points:
-        out += ["", "## Attack surface", "| Entry point | Handler | Auth | Inputs | Sinks |", "|---|---|---|---|---|"]
+        out += ["", "## Attack surface", "| Entry point | Handler | Auth | Trust | Inputs | Sinks |", "|---|---|---|---|---|---|"]
         for ep in scan.entry_points:
             auth = f"**{ep['auth']}**" if ep["auth"] == "none" else ep["auth"]
             out.append(f"| `{' '.join(ep['methods'])} {_cell(ep['route'])}` | `{ep['file']}:{ep['line']}` {_cell(ep['handler'])} "
-                       f"| {auth} | {_cell(', '.join(ep['inputs'])) or '-'} | {_cell(', '.join(ep['sinks'])) or '-'} |")
+                       f"| {auth} | {ep.get('trust_level', '-')} | {_cell(', '.join(ep['inputs'])) or '-'}{' **(' + _cell(ep['note']) + ')**' if ep.get('note') else ''} "
+                       f"| {_cell(', '.join(ep['sinks'])) or '-'} |")
 
     if scan.retriage and scan.retriage.get("hedged"):
         out += ["", f"_{scan.retriage['hedged']} finding(s) the per-file triage wanted to demote were kept as uncertain because its reason was hedged._"]
@@ -316,6 +317,8 @@ def code_markdown(scan: ScanResult, policies: list[Policy] | None = None) -> str
             out += ["- **Not accounted for (the agent gave no disposition):** " + ", ".join(sc["unaccounted"])]
         if sc["tainted_without_finding"]:
             out += ["- **Called tainted but no finding within 3 lines:** " + ", ".join(sc["tainted_without_finding"])]
+        for v in sc.get("variant_leads", []):
+            out += [f"- **Variant lead (look again):** {v['site']}: {_md(v['why'])} - like {v['like']}"]
     if scan.ledger:
         from .ledger import Unit, ledger_markdown
         out += ledger_markdown([Unit(**u) for u in scan.ledger])
@@ -468,7 +471,7 @@ def scan_markdown(report, tests_dir: Path) -> str:
     if report.replay:
         out.insert(len(out) - 4, f"- Re-sent by the tool: {report.replay.get('reproduced', 0)} reproduced, {report.replay.get('not_reproduced', 0)} not reproduced "
                                  f"(now hypothesis), {report.replay.get('not_replayable', 0)} not re-sendable (a request that writes is never sent twice)")
-    out += [f"| {f.id} | {f.status}{' (reproduced)' if f.reproduced else ''} | {f.severity} | {f.cwe} | `{f.entry_point}` | {_cell(f.title)} | {_cell(f.scale) or '-'} | {f.confidence:.2f} |"
+    out += [f"| {f.id} | {f.status}{' (reproduced)' if f.reproduced else ''}{' (' + f.oracle + ')' if f.oracle else ''} | {f.severity} | {f.cwe} | `{f.entry_point}` | {_cell(f.title)} | {_cell(f.scale) or '-'} | {f.confidence:.2f} |"
             for f in findings]
     for f in findings:
         out += ["", f"### {f.id} - {f.title}",

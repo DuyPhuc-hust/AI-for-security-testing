@@ -560,7 +560,7 @@ def replay_check(report: ScanReport, replay: Callable[[str], str | None], times:
     counts = {"reproduced": 0, "not_reproduced": 0, "not_replayable": 0}
     for f in report.findings:
         quote = _squash(f.evidence_quote)
-        if f.status != "exploited" or not quote:
+        if f.status != "exploited" or not quote or f.oracle:      # an oracle already repeated its own requests
             continue
         seen = []
         for rid in f.evidence_probe_ids:

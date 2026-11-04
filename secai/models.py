@@ -310,6 +310,8 @@ class ScanFinding(BaseModel):
     status: Literal["exploited", "hypothesis"] = Field(default="hypothesis", description="Set by the tool, leave as is: `exploited` only when "
                                                        "a quote the finding gives is found in what the target really returned for a "
                                                        "cited request; otherwise `hypothesis`")
+    oracle: str = Field(default="", description="Set by the tool, leave empty: the kind of deterministic check (secai.oracles) that confirmed "
+                        "this finding from requests code sent itself, e.g. unescaped_reflection, boolean_differential, cross_identity_read")
     reproduced: Optional[bool] = Field(default=None, description="Set by the tool, leave null: the tool re-sent the safe (GET/HEAD) requests the "
                                        "finding cites and looked for the quote again. true = it came back every time, false = it did not (the "
                                        "finding is then `hypothesis`), null = nothing could be re-sent (a request that writes is never re-sent)")

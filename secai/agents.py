@@ -39,10 +39,11 @@ from .requirements import RECOMMEND_SYSTEM
 from .review_lenses import lens_read, lens_tool
 from .file_rank import rank_files
 from .call_context import call_context_tool
-from .sinks import CWE_OF, class_notes, control_present, sink_inventory
+from .sinks import CWE_OF, class_notes, control_present, sink_inventory, variant_leads
 from .security_test import SYSTEM_HTTP, SYSTEM_INPROCESS, execute, harness_description
 
 
+HIGH_PRIORITY, MAX_MUST_READ = 2.5, 12     # a file this high in secai.file_rank must be read before the agent submits (at most this many)
 MIN_FILES_READ = 5        # the coverage gate asks a code-review agent to open at least this many files
 
 
@@ -427,7 +428,8 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
         # An agent that submits after reading one file has not reviewed a project. Hold it to the files SAST flagged,
         # the entry points it names, and a floor of a few files; the budget limits still end the run regardless.
         opened = _opened(run)
-        wanted = [f for f in (*flagged, *(e.file for e in result.entry_points)) if f in sources]  # only real files
+        must = [r["file"] for r in ranked if r["priority"] >= HIGH_PRIORITY][:MAX_MUST_READ]      # attacker-facing and reachable, flagged or not
+        wanted = [f for f in dict.fromkeys((*flagged, *must, *(e.file for e in result.entry_points))) if f in sources]  # only real files
         left = _unread(wanted, opened)
         if left:
             return f"you have not read (read_file) these files that carry a finding or an entry point: {left}."
@@ -463,7 +465,8 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
             f.verdict, f.confidence, f.severity, f.rationale, f.fix = v.verdict, v.confidence, v.severity, v.rationale, v.fix
     if retriage:
         scan.retriage = retriage_tool_findings(scan, root, llm)
-    scan.entry_points = [ep.model_dump() for ep in run.result.entry_points if _inside(root, ep.file)]
+    from .trust import audit_entry_points
+    scan.entry_points = audit_entry_points(root, [ep.model_dump() for ep in run.result.entry_points if _inside(root, ep.file)])
     scan.threat_coverage = summarize_threat_checks(
         threats, [(c.file or "(project)", ThreatCheck(**c.model_dump(exclude={"file"}))) for c in run.result.threat_checks])
     for n, issue in enumerate((i for i in run.result.new_issues if _inside(root, i.file)
@@ -494,6 +497,7 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
                                                       and not any(f.file == x["file"] and abs(f.line - x["line"]) <= 3 and f.verdict != "false_positive"
                                                                   for f in scan.findings)]}
     scan.sink_coverage["absent_controls"] = absent_control_findings(scan, root, sinks, given)
+    scan.sink_coverage["variant_leads"] = variant_leads(sinks, given, scan.findings)
     scan.ledger = [u.model_dump() for u in units]
     scan.tool_errors += [f"coverage ledger: {p}" for p in cov.validate(units, root)]
     from .exclusions import apply_exclusions
@@ -775,6 +779,9 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
         extra += ("You also have `run_scanner`: run an external DAST tool (nuclei/nikto/sqlmap/wapiti) against "
                   "the target for broad coverage, then confirm anything interesting it reports with your own "
                   "http_request before filing it.\n\n")
+    extra += ("You also have `run_oracle`: when you suspect reflected output, SQL injection or an object readable by another identity, ask it "
+              "to confirm: CODE sends a payload and a control, repeated, and answers from the responses (a finding that cites its "
+              "request_ids is exploited). Use it instead of judging one response by eye; not_confirmed is not proof of safety.\n\n")
     if skills:
         from .skill_lib import category_skills
         extra += ("You also have `get_playbook`: a pentesting playbook for one weakness category (" +
@@ -791,7 +798,8 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
     with running_target(target, manifest, run_id) as (net, port):
         http = TargetHTTP(docker_transport(f"secai-target-{run_id}", port), manifest.seed, max_requests,
                           work_dir / "requests.log")
-        tools = [*file_tools(target), http.tool()]
+        from .oracles import oracle_tool
+        tools = [*file_tools(target), http.tool(), oracle_tool(http)]
         if allow_shell:
             tools.append(shell_tool(f"secai-target-{run_id}"))
         if allow_tools:
@@ -803,6 +811,11 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
         # an id the agent invented cannot be traced to a real response, and a quote must be in what that response showed
         from .dynamic_scan import keep_cited, replay_check
         keep_cited(report, http.texts)
+        confirmed = {rid: r.kind for r in http.oracle_results if r.verdict == "confirmed" for rid in r.requests}
+        for f in report.findings:          # a finding resting on requests an oracle confirmed is proven by the oracle, not by a quote
+            kinds = [confirmed[i] for i in f.evidence_probe_ids if i in confirmed]
+            if kinds:
+                f.oracle, f.status = kinds[0], "exploited"
         # then code sends the safe requests of each proof again, while the target is still up: a quote that does not come back is no proof
         report.replay = replay_check(report, http.replay)
     return report, run
