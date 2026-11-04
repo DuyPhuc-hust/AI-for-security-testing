@@ -307,7 +307,7 @@ Phân biệt rõ **đã kiểm toán mã** (một agent độc lập đọc mã 
 | 4 Code / PR review | **2 vòng** (12 + 8 lỗi) | SAST + AI đã đo trên `vuln_shop` (mẫu nhỏ); **PR review bằng LLM chưa đo** | đo PR review; workflow chạy mã của nhánh PR cùng khoá API (quyết định thiết kế) |
 | 5 Pentest | có (1 vòng, nay không còn mục tái hiện được) | chưa có số đo hiệu quả | đo; cách agent chạy lệnh (quyết định thiết kế) |
 
-**Sửa lỗi 2026-11-04 (đọc lại mã chế độ agent, không cần API key; có test hồi quy; trên máy không bật Docker: 700 pass, 16 skip, 0 fail):**
+**Sửa lỗi 2026-11-04 (đọc lại mã chế độ agent, không cần API key; có test hồi quy; với Docker bật: 713 pass, 3 skip, 0 fail (không bật Docker: 700 pass, 16 skip)):**
 - Web: `review` chạy `--agent` báo lỗi `UnboundLocalError` ở cuối (biến `checkpoint` chỉ được gán ở nhánh một lượt).
 - `scan --agent`: câu `evidence_quote` của finding **chưa bao giờ được kiểm** nên báo cáo luôn ghi "không thấy trong phản hồi"; nay `TargetHTTP` lưu từng phản hồi agent đã thấy và câu trích được đối chiếu (cùng hàm `keep_cited` với đường pipeline).
 - `run_bounded` (lệnh `run_in_target`): hết thời gian chỉ giết `sh`, tiến trình con giữ ống nên lệnh vẫn chờ hết hạn thật; nay giết cả nhóm tiến trình.
