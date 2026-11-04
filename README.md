@@ -377,6 +377,30 @@ Phân biệt rõ **đã kiểm toán mã** (một agent độc lập đọc mã 
 
 Nhãn và tiêu chí do AI soạn được tác giả duyệt và ghi là **duyệt**, không phải gán nhãn độc lập.
 
+## Tiếp tục trên máy khác (ví dụ Mac), cập nhật 2026-11-04
+
+```bash
+git fetch && git checkout feat/agent-sandbox-tools && git pull
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt semgrep bandit     # semgrep và bandit là công cụ ngoài, cần cho `secai review`
+source .venv/bin/activate
+# dữ liệu đo không nằm trong repo (Benchmark là GPL): tải về rồi dựng lại ba mẫu, kết quả tất định
+scripts/fetch_targets.sh all
+python eval/make_benchmark_truth.py --per-cwe 8 --copy-to targets/benchmark_sample                                  # mẫu dev, 220 file
+python eval/make_benchmark_truth.py --per-cwe 8 --seed 7 --exclude eval/ground_truth_benchmarkpython.yaml \
+       --out eval/ground_truth_benchmarkpython_holdout.yaml --copy-to targets/benchmark_holdout                     # mẫu giữ lại, 185 file
+python eval/make_vulpy_truth.py --copy-to targets/vulpy_sample                                                      # vulpy, 35 file
+git status --short eval/        # phải trống: ba file ground truth sinh lại giống hệt bản đã commit
+python -m pytest -q             # 774 passed, 2 skipped (test dùng Docker bị bỏ qua nếu Docker không chạy)
+```
+
+Module 5 và các test Docker cần Docker Desktop (Mac) đang chạy. Model: key Google AI Studio qua `OPENAI_API_KEY` với `--provider openai --base-url https://generativelanguage.googleapis.com/v1beta/openai/ --model gemini-3.5-flash-lite` (chỉ truyền qua biến môi trường, không ghi vào file). Ollama cloud không dùng được (đòi credit), model cục bộ 3B quá yếu và chậm.
+
+**Việc tiếp theo, theo thứ tự (cần một model có tool calling):**
+1. Đo agent trên `vuln_shop` ba lần (V04, V05 với `authz-endpoint`, `run_oracle`, `HEDGE`) và trên `vulpy_sample` (`secai --agent review targets/vulpy_sample`, chấm bằng `eval/evaluate.py ... --truth eval/ground_truth_vulpy.yaml`); baseline SAST của vulpy là 4/8 lỗi, 0/5 decoy bị báo.
+2. SAST + LLM trên 220 file Benchmark để so với baseline SAST (Youden 0,24 sau bác bỏ bằng mã, 0,33 tắt luật ứng viên; 0,38 bật); đo thêm trên mẫu giữ lại.
+3. Không cần model: nới `secai/const_flow.py` cho hằng viết HOA của module khác và đo trên **cả hai** mẫu (TP không đổi, FP giảm) trước khi nhận; luật cho các CWE recall 0 (22, 79, 90, 601, 611, 643, 501).
+4. Chưa làm có chủ ý: cổng synthesis của module 3, tiêu chí dừng theo năng suất, đọc DFD từ ảnh.
+
 ## Kết quả hiện có
 
 | Thực nghiệm | Kết quả |
