@@ -34,6 +34,7 @@ class OpenAICompatLLM:
         self.model = model
         # Local servers (Ollama, vLLM) ignore the key but the SDK insists on a non-empty one.
         self.client = client or openai.OpenAI(api_key=api_key or "not-needed", base_url=base_url, max_retries=2)
+        self.null_content_ok = not base_url or any(h in base_url for h in _NULL_CONTENT_OK)
         self.usage = {"input_tokens": 0, "output_tokens": 0, "calls": 0}
         self.on_wait = None   # optional callback(str) told when a call is waiting out a provider limit
         self.wait_budget = TOTAL_WAIT   # seconds one call may spend waiting; 0 = fail at the first limit (key test)
@@ -122,7 +123,7 @@ class OpenAICompatLLM:
         from .agent import ToolCall, Turn
         try:
             response = self.client.chat.completions.create(
-                model=self.model, messages=_openai_messages(f"{system}\n\n{DEFENSIVE_CONTEXT}", history),
+                model=self.model, messages=_openai_messages(f"{system}\n\n{DEFENSIVE_CONTEXT}", history, self.null_content_ok),
                 tools=[{"type": "function", "function": {"name": t.name, "description": t.description,
                                                           "parameters": t.schema}} for t in tools])
         except openai.AuthenticationError as e:
@@ -161,14 +162,19 @@ class OpenAICompatLLM:
         return Turn(message.content or "", calls)
 
 
-def _openai_messages(system: str, history: list[dict]) -> list[dict]:
+# Hosts known to accept `content: null` on an assistant message that carries tool calls (the OpenAI spec allows it). Others (Ollama, vLLM,
+# LM Studio, ...) may refuse it: Ollama answers 400 "invalid message content type: <nil>" (measured with ollama 0.40.14), so they get "".
+_NULL_CONTENT_OK = ("api.openai.com", "googleapis.com")
+
+
+def _openai_messages(system: str, history: list[dict], null_content_ok: bool = True) -> list[dict]:
     """Neutral agent history (see secai/agent.py) -> chat-completions messages."""
     out: list[dict] = [{"role": "system", "content": system}]
     for h in history:
         if h["role"] == "user":
             out.append({"role": "user", "content": h["text"]})
         elif h["role"] == "assistant":
-            m: dict = {"role": "assistant", "content": h["text"] or None}
+            m: dict = {"role": "assistant", "content": h["text"] or (None if null_content_ok else "")}
             if h["calls"]:
                 m["tool_calls"] = [{"id": c["id"], "type": "function", "function": {
                     "name": c["name"], "arguments": json.dumps(c["input"])},

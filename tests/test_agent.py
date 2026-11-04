@@ -927,3 +927,14 @@ def test_high_priority_files_must_be_read_even_when_no_tool_flagged_them(tmp_pat
     scan, run = agent_review(tmp_path, llm, use_semgrep=False, use_bandit=False)
     refusal = llm.seen[3]["last"]["results"][0]["content"]
     assert run.gated == 1 and "api.py" in refusal and "views.py" not in refusal
+
+
+def test_a_local_server_gets_empty_content_instead_of_null_on_a_tool_call_message():
+    """Measured: ollama 0.40.14 answers 400 'invalid message content type: <nil>' to `content: null`; OpenAI and Google accept it."""
+    from secai.providers import OpenAICompatLLM
+    history = [{"role": "user", "text": "t"}, {"role": "assistant", "text": "", "calls": [{"id": "a", "name": "grep", "input": {}}]}]
+    assert _openai_messages("s", history)[2]["content"] is None
+    assert _openai_messages("s", history, null_content_ok=False)[2]["content"] == ""
+    ok = lambda url: OpenAICompatLLM("m", base_url=url, client=object()).null_content_ok           # noqa: E731
+    assert ok(None) and ok("https://api.openai.com/v1") and ok("https://generativelanguage.googleapis.com/v1beta/openai/")
+    assert not ok("http://127.0.0.1:11434/v1") and not ok("http://localhost:8000/v1")
