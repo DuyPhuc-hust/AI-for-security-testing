@@ -85,9 +85,14 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--out", type=Path, default=Path(__file__).with_name("ground_truth_benchmarkpython.yaml"))
     ap.add_argument("--copy-to", type=Path, help="copy the sampled test files here so they can be scanned alone")
+    ap.add_argument("--exclude", type=Path, action="append", default=[],
+                    help="a ground truth whose tests must not be sampled again (a held-out sample next to a development one)")
     args = ap.parse_args()
 
     rows = read_expected(args.benchmark / "expectedresults-0.1.csv")
+    excluded = [yaml.safe_load(t.read_text(encoding="utf-8")) or {} for t in args.exclude]
+    used = {Path(v["file"]).stem for t in excluded for v in t.get("vulnerabilities", []) + t.get("decoys", [])}
+    rows = [r for r in rows if r["name"] not in used]
     chosen = sample(rows, args.per_cwe, args.seed)
     commit = subprocess.run(["git", "-C", str(args.benchmark), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     truth = build_truth(chosen, commit or "unknown")

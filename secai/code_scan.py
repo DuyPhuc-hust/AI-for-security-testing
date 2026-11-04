@@ -57,6 +57,7 @@ class ScanResult:
     ledger: list[dict] = field(default_factory=list)           # coverage units (secai/ledger.py)
     threat_coverage: list[dict] = field(default_factory=list)  # design threat -> what the code review found
     verification: dict[str, int] = field(default_factory=dict)  # verdict counts when --verify was used
+    const_flow: dict = field(default_factory=dict)             # findings checked and refuted by secai/const_flow.py (a constant argument on every path)
     retriage: dict = field(default_factory=dict)               # agent review: tool findings the per-file triage call demoted (agents.retriage_tool_findings)
     sink_coverage: dict = field(default_factory=dict)          # agent review: sinks listed by code vs accounted for (secai/sinks.py)
 
@@ -392,7 +393,10 @@ def scan_code(
         raw += found
         errors += notes
     findings = dedupe([f for f in raw if Path(f.file).name not in INFRA_FILES])
+    from .const_flow import refute_constant_sinks
+    const_flow = refute_constant_sinks(findings, root)      # code disproves what it can prove constant, before any model reads the findings
     result = ScanResult(str(root), findings, [str(p.relative_to(root)) for p in files], tool_errors=errors)
+    result.const_flow = const_flow
     if llm is None:
         if exclusions:
             from .exclusions import apply_exclusions

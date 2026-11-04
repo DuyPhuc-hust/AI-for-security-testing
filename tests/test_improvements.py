@@ -103,9 +103,12 @@ def test_second_pass_drops_findings_and_keeps_both_verdicts():
     assert len(llm.calls) == 2  # one triage + one filter call for the single file
     dropped = [f for f in scan.findings if f.filter_keep is False]
     assert [f.line for f in dropped] == [86] and dropped[0].verdict == "true_positive"  # first-pass verdict preserved
-    assert not dropped[0].reported and all(f.reported for f in plain.findings)
+    assert not dropped[0].reported
+    # the one finding code excludes before any model reads it is the same constant-argument call (secai/const_flow.py): code and the sceptical pass agree
+    unreported = [f for f in plain.findings if not f.reported]
+    assert [f.line for f in unreported] == [86] and unreported[0].excluded_by.startswith("constant-flow:")
     md = report.code_markdown(scan)
-    assert "Dropped by the second sceptical pass: 1" in md and "constant argument list" in md and "Second pass:" in md
+    assert "Dropped by the second sceptical pass: 1" in md and "constant-flow: the argument of check_output()" in md and "Second pass:" in md
     views = build_views([f.model_dump() for f in scan.findings])
     assert list(views) == ["SAST only", "SAST + LLM", "+ second pass"]
     assert len(views["+ second pass"]) == len(views["SAST + LLM"]) - 1
@@ -119,7 +122,7 @@ def test_second_pass_refusal_skips_only_that_step():
 
     scan = scan_code(SAMPLE, llm=FakeLLM(handler), use_semgrep=False, second_pass=True)
     assert any("second pass skipped" in e for e in scan.tool_errors)
-    assert all(f.filter_keep is None and f.reported for f in scan.findings)
+    assert all(f.filter_keep is None and (f.reported or f.excluded_by.startswith("constant-flow:")) for f in scan.findings)
 
 
 # ---------------- threat model structure ----------------

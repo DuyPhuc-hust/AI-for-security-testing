@@ -298,6 +298,9 @@ def code_markdown(scan: ScanResult, policies: list[Policy] | None = None) -> str
                        f"| {auth} | {ep.get('trust_level', '-')} | {_cell(', '.join(ep['inputs'])) or '-'}{' **(' + _cell(ep['note']) + ')**' if ep.get('note') else ''} "
                        f"| {_cell(', '.join(ep['sinks'])) or '-'} |")
 
+    if scan.const_flow and scan.const_flow.get("refuted"):
+        out += ["", f"_Code proved a constant argument on every path for {scan.const_flow['refuted']} of {scan.const_flow['checked']} injection-type "
+                    "finding(s) and excluded them (listed with their reason among the false positives)._"]
     if scan.retriage and scan.retriage.get("hedged"):
         out += ["", f"_{scan.retriage['hedged']} finding(s) the per-file triage wanted to demote were kept as uncertain because its reason was hedged._"]
     if scan.retriage and scan.retriage.get("demoted"):
