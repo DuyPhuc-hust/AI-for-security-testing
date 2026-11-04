@@ -28,6 +28,18 @@ gán nhãn độc lập). Kết quả là một **thử nghiệm sơ bộ (pilot
 - Module 5 phát hiện lỗi thật: chưa đo.
 - Kết quả giữ nguyên trên model khác hoặc thiết kế do người khác viết: chưa thử.
 
+## Cập nhật 2026-11-04 (module 4; chi tiết ở chuong4 mục 4.4.2b và README)
+
+| Nội dung | Số đo | Đọc kết quả |
+|---|---|---|
+| Bác bỏ báo nhầm bằng phân tích luồng hằng số, SAST thuần, OWASP Benchmark for Python | Mẫu dev Youden 0,24 → 0,33 (luật tắt) và 0,26 → 0,38 (luật bật); **mẫu giữ lại** (không dùng để chỉnh) 0,32 → 0,36 và 0,34 → 0,38; true positive không đổi ở cả bốn lần quét | Cải thiện có thật nhưng nhỏ hơn trên mẫu giữ lại; CWE-89 hết báo nhầm, CWE-78 vẫn 1,00. Không dùng model. |
+| `vulpy` (nhiều file, MIT), SAST thuần | 4/8 lỗi, recall 0,50, 0/5 decoy bị báo | Bốn lỗi sót đều là lỗi ngữ nghĩa mà luật cú pháp không thấy. Baseline để so với agent khi có model. |
+| Agent so với một lượt trên `vuln_shop` (Gemini `flash-lite`, 3 lần) | Agent recall 0,87 ± 0,06, precision 0,93 ± 0,06; một lượt recall 0,80, precision 1,00; agent tốn khoảng 4–5 lần token | Tín hiệu, chưa phải kết luận: khác biệt khoảng một lỗi trên 10 lỗi. |
+
+**Đã thêm nhưng chưa đo trên model thật:** kho điểm kiểm soát và điểm phân quyền do mã liệt kê, công cụ `call_context`, quy tắc "lý do dè dặt không đủ để hạ", `run_oracle` và replay N/N cho module 5, thẻ OWASP Agentic Top 10 cho module 3, đọc `.drawio`, `threats-diff`, catalogue NIST SP 800-53, và các tệp chép nguyên từ nguồn mở (Project CodeGuard, STRIDE/DREAD/PASTA, raptor). Không được viết như đã đạt cho đến khi đo.
+
+**Kết quả âm đã ghi:** luật cộng đồng của registry Semgrep (`p/python`) trên Benchmark cho Youden 0,16, thấp hơn bộ luật cục bộ (0,24); thử model cục bộ 3B (Ollama) cho thấy đường ống chạy nhưng model quá yếu và quá chậm trên CPU (4,7 token/giây) để đo agent; bộ test hiện là 774 test.
+
 ## Giới hạn chung
 Một model nhỏ; bốn thiết kế của tác giả; nhãn do AI soạn; khoảng tin cậy coi mỗi phép chấm là độc lập (thực tế cùng mục chuẩn lặp qua các lần chạy nên khoảng thật rộng hơn);
 hạn mức API ngày của Gemini làm một số phép đo dừng giữa chừng (module 4: 19/30 ca) và hầu hết chỉ một lần chạy.

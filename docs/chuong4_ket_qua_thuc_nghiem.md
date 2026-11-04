@@ -193,6 +193,25 @@ mã để chỉ). **Lưu ý khi viết luận văn:** đáp án do nhóm tự vi
 
 Lệnh tái hiện: `scripts/fetch_targets.sh`, `eval/make_benchmark_truth.py`, `eval/evaluate.py`.
 
+### 4.4.2b Bác bỏ báo nhầm bằng phân tích luồng hằng số, mẫu giữ lại, và `vulpy` (2026-11-04, không gọi model)
+
+**Mục đích.** Kiểm tra xem một bước *do mã quyết định* (không dùng model) có giảm báo nhầm của SAST mà không làm mất lỗi thật hay không. Bộ phân tích (`secai/const_flow.py`) đọc hàm chứa lời gọi nguy hiểm bằng một bộ diễn giải AST nhỏ và chỉ bác bỏ một finding khi chứng minh được mọi đối số của sink không phụ thuộc kẻ tấn công trên mọi đường đi; không chắc thì giữ finding. Chỉ áp dụng cho CWE kiểu injection.
+
+**Thiết lập.** Hai mẫu của OWASP Benchmark for Python: mẫu *dev* (220 file, 109 có lỗi và 111 an toàn; bộ luật SAST được chỉnh sau khi nhìn mẫu này) và mẫu *giữ lại* (185 file, seed khác, không trùng file nào với mẫu dev, chưa từng dùng để chỉnh; `eval/make_benchmark_truth.py --exclude`). Mỗi mẫu quét một lần tất định, không model; luật ứng viên tắt hoặc bật. Điểm Youden = recall − tỉ lệ báo nhầm trên file an toàn.
+
+| Mẫu, luật ứng viên | TP | FP trước → sau | Youden trước → sau |
+|---|---|---|---|
+| dev, tắt | 51 | 25 → 15 | 0,24 → 0,33 |
+| dev, bật | 76 | 48 → 35 | 0,26 → 0,38 |
+| giữ lại, tắt | 41 | 13 → 9 | 0,32 → 0,36 |
+| giữ lại, bật | 62 | 33 → 29 | 0,34 → 0,38 |
+
+**Đọc kết quả.** Không mất true positive nào ở cả bốn lần quét (recall không đổi). Mức cải thiện trên mẫu giữ lại nhỏ hơn trên mẫu dev (Youden +0,04 so với +0,09 và +0,12): con số giữ lại mới là con số nên trích. Theo CWE (mẫu dev, luật bật), báo nhầm của CWE-89 giảm từ 1,00 xuống 0,00, CWE-94 từ 1,00 xuống 0,75, CWE-78 vẫn 1,00 vì nhiều file an toàn bị cờ ở dòng `import subprocess` (Bandit B404), không ở lời gọi. Thử bỏ các finding chỉ-import của Bandit cho thêm cải thiện trên mẫu dev nhưng không đổi gì trên mẫu giữ lại, nên không áp dụng. Hai nguyên nhân còn lại của báo nhầm CWE-601/22 đã điều tra nhưng chưa sửa: kiểm tra danh sách cho phép rồi `return` sớm, và hằng viết HOA của module khác.
+
+**Baseline nhiều file: `vulpy` (MIT).** Ground truth dựng bằng cách đọc `diff bad/X good/X` (`eval/make_vulpy_truth.py`): 8 lỗi ở 5 file `bad/`, 5 decoy ở `good/`; mỗi decoy chỉ khẳng định "không có CWE này", và những file `good/` còn mang lỗi (`libuser.py` vẫn nối chuỗi SQL, `vulpy.py` vẫn hard-code khoá và bật debug) không là decoy cho các CWE đó. SAST thuần: tìm 4/8 lỗi, recall 0,50, không báo nhầm decoy nào (0/5), Youden 0,50. Bốn lỗi sót đều là lỗi ngữ nghĩa (mật khẩu lưu rõ, cookie phiên không ký, username trong đường dẫn, ghi đè username qua JSON): đó là phần chế độ agent phải bù, **chưa đo vì chưa có model**.
+
+**Giới hạn.** Một lần chạy mỗi mẫu (SAST tất định nên không có độ lệch giữa các lần, nhưng mẫu hữu hạn nên khoảng tin cậy vẫn rộng); mẫu dev bị chỉnh luật theo; `vulpy` chỉ 8 mục và nhãn do một người đọc, chưa có người thứ hai đối chiếu; tất cả là SAST thuần, không nói gì về SAST+LLM hay agent.
+
 ### 4.4.3 PR review (222 PR có đáp án, baseline không LLM)
 
 | Chỉ số | Kết quả |
