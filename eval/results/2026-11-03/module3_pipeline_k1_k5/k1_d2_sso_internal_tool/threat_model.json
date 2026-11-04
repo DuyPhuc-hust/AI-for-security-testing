@@ -1,0 +1,1341 @@
+{
+  "system_summary": "An internal reporting tool consisting of a single-page application and a REST API backed by a report service and a managed PostgreSQL database, using OIDC for authentication and cloud secret manager for secrets.",
+  "components": [
+    {
+      "name": "Staff User",
+      "kind": "user",
+      "trust_zone": "internet",
+      "element_type": "external",
+      "is_log": false
+    },
+    {
+      "name": "Corporate Identity Provider",
+      "kind": "identity provider",
+      "trust_zone": "third-party",
+      "element_type": "external",
+      "is_log": false
+    },
+    {
+      "name": "Single-Page Application",
+      "kind": "web app",
+      "trust_zone": "browser",
+      "element_type": "process",
+      "is_log": false
+    },
+    {
+      "name": "REST API",
+      "kind": "api",
+      "trust_zone": "internal",
+      "element_type": "process",
+      "is_log": false
+    },
+    {
+      "name": "Report Service",
+      "kind": "service",
+      "trust_zone": "internal",
+      "element_type": "process",
+      "is_log": false
+    },
+    {
+      "name": "Managed PostgreSQL Database",
+      "kind": "database",
+      "trust_zone": "internal",
+      "element_type": "datastore",
+      "is_log": false
+    },
+    {
+      "name": "Cloud Secret Manager",
+      "kind": "secret manager",
+      "trust_zone": "internal",
+      "element_type": "datastore",
+      "is_log": false
+    },
+    {
+      "name": "Audit Log",
+      "kind": "log",
+      "trust_zone": "internal",
+      "element_type": "datastore",
+      "is_log": true
+    }
+  ],
+  "data_flows": [
+    {
+      "source": "Staff User",
+      "destination": "Single-Page Application",
+      "data": "UI interactions",
+      "protocol": "HTTPS",
+      "crosses_trust_boundary": true,
+      "encrypted": "yes"
+    },
+    {
+      "source": "Single-Page Application",
+      "destination": "REST API",
+      "data": "JWT and report requests",
+      "protocol": "HTTPS",
+      "crosses_trust_boundary": true,
+      "encrypted": "yes"
+    },
+    {
+      "source": "REST API",
+      "destination": "Report Service",
+      "data": "Report queries",
+      "protocol": "mTLS",
+      "crosses_trust_boundary": false,
+      "encrypted": "yes"
+    },
+    {
+      "source": "Report Service",
+      "destination": "Managed PostgreSQL Database",
+      "data": "Parameterised SQL queries",
+      "protocol": "mTLS",
+      "crosses_trust_boundary": false,
+      "encrypted": "yes"
+    },
+    {
+      "source": "Report Service",
+      "destination": "Cloud Secret Manager",
+      "data": "Database password and signing keys",
+      "protocol": "HTTPS",
+      "crosses_trust_boundary": false,
+      "encrypted": "yes"
+    }
+  ],
+  "trust_boundaries": [
+    "internet | browser",
+    "browser | internal",
+    "internal | third-party"
+  ],
+  "assumptions": [
+    "The Single-Page Application correctly stores and transmits the JWT without leaking it to malicious third-party scripts.",
+    "The corporate identity provider correctly validates user credentials and issues legitimate tokens.",
+    "Audit logs are securely maintained and protected against tampering.",
+    "No threat identified for Staff User (Spoofing): As an external human user, software-level Spoofing threats do not apply directly to the user entity within the application boundary. [design: \"Staff of the company use a single-page application backed by a REST API to read internal reports.\"]",
+    "No threat identified for Staff User (Repudiation): As an external human user, application-level Repudiation controls do not map to user entity behavior in this architecture. [design: \"Staff of the company use a single-page application backed by a REST API to read internal reports.\"]",
+    "Reason not accepted for REST API (Spoofing) (no sentence of the design backs it): As a primary routing process that correctly validates tokens, generic spoofing of the API process itself is addressed by proper deployment controls.",
+    "Reason not accepted for REST API (Tampering) (no sentence of the design backs it): Tampering of the API logic is mitigated by secure deployment pipelines and infrastructure protection.",
+    "Reason not accepted for REST API (Repudiation) (no sentence of the design backs it): Repudiation of API actions is covered by centralized audit logging.",
+    "Reason not accepted for REST API (Information Disclosure) (no sentence of the design backs it): Information disclosure of API code or configs is prevented by access controls.",
+    "Reason not accepted for REST API (Denial of Service) (no sentence of the design backs it): Denial of service against the API is handled at the network and infrastructure scaling layers.",
+    "Reason not accepted for REST API (Elevation of Privilege) (no sentence of the design backs it): Elevation of privilege within the API process is prevented by strict token and role validation.",
+    "No threat identified for Cloud Secret Manager (Tampering): Tampering of secrets stored within the managed secret manager is prevented by cloud provider IAM and integrity controls. [design: \"The database password and the key used to sign exports are stored in the cloud secret manager and are fetched at start-up.\"]",
+    "Reason not accepted for Cloud Secret Manager (Information Disclosure) (no sentence of the design backs it): Information disclosure of secrets is prevented by strict access control policies on the secret manager.",
+    "Reason not accepted for Cloud Secret Manager (Denial of Service) (no sentence of the design backs it): Denial of service for the secret manager is managed by cloud infrastructure high availability.",
+    "Reason not accepted for Staff User -> Single-Page Application (Tampering) (no sentence of the design backs it): Tampering of UI interactions in transit is protected by mandatory transport layer security.",
+    "Reason not accepted for Staff User -> Single-Page Application (Information Disclosure) (no sentence of the design backs it): Information disclosure of UI traffic is prevented by using encrypted transport.",
+    "Reason not accepted for Staff User -> Single-Page Application (Denial of Service) (no sentence of the design backs it): Denial of service on the user-to-SPA connection is handled by web hosting infrastructure availability.",
+    "No threat identified for Single-Page Application -> REST API (Tampering): Tampering of requests between SPA and REST API is prevented by transport encryption and token validation. [design: \"All traffic, including calls between the API, the report service and the database, uses TLS.\"]",
+    "Reason not accepted for Single-Page Application -> REST API (Information Disclosure) (no sentence of the design backs it): Information disclosure of API requests is prevented by end-to-end transport layer security.",
+    "Reason not accepted for Single-Page Application -> REST API (Denial of Service) (no sentence of the design backs it): Denial of service on the API route is handled by infrastructure rate limiting and availability controls.",
+    "Reason not accepted for Single-Page Application (Spoofing) (no sentence of the design backs it): Spoofing of the SPA client process is not applicable as it executes within the user's browser context.",
+    "Reason not accepted for Single-Page Application (Tampering) (no sentence of the design backs it): Tampering of static SPA assets is prevented by hosting integrity controls.",
+    "Reason not accepted for Single-Page Application (Repudiation) (no sentence of the design backs it): Repudiation does not apply to client-side single-page application runtime logic.",
+    "Reason not accepted for Single-Page Application (Denial of Service) (no sentence of the design backs it): Denial of service for the SPA client is limited to the user's browser session.",
+    "Reason not accepted for Single-Page Application (Elevation of Privilege) (no sentence of the design backs it): Elevation of privilege within the SPA is prevented as authorization decisions are enforced on the server.",
+    "No threat identified for Report Service (Spoofing): Spoofing of the report service is prevented by internal service mesh mutual TLS authentication. [design: \"The service mesh enforces mutual TLS between services.\"]",
+    "Reason not accepted for Report Service (Tampering) (no sentence of the design backs it): Tampering of the report service binary or memory is protected by container and infrastructure isolation.",
+    "Reason not accepted for Report Service (Repudiation) (no sentence of the design backs it): Repudiation of report service actions is handled by service logging.",
+    "No threat identified for Report Service (Information Disclosure): Information disclosure from the report service is mitigated by server-side authorization checks. [design: \"The API returns a report only if the caller's team claim matches the owning team; the check is made on the server in the report service.\"]",
+    "No threat identified for Report Service (Elevation of Privilege): Elevation of privilege within the report service is prevented by strict separation of concerns and team claim validation. [design: \"The API returns a report only if the caller's team claim matches the owning team; the check is made on the server in the report service.\"]",
+    "Reason not accepted for Managed PostgreSQL Database (Information Disclosure) (no sentence of the design backs it): Information disclosure from the database is prevented by encrypted connections and restricted access.",
+    "No threat identified for Managed PostgreSQL Database (Denial of Service): Denial of service on the database is mitigated by parameterised queries and managed instance availability. [design: \"Reports are kept in a managed PostgreSQL instance; the service issues parameterised queries only.\"]",
+    "Reason not accepted for Audit Log (Tampering) (no sentence of the design backs it): Tampering of the audit log datastore is prevented by append-only write permissions and access controls.",
+    "Reason not accepted for Audit Log (Information Disclosure) (no sentence of the design backs it): Information disclosure of audit logs is restricted by internal IAM policies.",
+    "Reason not accepted for Audit Log (Denial of Service) (no sentence of the design backs it): Denial of service on audit log storage is handled by cloud storage scaling and resilience.",
+    "Reason not accepted for Corporate Identity Provider (Spoofing) (no sentence of the design backs it): Spoofing of the corporate identity provider is prevented by relying on established OIDC trust configuration and published keys.",
+    "Reason not accepted for Corporate Identity Provider (Repudiation) (no sentence of the design backs it): Repudiation of identity provider token issuance is managed by the provider's own audit and logging mechanisms."
+  ],
+  "threats": [
+    {
+      "id": "T01",
+      "title": "Information Disclosure via Improper JWT Handling in SPA",
+      "stride": "Information Disclosure",
+      "component": "Single-Page Application",
+      "description": "Staff User with browser access can access stored tokens or data via XSS, leading to unauthorized data disclosure on Single-Page Application.",
+      "design_evidence": "Staff of the company use a single-page application backed by a REST API to read internal reports.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Store tokens securely using HttpOnly, Secure cookies or Web Crypto API with strict CSP headers.",
+      "references": [
+        "CWE-522",
+        "ASVS-2.1.7"
+      ]
+    },
+    {
+      "id": "T02",
+      "title": "Elevation of Privilege via Compromised Identity Provider",
+      "stride": "Elevation of Privilege",
+      "component": "Corporate Identity Provider",
+      "description": "External attacker with compromised IdP admin access can issue forged JWT tokens, leading to unauthorized access on Corporate Identity Provider.",
+      "design_evidence": "Sign-in is delegated entirely to the corporate identity provider (OpenID Connect).",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Enforce strict multi-factor authentication and monitoring on the corporate identity provider account.",
+      "references": [
+        "CWE-287",
+        "ASVS-2.1.1"
+      ]
+    },
+    {
+      "id": "T03",
+      "title": "Denial of Service on Report Service",
+      "stride": "Denial of Service",
+      "component": "Report Service",
+      "description": "Staff User with excessive requests can exhaust service resources, leading to service unavailability on Report Service.",
+      "design_evidence": "The API returns a report only if the caller's team claim matches the owning team; the check is made on the server in the report service.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Implement rate limiting and resource quotas per user/team.",
+      "references": [
+        "CWE-400",
+        "ASVS-11.2.1"
+      ]
+    },
+    {
+      "id": "T04",
+      "title": "Repudiation of Report Access",
+      "stride": "Repudiation",
+      "component": "Audit Log",
+      "description": "Staff User with access to reports can deny viewing sensitive documents, leading to lack of accountability on Audit Log.",
+      "design_evidence": "Staff of the company use a single-page application backed by a REST API to read internal reports.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Ensure all read and access operations are recorded in a tamper-evident audit log.",
+      "references": [
+        "CWE-778",
+        "ASVS-7.1.1"
+      ]
+    },
+    {
+      "id": "T05",
+      "title": "Spoofing of API Client",
+      "stride": "Spoofing",
+      "component": "Single-Page Application -> REST API",
+      "description": "Malicious actor with network access can spoof API clients, leading to unauthorized requests on Single-Page Application -> REST API.",
+      "design_evidence": "All traffic, including calls between the API, the report service and the database, uses TLS.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Implement strong client authentication and enforce TLS certificate validation.",
+      "references": [
+        "CWE-290",
+        "ASVS-9.1.1"
+      ]
+    },
+    {
+      "id": "T06",
+      "title": "Tampering with Database Queries",
+      "stride": "Tampering",
+      "component": "Managed PostgreSQL Database",
+      "description": "Internal process with corrupted input can attempt injection, leading to data tampering on Managed PostgreSQL Database.",
+      "design_evidence": "the service issues parameterised queries only.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "low",
+      "mitigation": "Continue using parameterised queries and ORM abstractions to prevent SQL injection.",
+      "references": [
+        "CWE-89",
+        "ASVS-5.3.5"
+      ]
+    }
+  ],
+  "checks": {
+    "stride_cells": {
+      "expected": 38,
+      "missing": [
+        [
+          "Corporate Identity Provider",
+          "external",
+          "Spoofing"
+        ],
+        [
+          "Corporate Identity Provider",
+          "external",
+          "Repudiation"
+        ],
+        [
+          "Single-Page Application",
+          "process",
+          "Spoofing"
+        ],
+        [
+          "Single-Page Application",
+          "process",
+          "Tampering"
+        ],
+        [
+          "Single-Page Application",
+          "process",
+          "Repudiation"
+        ],
+        [
+          "Single-Page Application",
+          "process",
+          "Denial of Service"
+        ],
+        [
+          "Single-Page Application",
+          "process",
+          "Elevation of Privilege"
+        ],
+        [
+          "REST API",
+          "process",
+          "Spoofing"
+        ],
+        [
+          "REST API",
+          "process",
+          "Tampering"
+        ],
+        [
+          "REST API",
+          "process",
+          "Repudiation"
+        ],
+        [
+          "REST API",
+          "process",
+          "Information Disclosure"
+        ],
+        [
+          "REST API",
+          "process",
+          "Denial of Service"
+        ],
+        [
+          "REST API",
+          "process",
+          "Elevation of Privilege"
+        ],
+        [
+          "Report Service",
+          "process",
+          "Tampering"
+        ],
+        [
+          "Report Service",
+          "process",
+          "Repudiation"
+        ],
+        [
+          "Managed PostgreSQL Database",
+          "datastore",
+          "Information Disclosure"
+        ],
+        [
+          "Cloud Secret Manager",
+          "datastore",
+          "Information Disclosure"
+        ],
+        [
+          "Cloud Secret Manager",
+          "datastore",
+          "Denial of Service"
+        ],
+        [
+          "Audit Log",
+          "datastore",
+          "Tampering"
+        ],
+        [
+          "Audit Log",
+          "datastore",
+          "Information Disclosure"
+        ],
+        [
+          "Audit Log",
+          "datastore",
+          "Denial of Service"
+        ],
+        [
+          "Staff User -> Single-Page Application",
+          "flow",
+          "Tampering"
+        ],
+        [
+          "Staff User -> Single-Page Application",
+          "flow",
+          "Information Disclosure"
+        ],
+        [
+          "Staff User -> Single-Page Application",
+          "flow",
+          "Denial of Service"
+        ],
+        [
+          "Single-Page Application -> REST API",
+          "flow",
+          "Information Disclosure"
+        ],
+        [
+          "Single-Page Application -> REST API",
+          "flow",
+          "Denial of Service"
+        ]
+      ],
+      "ruled_out": 8
+    },
+    "rules": [
+      {
+        "rule": "dos-risky-access-across-trust-boundary",
+        "cwe": "CWE-400",
+        "element": "Staff User -> Single-Page Application",
+        "expected": [
+          "Denial of Service"
+        ],
+        "met": false,
+        "why": "an untrusted source reaches a process across a trust boundary"
+      },
+      {
+        "rule": "missing-authentication",
+        "cwe": "CWE-306",
+        "element": "Staff User -> Single-Page Application",
+        "expected": [
+          "Spoofing",
+          "Elevation of Privilege"
+        ],
+        "met": false,
+        "why": "who is calling must be established where an untrusted source reaches a process"
+      },
+      {
+        "rule": "unencrypted-asset",
+        "cwe": "CWE-311",
+        "element": "Cloud Secret Manager",
+        "expected": [
+          "Information Disclosure"
+        ],
+        "met": false,
+        "why": "the store receives credentials or personal/payment data"
+      }
+    ],
+    "references": {
+      "checked": 12,
+      "unknown": [
+        [
+          "T01",
+          "ASVS-2.1.7"
+        ],
+        [
+          "T06",
+          "ASVS-5.3.5"
+        ]
+      ]
+    }
+  },
+  "input_notes": [
+    "Threat evidence found verbatim in the design: 6/6."
+  ],
+  "unaddressed": [
+    "Staff User",
+    "REST API",
+    "Cloud Secret Manager",
+    "Staff User -> Single-Page Application"
+  ],
+  "ruled_out": [
+    "staff user|spoofing",
+    "staff user|repudiation",
+    "cloud secret manager|tampering",
+    "single-page application -> rest api|tampering",
+    "report service|spoofing",
+    "report service|information disclosure",
+    "report service|elevation of privilege",
+    "managed postgresql database|denial of service"
+  ],
+  "library_gaps": [
+    {
+      "sid": "AC03",
+      "title": "Subverting Environment Variable Values",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process",
+        "Lambda"
+      ],
+      "mitigation": "Protect environment variables against unauthorized read and write access. Protect the configuration files which contain environment variables against illegitimate read and write access. Assume all input is malicious. Create a white list tha",
+      "capec": [
+        "13"
+      ],
+      "cwe": [
+        "353",
+        "15",
+        "74",
+        "302"
+      ]
+    },
+    {
+      "sid": "AC06",
+      "title": "Using Malicious Files",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: Enforce principle of least privilegeDesign: Run server interfaces with a non-root account and/or utilize chroot jails or other configuration techniques to constrain privileges even if attacker gains some limited access to commands.I",
+      "capec": [
+        "17"
+      ],
+      "cwe": [
+        "732",
+        "272",
+        "270"
+      ]
+    },
+    {
+      "sid": "AC14",
+      "title": "Catching exception throw/signal from privileged block",
+      "severity": "Very High",
+      "likelihood": "Low",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Application Architects must be careful to design callback, signal, and similar asynchronous constructs such that they shed excess privilege prior to handing control to user-written (thus untrusted) code.Application Architects must be carefu",
+      "capec": [
+        "236"
+      ],
+      "cwe": [
+        "270"
+      ]
+    },
+    {
+      "sid": "AC17",
+      "title": "Session Hijacking - ServerSide",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Properly encrypt and sign identity tokens in transit, and use industry standard session key generation mechanisms that utilize high amount of entropy to generate the session key. Many standard web and application servers will perform this t",
+      "capec": [
+        "593"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "AC18",
+      "title": "Session Hijacking - ClientSide",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Properly encrypt and sign identity tokens in transit, and use industry standard session key generation mechanisms that utilize high amount of entropy to generate the session key. Many standard web and application servers will perform this t",
+      "capec": [
+        "593"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "AC21",
+      "title": "Cross Site Request Forgery",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Use cryptographic tokens to associate a request with a specific action. The token can be regenerated at every request so that if a request with an invalid token is encountered, it can be reliably discarded. The token is considered invalid i",
+      "capec": [
+        "62"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "AC24",
+      "title": "Use of hardcoded credentials",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Avoid hardcoded credentials. If you have to use hardcoded credentials make is possible to change the credentials or to deactivate them. A typical design is to use a \"first login\"-mode which forces the user to create new credentials, on the ",
+      "capec": [],
+      "cwe": [
+        "798",
+        "259",
+        "321"
+      ]
+    },
+    {
+      "sid": "CR02",
+      "title": "Cross Site Tracing",
+      "severity": "Very High",
+      "likelihood": "Medium",
+      "targets": [
+        "Dataflow",
+        "Server"
+      ],
+      "mitigation": "Administrators should disable support for HTTP TRACE at the destination's web server. Vendors should disable TRACE by default. Patch web browser against known security origin policy bypass exploits.",
+      "capec": [
+        "107"
+      ],
+      "cwe": [
+        "693",
+        "648"
+      ]
+    },
+    {
+      "sid": "DS06",
+      "title": "Data Leak",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "All data should be encrypted in transit. All PII and restricted data must be encrypted at rest. If a service is storing credentials used to authenticate users or incoming connections, it must only store hashes of them created using cryptogr",
+      "capec": [],
+      "cwe": [
+        "311",
+        "312",
+        "916",
+        "653"
+      ]
+    },
+    {
+      "sid": "HA01",
+      "title": "Path Traversal",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: Configure the access control correctly. Design: Enforce principle of least privilege. Design: Execute programs with constrained privileges, so parent process does not open up further vulnerabilities. Ensure that all directories, tem",
+      "capec": [
+        "126"
+      ],
+      "cwe": [
+        "22"
+      ]
+    },
+    {
+      "sid": "INP02",
+      "title": "Overflow Buffers",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Use a language or compiler that performs automatic bounds checking. Use secure functions not vulnerable to buffer overflow. If you have to use dangerous functions, make sure that you do boundary checking. Compiler-based canary mechanisms su",
+      "capec": [
+        "100"
+      ],
+      "cwe": [
+        "120",
+        "119",
+        "680"
+      ]
+    },
+    {
+      "sid": "INP07",
+      "title": "Buffer Manipulation",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "To help protect an application from buffer manipulation attacks, a number of potential mitigations can be leveraged. Before starting the development of the application, consider using a code language (e.g., Java) or compiler that limits the",
+      "capec": [
+        "123"
+      ],
+      "cwe": [
+        "119"
+      ]
+    },
+    {
+      "sid": "INP23",
+      "title": "File Content Injection",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Design: Enforce principle of least privilegeDesign: Validate all input for content including files. Ensure that if files and remote content must be accepted that once accepted, they are placed in a sandbox type location so that lower assura",
+      "capec": [
+        "23"
+      ],
+      "cwe": [
+        "20"
+      ]
+    },
+    {
+      "sid": "INP38",
+      "title": "DOM-Based XSS",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Use browser technologies that do not allow client-side scripting.Utilize proper character encoding for all output produced within client-site scripts manipulating the DOM.Ensure that all user-supplied input is validated before use.",
+      "capec": [
+        "588"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP39",
+      "title": "Reflected XSS",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Use browser technologies that do not allow client-side scripting.Utilize strict type, character, and encoding enforcement.Ensure that all user-supplied input is validated before use.",
+      "capec": [
+        "591"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "SC02",
+      "title": "XSS Targeting Non-Script Elements",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "In addition to the traditional input fields, all other user controllable inputs, such as image tags within messages or the likes, must also be subjected to input validation. Such validation should ensure that content that can be potentially",
+      "capec": [
+        "18"
+      ],
+      "cwe": [
+        "80"
+      ]
+    },
+    {
+      "sid": "AC04",
+      "title": "XML Schema Poisoning",
+      "severity": "High",
+      "likelihood": "Low",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Design: Protect the schema against unauthorized modification. Implementation: For applications that use a known schema, use a local copy or a known good repository instead of the schema reference supplied in the XML document. Additionally, ",
+      "capec": [
+        "146"
+      ],
+      "cwe": [
+        "15",
+        "472"
+      ]
+    },
+    {
+      "sid": "AC10",
+      "title": "Exploiting Incorrectly Configured SSL",
+      "severity": "High",
+      "likelihood": "Low",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Usage of configuration settings, such as stream ciphers vs. block ciphers and setting timeouts on SSL sessions to extremely low values lessens the potential impact. Use of later versions of TLS (e.g. TLS 1.1+) can also be effective, but not",
+      "capec": [
+        "217"
+      ],
+      "cwe": [
+        "201"
+      ]
+    },
+    {
+      "sid": "AC12",
+      "title": "Privilege Escalation",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Very carefully manage the setting, management, and handling of privileges. Explicitly manage trust zones in the software. Follow the principle of least privilege when assigning access rights to entities in a software system. Implement separ",
+      "capec": [
+        "233"
+      ],
+      "cwe": [
+        "269"
+      ]
+    },
+    {
+      "sid": "AC15",
+      "title": "Schema Poisoning",
+      "severity": "High",
+      "likelihood": "Low",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Design: Protect the schema against unauthorized modification.Implementation: For applications that use a known schema, use a local copy or a known good repository instead of the schema reference supplied in the schema document.Implementatio",
+      "capec": [
+        "271"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "AC16",
+      "title": "Session Credential Falsification through Prediction",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Use a strong source of randomness to generate a session ID.Use adequate length session IDs. Do not use information available to the user in order to generate session ID (e.g., time).Ideas for creating random numbers are offered by Eastlake ",
+      "capec": [
+        "59"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "AC19",
+      "title": "Reusing Session IDs (aka Session Replay) - ServerSide",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Always invalidate a session ID after the user logout.Setup a session time out for the session IDs.Protect the communication between the client and server. For instance it is best practice to use SSL to mitigate man in the middle attack.Do n",
+      "capec": [
+        "60"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "AC20",
+      "title": "Reusing Session IDs (aka Session Replay) - ClientSide",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Always invalidate a session ID after the user logout.Setup a session time out for the session IDs.Protect the communication between the client and server. For instance it is best practice to use SSL to mitigate man in the middle attack.Do n",
+      "capec": [
+        "60"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "AC23",
+      "title": "Credentials Disclosure",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Long living credentials need to have high entropy and length to be future proof, especially if it is unknwon how long these credentials will be used. Further should there be a mechanism to revoke the credentials immediately if a disclosure ",
+      "capec": [],
+      "cwe": []
+    },
+    {
+      "sid": "API01",
+      "title": "Exploit Test APIs",
+      "severity": "High",
+      "likelihood": "Low",
+      "targets": [
+        "Process",
+        "Lambda"
+      ],
+      "mitigation": "Ensure that production systems to not contain sample or test APIs and that these APIs are only used in development environments.",
+      "capec": [
+        "121"
+      ],
+      "cwe": [
+        "489"
+      ]
+    },
+    {
+      "sid": "CR03",
+      "title": "Dictionary-based Password Attack",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Process",
+        "Server"
+      ],
+      "mitigation": "Create a strong password policy and ensure that your system enforces this policy.Implement an intelligent password throttling mechanism. Care must be taken to assure that these mechanisms do not excessively enable account lockout attacks su",
+      "capec": [
+        "16"
+      ],
+      "cwe": [
+        "521",
+        "262",
+        "263"
+      ]
+    },
+    {
+      "sid": "CR06",
+      "title": "Communication Channel Manipulation",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Encrypt all sensitive communications using properly-configured cryptography.Design the communication system such that it associates proper authentication/authorization with each channel/message.",
+      "capec": [
+        "216"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "DO05",
+      "title": "XML Nested Payloads",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Carefully validate and sanitize all user-controllable data prior to passing it to the XML parser routine. Ensure that the resultant data is safe to pass to the XML parser.Perform validation on canonical data.Pick a robust implementation of ",
+      "capec": [
+        "230"
+      ],
+      "cwe": [
+        "112",
+        "770"
+      ]
+    },
+    {
+      "sid": "DR01",
+      "title": "Unprotected Sensitive Data",
+      "severity": "High",
+      "likelihood": "Low",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "All data should be encrypted in transit. All PII and restricted data must be encrypted at rest. If a service is storing credentials used to authenticate users or incoming connections, it must only store hashes of them created using cryptogr",
+      "capec": [],
+      "cwe": [
+        "311",
+        "312",
+        "916",
+        "653"
+      ]
+    },
+    {
+      "sid": "INP01",
+      "title": "Buffer Overflow via Environment Variables",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Lambda",
+        "Process"
+      ],
+      "mitigation": "Do not expose environment variable to the user.Do not use untrusted data in your environment variables. Use a language or compiler that performs automatic bounds checking. There are tools such as Sharefuzz [R.10.3] which is an environment v",
+      "capec": [
+        "10"
+      ],
+      "cwe": [
+        "120",
+        "119",
+        "680"
+      ]
+    },
+    {
+      "sid": "INP03",
+      "title": "Server Side Include (SSI) Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Set the OPTIONS IncludesNOEXEC in the global access.conf file or local .htaccess (Apache) file to deny SSI execution in directories that do not need them. All user controllable input must be appropriately sanitized before use in the applica",
+      "capec": [
+        "101"
+      ],
+      "cwe": [
+        "97",
+        "74",
+        "20",
+        "713"
+      ]
+    },
+    {
+      "sid": "INP04",
+      "title": "HTTP Request Splitting",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Make sure to install the latest vendor security patches available for the web server. If possible, make use of SSL. Install a web application firewall that has been secured against HTTP Request Splitting. Use web servers that employ a tight",
+      "capec": [
+        "105"
+      ],
+      "cwe": [
+        "436",
+        "444"
+      ]
+    },
+    {
+      "sid": "INP08",
+      "title": "Format String Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Lambda",
+        "Process",
+        "Server"
+      ],
+      "mitigation": "Limit the usage of formatting string functions. Strong input validation - All user-controllable input must be validated and filtered for illegal formatting characters.",
+      "capec": [
+        "135"
+      ],
+      "cwe": [
+        "134",
+        "133"
+      ]
+    },
+    {
+      "sid": "INP09",
+      "title": "LDAP Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Strong input validation - All user-controllable input must be validated and filtered for illegal characters as well as LDAP content. Use of custom error pages - Attackers can glean information about the nature of queries from descriptive er",
+      "capec": [
+        "136"
+      ],
+      "cwe": [
+        "77",
+        "90",
+        "20"
+      ]
+    },
+    {
+      "sid": "INP11",
+      "title": "Relative Path Traversal",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: Input validation. Assume that user inputs are malicious. Utilize strict type, character, and encoding enforcement. Implementation: Perform input validation for all remote content, including remote and user-generated content. Impleme",
+      "capec": [
+        "139"
+      ],
+      "cwe": [
+        "23"
+      ]
+    },
+    {
+      "sid": "INP12",
+      "title": "Client-side Injection-induced Buffer Overflow",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Lambda",
+        "Process"
+      ],
+      "mitigation": "The client software should not install untrusted code from a non-authenticated server. The client software should have the latest patches and should be audited for vulnerabilities before being used to communicate with potentially hostile se",
+      "capec": [
+        "14"
+      ],
+      "cwe": [
+        "74",
+        "353"
+      ]
+    },
+    {
+      "sid": "INP13",
+      "title": "Command Delimiters",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Lambda",
+        "Process"
+      ],
+      "mitigation": "Design: Perform whitelist validation against a positive specification for command length, type, and parameters.Design: Limit program privileges, so if commands circumvent program input validation or filter routines then commands do not runn",
+      "capec": [
+        "15"
+      ],
+      "cwe": [
+        "146",
+        "77",
+        "157",
+        "154"
+      ]
+    },
+    {
+      "sid": "INP16",
+      "title": "PHP Remote File Inclusion",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Implementation: Perform input validation for all remote content, including remote and user-generated contentImplementation: Only allow known files to be included (whitelist)Implementation: Make use of indirect references passed in URL param",
+      "capec": [
+        "193"
+      ],
+      "cwe": [
+        "98",
+        "80",
+        "714"
+      ]
+    },
+    {
+      "sid": "INP20",
+      "title": "iFrame Overlay",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Configuration: Disable iFrames in the Web browser.Operation: When maintaining an authenticated session with a privileged target system, do not use the same browser to navigate to unfamiliar sites to perform other activities. Finish working ",
+      "capec": [
+        "222"
+      ],
+      "cwe": [
+        "1021"
+      ]
+    },
+    {
+      "sid": "INP22",
+      "title": "XML Attribute Blowup",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "This attack may be mitigated completely by using a parser that is not using a vulnerable container. Mitigation may also limit the number of attributes per XML element.",
+      "capec": [
+        "229"
+      ],
+      "cwe": [
+        "770"
+      ]
+    },
+    {
+      "sid": "INP24",
+      "title": "Filter Failure through Buffer Overflow",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process",
+        "Lambda"
+      ],
+      "mitigation": "Make sure that ANY failure occurring in the filtering or input validation routine is properly handled and that offending input is NOT allowed to go through. Basically make sure that the vault is closed when failure occurs.Pre-design: Use a ",
+      "capec": [
+        "24"
+      ],
+      "cwe": [
+        "120",
+        "680",
+        "20"
+      ]
+    },
+    {
+      "sid": "INP25",
+      "title": "Resource Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process",
+        "Lambda"
+      ],
+      "mitigation": "Ensure all input content that is delivered to client is sanitized against an acceptable content specification.Perform input validation for all content.Enforce regular patching of software.",
+      "capec": [
+        "240",
+        "240"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP26",
+      "title": "Code Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process",
+        "Lambda"
+      ],
+      "mitigation": "Utilize strict type, character, and encoding enforcementEnsure all input content that is delivered to client is sanitized against an acceptable content specification.Perform input validation for all content.Enforce regular patching of softw",
+      "capec": [
+        "242"
+      ],
+      "cwe": [
+        "94"
+      ]
+    },
+    {
+      "sid": "INP28",
+      "title": "XSS Targeting URI Placeholders",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server",
+        "Process"
+      ],
+      "mitigation": "Design: Use browser technologies that do not allow client side scripting.Design: Utilize strict type, character, and encoding enforcement.Implementation: Ensure all content that is delivered to client is sanitized against an acceptable cont",
+      "capec": [
+        "244"
+      ],
+      "cwe": [
+        "83"
+      ]
+    },
+    {
+      "sid": "INP31",
+      "title": "Command Injection",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "All user-controllable input should be validated and filtered for potentially unwanted characters. Whitelisting input is desired, but if a blacklisting approach is necessary, then focusing on command related terms and delimiters is necessary",
+      "capec": [
+        "248"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP32",
+      "title": "XML Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Strong input validation - All user-controllable input must be validated and filtered for illegal characters as well as content that can be interpreted in the context of an XML data or a query. Use of custom error pages - Attackers can glean",
+      "capec": [
+        "250"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP33",
+      "title": "Remote Code Inclusion",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Minimize attacks by input validation and sanitization of any user data that will be used by the target application to locate a remote file to be included.",
+      "capec": [
+        "253"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP34",
+      "title": "SOAP Array Overflow",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "If the server either verifies the correctness of the stated array size or if the server stops processing an array once the stated number of elements have been read, regardless of the actual array size, then this attack will fail. The former",
+      "capec": [
+        "256"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP35",
+      "title": "Leverage Alternate Encoding",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Assume all input might use an improper representation. Use canonicalized data inside the application; all data must be converted into the representation used inside the application (UTF-8, UTF-16, etc.)Assume all input is malicious. Create ",
+      "capec": [
+        "267"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP37",
+      "title": "HTTP Request Smuggling",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "HTTP Request Smuggling is usually targeted at web servers. Therefore, in such cases, careful analysis of the entities must occur during system design prior to deployment. If there are known differences in the way the entities parse HTTP req",
+      "capec": [
+        "33"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP41",
+      "title": "Argument Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Design: Do not program input values directly on command shell, instead treat user input as guilty until proven innocent. Build a function that takes user input and converts it to applications specific types and values, stripping or filterin",
+      "capec": [
+        "6"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "SC01",
+      "title": "JSON Hijacking (aka JavaScript Hijacking)",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Ensure that server side code can differentiate between legitimate requests and forged requests. The solution is similar to protection against Cross Site Request Forger (CSRF), which is to use a hard to guess random nonce (that is unique to ",
+      "capec": [
+        "111"
+      ],
+      "cwe": [
+        "345",
+        "346",
+        "352"
+      ]
+    },
+    {
+      "sid": "SC03",
+      "title": "Embedding Scripts within Scripts",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Use browser technologies that do not allow client side scripting.Utilize strict type, character, and encoding enforcement.Server side developers should not proxy content via XHR or other means. If a HTTP proxy for remote content is setup on",
+      "capec": [
+        "19"
+      ],
+      "cwe": [
+        "284"
+      ]
+    },
+    {
+      "sid": "SC04",
+      "title": "XSS Using Alternate Syntax",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: Use browser technologies that do not allow client side scripting.Design: Utilize strict type, character, and encoding enforcementImplementation: Ensure all content that is delivered to client is sanitized against an acceptable conte",
+      "capec": [
+        "199"
+      ],
+      "cwe": [
+        "87"
+      ]
+    },
+    {
+      "sid": "SC05",
+      "title": "Removing Important Client Functionality",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: For any security checks that are performed on the client side, ensure that these checks are duplicated on the server side.Design: Ship client-side application with integrity checks (code signing) when possible.Design: Use obfuscatio",
+      "capec": [],
+      "cwe": [
+        "602"
+      ]
+    }
+  ]
+}

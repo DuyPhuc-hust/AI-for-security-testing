@@ -1,0 +1,29 @@
+[
+  {
+    "steps": 6,
+    "stopped": "submitted",
+    "gated": 2,
+    "rejected": 1,
+    "trace": [
+      {
+        "step": 1,
+        "tool": "read_document",
+        "input": {
+          "end": 300,
+          "start": 1
+        },
+        "output": "<artifact name=\"d1_shop_monolith.md:1-17 of 17\">\n   1 | # Design: Shopfront (web shop monolith)\n   2 | \n   3 | A Flask monolith serves the storefront and the admin area. Customers register with an email and a password.\n   4 | \n   5 | **Accounts.** Passwords are hashed with bcrypt and a per-user salt before they are stored in the `users` table.\n   6 | A signed-in user gets a server-side session; the session id travels in a cookie that is marked HttpOnly and Secure and\n   7 | has a SameSite=Lax attribute. Sessions expire after 30 minutes of inactivity.\n   8 | \n   9 | **Data.** Orders and profiles are stored in PostgreSQL through the SQLAlchemy ORM; no handwritten SQL is used.\n  10 | Every `/orders/<id>` request checks on the server that the order belongs to the signed-in user. The `/admin` pages\n  11 | require the `admin` role, which is checked in a decorator on every admin route.\n  12 | \n  13 | **Network.** Browsers reach the load balancer over HTTPS. Behind the load balancer the application talks to\n  14 | PostgreSQL and to the payment provider's API; the application-to-database link is a plain TCP connection inside the\n  15 | private subnet.\n  16 | \n  17 | **Secrets.** Database credentials and the payment API key are read from environment variables injected at deploy time.\n</artifact>",
+        "error": false
+      },
+      {
+        "step": 2,
+        "tool": "search_document",
+        "input": {
+          "pattern": ".*"
+        },
+        "output": "<artifact name=\"search\">\n1: # Design: Shopfront (web shop monolith)\n2: \n3: A Flask monolith serves the storefront and the admin area. Customers register with an email and a password.\n4: \n5: **Accounts.** Passwords are hashed with bcrypt and a per-user salt before they are stored in the `users` table.\n6: A signed-in user gets a server-side session; the session id travels in a cookie that is marked HttpOnly and Secure and\n7: has a SameSite=Lax attribute. Sessions expire after 30 minutes of inactivity.\n8: \n9: **Data.** Orders and profiles are stored in PostgreSQL through the SQLAlchemy ORM; no handwritten SQL is used.\n10: Every `/orders/<id>` request checks on the server that the order belongs to the signed-in user. The `/admin` pages\n11: require the `admin` role, which is checked in a decorator on every admin route.\n12: \n13: **Network.** Browsers reach the load balancer over HTTPS. Behind the load balancer the application talks to\n14: PostgreSQL and to the payment provider's API; the application-to-database link is a plain TCP connection inside the\n15: private subnet.\n16: \n17: **Secrets.** Database credentials and the payment API key are read from environment variables injected at deploy time.\n</artifact>",
+        "error": false
+      }
+    ]
+  }
+]

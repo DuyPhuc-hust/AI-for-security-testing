@@ -1,0 +1,608 @@
+{
+  "version": "2.4.0",
+  "summary": {
+    "title": "d1_shop_monolith.md threat model",
+    "owner": "secai",
+    "description": "Shopfront is a web shop monolith built with Flask, serving a storefront and admin area. It uses PostgreSQL via SQLAlchemy for orders and profiles, bcrypt for passwords, server-side sessions with secure cookies, and integrates with an external payment provider API. Database credentials and payment API keys are provided via environment variables.\n\nTrust boundaries: Internet | Private Subnet; Private Subnet | Third-Party\n\nAssumptions: The payment provider API communication uses HTTPS over the internet.; Load balancer to Flask monolith uses HTTP.; Browsers are external entities.; Payment provider is an external entity.; PostgreSQL is a datastore.; Flask monolith is a process.; Users table is a datastore."
+  },
+  "detail": {
+    "contributors": [],
+    "diagramTop": 1,
+    "reviewer": "",
+    "threatTop": 23,
+    "diagrams": [
+      {
+        "id": 0,
+        "title": "Main data flow diagram",
+        "diagramType": "STRIDE",
+        "placeholder": "New STRIDE diagram description",
+        "thumbnail": "./public/content/images/thumbnail.stride.jpg",
+        "version": "2.4.0",
+        "cells": [
+          {
+            "id": "1639f305-7d1d-5de5-ba14-d7bbfb6ab667",
+            "shape": "actor",
+            "zIndex": 1,
+            "visible": true,
+            "position": {
+              "x": 60,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Actor",
+              "name": "Browser",
+              "description": "user browser (internet)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "internet",
+              "threats": [
+                {
+                  "id": "06ae2442-d689-58d4-b9b0-883474124c77",
+                  "threatId": "06ae2442-d689-58d4-b9b0-883474124c77",
+                  "number": 3,
+                  "title": "User Spoofing via Weak Authentication or Session Handling",
+                  "type": "Spoofing",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker with control over the client or network can spoof the user identity, leading to Spoofing on Browser\n\nDesign evidence: Customers register with an email and a password.",
+                  "mitigation": "Enforce strong authentication mechanisms and secure session management.",
+                  "score": "medium severity; low likelihood / high impact"
+                },
+                {
+                  "id": "8b7298af-cc53-5390-b1fb-446220a5e178",
+                  "threatId": "8b7298af-cc53-5390-b1fb-446220a5e178",
+                  "number": 22,
+                  "title": "Repudiation of User Actions on Browser",
+                  "type": "Repudiation",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "A user can repudiate actions performed on Browser, leading to Repudiation on Browser\n\nDesign evidence: Customers register with an email and a password.",
+                  "mitigation": "Maintain client-side and server-side logs binding actions to authenticated users.",
+                  "score": "medium severity; low likelihood / high impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "6786d678-16f7-5d47-9fbf-6683d181bd3b",
+            "shape": "process",
+            "zIndex": 2,
+            "visible": true,
+            "position": {
+              "x": 340,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Process",
+              "name": "Flask Monolith",
+              "description": "Flask web application monolith (private subnet)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "private subnet",
+              "threats": [
+                {
+                  "id": "09d2828d-c6c7-54a0-81d0-447a21cd8617",
+                  "threatId": "09d2828d-c6c7-54a0-81d0-447a21cd8617",
+                  "number": 2,
+                  "title": "Denial of Service via Unrestricted Resource Consumption",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An unauthenticated user or attacker with network access can send crafted requests to Flask Monolith, leading to Denial of Service on Flask Monolith\n\nDesign evidence: A Flask monolith serves the storefront and the admin area.",
+                  "mitigation": "Implement rate limiting, request size limits, and robust resource management in Flask/web server.",
+                  "score": "medium severity; low likelihood / high impact"
+                },
+                {
+                  "id": "363890be-be34-53f6-bb59-6bdda6cf9069",
+                  "threatId": "363890be-be34-53f6-bb59-6bdda6cf9069",
+                  "number": 13,
+                  "title": "Spoofing via Request Forgery",
+                  "type": "Spoofing",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker can spoof requests to Flask Monolith, leading to Spoofing on Flask Monolith\n\nDesign evidence: A Flask monolith serves the storefront and the admin area.",
+                  "mitigation": "Enforce robust session checks and csrf tokens.",
+                  "score": "medium severity; low likelihood / high impact"
+                },
+                {
+                  "id": "bb772d7b-d5c0-5f4d-9848-1c90a2b4579c",
+                  "threatId": "bb772d7b-d5c0-5f4d-9848-1c90a2b4579c",
+                  "number": 14,
+                  "title": "Tampering with Application State",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker can tamper with application state in Flask Monolith, leading to Tampering on Flask Monolith\n\nDesign evidence: A Flask monolith serves the storefront and the admin area.",
+                  "mitigation": "Validate all input parameters and implement integrity checks.",
+                  "score": "medium severity; low likelihood / high impact"
+                },
+                {
+                  "id": "cb9690f2-91d2-5bf0-9be7-b8d9f899ac46",
+                  "threatId": "cb9690f2-91d2-5bf0-9be7-b8d9f899ac46",
+                  "number": 15,
+                  "title": "Repudiation of Critical Actions",
+                  "type": "Repudiation",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "A user or administrator can repudiate actions performed in Flask Monolith, leading to Repudiation on Flask Monolith\n\nDesign evidence: A Flask monolith serves the storefront and the admin area.",
+                  "mitigation": "Implement comprehensive audit logging for all critical transactions.",
+                  "score": "medium severity; low likelihood / high impact"
+                },
+                {
+                  "id": "95fff20d-099a-5b4b-9208-1fdde6b1c18e",
+                  "threatId": "95fff20d-099a-5b4b-9208-1fdde6b1c18e",
+                  "number": 16,
+                  "title": "Information Disclosure from Monolith Application",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker can extract sensitive information from Flask Monolith, leading to Information Disclosure on Flask Monolith\n\nDesign evidence: A Flask monolith serves the storefront and the admin area.",
+                  "mitigation": "Mask sensitive outputs and restrict error message details.",
+                  "score": "medium severity; low likelihood / high impact"
+                },
+                {
+                  "id": "36345e16-afc4-5f09-b20d-2febc14bbc69",
+                  "threatId": "36345e16-afc4-5f09-b20d-2febc14bbc69",
+                  "number": 17,
+                  "title": "Elevation of Privilege to Admin Role",
+                  "type": "Elevation of Privilege",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker can escalate privileges within Flask Monolith, leading to Elevation of Privilege on Flask Monolith\n\nDesign evidence: The `/admin` pages require the `admin` role, which is checked in a decorator on every admin route.",
+                  "mitigation": "Rigorously test role-based access control decorators and authorization logic.",
+                  "score": "medium severity; low likelihood / high impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "4e18833d-3f11-53c1-905c-a680cbd577b8",
+            "shape": "store",
+            "zIndex": 3,
+            "visible": true,
+            "position": {
+              "x": 620,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Store",
+              "name": "PostgreSQL",
+              "description": "Relational Database (private subnet)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "private subnet",
+              "threats": [
+                {
+                  "id": "184603dd-3dfc-5f17-a1b5-e95d165afc1b",
+                  "threatId": "184603dd-3dfc-5f17-a1b5-e95d165afc1b",
+                  "number": 4,
+                  "title": "Database Tampering via Excessive Privileges",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker with database access can tamper with stored data in PostgreSQL, leading to Tampering on PostgreSQL\n\nDesign evidence: Orders and profiles are stored in PostgreSQL through the SQLAlchemy ORM; no handwritten SQL is used.",
+                  "mitigation": "Apply principle of least privilege for database accounts and enable database audit logging.",
+                  "score": "medium severity; low likelihood / high impact"
+                },
+                {
+                  "id": "c4871c2b-9ea3-5e8a-97af-349399da83ca",
+                  "threatId": "c4871c2b-9ea3-5e8a-97af-349399da83ca",
+                  "number": 18,
+                  "title": "Information Disclosure of Stored Records in PostgreSQL",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker can access sensitive data in PostgreSQL, leading to Information Disclosure on PostgreSQL\n\nDesign evidence: Orders and profiles are stored in PostgreSQL through the SQLAlchemy ORM; no handwritten SQL is used.",
+                  "mitigation": "Apply strict access controls and encryption at rest for PostgreSQL.",
+                  "score": "medium severity; low likelihood / high impact"
+                },
+                {
+                  "id": "44c696f5-1ff9-557f-9971-5a9ed6a692e6",
+                  "threatId": "44c696f5-1ff9-557f-9971-5a9ed6a692e6",
+                  "number": 19,
+                  "title": "Denial of Service on PostgreSQL Database",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker can overwhelm PostgreSQL, leading to Denial of Service on PostgreSQL\n\nDesign evidence: Orders and profiles are stored in PostgreSQL through the SQLAlchemy ORM; no handwritten SQL is used.",
+                  "mitigation": "Configure connection pooling, query timeouts, and resource limits on PostgreSQL.",
+                  "score": "medium severity; low likelihood / high impact"
+                }
+              ],
+              "isALog": false
+            }
+          },
+          {
+            "id": "172414e8-c507-5597-b6f0-6cac874d64ba",
+            "shape": "actor",
+            "zIndex": 4,
+            "visible": true,
+            "position": {
+              "x": 60,
+              "y": 260
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Actor",
+              "name": "Payment Provider",
+              "description": "Third-party payment gateway API (third-party)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "third-party",
+              "threats": [
+                {
+                  "id": "2f4f34d6-e272-5ac9-80ce-92c77e12a706",
+                  "threatId": "2f4f34d6-e272-5ac9-80ce-92c77e12a706",
+                  "number": 5,
+                  "title": "Payment Provider Impersonation",
+                  "type": "Spoofing",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "A malicious actor or compromised service can spoof the payment provider, leading to Spoofing on Payment Provider\n\nDesign evidence: Behind the load balancer the application talks to PostgreSQL and to the payment provider's API",
+                  "mitigation": "Verify SSL certificates and use mutual TLS or API signature verification with the payment provider.",
+                  "score": "medium severity; low likelihood / high impact"
+                },
+                {
+                  "id": "d0fef1f2-4ab4-5c07-acb5-0f33529c80c1",
+                  "threatId": "d0fef1f2-4ab4-5c07-acb5-0f33529c80c1",
+                  "number": 23,
+                  "title": "Repudiation of Payment Transactions",
+                  "type": "Repudiation",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "The payment provider can repudiate transactions, leading to Repudiation on Payment Provider\n\nDesign evidence: Behind the load balancer the application talks to PostgreSQL and to the payment provider's API",
+                  "mitigation": "Store signed payment receipts and transaction reference IDs from the payment gateway.",
+                  "score": "medium severity; low likelihood / high impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "4a600ede-befd-5d4f-bedc-4e429a5a0333",
+            "shape": "store",
+            "zIndex": 5,
+            "visible": true,
+            "position": {
+              "x": 340,
+              "y": 260
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Store",
+              "name": "users table",
+              "description": "Database table (private subnet)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "private subnet",
+              "threats": [
+                {
+                  "id": "344d3a40-8851-5064-8dd8-c2d90408115e",
+                  "threatId": "344d3a40-8851-5064-8dd8-c2d90408115e",
+                  "number": 6,
+                  "title": "Information Disclosure of User Credentials from users table",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker with database access can read user credentials and hashes from the users table, leading to Information Disclosure on users table\n\nDesign evidence: Passwords are hashed with bcrypt and a per-user salt before they are stored in the `users` table.",
+                  "mitigation": "Encrypt sensitive columns at rest and restrict database table access permissions.",
+                  "score": "medium severity; low likelihood / high impact"
+                },
+                {
+                  "id": "d3d75c3c-c773-5e2d-8526-7daf73830e25",
+                  "threatId": "d3d75c3c-c773-5e2d-8526-7daf73830e25",
+                  "number": 20,
+                  "title": "Tampering with User Records in users table",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker can tamper with user records in users table, leading to Tampering on users table\n\nDesign evidence: Passwords are hashed with bcrypt and a per-user salt before they are stored in the `users` table.",
+                  "mitigation": "Enforce strict database constraints and integrity checks on user records.",
+                  "score": "medium severity; low likelihood / high impact"
+                },
+                {
+                  "id": "145bc6c8-fdbe-5666-bd72-650b1aed8241",
+                  "threatId": "145bc6c8-fdbe-5666-bd72-650b1aed8241",
+                  "number": 21,
+                  "title": "Denial of Service on users table",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker can disrupt access to users table, leading to Denial of Service on users table\n\nDesign evidence: Passwords are hashed with bcrypt and a per-user salt before they are stored in the `users` table.",
+                  "mitigation": "Ensure high availability, replication, and backup for the users table.",
+                  "score": "medium severity; low likelihood / high impact"
+                }
+              ],
+              "isALog": false
+            }
+          },
+          {
+            "id": "d84ccbfc-e2a2-5997-a50d-33ecf24356d9",
+            "shape": "flow",
+            "zIndex": 6,
+            "visible": true,
+            "source": {
+              "cell": "1639f305-7d1d-5de5-ba14-d7bbfb6ab667"
+            },
+            "target": {
+              "cell": "6786d678-16f7-5d47-9fbf-6683d181bd3b"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "HTTP requests and responses (credentials, orders, profile)"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "HTTP requests and responses (credentials, orders, profile) (HTTPS)",
+              "protocol": "HTTPS",
+              "isEncrypted": true,
+              "isPublicNetwork": true,
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "1cd96e9b-eacc-56df-b466-54b040b7a89c",
+                  "threatId": "1cd96e9b-eacc-56df-b466-54b040b7a89c",
+                  "number": 7,
+                  "title": "Data Tampering in Transit without HSTS",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An intermediary can tamper with data in transit on Browser -> Flask Monolith, leading to Tampering on Browser -> Flask Monolith\n\nDesign evidence: Browsers reach the load balancer over HTTPS.",
+                  "mitigation": "Ensure HSTS is enabled and all HTTP traffic is redirected to HTTPS.",
+                  "score": "medium severity; low likelihood / high impact"
+                },
+                {
+                  "id": "cb104506-5cdb-515d-952d-0e03e69cf419",
+                  "threatId": "cb104506-5cdb-515d-952d-0e03e69cf419",
+                  "number": 9,
+                  "title": "Information Disclosure in Transit on Browser to Monolith",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker can disclose sensitive data in transit on Browser -> Flask Monolith, leading to Information Disclosure on Browser -> Flask Monolith\n\nDesign evidence: Browsers reach the load balancer over HTTPS.",
+                  "mitigation": "Enforce strong ciphers and TLS versions.",
+                  "score": "medium severity; low likelihood / high impact"
+                },
+                {
+                  "id": "48974a59-bc11-5084-96bd-abddaa9ba1dd",
+                  "threatId": "48974a59-bc11-5084-96bd-abddaa9ba1dd",
+                  "number": 10,
+                  "title": "Denial of Service via Request Flooding",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker can flood Browser -> Flask Monolith, leading to Denial of Service on Browser -> Flask Monolith\n\nDesign evidence: A Flask monolith serves the storefront and the admin area.",
+                  "mitigation": "Implement WAF and rate limiting at the load balancer.",
+                  "score": "medium severity; low likelihood / high impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "6e760874-d79a-50a6-b471-1eb11118f477",
+            "shape": "flow",
+            "zIndex": 7,
+            "visible": true,
+            "source": {
+              "cell": "6786d678-16f7-5d47-9fbf-6683d181bd3b"
+            },
+            "target": {
+              "cell": "4e18833d-3f11-53c1-905c-a680cbd577b8"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "SQL queries and results"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "SQL queries and results (TCP)",
+              "protocol": "TCP",
+              "isEncrypted": false,
+              "isPublicNetwork": false,
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "bde032e2-0a34-5df1-bdbe-7fd19d8e083d",
+                  "threatId": "bde032e2-0a34-5df1-bdbe-7fd19d8e083d",
+                  "number": 1,
+                  "title": "Unencrypted Database Connection in Private Subnet",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker with network access to the private subnet can sniff unencrypted traffic between Flask Monolith and PostgreSQL, leading to Information Disclosure of sensitive data on Flask Monolith -> PostgreSQL\n\nDesign evidence: the application-to-database link is a plain TCP connection inside the private subnet.",
+                  "mitigation": "Enable TLS encryption for all connections between the Flask application and PostgreSQL.",
+                  "score": "medium severity; low likelihood / high impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "c638c2c4-b49f-5b35-bbb9-f25c42bd1fb0",
+            "shape": "flow",
+            "zIndex": 8,
+            "visible": true,
+            "source": {
+              "cell": "6786d678-16f7-5d47-9fbf-6683d181bd3b"
+            },
+            "target": {
+              "cell": "172414e8-c507-5597-b6f0-6cac874d64ba"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "Payment requests and API key"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "Payment requests and API key (HTTPS) [encryption not stated]",
+              "protocol": "HTTPS",
+              "isEncrypted": false,
+              "isPublicNetwork": true,
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "d0792964-8e25-5d00-96a6-52c89dafcdaa",
+                  "threatId": "d0792964-8e25-5d00-96a6-52c89dafcdaa",
+                  "number": 8,
+                  "title": "Information Disclosure on Payment API Calls",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker can intercept communication on Flask Monolith -> Payment Provider, leading to Information Disclosure on Flask Monolith -> Payment Provider\n\nDesign evidence: Behind the load balancer the application talks to PostgreSQL and to the payment provider's API",
+                  "mitigation": "Ensure TLS is strictly enforced for all API calls to the payment provider.",
+                  "score": "medium severity; low likelihood / high impact"
+                },
+                {
+                  "id": "d8df2e24-21c7-52c4-a526-89d735fdc3b2",
+                  "threatId": "d8df2e24-21c7-52c4-a526-89d735fdc3b2",
+                  "number": 11,
+                  "title": "Tampering of Payment Requests",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker can tamper with payment requests on Flask Monolith -> Payment Provider, leading to Tampering on Flask Monolith -> Payment Provider\n\nDesign evidence: Behind the load balancer the application talks to PostgreSQL and to the payment provider's API",
+                  "mitigation": "Sign payloads and enforce HTTPS integrity checks.",
+                  "score": "medium severity; low likelihood / high impact"
+                },
+                {
+                  "id": "cf2b67a5-7213-5971-9c99-421fdf5940bd",
+                  "threatId": "cf2b67a5-7213-5971-9c99-421fdf5940bd",
+                  "number": 12,
+                  "title": "Denial of Service via Payment API Disruption",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker can disrupt connectivity on Flask Monolith -> Payment Provider, leading to Denial of Service on Flask Monolith -> Payment Provider\n\nDesign evidence: Behind the load balancer the application talks to PostgreSQL and to the payment provider's API",
+                  "mitigation": "Implement connection timeouts and circuit breakers for payment API calls.",
+                  "score": "medium severity; low likelihood / high impact"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

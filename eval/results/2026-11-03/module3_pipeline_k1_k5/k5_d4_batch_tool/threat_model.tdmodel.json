@@ -1,0 +1,357 @@
+{
+  "version": "2.4.0",
+  "summary": {
+    "title": "d4_batch_tool.md threat model",
+    "owner": "secai",
+    "description": "A command-line tool run by cron on a single build server converts CSV files from a local directory into Parquet files in another local directory with no network access, no database, and no users.\n\nAssumptions: The build server operating system correctly isolates the job account from other users.; Input CSV files are placed into the local directory by a trusted out-of-band mechanism not described in this tool's design.; No threat identified for cron (Spoofing): The cron scheduler runs locally as part of the operating system and is not exposed to external spoofing vectors. [design: \"A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.\"]; No threat identified for cron (Tampering): Cron configuration and execution are confined to the single build server with no external modification channels. [design: \"A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.\"]; No threat identified for cron (Repudiation): The cron job is a local automated trigger without user attribution requirements. [design: \"A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.\"]; Reason not accepted for cron (Information Disclosure) (no sentence of the design backs it): Cron execution does not expose or handle sensitive information directly.; Reason not accepted for cron (Denial of Service) (no sentence of the design backs it): The job runs locally on a dedicated schedule with network access completely blocked by the server's firewall.; Reason not accepted for cron (Elevation of Privilege) (no sentence of the design backs it): Cron executes the CLI tool under the restricted permissions of the dedicated job account.; Reason not accepted for Nightly data converter (Spoofing) (no sentence of the design backs it): The CLI tool has no users or network interfaces and is invoked locally by cron.; Reason not accepted for Nightly data converter (Tampering) (no sentence of the design backs it): The application code and environment have no external network exposure or modification vectors.; Reason not accepted for Nightly data converter (Repudiation) (no sentence of the design backs it): There are no user-initiated transactions or actions that require non-repudiation controls.; Reason not accepted for Nightly data converter (Information Disclosure) (no sentence of the design backs it): The tool does not process secrets, call other services, or communicate over the network.; Reason not accepted for Nightly data converter (Denial of Service) (no sentence of the design backs it): Network connections are completely blocked by the firewall and the tool only performs local file conversion.; Reason not accepted for Nightly data converter (Elevation of Privilege) (no sentence of the design backs it): The converter runs entirely under a restricted job account with no external inputs or mechanisms to elevate privileges.; No threat identified for Local Directory (CSV) (Tampering): Input files are processed locally within the isolated build server environment without external modification paths. [design: \"A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.\"]; Reason not accepted for Local Directory (CSV) (Denial of Service) (no sentence of the design backs it): The local filesystem datastore is restricted to the isolated build server and protected from network-based denial of service.; Reason not accepted for Local Directory (Parquet) (Tampering) (no sentence of the design backs it): Output Parquet files are written locally by the job account without external access channels.; No threat identified for Local Directory (Parquet) (Information Disclosure): Output Parquet files reside in a local directory on the same isolated server. [design: \"A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.\"]; Reason not accepted for Local Directory (Parquet) (Denial of Service) (no sentence of the design backs it): The local filesystem datastore is protected from remote denial of service by firewall blocks.; Reason not accepted for Converter Log (Tampering) (no sentence of the design backs it): Logs are written locally to the system log path by the restricted job account.; No threat identified for Converter Log (Repudiation): The log file captures operational metrics rather than auditable security user actions requiring non-repudiation. [design: \"Logs go to `/var/log/converter.log` and contain only file names and row counts.\"]; No threat identified for Converter Log (Information Disclosure): Logs contain strictly non-sensitive operational metadata consisting only of file names and row counts. [design: \"Logs go to `/var/log/converter.log` and contain only file names and row counts.\"]; No threat identified for Converter Log (Denial of Service): The log file is written locally and is not exposed to external network disruption. [design: \"Logs go to `/var/log/converter.log` and contain only file names and row counts.\"]\n\nStill unaddressed: cron; Nightly data converter; Converter Log"
+  },
+  "detail": {
+    "contributors": [],
+    "diagramTop": 1,
+    "reviewer": "",
+    "threatTop": 1,
+    "diagrams": [
+      {
+        "id": 0,
+        "title": "Main data flow diagram",
+        "diagramType": "STRIDE",
+        "placeholder": "New STRIDE diagram description",
+        "thumbnail": "./public/content/images/thumbnail.stride.jpg",
+        "version": "2.4.0",
+        "cells": [
+          {
+            "id": "de0973fa-3021-5072-a907-2b5bebd24a1f",
+            "shape": "process",
+            "zIndex": 1,
+            "visible": true,
+            "position": {
+              "x": 60,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Process",
+              "name": "cron",
+              "description": "job scheduler (internal)",
+              "hasOpenThreats": false,
+              "outOfScope": false,
+              "privilegeLevel": "internal",
+              "threats": []
+            }
+          },
+          {
+            "id": "18693c00-e0ef-5a15-9ebf-c4c4099e96a1",
+            "shape": "process",
+            "zIndex": 2,
+            "visible": true,
+            "position": {
+              "x": 340,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Process",
+              "name": "Nightly data converter",
+              "description": "CLI tool (internal)",
+              "hasOpenThreats": false,
+              "outOfScope": false,
+              "privilegeLevel": "internal",
+              "threats": []
+            }
+          },
+          {
+            "id": "0d931379-b867-5319-8f39-45b5e74ef139",
+            "shape": "store",
+            "zIndex": 3,
+            "visible": true,
+            "position": {
+              "x": 620,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Store",
+              "name": "Local Directory (CSV)",
+              "description": "filesystem (internal)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "internal",
+              "threats": [
+                {
+                  "id": "bde032e2-0a34-5df1-bdbe-7fd19d8e083d",
+                  "threatId": "bde032e2-0a34-5df1-bdbe-7fd19d8e083d",
+                  "number": 1,
+                  "title": "Information Disclosure of Unencrypted CSV Data in Local Directory",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Low",
+                  "description": "The local directory stores CSV files without encryption, potentially allowing unauthorized local users with file system access to read sensitive data.\n\nDesign evidence: A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+                  "mitigation": "Ensure proper file system permissions restrict access to the local directories holding the CSV files.",
+                  "score": "low severity; low likelihood / medium impact"
+                }
+              ],
+              "isALog": false
+            }
+          },
+          {
+            "id": "afdce9ac-fa0c-532e-a4fa-91664fcd00dd",
+            "shape": "store",
+            "zIndex": 4,
+            "visible": true,
+            "position": {
+              "x": 60,
+              "y": 260
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Store",
+              "name": "Local Directory (Parquet)",
+              "description": "filesystem (internal)",
+              "hasOpenThreats": false,
+              "outOfScope": false,
+              "privilegeLevel": "internal",
+              "threats": [],
+              "isALog": false
+            }
+          },
+          {
+            "id": "ee247df3-f35d-579e-b4be-0e929f24a1f8",
+            "shape": "store",
+            "zIndex": 5,
+            "visible": true,
+            "position": {
+              "x": 340,
+              "y": 260
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Store",
+              "name": "Converter Log",
+              "description": "log file (internal)",
+              "hasOpenThreats": false,
+              "outOfScope": false,
+              "privilegeLevel": "internal",
+              "threats": [],
+              "isALog": true
+            }
+          },
+          {
+            "id": "33a83859-7740-543f-83e7-5db8b7ab1053",
+            "shape": "flow",
+            "zIndex": 6,
+            "visible": true,
+            "source": {
+              "cell": "de0973fa-3021-5072-a907-2b5bebd24a1f"
+            },
+            "target": {
+              "cell": "18693c00-e0ef-5a15-9ebf-c4c4099e96a1"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "Execution trigger"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "Execution trigger (local process invocation) [encryption not stated]",
+              "protocol": "local process invocation",
+              "isEncrypted": false,
+              "isPublicNetwork": false,
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          },
+          {
+            "id": "a886c94e-992c-5634-b92e-5e243bae8a89",
+            "shape": "flow",
+            "zIndex": 7,
+            "visible": true,
+            "source": {
+              "cell": "18693c00-e0ef-5a15-9ebf-c4c4099e96a1"
+            },
+            "target": {
+              "cell": "0d931379-b867-5319-8f39-45b5e74ef139"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "CSV files"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "CSV files (local filesystem)",
+              "protocol": "local filesystem",
+              "isEncrypted": false,
+              "isPublicNetwork": false,
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          },
+          {
+            "id": "cd60996f-8529-5553-a479-77984bc67369",
+            "shape": "flow",
+            "zIndex": 8,
+            "visible": true,
+            "source": {
+              "cell": "18693c00-e0ef-5a15-9ebf-c4c4099e96a1"
+            },
+            "target": {
+              "cell": "0d931379-b867-5319-8f39-45b5e74ef139"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "Parquet files"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "Parquet files (local filesystem)",
+              "protocol": "local filesystem",
+              "isEncrypted": false,
+              "isPublicNetwork": false,
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          },
+          {
+            "id": "03d45ef0-0f12-5654-87da-0e20dcccac28",
+            "shape": "flow",
+            "zIndex": 9,
+            "visible": true,
+            "source": {
+              "cell": "18693c00-e0ef-5a15-9ebf-c4c4099e96a1"
+            },
+            "target": {
+              "cell": "ee247df3-f35d-579e-b4be-0e929f24a1f8"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "File names and row counts"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "File names and row counts (local filesystem)",
+              "protocol": "local filesystem",
+              "isEncrypted": false,
+              "isPublicNetwork": false,
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

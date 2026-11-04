@@ -1,0 +1,860 @@
+{
+  "system_summary": "A command-line tool run by cron on a single build server that converts CSV files from a local directory into Parquet files in another local directory, with no network access, users, login, database, or secrets.",
+  "components": [
+    {
+      "name": "Cron",
+      "kind": "job scheduler",
+      "trust_zone": "internal",
+      "element_type": "process",
+      "is_log": false
+    },
+    {
+      "name": "Nightly data converter",
+      "kind": "command-line tool",
+      "trust_zone": "internal",
+      "element_type": "process",
+      "is_log": false
+    },
+    {
+      "name": "CSV Input Directory",
+      "kind": "local directory",
+      "trust_zone": "internal",
+      "element_type": "datastore",
+      "is_log": false
+    },
+    {
+      "name": "Parquet Output Directory",
+      "kind": "local directory",
+      "trust_zone": "internal",
+      "element_type": "datastore",
+      "is_log": false
+    },
+    {
+      "name": "Converter Log",
+      "kind": "log file",
+      "trust_zone": "internal",
+      "element_type": "datastore",
+      "is_log": true
+    }
+  ],
+  "data_flows": [
+    {
+      "source": "Cron",
+      "destination": "Nightly data converter",
+      "data": "trigger signal",
+      "protocol": "local process execution",
+      "crosses_trust_boundary": false,
+      "encrypted": "unknown"
+    },
+    {
+      "source": "Nightly data converter",
+      "destination": "CSV Input Directory",
+      "data": "CSV files",
+      "protocol": "file system",
+      "crosses_trust_boundary": false,
+      "encrypted": "no"
+    },
+    {
+      "source": "Nightly data converter",
+      "destination": "Parquet Output Directory",
+      "data": "Parquet files",
+      "protocol": "file system",
+      "crosses_trust_boundary": false,
+      "encrypted": "no"
+    },
+    {
+      "source": "Nightly data converter",
+      "destination": "Converter Log",
+      "data": "file names and row counts",
+      "protocol": "file system",
+      "crosses_trust_boundary": false,
+      "encrypted": "no"
+    }
+  ],
+  "trust_boundaries": [
+    "host file system boundary"
+  ],
+  "assumptions": [
+    "The build server operating system correctly enforces file permissions and local user isolation.",
+    "Input CSV files are placed into the input directory by trusted local administrative processes.",
+    "No threat identified for Cron (Spoofing): The cron scheduler runs locally on the same single build server without network exposure. [design: \"A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.\"]",
+    "Reason not accepted for Cron (Tampering) (no sentence of the design backs it): Cron configuration and execution are confined to the local build server with restricted access.",
+    "Reason not accepted for Cron (Repudiation) (no sentence of the design backs it): Local cron execution does not require non-repudiation controls as there are no multi-user transactions or external actors.",
+    "Reason not accepted for Cron (Information Disclosure) (no sentence of the design backs it): Cron triggers a local command-line process without exposing any data over a network or to unauthorized users.",
+    "No threat identified for Cron (Denial of Service): The cron service is a built-in OS scheduler operating within a secured single-tenant environment. [design: \"A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.\"]",
+    "Reason not accepted for Cron (Elevation of Privilege) (no sentence of the design backs it): The cron job executes under a dedicated job account with no multi-user privilege boundaries crossed.",
+    "Reason not accepted for Nightly data converter (Spoofing) (no sentence of the design backs it): The tool is a local command-line utility with no authentication interfaces or network listeners.",
+    "Reason not accepted for Nightly data converter (Tampering) (no sentence of the design backs it): The binary executes locally and processes files within a restricted sandbox environment on a single server.",
+    "Reason not accepted for Nightly data converter (Repudiation) (no sentence of the design backs it): There are no external users or transactions requiring audit trails for non-repudiation.",
+    "Reason not accepted for Nightly data converter (Information Disclosure) (no sentence of the design backs it): Network access is completely blocked and no secrets are used or exposed.",
+    "Reason not accepted for Nightly data converter (Elevation of Privilege) (no sentence of the design backs it): The process runs strictly within the security context of the dedicated job account.",
+    "Reason not accepted for CSV Input Directory (Information Disclosure) (no sentence of the design backs it): Input files reside on a local directory within a secured server with no network exposure.",
+    "No threat identified for CSV Input Directory (Denial of Service): The input directory is local and managed by the same restricted job account, preventing external resource starvation. [design: \"A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.\"]",
+    "No threat identified for Parquet Output Directory (Tampering): Output files are written with the restricted permissions of the job account on a local filesystem. [design: \"Output files are written with the permissions of the job account.\"]",
+    "Reason not accepted for Parquet Output Directory (Information Disclosure) (no sentence of the design backs it): The output directory is local and inaccessible via the network due to strict firewall rules.",
+    "Reason not accepted for Converter Log (Tampering) (no sentence of the design backs it): Logs are written locally by the converter process running under the job account.",
+    "No threat identified for Converter Log (Repudiation): Log files record local operations for a single-tenant batch tool without multi-party transactions. [design: \"Logs go to `/var/log/converter.log` and contain only file names and row counts.\"]",
+    "No threat identified for Converter Log (Information Disclosure): Logs contain only non-sensitive operational metadata such as file names and row counts. [design: \"Logs go to `/var/log/converter.log` and contain only file names and row counts.\"]",
+    "No threat identified for Converter Log (Denial of Service): Log generation is restricted to simple row counts and file names, limiting volume. [design: \"Logs go to `/var/log/converter.log` and contain only file names and row counts.\"]"
+  ],
+  "threats": [
+    {
+      "id": "T01",
+      "title": "Tampering of CSV Input Files leading to unauthorized data modification",
+      "stride": "Tampering",
+      "component": "CSV Input Directory",
+      "description": "Local unprivileged users with write access to the CSV input directory can modify input files before conversion, leading to corrupt or malicious Parquet output on Parquet Output Directory",
+      "design_evidence": "A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Restrict write permissions on the CSV Input Directory strictly to the job account or authorized administrative users.",
+      "references": [
+        "CWE-732",
+        "ASVS-5.2.3"
+      ]
+    },
+    {
+      "id": "T02",
+      "title": "Denial of Service via Parquet Output Directory Exhaustion",
+      "stride": "Denial of Service",
+      "component": "Parquet Output Directory",
+      "description": "The Parquet Output Directory lacks a defined storage quota, allowing the converter process to fill the underlying disk completely.",
+      "design_evidence": "A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Implement disk space monitoring and enforce storage quotas on the output directory.",
+      "references": [
+        "CWE-400"
+      ]
+    },
+    {
+      "id": "T03",
+      "title": "Denial of Service via Malformed CSV Inputs",
+      "stride": "Denial of Service",
+      "component": "Nightly data converter",
+      "description": "Local users with write access to the input directory can craft maliciously large or malformed CSV files, leading to excessive resource consumption and crash on Nightly data converter",
+      "design_evidence": "converts CSV files from a local directory into Parquet files in another local directory.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "medium",
+      "severity": "low",
+      "mitigation": "Implement strict input validation, resource limits (ulimits), and streaming row-by-row parsing to prevent memory exhaustion.",
+      "references": [
+        "CWE-400",
+        "ASVS-12.1.1"
+      ]
+    }
+  ],
+  "checks": {
+    "stride_cells": {
+      "expected": 22,
+      "missing": [
+        [
+          "Cron",
+          "process",
+          "Tampering"
+        ],
+        [
+          "Cron",
+          "process",
+          "Repudiation"
+        ],
+        [
+          "Cron",
+          "process",
+          "Information Disclosure"
+        ],
+        [
+          "Cron",
+          "process",
+          "Elevation of Privilege"
+        ],
+        [
+          "Nightly data converter",
+          "process",
+          "Spoofing"
+        ],
+        [
+          "Nightly data converter",
+          "process",
+          "Tampering"
+        ],
+        [
+          "Nightly data converter",
+          "process",
+          "Repudiation"
+        ],
+        [
+          "Nightly data converter",
+          "process",
+          "Information Disclosure"
+        ],
+        [
+          "Nightly data converter",
+          "process",
+          "Elevation of Privilege"
+        ],
+        [
+          "CSV Input Directory",
+          "datastore",
+          "Information Disclosure"
+        ],
+        [
+          "Parquet Output Directory",
+          "datastore",
+          "Information Disclosure"
+        ],
+        [
+          "Converter Log",
+          "datastore",
+          "Tampering"
+        ]
+      ],
+      "ruled_out": 7
+    },
+    "rules": [],
+    "references": {
+      "checked": 5,
+      "unknown": []
+    }
+  },
+  "input_notes": [
+    "Threat evidence found verbatim in the design: 3/3."
+  ],
+  "unaddressed": [
+    "Cron",
+    "Converter Log"
+  ],
+  "ruled_out": [
+    "cron|spoofing",
+    "cron|denial of service",
+    "csv input directory|denial of service",
+    "parquet output directory|tampering",
+    "converter log|repudiation",
+    "converter log|information disclosure",
+    "converter log|denial of service"
+  ],
+  "library_gaps": [
+    {
+      "sid": "AC03",
+      "title": "Subverting Environment Variable Values",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process",
+        "Lambda"
+      ],
+      "mitigation": "Protect environment variables against unauthorized read and write access. Protect the configuration files which contain environment variables against illegitimate read and write access. Assume all input is malicious. Create a white list tha",
+      "capec": [
+        "13"
+      ],
+      "cwe": [
+        "353",
+        "15",
+        "74",
+        "302"
+      ]
+    },
+    {
+      "sid": "AC14",
+      "title": "Catching exception throw/signal from privileged block",
+      "severity": "Very High",
+      "likelihood": "Low",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Application Architects must be careful to design callback, signal, and similar asynchronous constructs such that they shed excess privilege prior to handing control to user-written (thus untrusted) code.Application Architects must be carefu",
+      "capec": [
+        "236"
+      ],
+      "cwe": [
+        "270"
+      ]
+    },
+    {
+      "sid": "AC18",
+      "title": "Session Hijacking - ClientSide",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Properly encrypt and sign identity tokens in transit, and use industry standard session key generation mechanisms that utilize high amount of entropy to generate the session key. Many standard web and application servers will perform this t",
+      "capec": [
+        "593"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "AC21",
+      "title": "Cross Site Request Forgery",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Use cryptographic tokens to associate a request with a specific action. The token can be regenerated at every request so that if a request with an invalid token is encountered, it can be reliably discarded. The token is considered invalid i",
+      "capec": [
+        "62"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "AC24",
+      "title": "Use of hardcoded credentials",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Avoid hardcoded credentials. If you have to use hardcoded credentials make is possible to change the credentials or to deactivate them. A typical design is to use a \"first login\"-mode which forces the user to create new credentials, on the ",
+      "capec": [],
+      "cwe": [
+        "798",
+        "259",
+        "321"
+      ]
+    },
+    {
+      "sid": "CR02",
+      "title": "Cross Site Tracing",
+      "severity": "Very High",
+      "likelihood": "Medium",
+      "targets": [
+        "Dataflow",
+        "Server"
+      ],
+      "mitigation": "Administrators should disable support for HTTP TRACE at the destination's web server. Vendors should disable TRACE by default. Patch web browser against known security origin policy bypass exploits.",
+      "capec": [
+        "107"
+      ],
+      "cwe": [
+        "693",
+        "648"
+      ]
+    },
+    {
+      "sid": "DS06",
+      "title": "Data Leak",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "All data should be encrypted in transit. All PII and restricted data must be encrypted at rest. If a service is storing credentials used to authenticate users or incoming connections, it must only store hashes of them created using cryptogr",
+      "capec": [],
+      "cwe": [
+        "311",
+        "312",
+        "916",
+        "653"
+      ]
+    },
+    {
+      "sid": "INP02",
+      "title": "Overflow Buffers",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Use a language or compiler that performs automatic bounds checking. Use secure functions not vulnerable to buffer overflow. If you have to use dangerous functions, make sure that you do boundary checking. Compiler-based canary mechanisms su",
+      "capec": [
+        "100"
+      ],
+      "cwe": [
+        "120",
+        "119",
+        "680"
+      ]
+    },
+    {
+      "sid": "INP07",
+      "title": "Buffer Manipulation",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "To help protect an application from buffer manipulation attacks, a number of potential mitigations can be leveraged. Before starting the development of the application, consider using a code language (e.g., Java) or compiler that limits the",
+      "capec": [
+        "123"
+      ],
+      "cwe": [
+        "119"
+      ]
+    },
+    {
+      "sid": "INP23",
+      "title": "File Content Injection",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Design: Enforce principle of least privilegeDesign: Validate all input for content including files. Ensure that if files and remote content must be accepted that once accepted, they are placed in a sandbox type location so that lower assura",
+      "capec": [
+        "23"
+      ],
+      "cwe": [
+        "20"
+      ]
+    },
+    {
+      "sid": "INP38",
+      "title": "DOM-Based XSS",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Use browser technologies that do not allow client-side scripting.Utilize proper character encoding for all output produced within client-site scripts manipulating the DOM.Ensure that all user-supplied input is validated before use.",
+      "capec": [
+        "588"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP39",
+      "title": "Reflected XSS",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Use browser technologies that do not allow client-side scripting.Utilize strict type, character, and encoding enforcement.Ensure that all user-supplied input is validated before use.",
+      "capec": [
+        "591"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP40",
+      "title": "Stored XSS",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Use browser technologies that do not allow client-side scripting.Utilize strict type, character, and encoding enforcement.Ensure that all user-supplied input is validated before being stored.",
+      "capec": [
+        "592"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "AC04",
+      "title": "XML Schema Poisoning",
+      "severity": "High",
+      "likelihood": "Low",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Design: Protect the schema against unauthorized modification. Implementation: For applications that use a known schema, use a local copy or a known good repository instead of the schema reference supplied in the XML document. Additionally, ",
+      "capec": [
+        "146"
+      ],
+      "cwe": [
+        "15",
+        "472"
+      ]
+    },
+    {
+      "sid": "AC12",
+      "title": "Privilege Escalation",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Very carefully manage the setting, management, and handling of privileges. Explicitly manage trust zones in the software. Follow the principle of least privilege when assigning access rights to entities in a software system. Implement separ",
+      "capec": [
+        "233"
+      ],
+      "cwe": [
+        "269"
+      ]
+    },
+    {
+      "sid": "AC15",
+      "title": "Schema Poisoning",
+      "severity": "High",
+      "likelihood": "Low",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Design: Protect the schema against unauthorized modification.Implementation: For applications that use a known schema, use a local copy or a known good repository instead of the schema reference supplied in the schema document.Implementatio",
+      "capec": [
+        "271"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "AC20",
+      "title": "Reusing Session IDs (aka Session Replay) - ClientSide",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Always invalidate a session ID after the user logout.Setup a session time out for the session IDs.Protect the communication between the client and server. For instance it is best practice to use SSL to mitigate man in the middle attack.Do n",
+      "capec": [
+        "60"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "AC23",
+      "title": "Credentials Disclosure",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Long living credentials need to have high entropy and length to be future proof, especially if it is unknwon how long these credentials will be used. Further should there be a mechanism to revoke the credentials immediately if a disclosure ",
+      "capec": [],
+      "cwe": []
+    },
+    {
+      "sid": "API01",
+      "title": "Exploit Test APIs",
+      "severity": "High",
+      "likelihood": "Low",
+      "targets": [
+        "Process",
+        "Lambda"
+      ],
+      "mitigation": "Ensure that production systems to not contain sample or test APIs and that these APIs are only used in development environments.",
+      "capec": [
+        "121"
+      ],
+      "cwe": [
+        "489"
+      ]
+    },
+    {
+      "sid": "CR01",
+      "title": "Session Sidejacking",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Dataflow",
+        "Server"
+      ],
+      "mitigation": "Make sure that HTTPS is used to communicate with the target system. Alternatively, use VPN if possible. It is important to ensure that all communication between the client and the server happens via an encrypted secure channel. Modify the s",
+      "capec": [
+        "102"
+      ],
+      "cwe": [
+        "294",
+        "614",
+        "319",
+        "523",
+        "522"
+      ]
+    },
+    {
+      "sid": "CR03",
+      "title": "Dictionary-based Password Attack",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Process",
+        "Server"
+      ],
+      "mitigation": "Create a strong password policy and ensure that your system enforces this policy.Implement an intelligent password throttling mechanism. Care must be taken to assure that these mechanisms do not excessively enable account lockout attacks su",
+      "capec": [
+        "16"
+      ],
+      "cwe": [
+        "521",
+        "262",
+        "263"
+      ]
+    },
+    {
+      "sid": "CR06",
+      "title": "Communication Channel Manipulation",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Encrypt all sensitive communications using properly-configured cryptography.Design the communication system such that it associates proper authentication/authorization with each channel/message.",
+      "capec": [
+        "216"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "DR01",
+      "title": "Unprotected Sensitive Data",
+      "severity": "High",
+      "likelihood": "Low",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "All data should be encrypted in transit. All PII and restricted data must be encrypted at rest. If a service is storing credentials used to authenticate users or incoming connections, it must only store hashes of them created using cryptogr",
+      "capec": [],
+      "cwe": [
+        "311",
+        "312",
+        "916",
+        "653"
+      ]
+    },
+    {
+      "sid": "INP01",
+      "title": "Buffer Overflow via Environment Variables",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Lambda",
+        "Process"
+      ],
+      "mitigation": "Do not expose environment variable to the user.Do not use untrusted data in your environment variables. Use a language or compiler that performs automatic bounds checking. There are tools such as Sharefuzz [R.10.3] which is an environment v",
+      "capec": [
+        "10"
+      ],
+      "cwe": [
+        "120",
+        "119",
+        "680"
+      ]
+    },
+    {
+      "sid": "INP08",
+      "title": "Format String Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Lambda",
+        "Process",
+        "Server"
+      ],
+      "mitigation": "Limit the usage of formatting string functions. Strong input validation - All user-controllable input must be validated and filtered for illegal formatting characters.",
+      "capec": [
+        "135"
+      ],
+      "cwe": [
+        "134",
+        "133"
+      ]
+    },
+    {
+      "sid": "INP12",
+      "title": "Client-side Injection-induced Buffer Overflow",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Lambda",
+        "Process"
+      ],
+      "mitigation": "The client software should not install untrusted code from a non-authenticated server. The client software should have the latest patches and should be audited for vulnerabilities before being used to communicate with potentially hostile se",
+      "capec": [
+        "14"
+      ],
+      "cwe": [
+        "74",
+        "353"
+      ]
+    },
+    {
+      "sid": "INP13",
+      "title": "Command Delimiters",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Lambda",
+        "Process"
+      ],
+      "mitigation": "Design: Perform whitelist validation against a positive specification for command length, type, and parameters.Design: Limit program privileges, so if commands circumvent program input validation or filter routines then commands do not runn",
+      "capec": [
+        "15"
+      ],
+      "cwe": [
+        "146",
+        "77",
+        "157",
+        "154"
+      ]
+    },
+    {
+      "sid": "INP20",
+      "title": "iFrame Overlay",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Configuration: Disable iFrames in the Web browser.Operation: When maintaining an authenticated session with a privileged target system, do not use the same browser to navigate to unfamiliar sites to perform other activities. Finish working ",
+      "capec": [
+        "222"
+      ],
+      "cwe": [
+        "1021"
+      ]
+    },
+    {
+      "sid": "INP24",
+      "title": "Filter Failure through Buffer Overflow",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process",
+        "Lambda"
+      ],
+      "mitigation": "Make sure that ANY failure occurring in the filtering or input validation routine is properly handled and that offending input is NOT allowed to go through. Basically make sure that the vault is closed when failure occurs.Pre-design: Use a ",
+      "capec": [
+        "24"
+      ],
+      "cwe": [
+        "120",
+        "680",
+        "20"
+      ]
+    },
+    {
+      "sid": "INP25",
+      "title": "Resource Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process",
+        "Lambda"
+      ],
+      "mitigation": "Ensure all input content that is delivered to client is sanitized against an acceptable content specification.Perform input validation for all content.Enforce regular patching of software.",
+      "capec": [
+        "240",
+        "240"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP26",
+      "title": "Code Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process",
+        "Lambda"
+      ],
+      "mitigation": "Utilize strict type, character, and encoding enforcementEnsure all input content that is delivered to client is sanitized against an acceptable content specification.Perform input validation for all content.Enforce regular patching of softw",
+      "capec": [
+        "242"
+      ],
+      "cwe": [
+        "94"
+      ]
+    },
+    {
+      "sid": "INP28",
+      "title": "XSS Targeting URI Placeholders",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server",
+        "Process"
+      ],
+      "mitigation": "Design: Use browser technologies that do not allow client side scripting.Design: Utilize strict type, character, and encoding enforcement.Implementation: Ensure all content that is delivered to client is sanitized against an acceptable cont",
+      "capec": [
+        "244"
+      ],
+      "cwe": [
+        "83"
+      ]
+    },
+    {
+      "sid": "INP31",
+      "title": "Command Injection",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "All user-controllable input should be validated and filtered for potentially unwanted characters. Whitelisting input is desired, but if a blacklisting approach is necessary, then focusing on command related terms and delimiters is necessary",
+      "capec": [
+        "248"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP32",
+      "title": "XML Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Strong input validation - All user-controllable input must be validated and filtered for illegal characters as well as content that can be interpreted in the context of an XML data or a query. Use of custom error pages - Attackers can glean",
+      "capec": [
+        "250"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP33",
+      "title": "Remote Code Inclusion",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Minimize attacks by input validation and sanitization of any user data that will be used by the target application to locate a remote file to be included.",
+      "capec": [
+        "253"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP35",
+      "title": "Leverage Alternate Encoding",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Assume all input might use an improper representation. Use canonicalized data inside the application; all data must be converted into the representation used inside the application (UTF-8, UTF-16, etc.)Assume all input is malicious. Create ",
+      "capec": [
+        "267"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP41",
+      "title": "Argument Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Design: Do not program input values directly on command shell, instead treat user input as guilty until proven innocent. Build a function that takes user input and converts it to applications specific types and values, stripping or filterin",
+      "capec": [
+        "6"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "SC01",
+      "title": "JSON Hijacking (aka JavaScript Hijacking)",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Ensure that server side code can differentiate between legitimate requests and forged requests. The solution is similar to protection against Cross Site Request Forger (CSRF), which is to use a hard to guess random nonce (that is unique to ",
+      "capec": [
+        "111"
+      ],
+      "cwe": [
+        "345",
+        "346",
+        "352"
+      ]
+    }
+  ]
+}

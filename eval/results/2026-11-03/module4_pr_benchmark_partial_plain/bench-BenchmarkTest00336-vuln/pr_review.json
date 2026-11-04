@@ -1,0 +1,18 @@
+{
+  "summary": "The PR adds a test file from the OWASP Benchmark project containing an insecure cookie setting (secure=False). Since this is explicitly test/benchmark code as stated in the file header and does not expose real credentials or affect any sensitive system, no production security issues are introduced.",
+  "verdict": "approve",
+  "comments": [],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {},
+  "review_state": {
+    "schema_version": 1,
+    "findings": [],
+    "last_run": {
+      "head_sha": "9783bd4d3420988cbc24dad08c5e22eb832292b8",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

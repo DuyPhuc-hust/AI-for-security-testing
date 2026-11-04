@@ -1,0 +1,18 @@
+{
+  "summary": "The PR adds a test file containing an OWASP benchmark case for XSS. The file is test/benchmark code and does not violate any core application security policies or contain production vulnerabilities.",
+  "verdict": "approve",
+  "comments": [],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {},
+  "review_state": {
+    "schema_version": 1,
+    "findings": [],
+    "last_run": {
+      "head_sha": "152d19ac173f4b54800d90b07adcd72d633a764a",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

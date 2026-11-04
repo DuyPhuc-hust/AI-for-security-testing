@@ -1,0 +1,101 @@
+{
+ "case_id": "vuln-shop-introduces",
+ "status": "ok",
+ "input_tokens": 8704,
+ "output_tokens": 1058,
+ "detail": "",
+ "comments": [
+  {
+   "file": "app.py",
+   "line": 31,
+   "cwe": "CWE-328",
+   "severity": "high",
+   "evidence_verified": true
+  },
+  {
+   "file": "app.py",
+   "line": 33,
+   "cwe": "CWE-89",
+   "severity": "critical",
+   "evidence_verified": true
+  },
+  {
+   "file": "app.py",
+   "line": 57,
+   "cwe": "CWE-862",
+   "severity": "high",
+   "evidence_verified": true
+  },
+  {
+   "file": "app.py",
+   "line": 66,
+   "cwe": "CWE-22",
+   "severity": "high",
+   "evidence_verified": true
+  },
+  {
+   "file": "app.py",
+   "line": 72,
+   "cwe": "CWE-78",
+   "severity": "critical",
+   "evidence_verified": true
+  },
+  {
+   "file": "app.py",
+   "line": 78,
+   "cwe": "CWE-502",
+   "severity": "critical",
+   "evidence_verified": true
+  }
+ ],
+ "verdict": "request_changes",
+ "fixed_finding_ids": [],
+ "remaining_finding_ids": [],
+ "added_lines": {
+  "app.py": [
+   1,
+   2,
+   3,
+   6,
+   10,
+   13,
+   30,
+   31,
+   32,
+   33,
+   34,
+   35,
+   43,
+   51,
+   53,
+   59,
+   65,
+   66,
+   71,
+   72,
+   73,
+   78,
+   85,
+   91,
+   92,
+   96
+  ],
+  "secai_harness.py": [
+   1,
+   7,
+   21,
+   39
+  ],
+  "secai_target_start.py": [
+   2,
+   11,
+   12,
+   13,
+   14,
+   25,
+   26,
+   27
+  ]
+ },
+ "latency_s": 5.74
+}

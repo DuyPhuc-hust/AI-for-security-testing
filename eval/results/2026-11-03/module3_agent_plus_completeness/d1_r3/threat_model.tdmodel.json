@@ -1,0 +1,467 @@
+{
+  "version": "2.4.0",
+  "summary": {
+    "title": "d1_shop_monolith.md threat model",
+    "owner": "secai",
+    "description": "A web shop monolith built with Flask serving storefront and admin areas, using SQLAlchemy ORM with PostgreSQL, behind a load balancer, interacting with a third-party payment provider API.\n\nTrust boundaries: internet | DMZ; DMZ | internal; internal | third-party\n\nAssumptions: The load balancer terminates TLS and forwards requests to the Flask monolith over plain HTTP inside the private subnet.; The payment provider API communication uses HTTPS.; No formal audit log datastore component is defined in the monolith design, so Repudiation is handled via session management and standard logging assumptions.; No threat identified for Browser -> Load Balancer (Tampering): HTTPS ensures integrity of traffic in transit between the browser and the load balancer. [design: \"Browsers reach the load balancer over HTTPS.\"]; No threat identified for Browser -> Load Balancer (Denial of Service): Denial of service at the network layer is handled by external infrastructure controls outside this scope, but the design specifies standard HTTPS transport. [design: \"Browsers reach the load balancer over HTTPS.\"]; Reason not accepted for Load Balancer -> Flask Monolith (Information Disclosure) (no sentence of the design backs it): Internal traffic within the trusted private subnet does not carry sensitive unencrypted payload beyond what is defined.; Reason not accepted for Load Balancer -> Flask Monolith (Denial of Service) (no sentence of the design backs it): Denial of service against internal routing is mitigated by internal network boundaries.; Reason not accepted for Flask Monolith -> Payment Provider API (Information Disclosure) (no sentence of the design backs it): External calls to the payment provider use encrypted HTTPS connections.; Reason not accepted for Flask Monolith -> Payment Provider API (Denial of Service) (no sentence of the design backs it): Third-party API availability is managed by the external provider.; Reason not accepted for Load Balancer (Spoofing) (no sentence of the design backs it): The load balancer acts as a reverse proxy entry point and terminates TLS without authenticating client identities itself.; Reason not accepted for Load Balancer (Tampering) (no sentence of the design backs it): The load balancer forwards requests without modifying application payload content.; Reason not accepted for Load Balancer (Repudiation) (no sentence of the design backs it): The load balancer is a network routing component rather than an application-level transaction actor.; Reason not accepted for Load Balancer (Information Disclosure) (no sentence of the design backs it): The load balancer only proxies encrypted and unencrypted traffic streams without storing persistent application data.; Reason not accepted for Load Balancer (Elevation of Privilege) (no sentence of the design backs it): The load balancer executes no application logic or role management.; Reason not accepted for Flask Monolith (Tampering) (no sentence of the design backs it): Data persistence uses SQLAlchemy ORM and authorization is strictly enforced via decorators on routes.; Reason not accepted for Flask Monolith (Repudiation) (no sentence of the design backs it): Server-side sessions and authenticated routes log user actions adequately within the monolith design.; Reason not accepted for Flask Monolith (Information Disclosure) (no sentence of the design backs it): Passwords are securely hashed with bcrypt and a per-user salt before storage.; Reason not accepted for Flask Monolith (Denial of Service) (no sentence of the design backs it): Application-level resource limits are managed via standard deployment configurations.; Reason not accepted for Flask Monolith (Elevation of Privilege) (no sentence of the design backs it): Admin routes strictly require checking the admin role via a decorator.; Reason not accepted for PostgreSQL (Information Disclosure) (no sentence of the design backs it): Database access is restricted to the internal application tier over private networks.; Reason not accepted for PostgreSQL (Denial of Service) (no sentence of the design backs it): Database availability is protected within the private subnet boundary.; Reason not accepted for Browser (Repudiation) (no sentence of the design backs it): Client-side browser actions are attributed via server-side sessions and user authentication.; Reason not accepted for Payment Provider API (Spoofing) (no sentence of the design backs it): The payment provider API is a trusted external service accessed via secure HTTPS API requests."
+  },
+  "detail": {
+    "contributors": [],
+    "diagramTop": 1,
+    "reviewer": "",
+    "threatTop": 9,
+    "diagrams": [
+      {
+        "id": 0,
+        "title": "Main data flow diagram",
+        "diagramType": "STRIDE",
+        "placeholder": "New STRIDE diagram description",
+        "thumbnail": "./public/content/images/thumbnail.stride.jpg",
+        "version": "2.4.0",
+        "cells": [
+          {
+            "id": "1639f305-7d1d-5de5-ba14-d7bbfb6ab667",
+            "shape": "actor",
+            "zIndex": 1,
+            "visible": true,
+            "position": {
+              "x": 60,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Actor",
+              "name": "Browser",
+              "description": "web browser (internet)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "internet",
+              "threats": [
+                {
+                  "id": "06ae2442-d689-58d4-b9b0-883474124c77",
+                  "threatId": "06ae2442-d689-58d4-b9b0-883474124c77",
+                  "number": 3,
+                  "title": "Client-Side Browser Compromise and Cookie Theft",
+                  "type": "Spoofing",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "An attacker who compromises the client browser or steals authentication cookies via XSS can impersonate the user, leading to Spoofing on user accounts.\n\nDesign evidence: Customers register with an email and a password.",
+                  "mitigation": "Implement robust Content Security Policy (CSP) and input sanitization to prevent XSS.",
+                  "score": "high severity; medium likelihood / high impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "00d08b6a-9012-58c5-9172-0bd171c8f489",
+            "shape": "process",
+            "zIndex": 2,
+            "visible": true,
+            "position": {
+              "x": 340,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Process",
+              "name": "Load Balancer",
+              "description": "load balancer (DMZ)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "DMZ",
+              "threats": [
+                {
+                  "id": "344d3a40-8851-5064-8dd8-c2d90408115e",
+                  "threatId": "344d3a40-8851-5064-8dd8-c2d90408115e",
+                  "number": 6,
+                  "title": "Denial of Service via Load Balancer Traffic Flooding",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker flooding the load balancer with requests can overwhelm the service, leading to Denial of Service on the storefront and admin area.\n\nDesign evidence: A Flask monolith serves the storefront and the admin area.",
+                  "mitigation": "Implement rate limiting and WAF rules on the load balancer.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "938318e7-f14d-55c8-b8d0-20079699a4c4",
+            "shape": "process",
+            "zIndex": 3,
+            "visible": true,
+            "position": {
+              "x": 620,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Process",
+              "name": "Flask Monolith",
+              "description": "Flask web application monolith (internal)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "internal",
+              "threats": [
+                {
+                  "id": "09d2828d-c6c7-54a0-81d0-447a21cd8617",
+                  "threatId": "09d2828d-c6c7-54a0-81d0-447a21cd8617",
+                  "number": 2,
+                  "title": "Session Fixation or Hijacking via Weak Internal Forwarding or Insufficient Session Binding",
+                  "type": "Spoofing",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "An attacker who intercepts or compromises session state storage or cookie transmission over unencrypted internal segments or insecure network paths can hijack user sessions, leading to Elevation of Privilege / Spoofing on user accounts.\n\nDesign evidence: A signed-in user gets a server-side session; the session id travels in a cookie that is marked HttpOnly and Secure and has a SameSite=Lax attribute.",
+                  "mitigation": "Ensure end-to-end transport security and regenerate session identifiers upon authentication.",
+                  "score": "high severity; medium likelihood / high impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "798741f1-fa85-51dd-94d6-3f0b5c82adb1",
+            "shape": "store",
+            "zIndex": 4,
+            "visible": true,
+            "position": {
+              "x": 60,
+              "y": 260
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Store",
+              "name": "PostgreSQL",
+              "description": "PostgreSQL database (internal)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "internal",
+              "threats": [
+                {
+                  "id": "1cd96e9b-eacc-56df-b466-54b040b7a89c",
+                  "threatId": "1cd96e9b-eacc-56df-b466-54b040b7a89c",
+                  "number": 7,
+                  "title": "Unauthorized Direct Access to PostgreSQL Datastore",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker with access to the PostgreSQL database can tamper with order records or user profiles, leading to Tampering on database records.\n\nDesign evidence: Orders and profiles are stored in PostgreSQL through the SQLAlchemy ORM; no handwritten SQL is used.",
+                  "mitigation": "Implement strict database access control lists, least privilege database users, and monitoring.",
+                  "score": "medium severity; low likelihood / high impact"
+                }
+              ],
+              "isALog": false
+            }
+          },
+          {
+            "id": "d632037e-499a-507f-b794-e536779c651c",
+            "shape": "actor",
+            "zIndex": 5,
+            "visible": true,
+            "position": {
+              "x": 340,
+              "y": 260
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Actor",
+              "name": "Payment Provider API",
+              "description": "third-party payment gateway API (third-party)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "third-party",
+              "threats": [
+                {
+                  "id": "cb104506-5cdb-515d-952d-0e03e69cf419",
+                  "threatId": "cb104506-5cdb-515d-952d-0e03e69cf419",
+                  "number": 9,
+                  "title": "Payment Repudiation or Spoofing via Third-Party API",
+                  "type": "Repudiation",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Low",
+                  "description": "A compromised or malicious third-party payment provider API could spoof or repudiate transaction confirmations, leading to Repudiation or financial discrepancy on payment processing.\n\nDesign evidence: Behind the load balancer the application talks to PostgreSQL and to the payment provider's API",
+                  "mitigation": "Implement cryptographic signatures and webhook verification for all callbacks from the payment provider API.",
+                  "score": "low severity; low likelihood / medium impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "035810f3-3f04-54eb-8849-d58fe84c780c",
+            "shape": "flow",
+            "zIndex": 6,
+            "visible": true,
+            "source": {
+              "cell": "1639f305-7d1d-5de5-ba14-d7bbfb6ab667"
+            },
+            "target": {
+              "cell": "00d08b6a-9012-58c5-9172-0bd171c8f489"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "HTTP requests (HTTPS)"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "HTTP requests (HTTPS) (HTTPS)",
+              "protocol": "HTTPS",
+              "isEncrypted": true,
+              "isPublicNetwork": true,
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "2f4f34d6-e272-5ac9-80ce-92c77e12a706",
+                  "threatId": "2f4f34d6-e272-5ac9-80ce-92c77e12a706",
+                  "number": 5,
+                  "title": "Weak TLS Configuration on Load Balancer Ingress",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker on the internet performing a man-in-the-middle attack could downgrade or intercept traffic if TLS configurations are weak, leading to Information Disclosure on customer credentials and profile data.\n\nDesign evidence: Browsers reach the load balancer over HTTPS.",
+                  "mitigation": "Enforce strong TLS ciphers, HSTS, and disable outdated TLS versions on the load balancer.",
+                  "score": "medium severity; low likelihood / high impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "2cc6d6f8-79bd-583e-b4d6-a7287eada1a7",
+            "shape": "flow",
+            "zIndex": 7,
+            "visible": true,
+            "source": {
+              "cell": "00d08b6a-9012-58c5-9172-0bd171c8f489"
+            },
+            "target": {
+              "cell": "938318e7-f14d-55c8-b8d0-20079699a4c4"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "HTTP requests"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "HTTP requests (HTTP)",
+              "protocol": "HTTP",
+              "isEncrypted": false,
+              "isPublicNetwork": true,
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "184603dd-3dfc-5f17-a1b5-e95d165afc1b",
+                  "threatId": "184603dd-3dfc-5f17-a1b5-e95d165afc1b",
+                  "number": 4,
+                  "title": "Unencrypted HTTP Traffic Between Load Balancer and Flask Monolith",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker who gains access to the private subnet can sniff or tamper with plain HTTP traffic between the load balancer and the application monolith, leading to Tampering on application requests and responses.\n\nDesign evidence: Behind the load balancer the application talks to PostgreSQL and to the payment provider's API; the application-to-database link is a plain TCP connection inside the private subnet.",
+                  "mitigation": "Implement mutual TLS or encrypt traffic between the load balancer and the Flask monolith.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "e77ec74d-380e-59bf-8146-6b3cc38cebad",
+            "shape": "flow",
+            "zIndex": 8,
+            "visible": true,
+            "source": {
+              "cell": "938318e7-f14d-55c8-b8d0-20079699a4c4"
+            },
+            "target": {
+              "cell": "798741f1-fa85-51dd-94d6-3f0b5c82adb1"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "SQL queries / DB operations via SQLAlchemy ORM"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "SQL queries / DB operations via SQLAlchemy ORM (TCP)",
+              "protocol": "TCP",
+              "isEncrypted": false,
+              "isPublicNetwork": false,
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "bde032e2-0a34-5df1-bdbe-7fd19d8e083d",
+                  "threatId": "bde032e2-0a34-5df1-bdbe-7fd19d8e083d",
+                  "number": 1,
+                  "title": "Unencrypted Database Traffic on Internal Network",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "An attacker with access to the internal network with unencrypted traffic sniffing capabilities can read database credentials or sensitive transaction data, leading to Information Disclosure on database communication and data at rest / in transit.\n\nDesign evidence: the application-to-database link is a plain TCP connection inside the private subnet.",
+                  "mitigation": "Enable TLS/SSL encryption for all connections between the Flask Monolith and PostgreSQL.",
+                  "score": "high severity; medium likelihood / high impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "628c1fd7-7393-5e64-943c-898446d81854",
+            "shape": "flow",
+            "zIndex": 9,
+            "visible": true,
+            "source": {
+              "cell": "938318e7-f14d-55c8-b8d0-20079699a4c4"
+            },
+            "target": {
+              "cell": "d632037e-499a-507f-b794-e536779c651c"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "Payment API requests"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "Payment API requests (HTTPS)",
+              "protocol": "HTTPS",
+              "isEncrypted": true,
+              "isPublicNetwork": true,
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "d0792964-8e25-5d00-96a6-52c89dafcdaa",
+                  "threatId": "d0792964-8e25-5d00-96a6-52c89dafcdaa",
+                  "number": 8,
+                  "title": "Insecure Communication with Payment Provider API",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker intercepting or tampering with payment API calls over insecure channels could manipulate transaction parameters, leading to Tampering on payment requests.\n\nDesign evidence: Behind the load balancer the application talks to PostgreSQL and to the payment provider's API",
+                  "mitigation": "Enforce strict certificate validation and HTTPS for all communication with the payment provider API.",
+                  "score": "medium severity; low likelihood / high impact"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

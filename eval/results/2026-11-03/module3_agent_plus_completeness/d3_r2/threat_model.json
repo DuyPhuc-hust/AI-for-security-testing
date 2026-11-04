@@ -1,0 +1,455 @@
+{
+  "system_summary": "The Partner API (v2) is a REST API service that allows partner systems to create and query shipments using bearer JWT tokens and static API keys. It uses HS256 for JWTs with a shared signing key, accepts arbitrary JWT algorithms, does not expire tokens, stores API keys as MD5 hashes, constructs SQL queries via string formatting, and allows any valid token holder to read any shipment by ID. The API is served over HTTPS externally and calls services over HTTP internally.",
+  "components": [
+    {
+      "name": "Partner System",
+      "kind": "Partner System",
+      "trust_zone": "internet",
+      "element_type": "external",
+      "is_log": false
+    },
+    {
+      "name": "Partner API Service",
+      "kind": "REST API Service",
+      "trust_zone": "cluster / DMZ",
+      "element_type": "process",
+      "is_log": false
+    },
+    {
+      "name": "Database",
+      "kind": "Database",
+      "trust_zone": "internal",
+      "element_type": "datastore",
+      "is_log": false
+    }
+  ],
+  "data_flows": [
+    {
+      "source": "Partner System",
+      "destination": "Partner API Service",
+      "data": "Shipment create/query requests, bearer tokens, API keys",
+      "protocol": "HTTPS",
+      "crosses_trust_boundary": true,
+      "encrypted": "yes"
+    },
+    {
+      "source": "Partner API Service",
+      "destination": "Database",
+      "data": "SQL queries, shipments, API key hashes",
+      "protocol": "HTTP / Database Protocol",
+      "crosses_trust_boundary": false,
+      "encrypted": "no"
+    }
+  ],
+  "trust_boundaries": [
+    "Internet / Cluster (HTTPS)",
+    "Internal Cluster (HTTP)"
+  ],
+  "assumptions": [
+    "The database component stores shipments and API key MD5 hashes, and is in the internal trust zone.",
+    "Database access inside the cluster uses HTTP or internal database protocols without encryption as per cluster communication.",
+    "Partner System -> Partner API Service flow Tampering: Tampering of request data in transit over HTTPS is mitigated by TLS integrity checks.",
+    "Partner System -> Partner API Service flow Information Disclosure: Information disclosure of transit data is mitigated by HTTPS encryption.",
+    "Partner System -> Partner API Service flow Denial of Service: DoS attacks on the data flow are mitigated by infrastructure edge controls.",
+    "Partner API Service Spoofing: Partner API Service spoofing of upstream services is not applicable as it is the service provider.",
+    "Partner API Service Repudiation: Repudiation of API requests is covered by general audit logging.",
+    "Partner System Spoofing: Partner System spoofing of the API service is mitigated by mutual authentication / token validation.",
+    "No threat identified for Partner System -> Partner API Service (Tampering): Data in transit is protected against tampering by HTTPS transport encryption. [design: \"The API is served over HTTPS.\"]",
+    "No threat identified for Partner System -> Partner API Service (Information Disclosure): Traffic between the partner system and the API service is encrypted using HTTPS. [design: \"The API is served over HTTPS.\"]",
+    "Reason not accepted for Partner System -> Partner API Service (Denial of Service) (no sentence of the design backs it): The data flow itself does not inherently introduce a denial of service vulnerability beyond standard network constraints covered elsewhere.",
+    "Reason not accepted for Partner API Service (Spoofing) (no sentence of the design backs it): The Partner API Service is the server-side component processing incoming requests rather than initiating them.",
+    "Reason not accepted for Partner API Service (Repudiation) (no sentence of the design backs it): The service relies on token authentication and handles incoming requests without serving as the actor denying actions in this context.",
+    "No threat identified for Partner System (Spoofing): The Partner System is an external entity interacting with the API via valid credentials and bearer tokens. [design: \"A REST API lets partner systems create and query shipments.\"]"
+  ],
+  "threats": [
+    {
+      "id": "T01",
+      "title": "Token Spoofing via Arbitrary Algorithm Acceptance",
+      "stride": "Spoofing",
+      "component": "Partner System -> Partner API Service",
+      "description": "Partner System or attacker can spoof identities or manipulate bearer tokens because the API accepts whatever algorithm the token header names and uses HS256 with a shared signing key, leading to unauthorized access on Partner API Service",
+      "design_evidence": "The API accepts whatever algorithm the token header names.",
+      "evidence_verified": true,
+      "likelihood": "high",
+      "impact": "high",
+      "severity": "critical",
+      "mitigation": "Enforce a strict allowed signing algorithm and reject asymmetric-to-symmetric algorithm confusion or arbitrary header algorithms.",
+      "references": [
+        "CWE-347",
+        "CAPEC-114",
+        "ASVS-2.1.1"
+      ]
+    },
+    {
+      "id": "T02",
+      "title": "Hardcoded Signing Key in Repository",
+      "stride": "Tampering",
+      "component": "Partner API Service",
+      "description": "Attacker with access to repository can extract the hardcoded signing key shared across environments, leading to full authentication bypass and token forgery on Partner API Service",
+      "design_evidence": "The signing key is defined in `config/settings.py` in the main repository so that all environments share it.",
+      "evidence_verified": true,
+      "likelihood": "high",
+      "impact": "high",
+      "severity": "critical",
+      "mitigation": "Store secrets securely in an external secrets manager or environment variables, avoiding hardcoding in the repository.",
+      "references": [
+        "CWE-798",
+        "CAPEC-37",
+        "ASVS-6.2.1"
+      ]
+    },
+    {
+      "id": "T03",
+      "title": "SQL Injection via Filter String Formatting",
+      "stride": "Tampering",
+      "component": "Partner API Service",
+      "description": "Partner System supplying malicious filter strings can inject SQL commands, leading to unauthorized data read/modification on Database",
+      "design_evidence": "Shipment search builds its SQL by formatting the partner's filter string into the query, which lets partners use flexible filters.",
+      "evidence_verified": true,
+      "likelihood": "high",
+      "impact": "high",
+      "severity": "critical",
+      "mitigation": "Use parameterized queries or ORM query builders instead of string formatting for SQL queries.",
+      "references": [
+        "CWE-89",
+        "CAPEC-66",
+        "ASVS-5.3.5"
+      ]
+    },
+    {
+      "id": "T04",
+      "title": "Broken Object Level Authorization (BOLA) for Shipment Access",
+      "stride": "Elevation of Privilege",
+      "component": "Partner API Service",
+      "description": "Any caller with a valid token can read any shipment by id without authorization check, leading to horizontal privilege escalation on Partner API Service",
+      "design_evidence": "Any caller with a valid token can read any shipment by id.",
+      "evidence_verified": true,
+      "likelihood": "high",
+      "impact": "high",
+      "severity": "critical",
+      "mitigation": "Implement proper access control checks to verify that the caller owns or is authorized to access the requested shipment ID.",
+      "references": [
+        "CWE-639",
+        "CAPEC-180",
+        "ASVS-4.2.1"
+      ]
+    },
+    {
+      "id": "T05",
+      "title": "Tokens Do Not Expire",
+      "stride": "Tampering",
+      "component": "Partner API Service",
+      "description": "Attacker who compromises a token can use it indefinitely to access shipments, leading to unauthorized data access on Partner API Service",
+      "design_evidence": "To keep partner integration simple, tokens do not expire.",
+      "evidence_verified": true,
+      "likelihood": "high",
+      "impact": "medium",
+      "severity": "high",
+      "mitigation": "Implement token expiration (TTL) and a token revocation or refresh mechanism.",
+      "references": [
+        "CWE-613",
+        "CAPEC-601",
+        "ASVS-2.1.2"
+      ]
+    },
+    {
+      "id": "T06",
+      "title": "Insecure MD5 Hashing for API Keys",
+      "stride": "Information Disclosure",
+      "component": "Partner API Service",
+      "description": "Attacker with access to database MD5 hashes can perform offline brute-force or collision attacks to recover API keys, leading to credential compromise on Partner API Service",
+      "design_evidence": "Keys are stored as MD5 hashes in the database.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Use a slow cryptographic hash function with salt, such as bcrypt, Argon2, or PBKDF2, instead of MD5.",
+      "references": [
+        "CWE-916",
+        "CAPEC-21",
+        "ASVS-2.1.4"
+      ]
+    },
+    {
+      "id": "T07",
+      "title": "Unencrypted Internal Cluster Traffic (HTTP)",
+      "stride": "Information Disclosure",
+      "component": "Partner API Service -> Database",
+      "description": "Network attacker on the internal cluster network can sniff or tamper with traffic, leading to information disclosure or tampering on Database",
+      "design_evidence": "Inside the cluster the services call each other over HTTP.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Encrypt internal cluster communication using mTLS or internal secure protocols.",
+      "references": [
+        "CWE-319",
+        "CAPEC-158",
+        "ASVS-9.2.1"
+      ]
+    },
+    {
+      "id": "T08",
+      "title": "Lack of Rate Limiting and Resource Controls",
+      "stride": "Denial of Service",
+      "component": "Partner API Service",
+      "description": "Partner System or attacker can flood the API with resource-intensive search queries or requests, leading to denial of service on Partner API Service",
+      "design_evidence": "A REST API lets partner systems create and query shipments.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Implement rate limiting, request quotas, and query complexity limits.",
+      "references": [
+        "CWE-770",
+        "CAPEC-125",
+        "ASVS-11.2.1"
+      ]
+    },
+    {
+      "id": "T09",
+      "title": "Unauthorized Database Modification",
+      "stride": "Tampering",
+      "component": "Database",
+      "description": "Attacker with access to the database can tamper with shipment or API key data, leading to data integrity violation on Database",
+      "design_evidence": "Keys are stored as MD5 hashes in the database.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Enforce strict database access controls, principle of least privilege, and database auditing.",
+      "references": [
+        "CWE-284",
+        "CAPEC-180",
+        "ASVS-6.4.1"
+      ]
+    },
+    {
+      "id": "T10",
+      "title": "Unencrypted Data at Rest in Database",
+      "stride": "Information Disclosure",
+      "component": "Database",
+      "description": "Attacker who compromises the database can read sensitive shipment data, leading to information disclosure on Database",
+      "design_evidence": "A REST API lets partner systems create and query shipments.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Encrypt database storage at rest and restrict database access credentials.",
+      "references": [
+        "CWE-312",
+        "CAPEC-37",
+        "ASVS-6.4.2"
+      ]
+    },
+    {
+      "id": "T11",
+      "title": "Database Denial of Service via Unbounded Queries/Writes",
+      "stride": "Denial of Service",
+      "component": "Database",
+      "description": "Attacker can flood the database with write operations or complex queries, leading to denial of service on Database",
+      "design_evidence": "A REST API lets partner systems create and query shipments.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "medium",
+      "severity": "low",
+      "mitigation": "Implement database connection pooling, query timeouts, and resource monitoring.",
+      "references": [
+        "CWE-400",
+        "CAPEC-125",
+        "ASVS-11.1.1"
+      ]
+    },
+    {
+      "id": "T12",
+      "title": "Lack of Comprehensive Audit Logging",
+      "stride": "Repudiation",
+      "component": "Partner System",
+      "description": "Malicious partner system can perform actions and deny having performed them, leading to non-repudiation issues on Partner API Service",
+      "design_evidence": "A REST API lets partner systems create and query shipments.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "medium",
+      "severity": "low",
+      "mitigation": "Implement comprehensive audit logging for all API requests with partner identity and timestamps.",
+      "references": [
+        "CWE-778",
+        "CAPEC-132",
+        "ASVS-7.1.1"
+      ]
+    }
+  ],
+  "checks": {
+    "stride_cells": {
+      "expected": 14,
+      "missing": [
+        [
+          "Partner API Service",
+          "process",
+          "Spoofing"
+        ],
+        [
+          "Partner API Service",
+          "process",
+          "Repudiation"
+        ],
+        [
+          "Partner System -> Partner API Service",
+          "flow",
+          "Denial of Service"
+        ]
+      ],
+      "ruled_out": 3
+    },
+    "rules": [
+      {
+        "rule": "dos-risky-access-across-trust-boundary",
+        "cwe": "CWE-400",
+        "element": "Partner System -> Partner API Service",
+        "expected": [
+          "Denial of Service"
+        ],
+        "met": true,
+        "why": "an untrusted source reaches a process across a trust boundary"
+      },
+      {
+        "rule": "missing-authentication",
+        "cwe": "CWE-306",
+        "element": "Partner System -> Partner API Service",
+        "expected": [
+          "Spoofing",
+          "Elevation of Privilege"
+        ],
+        "met": true,
+        "why": "who is calling must be established where an untrusted source reaches a process"
+      },
+      {
+        "rule": "unencrypted-communication",
+        "cwe": "CWE-319",
+        "element": "Partner API Service -> Database",
+        "expected": [
+          "Information Disclosure",
+          "Tampering"
+        ],
+        "met": true,
+        "why": "the flow carries SQL queries, shipments, API key hashes over HTTP / Database Protocol"
+      },
+      {
+        "rule": "unencrypted-asset",
+        "cwe": "CWE-311",
+        "element": "Database",
+        "expected": [
+          "Information Disclosure"
+        ],
+        "met": true,
+        "why": "the store receives credentials or personal/payment data"
+      }
+    ],
+    "references": {
+      "checked": 36,
+      "unknown": [
+        [
+          "T03",
+          "ASVS-5.3.5"
+        ],
+        [
+          "T06",
+          "ASVS-2.1.4"
+        ]
+      ]
+    }
+  },
+  "input_notes": [
+    "Threat evidence found verbatim in the design: 12/12."
+  ],
+  "unaddressed": [],
+  "ruled_out": [
+    "Partner System|Spoofing",
+    "Partner API Service|Spoofing",
+    "Partner API Service|Repudiation",
+    "Partner System -> Partner API Service|Tampering",
+    "Partner System -> Partner API Service|Information Disclosure",
+    "Partner System -> Partner API Service|Denial of Service",
+    "partner system -> partner api service|tampering",
+    "partner system -> partner api service|information disclosure",
+    "partner system|spoofing"
+  ],
+  "library_gaps": [
+    {
+      "sid": "CR02",
+      "title": "Cross Site Tracing",
+      "severity": "Very High",
+      "likelihood": "Medium",
+      "targets": [
+        "Dataflow",
+        "Server"
+      ],
+      "mitigation": "Administrators should disable support for HTTP TRACE at the destination's web server. Vendors should disable TRACE by default. Patch web browser against known security origin policy bypass exploits.",
+      "capec": [
+        "107"
+      ],
+      "cwe": [
+        "693",
+        "648"
+      ]
+    },
+    {
+      "sid": "AC04",
+      "title": "XML Schema Poisoning",
+      "severity": "High",
+      "likelihood": "Low",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Design: Protect the schema against unauthorized modification. Implementation: For applications that use a known schema, use a local copy or a known good repository instead of the schema reference supplied in the XML document. Additionally, ",
+      "capec": [
+        "146"
+      ],
+      "cwe": [
+        "15",
+        "472"
+      ]
+    },
+    {
+      "sid": "AC23",
+      "title": "Credentials Disclosure",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Long living credentials need to have high entropy and length to be future proof, especially if it is unknwon how long these credentials will be used. Further should there be a mechanism to revoke the credentials immediately if a disclosure ",
+      "capec": [],
+      "cwe": []
+    },
+    {
+      "sid": "CR06",
+      "title": "Communication Channel Manipulation",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Encrypt all sensitive communications using properly-configured cryptography.Design the communication system such that it associates proper authentication/authorization with each channel/message.",
+      "capec": [
+        "216"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "DE04",
+      "title": "Audit Log Manipulation",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Datastore"
+      ],
+      "mitigation": "Use Principle of Least Privilege to avoid unauthorized access to log files leading to manipulation/injection on those files. Do not allow tainted data to be written in the log file without prior input validation. Whitelisting may be used to",
+      "capec": [
+        "268",
+        "93"
+      ],
+      "cwe": []
+    }
+  ]
+}

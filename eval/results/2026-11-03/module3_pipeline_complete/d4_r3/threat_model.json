@@ -1,0 +1,371 @@
+{
+  "system_summary": "A command-line nightly data converter tool running via cron on a single build server, converting local CSV files into local Parquet files without network access, databases, or secrets.",
+  "components": [
+    {
+      "name": "Cron",
+      "kind": "scheduler",
+      "trust_zone": "local server",
+      "element_type": "process",
+      "is_log": false
+    },
+    {
+      "name": "Nightly Data Converter",
+      "kind": "CLI tool",
+      "trust_zone": "local server",
+      "element_type": "process",
+      "is_log": false
+    },
+    {
+      "name": "Input Directory",
+      "kind": "filesystem directory",
+      "trust_zone": "local server",
+      "element_type": "datastore",
+      "is_log": false
+    },
+    {
+      "name": "Output Directory",
+      "kind": "filesystem directory",
+      "trust_zone": "local server",
+      "element_type": "datastore",
+      "is_log": false
+    },
+    {
+      "name": "Converter Log",
+      "kind": "file log",
+      "trust_zone": "local server",
+      "element_type": "datastore",
+      "is_log": true
+    }
+  ],
+  "data_flows": [
+    {
+      "source": "Cron",
+      "destination": "Nightly Data Converter",
+      "data": "Execution trigger",
+      "protocol": "local process invocation",
+      "crosses_trust_boundary": false,
+      "encrypted": "unknown"
+    },
+    {
+      "source": "Nightly Data Converter",
+      "destination": "Input Directory",
+      "data": "CSV files",
+      "protocol": "file I/O",
+      "crosses_trust_boundary": false,
+      "encrypted": "no"
+    },
+    {
+      "source": "Nightly Data Converter",
+      "destination": "Output Directory",
+      "data": "Parquet files",
+      "protocol": "file I/O",
+      "crosses_trust_boundary": false,
+      "encrypted": "no"
+    },
+    {
+      "source": "Nightly Data Converter",
+      "destination": "Converter Log",
+      "data": "File names and row counts",
+      "protocol": "file I/O",
+      "crosses_trust_boundary": false,
+      "encrypted": "no"
+    }
+  ],
+  "trust_boundaries": [],
+  "assumptions": [
+    "The local server operating system and filesystem permissions correctly isolate the job account from other local users.",
+    "Cron job invocation security relies entirely on local OS file permissions and user context.",
+    "Input CSV files are placed into the input directory by trusted administrative mechanisms or processes outside this tool's scope.",
+    "No threat identified for Cron (Spoofing): The cron scheduler is local to the server and only executes local commands without accepting external input. [design: \"A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.\"]",
+    "No threat identified for Cron (Tampering): The cron scheduler runs locally under a dedicated job account with no remote access. [design: \"A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.\"]",
+    "Reason not accepted for Cron (Repudiation) (no sentence of the design backs it): No user actions or transactions are processed by cron that require non-repudiation.",
+    "Reason not accepted for Cron (Information Disclosure) (no sentence of the design backs it): Cron does not handle or expose sensitive data.",
+    "Reason not accepted for Cron (Denial of Service) (no sentence of the design backs it): The cron job runs locally with restricted resources and no network exposure to remote denial of service vectors.",
+    "Reason not accepted for Cron (Elevation of Privilege) (no sentence of the design backs it): Cron executes the local command directly as the configured job account without privilege escalation mechanisms.",
+    "Reason not accepted for Nightly Data Converter (Spoofing) (no sentence of the design backs it): The CLI tool has no users or network interfaces to spoof.",
+    "Reason not accepted for Nightly Data Converter (Repudiation) (no sentence of the design backs it): There are no multi-party user transactions requiring non-repudiation controls.",
+    "Reason not accepted for Nightly Data Converter (Information Disclosure) (no sentence of the design backs it): The tool does not process or handle any secrets or sensitive data.",
+    "Reason not accepted for Nightly Data Converter (Elevation of Privilege) (no sentence of the design backs it): The tool runs locally under a single job account without mechanisms to elevate privileges.",
+    "Reason not accepted for Input Directory (Tampering) (no sentence of the design backs it): The input directory is local to the server and protected by the operating system file permissions of the job account.",
+    "Reason not accepted for Input Directory (Information Disclosure) (no sentence of the design backs it): The input directory resides on the local server with restricted access and no network exposure.",
+    "No threat identified for Input Directory (Denial of Service): Local file I/O operations on the input directory are constrained to the local server environment. [design: \"A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.\"]",
+    "No threat identified for Output Directory (Tampering): Output files are written securely with the specific permissions of the job account. [design: \"Output files are written with the permissions of the job account.\"]",
+    "No threat identified for Output Directory (Information Disclosure): The output directory is restricted to local filesystem access by the job account. [design: \"A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.\"]",
+    "Reason not accepted for Output Directory (Denial of Service) (no sentence of the design backs it): Output directory storage is managed locally without network-based exhaustion vectors.",
+    "Reason not accepted for Converter Log (Tampering) (no sentence of the design backs it): Logs are written locally by the tool under the job account's permissions.",
+    "Reason not accepted for Converter Log (Repudiation) (no sentence of the design backs it): The logs record non-critical batch processing metrics rather than verifiable user transactions.",
+    "No threat identified for Converter Log (Denial of Service): Log file growth is restricted to local storage quotas on the single build server. [design: \"Logs go to /var/log/converter.log and contain only file names and row counts.\"]"
+  ],
+  "threats": [
+    {
+      "id": "T01",
+      "title": "Arbitrary Code Execution via Insecure Input File Parsing",
+      "stride": "Tampering",
+      "component": "Nightly Data Converter",
+      "description": "An attacker with write access to the Input Directory with malicious CSV content can exploit vulnerabilities in the parsing library, leading to arbitrary code execution with the permissions of the job account on Nightly Data Converter.",
+      "design_evidence": "A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Use a memory-safe, hardened CSV parsing library and implement strict input schema validation before processing records.",
+      "references": [
+        "CWE-20",
+        "CAPEC-245",
+        "ASVS-5.2.1"
+      ]
+    },
+    {
+      "id": "T02",
+      "title": "Denial of Service via Resource Exhaustion through Malformed CSV",
+      "stride": "Denial of Service",
+      "component": "Nightly Data Converter",
+      "description": "An attacker with write access to the input directory with excessively large or malformed CSV files can consume all available memory or CPU resources, leading to denial of service on Nightly Data Converter.",
+      "design_evidence": "A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Enforce strict file size limits, streaming/chunked parsing limits, and OS-level resource limits (ulimit) on the job account.",
+      "references": [
+        "CWE-400",
+        "CAPEC-469",
+        "ASVS-11.2.2"
+      ]
+    },
+    {
+      "id": "T03",
+      "title": "Information Disclosure via Log File Over-collection",
+      "stride": "Information Disclosure",
+      "component": "Converter Log",
+      "description": "An unprivileged local user with read access to the log file with improperly restricted log permissions can view sensitive data, leading to information disclosure on Converter Log.",
+      "design_evidence": "Logs go to `/var/log/converter.log` and contain only file names and row counts.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "medium",
+      "severity": "low",
+      "mitigation": "Ensure log files are created with restrictive file permissions (e.g., 0600 or readable only by the job account and root) and continue ensuring no sensitive record content is logged.",
+      "references": [
+        "CWE-532",
+        "CAPEC-118",
+        "ASVS-7.1.1"
+      ]
+    }
+  ],
+  "checks": {
+    "stride_cells": {
+      "expected": 22,
+      "missing": [
+        [
+          "Cron",
+          "process",
+          "Repudiation"
+        ],
+        [
+          "Cron",
+          "process",
+          "Information Disclosure"
+        ],
+        [
+          "Cron",
+          "process",
+          "Denial of Service"
+        ],
+        [
+          "Cron",
+          "process",
+          "Elevation of Privilege"
+        ],
+        [
+          "Nightly Data Converter",
+          "process",
+          "Spoofing"
+        ],
+        [
+          "Nightly Data Converter",
+          "process",
+          "Repudiation"
+        ],
+        [
+          "Nightly Data Converter",
+          "process",
+          "Information Disclosure"
+        ],
+        [
+          "Nightly Data Converter",
+          "process",
+          "Elevation of Privilege"
+        ],
+        [
+          "Input Directory",
+          "datastore",
+          "Tampering"
+        ],
+        [
+          "Input Directory",
+          "datastore",
+          "Information Disclosure"
+        ],
+        [
+          "Output Directory",
+          "datastore",
+          "Denial of Service"
+        ],
+        [
+          "Converter Log",
+          "datastore",
+          "Tampering"
+        ],
+        [
+          "Converter Log",
+          "datastore",
+          "Repudiation"
+        ]
+      ],
+      "ruled_out": 6
+    },
+    "rules": [],
+    "references": {
+      "checked": 9,
+      "unknown": [
+        [
+          "T03",
+          "CAPEC-118"
+        ]
+      ]
+    }
+  },
+  "input_notes": [
+    "Threat evidence found verbatim in the design: 3/3."
+  ],
+  "unaddressed": [
+    "Cron",
+    "Input Directory",
+    "Output Directory"
+  ],
+  "ruled_out": [
+    "cron|spoofing",
+    "cron|tampering",
+    "input directory|denial of service",
+    "output directory|tampering",
+    "output directory|information disclosure",
+    "converter log|denial of service"
+  ],
+  "library_gaps": [
+    {
+      "sid": "AC24",
+      "title": "Use of hardcoded credentials",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Avoid hardcoded credentials. If you have to use hardcoded credentials make is possible to change the credentials or to deactivate them. A typical design is to use a \"first login\"-mode which forces the user to create new credentials, on the ",
+      "capec": [],
+      "cwe": [
+        "798",
+        "259",
+        "321"
+      ]
+    },
+    {
+      "sid": "CR02",
+      "title": "Cross Site Tracing",
+      "severity": "Very High",
+      "likelihood": "Medium",
+      "targets": [
+        "Dataflow",
+        "Server"
+      ],
+      "mitigation": "Administrators should disable support for HTTP TRACE at the destination's web server. Vendors should disable TRACE by default. Patch web browser against known security origin policy bypass exploits.",
+      "capec": [
+        "107"
+      ],
+      "cwe": [
+        "693",
+        "648"
+      ]
+    },
+    {
+      "sid": "DS06",
+      "title": "Data Leak",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "All data should be encrypted in transit. All PII and restricted data must be encrypted at rest. If a service is storing credentials used to authenticate users or incoming connections, it must only store hashes of them created using cryptogr",
+      "capec": [],
+      "cwe": [
+        "311",
+        "312",
+        "916",
+        "653"
+      ]
+    },
+    {
+      "sid": "AC04",
+      "title": "XML Schema Poisoning",
+      "severity": "High",
+      "likelihood": "Low",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Design: Protect the schema against unauthorized modification. Implementation: For applications that use a known schema, use a local copy or a known good repository instead of the schema reference supplied in the XML document. Additionally, ",
+      "capec": [
+        "146"
+      ],
+      "cwe": [
+        "15",
+        "472"
+      ]
+    },
+    {
+      "sid": "AC23",
+      "title": "Credentials Disclosure",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Long living credentials need to have high entropy and length to be future proof, especially if it is unknwon how long these credentials will be used. Further should there be a mechanism to revoke the credentials immediately if a disclosure ",
+      "capec": [],
+      "cwe": []
+    },
+    {
+      "sid": "CR01",
+      "title": "Session Sidejacking",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Dataflow",
+        "Server"
+      ],
+      "mitigation": "Make sure that HTTPS is used to communicate with the target system. Alternatively, use VPN if possible. It is important to ensure that all communication between the client and the server happens via an encrypted secure channel. Modify the s",
+      "capec": [
+        "102"
+      ],
+      "cwe": [
+        "294",
+        "614",
+        "319",
+        "523",
+        "522"
+      ]
+    },
+    {
+      "sid": "CR06",
+      "title": "Communication Channel Manipulation",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Encrypt all sensitive communications using properly-configured cryptography.Design the communication system such that it associates proper authentication/authorization with each channel/message.",
+      "capec": [
+        "216"
+      ],
+      "cwe": []
+    }
+  ]
+}

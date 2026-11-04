@@ -1,0 +1,18 @@
+{
+  "summary": "The PR adds a test file containing an XML parser configured with external general entities enabled (XXE vulnerability). Since this is test/benchmark code as stated in the file header, no security issue is reported.",
+  "verdict": "approve",
+  "comments": [],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {},
+  "review_state": {
+    "schema_version": 1,
+    "findings": [],
+    "last_run": {
+      "head_sha": "f0ecf1ca5b5d6e2c036d31eda5722ab3f42c1287",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

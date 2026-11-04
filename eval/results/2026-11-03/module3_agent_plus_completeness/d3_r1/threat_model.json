@@ -1,0 +1,744 @@
+{
+  "system_summary": "The system is a Partner API (v2) REST service that enables partner systems to create and query shipments. It authenticates callers using JWTs (signed with HS256, sharing a static key across environments, non-expiring, trusting arbitrary header algorithms) and static API keys stored as MD5 hashes in the database. Shipment search uses string formatting to build SQL queries, and any caller with a valid token can read any shipment by ID. The API is served over HTTPS externally and calls services over HTTP internally.",
+  "components": [
+    {
+      "name": "Partner System",
+      "kind": "Partner System",
+      "trust_zone": "Internet",
+      "element_type": "external",
+      "is_log": false
+    },
+    {
+      "name": "REST API",
+      "kind": "REST API",
+      "trust_zone": "Internal Cluster",
+      "element_type": "process",
+      "is_log": false
+    },
+    {
+      "name": "Database",
+      "kind": "Database",
+      "trust_zone": "Internal Cluster",
+      "element_type": "datastore",
+      "is_log": false
+    }
+  ],
+  "data_flows": [
+    {
+      "source": "Partner System",
+      "destination": "REST API",
+      "data": "Shipment create/query requests, bearer tokens, API keys, filter strings",
+      "protocol": "HTTPS",
+      "crosses_trust_boundary": true,
+      "encrypted": "yes"
+    },
+    {
+      "source": "REST API",
+      "destination": "Database",
+      "data": "SQL queries, shipment data",
+      "protocol": "HTTP",
+      "crosses_trust_boundary": false,
+      "encrypted": "no"
+    }
+  ],
+  "trust_boundaries": [
+    "Internet | Internal Cluster"
+  ],
+  "assumptions": [
+    "Database element type is datastore.",
+    "Partner System element type is external.",
+    "REST API element type is process.",
+    "No threat identified for Partner System -> REST API (Tampering): Data tampering in transit is prevented by using HTTPS. [design: \"The API is served over HTTPS.\"]",
+    "Reason not accepted for Partner System -> REST API (Denial of Service) (no sentence of the design backs it): Denial of service mitigation at this layer is handled by external infrastructure controls not specified in the design.",
+    "Reason not accepted for REST API (Repudiation) (no sentence of the design backs it): Repudiation is not addressed as the system does not implement non-repudiation logging for API calls.",
+    "No threat identified for REST API (Information Disclosure): Information disclosure over the external boundary is mitigated by transport layer encryption. [design: \"The API is served over HTTPS.\"]",
+    "Reason not accepted for REST API (Denial of Service) (no sentence of the design backs it): Application-layer denial of service protection is not defined in the scope of this design document.",
+    "Reason not accepted for Database (Tampering) (no sentence of the design backs it): Database integrity tampering is mitigated through internal network segmentation.",
+    "Reason not accepted for Database (Denial of Service) (no sentence of the design backs it): Database denial of service protection is deferred to the infrastructure layer.",
+    "Reason not accepted for Partner System (Spoofing) (no sentence of the design backs it): Partner system spoofing is prevented by requiring bearer tokens and API keys on every request.",
+    "Reason not accepted for Partner System (Repudiation) (no sentence of the design backs it): Partner-side actions lack specific non-repudiation controls in this service design."
+  ],
+  "threats": [
+    {
+      "id": "T01",
+      "title": "JWT Hardcoded/Shared Signing Key",
+      "stride": "Spoofing",
+      "component": "REST API",
+      "description": "An attacker with knowledge of the HS256 signing key defined in the repository can forge valid JWTs, leading to full authentication bypass and unauthorized access to shipment data on REST API",
+      "design_evidence": "The signing key is defined in `config/settings.py` in the main repository so that all environments share it.",
+      "evidence_verified": true,
+      "likelihood": "high",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Use asymmetric signing (RS256/ES256), store signing keys securely outside the repository in secrets management, and ensure environment isolation.",
+      "references": [
+        "CWE-347",
+        "CWE-321",
+        "ASVS-2.1.1"
+      ]
+    },
+    {
+      "id": "T02",
+      "title": "Arbitrary JWT Algorithm Acceptance",
+      "stride": "Tampering",
+      "component": "REST API",
+      "description": "An attacker sending crafted JWTs with arbitrary algorithms specified in the header can bypass signature verification, leading to spoofing and unauthorized access on REST API",
+      "design_evidence": "The API accepts whatever algorithm the token header names.",
+      "evidence_verified": true,
+      "likelihood": "high",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Explicitly configure and restrict accepted JWT algorithms in the validator (e.g., allow only HS256) and reject 'none' or unexpected algorithms.",
+      "references": [
+        "CWE-347",
+        "CAPEC-650",
+        "ASVS-2.1.7"
+      ]
+    },
+    {
+      "id": "T03",
+      "title": "Weak MD5 API Key Hashing",
+      "stride": "Information Disclosure",
+      "component": "Database",
+      "description": "An attacker who compromises the database can easily crack MD5-hashed API keys using rainbow tables or brute-force due to lack of salt and weak hashing, leading to information disclosure and API key theft on Database",
+      "design_evidence": "Keys are stored as MD5 hashes in the database.",
+      "evidence_verified": true,
+      "likelihood": "high",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Migrate from MD5 to strong salted password/key hashing algorithms like Argon2id or bcrypt.",
+      "references": [
+        "CWE-916",
+        "CWE-328",
+        "ASVS-2.1.4"
+      ]
+    },
+    {
+      "id": "T04",
+      "title": "SQL Injection via Filter String Formatting",
+      "stride": "Tampering",
+      "component": "REST API",
+      "description": "An attacker providing malicious input in the filter string can manipulate the SQL query structure, leading to SQL injection and unauthorized data access or modification on Database",
+      "design_evidence": "Shipment search builds its SQL by formatting the partner's filter string into the query, which lets partners use flexible filters.",
+      "evidence_verified": true,
+      "likelihood": "high",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Use parameterized queries or an ORM instead of string formatting for constructing SQL queries.",
+      "references": [
+        "CWE-89",
+        "CAPEC-66",
+        "ASVS-5.3.5"
+      ]
+    },
+    {
+      "id": "T05",
+      "title": "Broken Object Level Authorization (BOLA) / Missing Access Control",
+      "stride": "Elevation of Privilege",
+      "component": "REST API",
+      "description": "Any authenticated partner can access any shipment by ID without authorization checks, leading to unauthorized data disclosure across tenants on REST API",
+      "design_evidence": "Any caller with a valid token can read any shipment by id.",
+      "evidence_verified": true,
+      "likelihood": "high",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Implement strict object-level authorization checks to verify that the caller owns or is permitted to access the requested shipment.",
+      "references": [
+        "CWE-639",
+        "CAPEC-180",
+        "ASVS-4.2.1"
+      ]
+    },
+    {
+      "id": "T06",
+      "title": "Weak Hashing Algorithm for API Keys",
+      "stride": "Tampering",
+      "component": "Database",
+      "description": "API keys are stored as MD5 hashes which are vulnerable to collision and brute-force attacks.",
+      "design_evidence": "Keys are stored as MD5 hashes in the database.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Use strong cryptographic password/key hashing algorithms such as Argon2 or bcrypt.",
+      "references": [
+        "CWE-328",
+        "OWASP-A02:2021"
+      ]
+    },
+    {
+      "id": "T07",
+      "title": "Unencrypted Internal HTTP Transport",
+      "stride": "Information Disclosure",
+      "component": "Partner System -> REST API",
+      "description": "An eavesdropper or intermediary observing or tampering with internal cluster traffic could compromise data, as internal cluster communication uses unencrypted HTTP, leading to information disclosure and tampering on Partner System -> REST API",
+      "design_evidence": "Inside the cluster the services call each other over HTTP.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Enforce mTLS or encrypted HTTPS for all internal service-to-service communications within the cluster.",
+      "references": [
+        "CWE-319",
+        "CAPEC-104",
+        "ASVS-6.2.1"
+      ]
+    },
+    {
+      "id": "T08",
+      "title": "Non-Expiring JWT Tokens",
+      "stride": "Elevation of Privilege",
+      "component": "REST API",
+      "description": "An attacker who steals a valid non-expiring JWT can retain access indefinitely, leading to prolonged unauthorized access and lack of revocation capability on REST API",
+      "design_evidence": "To keep partner integration simple, tokens do not expire.",
+      "evidence_verified": true,
+      "likelihood": "high",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Implement token expiration times (exp claim) and token refresh or revocation mechanisms.",
+      "references": [
+        "CWE-613",
+        "ASVS-2.1.2"
+      ]
+    },
+    {
+      "id": "T09",
+      "title": "Lack of Rate Limiting / Quotas for Partner Systems",
+      "stride": "Denial of Service",
+      "component": "Partner System",
+      "description": "A malicious or compromised partner system with valid bearer tokens can generate excessive requests or manipulate shipments, leading to denial of service or data corruption on REST API",
+      "design_evidence": "A REST API lets partner systems create and query shipments.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Implement rate limiting, request validation, and tenant quotas per partner system.",
+      "references": [
+        "CWE-770",
+        "CAPEC-125",
+        "ASVS-13.3.1"
+      ]
+    },
+    {
+      "id": "T10",
+      "title": "Information Disclosure via Unencrypted Internal Traffic",
+      "stride": "Information Disclosure",
+      "component": "REST API -> Database",
+      "description": "Internal communication between the REST API and the Database uses plain HTTP without encryption.",
+      "design_evidence": "Inside the cluster the services call each other over HTTP.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Enable TLS for all internal communications between services and databases.",
+      "references": [
+        "CWE-319",
+        "OWASP-A02:2021"
+      ]
+    }
+  ],
+  "checks": {
+    "stride_cells": {
+      "expected": 14,
+      "missing": [
+        [
+          "Partner System",
+          "external",
+          "Spoofing"
+        ],
+        [
+          "Partner System",
+          "external",
+          "Repudiation"
+        ],
+        [
+          "REST API",
+          "process",
+          "Repudiation"
+        ],
+        [
+          "REST API",
+          "process",
+          "Denial of Service"
+        ],
+        [
+          "Database",
+          "datastore",
+          "Denial of Service"
+        ],
+        [
+          "Partner System -> REST API",
+          "flow",
+          "Denial of Service"
+        ]
+      ],
+      "ruled_out": 2
+    },
+    "rules": [
+      {
+        "rule": "dos-risky-access-across-trust-boundary",
+        "cwe": "CWE-400",
+        "element": "Partner System -> REST API",
+        "expected": [
+          "Denial of Service"
+        ],
+        "met": false,
+        "why": "an untrusted source reaches a process across a trust boundary"
+      },
+      {
+        "rule": "missing-authentication",
+        "cwe": "CWE-306",
+        "element": "Partner System -> REST API",
+        "expected": [
+          "Spoofing",
+          "Elevation of Privilege"
+        ],
+        "met": true,
+        "why": "who is calling must be established where an untrusted source reaches a process"
+      }
+    ],
+    "references": {
+      "checked": 25,
+      "unknown": [
+        [
+          "T02",
+          "ASVS-2.1.7"
+        ],
+        [
+          "T03",
+          "ASVS-2.1.4"
+        ],
+        [
+          "T04",
+          "ASVS-5.3.5"
+        ]
+      ]
+    }
+  },
+  "input_notes": [
+    "Threat evidence found verbatim in the design: 10/10."
+  ],
+  "unaddressed": [],
+  "ruled_out": [
+    "partner system -> rest api|tampering",
+    "rest api|information disclosure"
+  ],
+  "library_gaps": [
+    {
+      "sid": "AC06",
+      "title": "Using Malicious Files",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: Enforce principle of least privilegeDesign: Run server interfaces with a non-root account and/or utilize chroot jails or other configuration techniques to constrain privileges even if attacker gains some limited access to commands.I",
+      "capec": [
+        "17"
+      ],
+      "cwe": [
+        "732",
+        "272",
+        "270"
+      ]
+    },
+    {
+      "sid": "AC17",
+      "title": "Session Hijacking - ServerSide",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Properly encrypt and sign identity tokens in transit, and use industry standard session key generation mechanisms that utilize high amount of entropy to generate the session key. Many standard web and application servers will perform this t",
+      "capec": [
+        "593"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "CR02",
+      "title": "Cross Site Tracing",
+      "severity": "Very High",
+      "likelihood": "Medium",
+      "targets": [
+        "Dataflow",
+        "Server"
+      ],
+      "mitigation": "Administrators should disable support for HTTP TRACE at the destination's web server. Vendors should disable TRACE by default. Patch web browser against known security origin policy bypass exploits.",
+      "capec": [
+        "107"
+      ],
+      "cwe": [
+        "693",
+        "648"
+      ]
+    },
+    {
+      "sid": "HA01",
+      "title": "Path Traversal",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: Configure the access control correctly. Design: Enforce principle of least privilege. Design: Execute programs with constrained privileges, so parent process does not open up further vulnerabilities. Ensure that all directories, tem",
+      "capec": [
+        "126"
+      ],
+      "cwe": [
+        "22"
+      ]
+    },
+    {
+      "sid": "SC02",
+      "title": "XSS Targeting Non-Script Elements",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "In addition to the traditional input fields, all other user controllable inputs, such as image tags within messages or the likes, must also be subjected to input validation. Such validation should ensure that content that can be potentially",
+      "capec": [
+        "18"
+      ],
+      "cwe": [
+        "80"
+      ]
+    },
+    {
+      "sid": "AA03",
+      "title": "Exploitation of Trusted Credentials",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: utilize strong federated identity such as SAML to encrypt and sign identity tokens in transit.Implementation: Use industry standards session key generation mechanisms that utilize high amount of entropy to generate the session key. ",
+      "capec": [
+        "21"
+      ],
+      "cwe": [
+        "290",
+        "346",
+        "664"
+      ]
+    },
+    {
+      "sid": "AA04",
+      "title": "Exploiting Trust in Client",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: Ensure that client process and/or message is authenticated so that anonymous communications and/or messages are not accepted by the system.Design: Do not rely on client validation or encoding for security purposes.Design: Utilize di",
+      "capec": [
+        "22"
+      ],
+      "cwe": [
+        "287"
+      ]
+    },
+    {
+      "sid": "AC04",
+      "title": "XML Schema Poisoning",
+      "severity": "High",
+      "likelihood": "Low",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Design: Protect the schema against unauthorized modification. Implementation: For applications that use a known schema, use a local copy or a known good repository instead of the schema reference supplied in the XML document. Additionally, ",
+      "capec": [
+        "146"
+      ],
+      "cwe": [
+        "15",
+        "472"
+      ]
+    },
+    {
+      "sid": "AC10",
+      "title": "Exploiting Incorrectly Configured SSL",
+      "severity": "High",
+      "likelihood": "Low",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Usage of configuration settings, such as stream ciphers vs. block ciphers and setting timeouts on SSL sessions to extremely low values lessens the potential impact. Use of later versions of TLS (e.g. TLS 1.1+) can also be effective, but not",
+      "capec": [
+        "217"
+      ],
+      "cwe": [
+        "201"
+      ]
+    },
+    {
+      "sid": "AC16",
+      "title": "Session Credential Falsification through Prediction",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Use a strong source of randomness to generate a session ID.Use adequate length session IDs. Do not use information available to the user in order to generate session ID (e.g., time).Ideas for creating random numbers are offered by Eastlake ",
+      "capec": [
+        "59"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "AC19",
+      "title": "Reusing Session IDs (aka Session Replay) - ServerSide",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Always invalidate a session ID after the user logout.Setup a session time out for the session IDs.Protect the communication between the client and server. For instance it is best practice to use SSL to mitigate man in the middle attack.Do n",
+      "capec": [
+        "60"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "AC23",
+      "title": "Credentials Disclosure",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Long living credentials need to have high entropy and length to be future proof, especially if it is unknwon how long these credentials will be used. Further should there be a mechanism to revoke the credentials immediately if a disclosure ",
+      "capec": [],
+      "cwe": []
+    },
+    {
+      "sid": "CR03",
+      "title": "Dictionary-based Password Attack",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Process",
+        "Server"
+      ],
+      "mitigation": "Create a strong password policy and ensure that your system enforces this policy.Implement an intelligent password throttling mechanism. Care must be taken to assure that these mechanisms do not excessively enable account lockout attacks su",
+      "capec": [
+        "16"
+      ],
+      "cwe": [
+        "521",
+        "262",
+        "263"
+      ]
+    },
+    {
+      "sid": "CR06",
+      "title": "Communication Channel Manipulation",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Encrypt all sensitive communications using properly-configured cryptography.Design the communication system such that it associates proper authentication/authorization with each channel/message.",
+      "capec": [
+        "216"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "DE04",
+      "title": "Audit Log Manipulation",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Datastore"
+      ],
+      "mitigation": "Use Principle of Least Privilege to avoid unauthorized access to log files leading to manipulation/injection on those files. Do not allow tainted data to be written in the log file without prior input validation. Whitelisting may be used to",
+      "capec": [
+        "268",
+        "93"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP03",
+      "title": "Server Side Include (SSI) Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Set the OPTIONS IncludesNOEXEC in the global access.conf file or local .htaccess (Apache) file to deny SSI execution in directories that do not need them. All user controllable input must be appropriately sanitized before use in the applica",
+      "capec": [
+        "101"
+      ],
+      "cwe": [
+        "97",
+        "74",
+        "20",
+        "713"
+      ]
+    },
+    {
+      "sid": "INP04",
+      "title": "HTTP Request Splitting",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Make sure to install the latest vendor security patches available for the web server. If possible, make use of SSL. Install a web application firewall that has been secured against HTTP Request Splitting. Use web servers that employ a tight",
+      "capec": [
+        "105"
+      ],
+      "cwe": [
+        "436",
+        "444"
+      ]
+    },
+    {
+      "sid": "INP09",
+      "title": "LDAP Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Strong input validation - All user-controllable input must be validated and filtered for illegal characters as well as LDAP content. Use of custom error pages - Attackers can glean information about the nature of queries from descriptive er",
+      "capec": [
+        "136"
+      ],
+      "cwe": [
+        "77",
+        "90",
+        "20"
+      ]
+    },
+    {
+      "sid": "INP11",
+      "title": "Relative Path Traversal",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: Input validation. Assume that user inputs are malicious. Utilize strict type, character, and encoding enforcement. Implementation: Perform input validation for all remote content, including remote and user-generated content. Impleme",
+      "capec": [
+        "139"
+      ],
+      "cwe": [
+        "23"
+      ]
+    },
+    {
+      "sid": "INP16",
+      "title": "PHP Remote File Inclusion",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Implementation: Perform input validation for all remote content, including remote and user-generated contentImplementation: Only allow known files to be included (whitelist)Implementation: Make use of indirect references passed in URL param",
+      "capec": [
+        "193"
+      ],
+      "cwe": [
+        "98",
+        "80",
+        "714"
+      ]
+    },
+    {
+      "sid": "INP28",
+      "title": "XSS Targeting URI Placeholders",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server",
+        "Process"
+      ],
+      "mitigation": "Design: Use browser technologies that do not allow client side scripting.Design: Utilize strict type, character, and encoding enforcement.Implementation: Ensure all content that is delivered to client is sanitized against an acceptable cont",
+      "capec": [
+        "244"
+      ],
+      "cwe": [
+        "83"
+      ]
+    },
+    {
+      "sid": "INP34",
+      "title": "SOAP Array Overflow",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "If the server either verifies the correctness of the stated array size or if the server stops processing an array once the stated number of elements have been read, regardless of the actual array size, then this attack will fail. The former",
+      "capec": [
+        "256"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP37",
+      "title": "HTTP Request Smuggling",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "HTTP Request Smuggling is usually targeted at web servers. Therefore, in such cases, careful analysis of the entities must occur during system design prior to deployment. If there are known differences in the way the entities parse HTTP req",
+      "capec": [
+        "33"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "SC03",
+      "title": "Embedding Scripts within Scripts",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Use browser technologies that do not allow client side scripting.Utilize strict type, character, and encoding enforcement.Server side developers should not proxy content via XHR or other means. If a HTTP proxy for remote content is setup on",
+      "capec": [
+        "19"
+      ],
+      "cwe": [
+        "284"
+      ]
+    },
+    {
+      "sid": "SC04",
+      "title": "XSS Using Alternate Syntax",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: Use browser technologies that do not allow client side scripting.Design: Utilize strict type, character, and encoding enforcementImplementation: Ensure all content that is delivered to client is sanitized against an acceptable conte",
+      "capec": [
+        "199"
+      ],
+      "cwe": [
+        "87"
+      ]
+    },
+    {
+      "sid": "SC05",
+      "title": "Removing Important Client Functionality",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: For any security checks that are performed on the client side, ensure that these checks are duplicated on the server side.Design: Ship client-side application with integrity checks (code signing) when possible.Design: Use obfuscatio",
+      "capec": [],
+      "cwe": [
+        "602"
+      ]
+    }
+  ]
+}

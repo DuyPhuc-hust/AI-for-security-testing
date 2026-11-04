@@ -1,0 +1,423 @@
+{
+  "version": "2.4.0",
+  "summary": {
+    "title": "d1_shop_monolith.md threat model",
+    "owner": "secai",
+    "description": "A Flask monolith web application serving a storefront and admin area, backed by a PostgreSQL database and integrating with a third-party payment provider API.\n\nTrust boundaries: internet | DMZ; internal | third-party\n\nAssumptions: The load balancer terminates TLS and forwards unencrypted HTTP to the application inside the private network.; The database connection inside the private subnet does not use transport layer encryption (TLS).; The application runs in a secure sandbox or container environment.; No threat identified for User -> Load Balancer (Tampering): HTTPS protects transit integrity between the user and the load balancer. [design: \"Browsers reach the load balancer over HTTPS.\"]; No threat identified for User -> Load Balancer (Information Disclosure): HTTPS encrypts the traffic between the user and the load balancer, preventing snooping. [design: \"Browsers reach the load balancer over HTTPS.\"]; Reason not accepted for User -> Load Balancer (Denial of Service) (no sentence of the design backs it): This specific data flow does not introduce unique denial of service vulnerabilities beyond standard load balancer capabilities.; Reason not accepted for Shopfront App -> Payment Provider API (Tampering) (no sentence of the design backs it): HTTPS ensures that payment transaction data and API keys cannot be tampered with in transit.; Reason not accepted for Shopfront App -> Payment Provider API (Information Disclosure) (no sentence of the design backs it): HTTPS secures the connection to the external payment provider API, protecting sensitive payment data and API keys.; Reason not accepted for Shopfront App -> Payment Provider API (Denial of Service) (no sentence of the design backs it): Denial of service risks for external API calls are mitigated by the provider and fall outside direct application-level controls.; Reason not accepted for Load Balancer (Spoofing) (no sentence of the design backs it): The load balancer is an infrastructure routing component that does not authenticate users directly or suffer from user spoofing.; Reason not accepted for Load Balancer (Tampering) (no sentence of the design backs it): The load balancer configuration is managed via secure infrastructure deployment practices.; Reason not accepted for Load Balancer (Repudiation) (no sentence of the design backs it): Load balancers generally do not execute business logic that requires non-repudiation logging.; No threat identified for Load Balancer (Information Disclosure): The load balancer simply proxies requests over TLS and does not store sensitive business data. [design: \"Browsers reach the load balancer over HTTPS.\"]; Reason not accepted for Load Balancer (Denial of Service) (no sentence of the design backs it): Load balancer availability is handled at the network infrastructure level.; Reason not accepted for Load Balancer (Elevation of Privilege) (no sentence of the design backs it): The load balancer does not execute application logic or manage user permissions.; Reason not accepted for Shopfront App (Spoofing) (no sentence of the design backs it): Authentication relies on bcrypt password hashing and secure server-side sessions stored in HttpOnly and Secure cookies.; Reason not accepted for Shopfront App (Tampering) (no sentence of the design backs it): Data tampering in the database is prevented by using SQLAlchemy ORM which avoids handwritten SQL.; Reason not accepted for Shopfront App (Information Disclosure) (no sentence of the design backs it): Sensitive user credentials are protected via strong password hashing and session cookies with strict security flags.; No threat identified for PostgreSQL (Tampering): Data integrity is maintained through proper ORM usage and authorization checks on all resource access. [design: \"Orders and profiles are stored in PostgreSQL through the SQLAlchemy ORM; no handwritten SQL is used.\"]; Reason not accepted for PostgreSQL (Information Disclosure) (no sentence of the design backs it): Access to database records is strictly controlled by the application logic enforcing user and admin roles.; Reason not accepted for PostgreSQL (Denial of Service) (no sentence of the design backs it): Database availability is managed by the underlying database service configuration.; No threat identified for User (Repudiation): Users are authenticated via secure sessions, and critical actions like orders and admin checks are validated server-side. [design: \"Every /orders/<id> request checks on the server that the order belongs to the signed-in user.\"]; No threat identified for Payment Provider API (Spoofing): The payment provider API is an external third-party service accessed securely via HTTPS using injected API keys. [design: \"Database credentials and the payment API key are read from environment variables injected at deploy time.\"]; Reason not accepted for Payment Provider API (Repudiation) (no sentence of the design backs it): External payment provider APIs maintain their own transactional logs and audit trails.\n\nStill unaddressed: Load Balancer; PostgreSQL; Payment Provider API; User -> Load Balancer; Shopfront App -> Payment Provider API"
+  },
+  "detail": {
+    "contributors": [],
+    "diagramTop": 1,
+    "reviewer": "",
+    "threatTop": 6,
+    "diagrams": [
+      {
+        "id": 0,
+        "title": "Main data flow diagram",
+        "diagramType": "STRIDE",
+        "placeholder": "New STRIDE diagram description",
+        "thumbnail": "./public/content/images/thumbnail.stride.jpg",
+        "version": "2.4.0",
+        "cells": [
+          {
+            "id": "13aa039f-13e4-5efc-871c-fa5a7758f09b",
+            "shape": "actor",
+            "zIndex": 1,
+            "visible": true,
+            "position": {
+              "x": 60,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Actor",
+              "name": "User",
+              "description": "browser user (internet)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "internet",
+              "threats": [
+                {
+                  "id": "06ae2442-d689-58d4-b9b0-883474124c77",
+                  "threatId": "06ae2442-d689-58d4-b9b0-883474124c77",
+                  "number": 3,
+                  "title": "Spoofing of User Identity via Session Hijacking",
+                  "type": "Spoofing",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "Malicious actor with network access can steal session cookies, leading to unauthorized account access if traffic is intercepted or session fixation occurs.\n\nDesign evidence: A signed-in user gets a server-side session; the session id travels in a cookie that is marked HttpOnly and Secure and has a SameSite=Lax attribute.",
+                  "mitigation": "Ensure strict HTTPS enforcement via HSTS and validate session bindings.",
+                  "score": "medium severity; low likelihood / high impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "00d08b6a-9012-58c5-9172-0bd171c8f489",
+            "shape": "process",
+            "zIndex": 2,
+            "visible": true,
+            "position": {
+              "x": 340,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Process",
+              "name": "Load Balancer",
+              "description": "load balancer (DMZ)",
+              "hasOpenThreats": false,
+              "outOfScope": false,
+              "privilegeLevel": "DMZ",
+              "threats": []
+            }
+          },
+          {
+            "id": "5b6d4a91-6c06-551b-a71e-e42840892f1c",
+            "shape": "process",
+            "zIndex": 3,
+            "visible": true,
+            "position": {
+              "x": 620,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Process",
+              "name": "Shopfront App",
+              "description": "Flask monolith (internal)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "internal",
+              "threats": [
+                {
+                  "id": "184603dd-3dfc-5f17-a1b5-e95d165afc1b",
+                  "threatId": "184603dd-3dfc-5f17-a1b5-e95d165afc1b",
+                  "number": 4,
+                  "title": "Denial of Service via Unrestricted Resource Consumption",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "External user with valid requests can exhaust application resources, leading to service unavailability.\n\nDesign evidence: A Flask monolith serves the storefront and the admin area.",
+                  "mitigation": "Implement rate limiting and resource quotas per IP and per user session.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                },
+                {
+                  "id": "2f4f34d6-e272-5ac9-80ce-92c77e12a706",
+                  "threatId": "2f4f34d6-e272-5ac9-80ce-92c77e12a706",
+                  "number": 5,
+                  "title": "Elevation of Privilege via Admin Role Bypass",
+                  "type": "Elevation of Privilege",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "Regular user with standard privileges can access administrative endpoints, leading to unauthorized administrative actions.\n\nDesign evidence: The `/admin` pages require the `admin` role, which is checked in a decorator on every admin route.",
+                  "mitigation": "Regularly audit authorization decorators and ensure role verification covers all sub-routes.",
+                  "score": "medium severity; low likelihood / high impact"
+                },
+                {
+                  "id": "344d3a40-8851-5064-8dd8-c2d90408115e",
+                  "threatId": "344d3a40-8851-5064-8dd8-c2d90408115e",
+                  "number": 6,
+                  "title": "Repudiation of Financial Transactions",
+                  "type": "Repudiation",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Low",
+                  "description": "Authenticated user with transaction capability can deny placing an order, leading to lack of accountability without audit logging.\n\nDesign evidence: Orders and profiles are stored in PostgreSQL through the SQLAlchemy ORM; no handwritten SQL is used.",
+                  "mitigation": "Implement comprehensive audit logging for all order placement and payment events.",
+                  "score": "low severity; low likelihood / medium impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "798741f1-fa85-51dd-94d6-3f0b5c82adb1",
+            "shape": "store",
+            "zIndex": 4,
+            "visible": true,
+            "position": {
+              "x": 60,
+              "y": 260
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Store",
+              "name": "PostgreSQL",
+              "description": "relational database (internal)",
+              "hasOpenThreats": false,
+              "outOfScope": false,
+              "privilegeLevel": "internal",
+              "threats": [],
+              "isALog": false
+            }
+          },
+          {
+            "id": "d632037e-499a-507f-b794-e536779c651c",
+            "shape": "actor",
+            "zIndex": 5,
+            "visible": true,
+            "position": {
+              "x": 340,
+              "y": 260
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Actor",
+              "name": "Payment Provider API",
+              "description": "external service (third-party)",
+              "hasOpenThreats": false,
+              "outOfScope": false,
+              "privilegeLevel": "third-party",
+              "threats": []
+            }
+          },
+          {
+            "id": "834ac445-5ddf-5826-bb4c-c25b8032dc8e",
+            "shape": "flow",
+            "zIndex": 6,
+            "visible": true,
+            "source": {
+              "cell": "13aa039f-13e4-5efc-871c-fa5a7758f09b"
+            },
+            "target": {
+              "cell": "00d08b6a-9012-58c5-9172-0bd171c8f489"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "HTTP requests and responses including credentials and cookies"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "HTTP requests and responses including credentials and cookies (HTTPS)",
+              "protocol": "HTTPS",
+              "isEncrypted": true,
+              "isPublicNetwork": true,
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          },
+          {
+            "id": "edc8f319-63b9-5bc6-acaa-f569b5677349",
+            "shape": "flow",
+            "zIndex": 7,
+            "visible": true,
+            "source": {
+              "cell": "00d08b6a-9012-58c5-9172-0bd171c8f489"
+            },
+            "target": {
+              "cell": "5b6d4a91-6c06-551b-a71e-e42840892f1c"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "Proxied HTTP requests"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "Proxied HTTP requests (HTTP)",
+              "protocol": "HTTP",
+              "isEncrypted": false,
+              "isPublicNetwork": false,
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "09d2828d-c6c7-54a0-81d0-447a21cd8617",
+                  "threatId": "09d2828d-c6c7-54a0-81d0-447a21cd8617",
+                  "number": 2,
+                  "title": "Tampering via Lack of TLS between Load Balancer and App",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "Network attacker with access to the internal network can intercept and modify traffic, leading to data tampering between load balancer and application.\n\nDesign evidence: Behind the load balancer the application talks to PostgreSQL and to the payment provider's API; the application-to-database link is a plain TCP connection inside the private subnet.",
+                  "mitigation": "Implement internal TLS termination or encrypted tunneling between the load balancer and the application nodes.",
+                  "score": "medium severity; low likelihood / high impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "f9c35878-048b-5183-b009-a86d44ff939a",
+            "shape": "flow",
+            "zIndex": 8,
+            "visible": true,
+            "source": {
+              "cell": "5b6d4a91-6c06-551b-a71e-e42840892f1c"
+            },
+            "target": {
+              "cell": "798741f1-fa85-51dd-94d6-3f0b5c82adb1"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "SQL queries and database records"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "SQL queries and database records (TCP)",
+              "protocol": "TCP",
+              "isEncrypted": false,
+              "isPublicNetwork": false,
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "bde032e2-0a34-5df1-bdbe-7fd19d8e083d",
+                  "threatId": "bde032e2-0a34-5df1-bdbe-7fd19d8e083d",
+                  "number": 1,
+                  "title": "Information Disclosure via Unencrypted Internal Network",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "Shopfront App with unencrypted database connection can sniff traffic, leading to exposure of sensitive user profiles and orders on the internal network.\n\nDesign evidence: the application-to-database link is a plain TCP connection inside the private subnet.",
+                  "mitigation": "Enable TLS encryption for all connections between the application and PostgreSQL.",
+                  "score": "high severity; medium likelihood / high impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "19d72310-1212-5abb-923c-cae63c9a2173",
+            "shape": "flow",
+            "zIndex": 9,
+            "visible": true,
+            "source": {
+              "cell": "5b6d4a91-6c06-551b-a71e-e42840892f1c"
+            },
+            "target": {
+              "cell": "d632037e-499a-507f-b794-e536779c651c"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "Payment transaction data and API keys"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "Payment transaction data and API keys (HTTPS)",
+              "protocol": "HTTPS",
+              "isEncrypted": true,
+              "isPublicNetwork": true,
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

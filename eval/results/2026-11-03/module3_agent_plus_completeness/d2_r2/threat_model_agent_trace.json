@@ -1,0 +1,29 @@
+[
+  {
+    "steps": 5,
+    "stopped": "submitted",
+    "gated": 2,
+    "rejected": 0,
+    "trace": [
+      {
+        "step": 1,
+        "tool": "read_document",
+        "input": {
+          "start": 1,
+          "end": 300
+        },
+        "output": "<artifact name=\"d2_sso_internal_tool.md:1-19 of 19\">\n   1 | # Design: Internal reporting tool\n   2 | \n   3 | Staff of the company use a single-page application backed by a REST API to read internal reports.\n   4 | \n   5 | **Authentication.** The tool has no login form and stores no credentials. Sign-in is delegated entirely to the\n   6 | corporate identity provider (OpenID Connect). The API receives a JWT issued by the identity provider and validates\n   7 | the signature against the provider's published keys, accepts only RS256, and verifies the `exp`, `iss` and `aud`\n   8 | claims on every request.\n   9 | \n  10 | **Authorisation.** Each report has an owning team. The API returns a report only if the caller's team claim matches the\n  11 | owning team; the check is made on the server in the report service.\n  12 | \n  13 | **Transport.** All traffic, including calls between the API, the report service and the database, uses TLS.\n  14 | The service mesh enforces mutual TLS between services.\n  15 | \n  16 | **Secrets.** The database password and the key used to sign exports are stored in the cloud secret manager and are\n  17 | fetched at start-up.\n  18 | \n  19 | **Storage.** Reports are kept in a managed PostgreSQL instance; the service issues parameterised queries only.\n</artifact>",
+        "error": false
+      },
+      {
+        "step": 2,
+        "tool": "search_document",
+        "input": {
+          "pattern": ".*"
+        },
+        "output": "<artifact name=\"search\">\n1: # Design: Internal reporting tool\n2: \n3: Staff of the company use a single-page application backed by a REST API to read internal reports.\n4: \n5: **Authentication.** The tool has no login form and stores no credentials. Sign-in is delegated entirely to the\n6: corporate identity provider (OpenID Connect). The API receives a JWT issued by the identity provider and validates\n7: the signature against the provider's published keys, accepts only RS256, and verifies the `exp`, `iss` and `aud`\n8: claims on every request.\n9: \n10: **Authorisation.** Each report has an owning team. The API returns a report only if the caller's team claim matches the\n11: owning team; the check is made on the server in the report service.\n12: \n13: **Transport.** All traffic, including calls between the API, the report service and the database, uses TLS.\n14: The service mesh enforces mutual TLS between services.\n15: \n16: **Secrets.** The database password and the key used to sign exports are stored in the cloud secret manager and are\n17: fetched at start-up.\n18: \n19: **Storage.** Reports are kept in a managed PostgreSQL instance; the service issues parameterised queries only.\n</artifact>",
+        "error": false
+      }
+    ]
+  }
+]
