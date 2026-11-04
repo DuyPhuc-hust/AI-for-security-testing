@@ -39,6 +39,7 @@ from .requirements import RECOMMEND_SYSTEM
 from .review_lenses import lens_read, lens_tool
 from .file_rank import rank_files
 from .call_context import call_context_tool
+from .guidance import deepsec_note, guidance_for, guidance_tool, method_tool
 from .sinks import CWE_OF, class_notes, control_present, sink_inventory, variant_leads
 from .security_test import SYSTEM_HTTP, SYSTEM_INPROCESS, execute, harness_description
 
@@ -254,9 +255,10 @@ def threat_gate(tm: ThreatModel, text: str, supplied: str = "") -> str | None:
 def agent_threats(design_path: Path, llm, catalog: bool = False, complete: bool = True, **limits) -> tuple[ThreatModel, AgentRun]:
     from .threatlib import catalog_block
     text, input_notes = load_design_checked(design_path)
-    run = _loop(llm, document_tools(design_path, text), limits).run(
+    run = _loop(llm, [*document_tools(design_path, text), method_tool()], limits).run(
         THREAT_SYSTEM, (catalog_block() if catalog else "") + f"Build a STRIDE threat model of {design_path.name}. Read all of it (read_document) "
-        "before you submit; use search_document to find every mention of a component or data flow.", ThreatModel,
+        "before you submit; use search_document to find every mention of a component or data flow. Call `get_method` with 'stride' "
+        "first: it is a written method (decompose, trust boundaries, per-element threats) to follow.", ThreatModel,
         gate=lambda result, _run: threat_gate(result, text, catalog_block() if catalog else ""))
     if complete:
         # the agent may stop early (three measured runs on one design gave 23, 6 and 6 threats, two of them with elements still
@@ -407,7 +409,8 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
     system += ("\n\nSAST only reports constructs it has a rule for, so it never points at a missing check. Before you submit, "
                "call `get_lens` for `missing-controls` and apply it: list every login, reset, logout, cookie write and "
                "state-changing handler, and report each one that lacks its control (with the quote of the line a fix would edit). Before you say a "
-               "check is missing, use `call_context` on the handler: the check may live in a caller or a callee.")
+               "check is missing, use `call_context` on the handler: the check may live in a caller or a callee. When you have a confirmed finding, "
+               "call `get_lens` for `variant-hunt` and search for the same mistake elsewhere.")
     flagged = [f.file for f in scan.findings]
     sinks = sink_inventory(root)
     if sinks:
@@ -416,7 +419,14 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
                  "tainted one as a finding. A credential-endpoint, logout, cookie or authz-endpoint line (a route on an object id or a privileged action: who may use it?) is a SITE where a control belongs, not a dangerous "
                  "call: answer missing_control or safe for it (see the missing-controls lens):\n" + "\n".join(f"{x['id']} {x['kind']} {x['file']}:{x['line']}  {x['code']}" for x in sinks))
     if sinks:
-        task += "\n\nWhat to check before you decide each kind of site (notes for the kinds listed above only):\n" + class_notes(sinks)
+        notes = class_notes(sinks)
+        if any(x["kind"] == "authz-endpoint" for x in sinks):      # deepsec's one-line reviewer notes for the same question
+            notes += "\n" + "\n".join(f"- (deepsec) {deepsec_note(s)}" for s in ("missing-auth", "auth-bypass", "cross-tenant-id") if deepsec_note(s))
+        task += "\n\nWhat to check before you decide each kind of site (notes for the kinds listed above only):\n" + notes
+        rules = guidance_for(x["kind"] for x in sinks)
+        if rules:
+            task += ("\n\nWritten rules to compare the code with (call `get_guidance` with the topic): "
+                     + "; ".join(f"{t} (for {ks})" for t, ks in rules.items()) + ".")
     ranked = rank_files(root, flagged)
     sources = [r["file"] for r in ranked]                    # highest priority first: the gate's floor of files to read follows this order
     if ranked:
@@ -456,7 +466,7 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
                     "site it lists (login, password reset, logout, cookie writes, debug settings) and report the ones that lack the control.")
         return None
 
-    run = _loop(llm, [*file_tools(root), lens_tool(), call_context_tool(root)], limits).run(system, task, AgentReview, gate=gate)
+    run = _loop(llm, [*file_tools(root), lens_tool(), call_context_tool(root), guidance_tool()], limits).run(system, task, AgentReview, gate=gate)
     root = root.resolve()
     by_id = {f.id: f for f in scan.findings}
     for v in run.result.verdicts:

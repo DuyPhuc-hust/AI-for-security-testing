@@ -1,4 +1,5 @@
-"""Two review lenses from Visa's vulnerability agentic harness (Apache-2.0, copied unmodified, see THIRD_PARTY_NOTICES.md).
+"""Review lenses copied unmodified from other projects: two from Visa's vulnerability agentic harness (Apache-2.0) and one from raptor (MIT),
+see THIRD_PARTY_NOTICES.md.
 
 `missing-controls`: hunt for a weakness that is an ABSENT control (no rate limit on a login, no session invalidation on logout,
 cookie flags, debug left on, cleartext PII) by listing every site the control belongs and judging each, with a hard gate of
@@ -20,21 +21,25 @@ from .llm import wrap_artifact
 from .paths import DATA_ROOT
 
 LENS_DIR = DATA_ROOT / "third_party" / "visa-vulnerability-agentic-harness"
+RAPTOR_DIR = DATA_ROOT / "third_party" / "raptor"          # gadievron/raptor (MIT), copied unmodified
 LENSES = {
     "missing-controls": "weaknesses that are an absent control: enumerate every site, judge each, refute when the control exists",
     "sibling-instances": "after a confirmed weakness: sweep the repository for the same pattern, one finding per site",
+    "variant-hunt": "after a confirmed weakness: find every other place the same mistake could be, at three levels (structural, semantic, "
+                    "root-cause callers); raptor's method",
 }
+LENS_FILES = {"variant-hunt": RAPTOR_DIR / "hunt.md"}      # every other lens is a file of the same name in LENS_DIR
 REQUIRED = "missing-controls"        # what the code review gate asks the agent to have read before it submits
 FRAMING = ("Background for a code review. Use it to decide what to look for and what proves it. Findings still need a "
            "file, a line and a quote copied from the code, and you only have the read-only file tools.")
 
 
-@lru_cache(maxsize=4)
+@lru_cache(maxsize=8)
 def lens_text(name: str) -> str:
     """The lens without its front matter and licence comment; '' for an unknown name (the name comes from the model)."""
     if name not in LENSES:
         return ""
-    path = LENS_DIR / f"{name}.md"
+    path = LENS_FILES.get(name, LENS_DIR / f"{name}.md")
     if not path.is_file():
         return ""
     text = path.read_text(encoding="utf-8")

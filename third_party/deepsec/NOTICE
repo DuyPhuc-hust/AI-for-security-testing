@@ -1,0 +1,2 @@
+vercel-labs/deepsec (Apache-2.0, commit 4fa6722): packages/processor/src/prompt/slug-notes.ts, copied unmodified.
+Used by secai/guidance.py: three of its one-line notes (missing-auth, auth-bypass, cross-tenant-id) are shown with the authz-endpoint notes.

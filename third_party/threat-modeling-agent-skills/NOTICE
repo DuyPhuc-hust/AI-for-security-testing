@@ -1,0 +1,3 @@
+STRIDE, DREAD and PASTA threat modeling skills (markdown), (c) 2026 Ivan Sincek, MIT (LICENSE here is the upstream file),
+https://github.com/ivan-sincek/threat-modeling-agent-skills commit e6edc3d, directory markdown/<name>-threat-modeling-framework/SKILL.md,
+copied UNMODIFIED to <name>.md. Used by secai/guidance.py (tool get_method).

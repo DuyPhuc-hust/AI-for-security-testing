@@ -113,3 +113,14 @@ No file, prompt, schema or data was copied from these; each mechanism was rewrit
 - Read for ideas only because of the licence: trailofbits/skills (CC BY-SA 4.0), OWASP LLM Top 10 repository (CC BY-SA 4.0), Keygraph/Shannon (AGPL-3.0), straylabs-ai/deadend-cli (AGPL-3.0), trailofbits/buttercup (AGPL-3.0), Team-Atlanta/aixcc-afc-atlantis (LICENSE file GPL-3.0), Yrek/TMSupportAgent (Business Source License 1.1).
 - usnistgov/oscal-content (public domain, CC0, `f0de6d8`): **vendored unmodified** in `third_party/nist-800-53/` (the SP 800-53 Rev 5.2.0 MODERATE-baseline resolved-profile catalog, minified OSCAL JSON, with that project's LICENSE.md and a NOTICE); `scripts/import_nist80053.py` derives `policies/nist_800_53_moderate.yaml` from it.
 - Ideas rewritten with no text copied, added after the first list: raptor `trust_level` (`secai/trust.py`), stride-gpt `drawio_parser` (`secai/drawio.py`), llm-threat-modeling-agents `utils/diff.py` (`secai/threat_diff.py`), pentest-ai and NeuroSploit oracles (`secai/oracles.py`), Trail of Bits variant-analysis (idea only, CC BY-SA) and raptor `hunt.md` (`sinks.variant_leads`), ai-deep-sast coverage guide (`agents.HIGH_PRIORITY`).
+
+### Copied unmodified in the seventh round (2026-11-04), licence file and NOTICE beside each
+
+| Directory | Source | Licence | Used by |
+|---|---|---|---|
+| `third_party/project-codeguard/` (23 markdown rules) | Project CodeGuard, (c) 2025 Cisco Systems, Inc., as shipped in cisco-open/ai-deep-sast `config/codeguard/` | CC BY 4.0 (attribution only, no ShareAlike; credit and link kept in the NOTICE and in every tool result) | `secai/guidance.py` `get_guidance` (module 4 agent) |
+| `third_party/threat-modeling-agent-skills/` (`stride.md`, `dread.md`, `pasta.md`) | ivan-sincek/threat-modeling-agent-skills, (c) 2026 Ivan Sincek | MIT | `secai/guidance.py` `get_method` (module 3 agent) |
+| `third_party/deepsec/slug-notes.ts` | vercel-labs/deepsec | Apache-2.0 | `secai/guidance.py` `deepsec_note` (three notes shown with the authz-endpoint notes) |
+| `third_party/raptor/hunt.md` | gadievron/raptor | MIT | `secai/review_lenses.py` lens `variant-hunt` |
+
+Considered and not copied: raptor `stage-f-review.md` (bound to raptor's own output files), mantis `SKILL.md` files (bound to its sub-agent and state plumbing), stride-gpt `agentic.md` (MIT file, but it paraphrases OWASP text whose licence is CC BY-SA).
