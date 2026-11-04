@@ -134,6 +134,14 @@ def checks_markdown(tm: ThreatModel) -> list[str]:
                 f"{refs['checked'] - len(refs['unknown'])}/{refs['checked']}."]
         if refs["unknown"]:
             out += ["  - not found (invented?): " + ", ".join(f"{r} ({tid})" for tid, r in refs["unknown"])]
+    llm = c.get("llm") or {}
+    for row in llm.get("components", []):
+        out += [f"- OWASP Top 10 for LLM Applications, component {_md(row['element'])}: {len(row['covered'])}/10 items have a threat"
+                + (f" ({', '.join(row['covered'])})" if row["covered"] else "") + "."]
+        if row["missing"]:
+            out += ["  - no threat names: " + ", ".join(row["missing"]) + " (a prompt to ask whether each applies here, not a finding)"]
+    if llm.get("invalid"):
+        out += ["- `owasp_llm` is not LLM01..LLM10 on: " + ", ".join(f"{tid} ({_md(v)})" for tid, v in llm["invalid"])]
     return out
 
 
@@ -428,9 +436,9 @@ def scan_markdown(report, tests_dir: Path) -> str:
           f"- Entry points probed with no finding: {len(report.secure_entry_points)}"]
     if report.not_probed:
         out.append(f"- Entry points not probed: {len(report.not_probed)}")
-    out += ["", "## Findings", "| ID | Severity | CWE | Entry point | Title | Scale | Confidence |",
-           "|---|---|---|---|---|---|---|"]
-    out += [f"| {f.id} | {f.severity} | {f.cwe} | `{f.entry_point}` | {_cell(f.title)} | {_cell(f.scale) or '-'} | {f.confidence:.2f} |"
+    out += ["", "## Findings", "| ID | Status | Severity | CWE | Entry point | Title | Scale | Confidence |",
+           "|---|---|---|---|---|---|---|---|"]
+    out += [f"| {f.id} | {f.status} | {f.severity} | {f.cwe} | `{f.entry_point}` | {_cell(f.title)} | {_cell(f.scale) or '-'} | {f.confidence:.2f} |"
             for f in findings]
     for f in findings:
         out += ["", f"### {f.id} - {f.title}",

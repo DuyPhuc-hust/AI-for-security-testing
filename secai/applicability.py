@@ -223,7 +223,14 @@ def detect_profile(design: Path | None = None, source: Path | None = None, max_f
     from .code_scan import iter_source_files
     profile = Profile()
     if design and design.is_file():
-        _scan(design.read_text(encoding="utf-8", errors="replace"), design.name, profile, prose=True)
+        # the visible text only: an HTML comment or zero-width text is not part of what the design says, and must not
+        # decide what kind of system this is (the same text the design reviewer reads)
+        from .design_input import DesignInputError, read_design_file_checked
+        try:
+            text = read_design_file_checked(design)[0]
+        except DesignInputError:
+            text = ""
+        _scan(text, design.name, profile, prose=True)
         for labels in [*profile.files.values(), *profile.type_files.values()]:
             labels.add(design.name + " (design)")              # a design is written about the system: counts as two files
     if source and source.exists():

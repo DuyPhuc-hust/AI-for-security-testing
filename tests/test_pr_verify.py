@@ -1,6 +1,6 @@
 from secai.models import PRComment, PRReview
 from secai.pr_verify import refine_review
-from secai.verify import FinalFilter, VerifyVerdict
+from secai.verify import FinalFilter, Refutation, VerifyVerdict
 
 FILES = {"app.py": "import os\nname = 'x'\nos.system('ls ' + name)\nquery = 'select ' + name\n"}
 
@@ -30,7 +30,8 @@ class Judge:
                     trace = [{"file": "app.py", "line": 2, "code": "name = 'x'", "kind": "entrypoint"},
                              {"file": "app.py", "line": 3, "code": "os.system('ls ' + name)", "kind": "sink"}]
                     return VerifyVerdict(verdict=v, reason="traced", trace=trace, severity="high", final_filter=ALL_YES)
-                return VerifyVerdict(verdict=v, reason=f"because {word}", severity="low", missing_fact="x" if v == "needs_validation" else "")
+                return VerifyVerdict(verdict=v, reason=f"because {word}", severity="low", missing_fact="x" if v == "needs_validation" else "",
+                                     refutation=Refutation(file="app.py", line=2, quote="name = 'x'") if v == "rejected" else None)
         raise RuntimeError("no verdict configured")
 
 

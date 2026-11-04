@@ -19,6 +19,7 @@ from secai import report  # noqa: E402
 from secai.code_scan import dedupe, parse_bandit, parse_semgrep, run_semgrep, scan_code  # noqa: E402
 from secai.design_review import review_design, threat_model  # noqa: E402
 from secai.models import (  # noqa: E402
+    Evidence,
     Component, DesignFlaw, DesignReview, EntryPoint, Finding, GeneratedSuite, NewIssue, Policy, PolicyBatch,
     PolicyDraft, PolicyResult, PRComment, PRReview, SecurityTest, Threat, ThreatModel, TriageBatch, TriageVerdict,
 )
@@ -232,7 +233,8 @@ def test_code_checklist_fills_missing_results_and_passes_hints():
     def handler(user, schema):
         assert schema is PolicyBatch and '"POL-03"' in user and "CWE-89" in user
         return PolicyBatch(results=[PolicyResult(policy_id="POL-03", status="fail", rationale="sqli",
-                                                 evidence=[], remediation="parameterise")])
+                                                 evidence=[Evidence(location="app.py:33", detail="query built with +")],
+                                                 remediation="parameterise")])
 
     results, _ = check_policies(POLICIES, FakeLLM(handler), code_root=SAMPLE, findings=[_f(line=33)])
     by_id = {r.policy_id: r.status for r in results}

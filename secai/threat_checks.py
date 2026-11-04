@@ -238,6 +238,34 @@ def reference_problems(tm: ThreatModel) -> dict:
     return {"checked": checked, "unknown": unknown}
 
 
+# --------------------------------------------------------------------------- LLM components
+# A component that calls a language model has threats STRIDE alone does not name (prompt injection, excessive agency, ...).
+# tachi (Apache-2.0, davidmatousek/tachi, schemas/coverage-checklists.yaml) adds a required category to a component its keywords
+# show to be an LLM process, and mycelium (MIT, haabe/mycelium) keeps the OWASP LLM Top 10 tag in a field of its own next to STRIDE;
+# both are rewritten here. The check is a prompt to look, not a finding: it lists which of the ten items no threat names.
+
+LLM_ITEMS = tuple(f"LLM{n:02d}" for n in range(1, 11))
+_LLM_COMPONENT = re.compile(r"\b(llm|llms|language model|gpt|claude|gemini|llama|mistral|chatbot|inference|generative ai|"
+                            r"copilot|ai (?:assistant|agent|model))\b", re.I)
+
+
+def llm_components(tm: ThreatModel) -> list[str]:
+    """Names of the components that, by the words of their name or kind, call a language model."""
+    return [c.name for c in tm.components if _LLM_COMPONENT.search(f"{c.name} {c.kind}")]
+
+
+def llm_check(tm: ThreatModel) -> dict:
+    """{"components": [{"element", "covered": [LLMnn], "missing": [LLMnn]}], "invalid": [(threat id, value)]}: per LLM component, which
+    OWASP LLM Top 10 items a threat naming it carries, and which none does; a tag that is not LLM01..LLM10 is listed as invalid."""
+    invalid = [(t.id, t.owasp_llm) for t in tm.threats if t.owasp_llm.strip() and t.owasp_llm.strip().upper() not in LLM_ITEMS]
+    rows = []
+    for name in llm_components(tm):
+        got = sorted({t.owasp_llm.strip().upper() for t in tm.threats
+                      if covers(t.component, name) and t.owasp_llm.strip().upper() in LLM_ITEMS})
+        rows.append({"element": name, "covered": got, "missing": [i for i in LLM_ITEMS if i not in got]})
+    return {"components": rows, "invalid": [list(x) for x in invalid]}
+
+
 def run_checks(tm: ThreatModel) -> dict:
     """Everything above in one dict (stored on the threat model and shown in the report)."""
     cells = expected_cells(tm)
@@ -247,4 +275,5 @@ def run_checks(tm: ThreatModel) -> dict:
     cov = Coverage(tm)
     ruled = sum(1 for e, _, cat in cells if not cov.has(e, cat) and is_ruled_out(tm, e, cat))
     return {"stride_cells": {"expected": len(cells), "missing": [list(m) for m in miss], "ruled_out": ruled},
-            "rules": rules, "references": {"checked": refs["checked"], "unknown": [list(u) for u in refs["unknown"]]}}
+            "rules": rules, "references": {"checked": refs["checked"], "unknown": [list(u) for u in refs["unknown"]]},
+            "llm": llm_check(tm)}

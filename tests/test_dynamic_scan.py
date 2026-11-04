@@ -606,6 +606,7 @@ def test_scenario_chains_idor_leak_into_a_different_route_real_docker(tmp_path):
     assert fixed_report.findings == []  # the fixed build rejects the leak, the delete, or both
 
 
+@pytest.mark.skipif(not docker_ready(), reason="docker not available")
 def test_scenario_with_invented_evidence_id_is_dropped_real_docker():
     """A judge call hallucinating a step id that never ran must not survive into the final report -
     the exact same grounding guarantee probes already have."""

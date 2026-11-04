@@ -116,7 +116,13 @@ def project_summary(files: ProjectFiles, max_design: int = 8000) -> str:
     """Compact description of a project for policy recommendation."""
     parts = []
     if files.design.exists():
-        parts.append("## Design document\n" + files.design.read_text(encoding="utf-8", errors="replace")[:max_design])
+        from .design_input import DesignInputError, read_design_file_checked
+        try:                                    # the visible text only: hidden content is not part of the design
+            design = read_design_file_checked(files.design)[0]
+        except DesignInputError:
+            design = ""
+        if design.strip():
+            parts.append("## Design document\n" + design[:max_design])
     if files.source.exists():
         names = [str(p.relative_to(files.source)) for p in sorted(files.source.rglob("*")) if p.is_file()][:200]
         parts.append("## Source files\n" + "\n".join(names))
@@ -259,6 +265,7 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
     if module == "review":
         source = _require(files.source, "source code (zip)")
         threats = ThreatModel.model_validate(latest["threats"]["data"]) if latest.get("threats") else None
+        checkpoint = workdir.parent.parent / "checkpoints" / "review"     # only the single-shot path writes it; the agent path has none
         if agent and not options.get("no_llm"):
             scan, run = agents.agent_review(source, llm, threats=threats, use_semgrep=not options.get("no_semgrep"),
                                             use_bandit=not options.get("no_bandit"),
@@ -268,7 +275,6 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
             runs.append(run)
         else:
             # per-file results survive a failed run (quota, network), so running the module again continues from there
-            checkpoint = workdir.parent.parent / "checkpoints" / "review"
             scan = scan_code(source, llm=llm if not options.get("no_llm") else None,
                              use_semgrep=not options.get("no_semgrep"), use_bandit=not options.get("no_bandit"),
                              second_pass=bool(options.get("second_pass")), verify=bool(options.get("verify")),

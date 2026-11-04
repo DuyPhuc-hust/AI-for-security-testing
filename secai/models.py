@@ -56,6 +56,12 @@ class Threat(BaseModel):
     severity: Severity
     mitigation: str
     references: list[str] = Field(description="CWE / OWASP ASVS / CAPEC ids, e.g. CWE-319")
+    owasp_llm: str = Field(default="", description="only for a threat on a component that calls a language model: the OWASP Top 10 "
+                           "for LLM Applications 2025 item, LLM01 to LLM10 (LLM01 prompt injection, LLM02 sensitive information "
+                           "disclosure, LLM03 supply chain, LLM04 data and model poisoning, LLM05 improper output handling, LLM06 "
+                           "excessive agency, LLM07 system prompt leakage, LLM08 vector and embedding weaknesses, LLM09 "
+                           "misinformation, LLM10 unbounded consumption). Kept apart from `stride`: the two taxonomies are "
+                           "orthogonal. Empty for any other threat")
 
 
 class DataFlow(BaseModel):
@@ -296,6 +302,9 @@ class ScanFinding(BaseModel):
                                 "probe/step that shows the problem (checked against what the target really returned; a paraphrase "
                                 "fails the check)")
     quote_verified: Optional[bool] = Field(default=None, description="Set by the tool, leave null")
+    status: Literal["exploited", "hypothesis"] = Field(default="hypothesis", description="Set by the tool, leave as is: `exploited` only when "
+                                                       "a quote the finding gives is found in what the target really returned for a "
+                                                       "cited request; otherwise `hypothesis`")
     counterevidence: str = Field(default="", description="the strongest case AGAINST this being a real/severe "
                                  "finding that was actually checked (a specific control, precondition, or "
                                  "narrowed scope) and why it did not clear the finding - empty only if nothing "

@@ -90,7 +90,12 @@ def check_policies(
     got = {r.policy_id: r for r in batch.results}
     results = []
     for p in applicable:
-        results.append(got.get(p.id) or PolicyResult(
+        r = got.get(p.id)
+        if r is not None and r.status in ("pass", "fail") and not r.evidence:
+            # a verdict nobody can check: "pass" or "fail" must point at a place in the artefacts
+            r = r.model_copy(update={"status": "needs_review", "rationale": f"The model said {r.status} without citing "
+                                     f"any place in the artefacts, so it is not accepted. Its reason: {r.rationale}"})
+        results.append(r or PolicyResult(
             policy_id=p.id, status="needs_review", evidence=[], remediation="",
             rationale="The model returned no result for this policy.",
         ))

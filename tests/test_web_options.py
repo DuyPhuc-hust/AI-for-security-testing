@@ -81,3 +81,23 @@ def test_page_works_under_its_own_csp():
     assert not re.search(r"\sstyle\s*=", (static / "index.html").read_text(encoding="utf-8"))
     js = (static / "app.js").read_text(encoding="utf-8")
     assert 'k === "style"' in js and "style.setProperty" in js
+
+
+def test_web_agent_review_does_not_need_the_single_shot_checkpoint(monkeypatch, tmp_path):
+    """The agent path used to end in `shutil.rmtree(checkpoint)` with `checkpoint` defined only by the single-shot path."""
+    import secai.service as svc
+    from secai.code_scan import ScanResult
+    from secai.agent import AgentRun
+    from secai.service import ProjectFiles
+
+    monkeypatch.setattr(svc.agents, "agent_review", lambda *a, **k: (ScanResult("t", [], []), AgentRun(result=None)))
+    monkeypatch.setattr(svc, "check_policies", lambda *a, **k: ([], []))
+    files = ProjectFiles(tmp_path)
+    files.source.mkdir()
+    (files.source / "app.py").write_text("x = 1\n")
+
+    class L:
+        provider, model, usage = "f", "f", {"input_tokens": 0, "output_tokens": 0, "calls": 0}
+
+    res = svc.run_module("review", files, [], {"agent": True}, L(), tmp_path / "w" / "run", {})
+    assert "agent" in res.data

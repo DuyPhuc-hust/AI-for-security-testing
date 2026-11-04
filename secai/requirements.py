@@ -51,6 +51,13 @@ def validate(policies: list[Policy]) -> list[str]:
         for c in p.cwe:
             if not _CWE.match(c):
                 problems.append(f"{p.id}: malformed CWE id {c!r} (expected CWE-<number>)")
+        from .applicability import FEATURES, SYSTEM_TYPES
+        for f in p.requires_any:
+            if f not in FEATURES:
+                problems.append(f"{p.id}: requires_any names an unknown feature {f!r} (it never matches, so the policy is always left to the model)")
+        for t in p.system_types:
+            if t not in SYSTEM_TYPES:
+                problems.append(f"{p.id}: unknown system type {t!r} (one of {', '.join(SYSTEM_TYPES)})")
         if len(set(p.tags)) != len(p.tags) or any(t != t.lower() for t in p.tags):
             problems.append(f"{p.id}: tags must be unique and lowercase")
     return problems

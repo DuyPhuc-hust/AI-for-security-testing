@@ -529,11 +529,19 @@ def keep_traceable(report: ScanReport, runs: list[ProbeRun], scenario_runs: list
     error) is no evidence, and a finding left with no evidence is removed. A quote the model gives as evidence is marked verified only
     if it appears in what a cited probe or step really returned (idea from PentestGPT's exact-receipt rule and Strix's check that
     cited request ids exist); an unverified quote does not remove the finding but is shown as unverified."""
-    texts = _evidence_texts(runs, scenario_runs)
+    keep_cited(report, _evidence_texts(runs, scenario_runs))
+
+
+def keep_cited(report: ScanReport, texts: dict[str, str]) -> None:
+    """`keep_traceable` for any source of evidence: `texts` maps each citable id to what the target really returned for it
+    (the agent path records this per request). Invented ids are dropped, and a quote is verified against the cited texts."""
     for f in report.findings:
         f.evidence_probe_ids = [i for i in f.evidence_probe_ids if i in texts]
         quote = _squash(f.evidence_quote)
         f.quote_verified = (any(quote in _squash(texts[i]) for i in f.evidence_probe_ids) if quote else None)
+        # XBOW ("can't be proven, doesn't ship") and Shannon ("No exploit, no report") keep a claim apart from a proof; here the proof is
+        # mechanical: the finding quoted a passage and that passage is in a response the target really gave. The model cannot set it.
+        f.status = "exploited" if f.quote_verified else "hypothesis"
     report.findings = [f for f in report.findings if f.evidence_probe_ids]
 
 

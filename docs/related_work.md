@@ -327,3 +327,25 @@ Ba agent con đọc mã đã clone (chỉ đọc, không chạy), mỗi nhận �
 
 **Lấy trực tiếp từ các dự án trên (có thông báo trong `THIRD_PARTY_NOTICES.md`, LICENSE chép vào `third_party/`):** (1) bộ lọc cuối năm câu của Gemini CLI security extension (Apache-2.0), viết lại thành năm trường boolean `FinalFilter` trong `secai/verify.py`; **mã quyết định**: một câu "không" (hoặc không trả lời) thì finding không được báo là confirmed mà thành `needs_validation`, nêu câu bị trượt; (2) quy tắc "chức năng có chủ đích không phải lỗ hổng" và "chỉ tính cái đạt được từ chính mã", cùng yêu cầu kịch bản tấn công có file, dòng, đầu vào, đặc quyền (seclab-taskflows, MIT), diễn đạt lại trong `INTENDED_USE`; (3) allowlist cho PR (ý của `vuln_allowlist.txt`), định dạng YAML của secai, **bắt buộc có `justification`**: `secai pr --allowlist FILE`, comment được chấp nhận không bị xóa mà nằm trong mục "dropped" kèm lý do. Chưa đo trên model thật: không biết bộ lọc năm câu làm giảm báo nhầm bao nhiêu và có làm mất phát hiện đúng không (cần chạy `eval/run_pr_eval.py` có key).
 
+## 17. Vòng nghiên cứu thứ năm: dự án mới cho module 3, 4 và kiến trúc agent (2026-11-04)
+
+Ba agent con đọc mã (clone nông, không chạy, không import); giấy phép lấy từ file LICENSE. Mọi cơ chế dưới đây **chưa đo** trên benchmark của secai.
+
+| Dự án (giấy phép, commit) | Cơ chế đã đọc trong mã | Trạng thái trong secai |
+|---|---|---|
+| visa/visa-vulnerability-agentic-harness (Apache-2.0 theo NOTICE và header; file LICENSE chỉ có phần mở đầu; `0e6f00d`) | skill `missing-controls` (lỗi là kiểm soát vắng mặt, liệt kê mọi chỗ, bác bỏ nếu có ở đâu đó) và `sibling-instances` (quét mọi chỗ cùng mẫu sau khi xác nhận một lỗi) | **chép nguyên** hai file vào `third_party/`, tool `get_lens` của `review --agent`, cổng nộp yêu cầu đã đọc `missing-controls` |
+| capitalone/VulnHunter (Apache-2.0) | liệt kê sink trước, cổng 0 (hành vi có chủ đích?) đến 3 (kẻ tấn công được khả năng MỚI?), bất biến "số dòng bảng verdict = số ứng viên" | **đã làm một phần**: bác bỏ `high`/`critical` phải có `refutation` kiểm được (`secai/verify.py`); chưa làm cổng 0-3 và bất biến số dòng (đường tuần tự của secai đã luôn cho mỗi finding một verdict) |
+| Lazarus-AI/clearwing (MIT) | xếp hạng file (bề mặt, ảnh hưởng, tiếp cận) trước khi tiêu ngân sách; bác bỏ phải trích file:dòng; tìm biến thể | **đã làm một phần**: xếp hạng file (`secai/file_rank.py`) và bác bỏ phải trích dòng; chưa làm tìm biến thể |
+| openai/codex-security (Apache-2.0) | lượt kiểm toán độc lập không giả thuyết, hợp kết quả; bốn trạng thái `reportable/suppressed/not_applicable/deferred` | chưa làm |
+| anthropics/defending-code-reference-harness (Apache-2.0) | 3 phiếu xác minh độc lập, chính sách riêng cho phiếu chia đôi | chưa làm |
+| SunWeb3Sec/llm-sast-scanner | **không có file LICENSE** (README ghi MIT): chỉ ý tưởng, đếm 100% sink | không dùng |
+| OpenHands software-agent-sdk (MIT, `a6af570`) | `StuckDetector` (5 luật, nhắc một lần rồi dừng), `LLMSummarizingCondenser` (tóm tắt phần giữa, giữ nguyên đầu và đuôi, không cắt giữa lời gọi và kết quả) | luật kẹt **đã làm** (`AgentLoop._stuck_note`); condenser chưa làm (phải giữ request id và câu trích) |
+| hackingBuddyGPT (MIT) | cây ngân sách `Limits` (con xin quá phần cha còn lại thì bị từ chối), planner gọi sub-agent như một tool, thành công là hàm tất định của đầu ra lệnh | **đã làm** một phần: `Budget` dùng chung cho `secai all --agent` (con xin quá thì bị kẹp, không bị từ chối); chưa có planner gọi sub-agent |
+| Aider (Apache-2.0) / SWE-agent (MIT) | vòng phản chiếu với bộ kiểm tất định, tối đa 3 lần; lịch sử rút gọn "N dòng bị lược" | chưa làm |
+| pentestagent (MIT) / VulnBot (MIT) | kho ghi chú chung có trường bắt buộc theo loại; trạng thái do model tự đặt, không ai kiểm | chưa làm; chỉ lấy ý tưởng "trạng thái chỉ mã tất định mới được nâng" |
+| davidmatousek/tachi (Apache-2.0, `3ecba74`) + haabe/mycelium (MIT, `d44421b`) | thành phần LLM/MCP có thêm hạng mục bắt buộc; thẻ OWASP LLM tách khỏi STRIDE | **đã làm** (`Threat.owasp_llm`, `llm_check`) |
+| microsoft/clarity-agent (MIT) | duyệt từng mục catalogue xem áp dụng hay không | chưa làm; **không chép CSV** (tóm tắt OWASP có thể mang CC BY-SA) |
+| jmanico/grim-prompter (MIT) | pha thách thức với yêu cầu phản chứng; chỉ gộp hai threat khi cùng tác nhân và ranh giới | chưa làm |
+
+**Không dùng, có lý do:** hexstrike-ai (không có vòng LLM, bảng điểm tay), deep-eye (pipeline, `fp_replay` coi phản xạ payload là bằng chứng: yếu), BugTraceAI, HackSynth, Shannon, Pentest-Swarm-AI, Cairn (AGPL: chỉ ý tưởng).
+

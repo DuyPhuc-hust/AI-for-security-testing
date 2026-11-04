@@ -9,7 +9,7 @@ from secai.llm import NOISE_RULES, LLMRefusal, wrap_artifact
 from secai.models import Finding
 from secai.pr_review import SYSTEM as PR_SYSTEM
 from secai.trace_check import TraceStep
-from secai.verify import FinalFilter, VERIFY_SYSTEM, VerifyVerdict, verify_findings
+from secai.verify import FinalFilter, Refutation, VERIFY_SYSTEM, VerifyVerdict, verify_findings
 
 SAMPLE = Path(__file__).resolve().parent.parent / "samples" / "vuln_shop"
 
@@ -69,6 +69,9 @@ def good_trace():
 def _v(verdict, **kw):
     if verdict == "confirmed" and "trace" not in kw:
         kw["trace"] = good_trace()
+    if verdict == "rejected" and "refutation" not in kw:            # a serious finding is rejected only with a checkable place
+        n, code = _line("SELECT")
+        kw["refutation"] = Refutation(file="app.py", line=n, quote=code)
     return VerifyVerdict(verdict=verdict, reason=kw.pop("reason", "because"), severity=kw.pop("severity", "high"), final_filter=kw.pop("final_filter", ALL_YES), **kw)
 
 
@@ -183,3 +186,24 @@ def test_confirmed_without_a_valid_trace_is_downgraded_to_needs_validation():
         assert finding.verification == "needs_validation", name
         assert "did not hold up" in finding.missing_fact and finding.severity == "high", name   # no severity change either
         assert finding.reported                                                                  # still reported, labelled
+
+
+def test_a_serious_finding_is_not_rejected_on_the_verifiers_word_alone():
+    """High/critical rejections must cite a place in the code that stops the attack, and code looks the quote up."""
+    n, code = _line("SELECT")
+    llm = Verifier([_v("rejected", reason="trust me", refutation=None),
+                    _v("rejected", refutation=Refutation(file="app.py", line=n, quote="this line is not in the file at all")),
+                    _v("rejected", refutation=Refutation(file="../etc/passwd", line=1, quote="root:x:0:0")),
+                    _v("rejected", refutation=Refutation(file="app.py", line=n + 1, quote=code))])        # the real line, one off: corrected
+    findings = [_finding(i) for i in range(1, 5)]
+    counts = verify_findings(findings, SAMPLE, llm)
+    assert [f.verification for f in findings] == ["needs_validation", "needs_validation", "needs_validation", "rejected"]
+    assert counts == {"confirmed": 0, "needs_validation": 3, "rejected": 1, "skipped": 0}
+    assert "named no place" in findings[0].missing_fact and "is not in app.py" in findings[1].missing_fact
+    assert "not in the project" in findings[2].missing_fact
+
+
+def test_a_low_severity_finding_is_still_rejected_without_a_citation():
+    low = _finding(1).model_copy(update={"severity": "low"})
+    counts = verify_findings([low], SAMPLE, Verifier([_v("rejected", refutation=None)]))
+    assert low.verification == "rejected" and counts["rejected"] == 1

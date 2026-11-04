@@ -15,7 +15,9 @@ What stays fixed even though the model steers:
 from __future__ import annotations
 
 import json
+import os
 import re
+import signal
 import time
 import subprocess
 import threading
@@ -44,6 +46,9 @@ MAX_REPEATS = 2                  # times the SAME tool call (same arguments) is 
 STATEFUL_TOOLS = {"http_request", "run_in_target"}   # repeating these can change the answer (rate limits, state) and they have their own budgets
 MAX_STATEFUL_REPEATS = 5         # ...but not without limit: from the sixth identical call the earlier answer is returned and nothing is sent (PentAGI's repeat handling)
 MAX_REPEAT_REFUSALS = 4          # refused repeats before the agent is forced to submit what it has
+STUCK_ERRORS = 3                 # the same tool failing with the same error this many times in a row: one nudge; one more failure stops the run
+STUCK_ALTERNATING = 6            # the last six calls are A,B,A,B,A,B: nudge once, stop if it goes on (idea from OpenHands' stuck detector)
+STUCK_GRACE = 4                  # calls the model gets after a nudge to change course before the same pattern stops the run
 MAX_REJECTED = 3                 # refused submit/tool calls before falling back to structured output
 FALLBACK_EVIDENCE_CHARS = 24_000
 KEEP_RECENT_RESULTS = 4          # older tool results are shown to the model in short form only
@@ -108,10 +113,60 @@ class AgentRun:
     result: Any
     trace: list[TraceStep] = field(default_factory=list)
     steps: int = 0
-    stopped: str = "submitted"         # submitted | max_steps | max_tokens | timeout | repeated_calls | structured_fallback
+    stopped: str = "submitted"         # submitted | max_steps | max_tokens | timeout | repeated_calls | stuck | structured_fallback
     rejected: int = 0                  # submit_result attempts / tool calls that were refused
     gated: int = 0                     # submit_result attempts sent back by the coverage gate
     repeated: int = 0                  # tool calls refused because the identical call had already run
+    nudged: dict = field(default_factory=dict)   # stuck pattern -> number of tool calls made when the model was nudged about it
+    stuck: str = ""                    # the pattern that ended the run, when one did
+
+
+# --------------------------------------------------------------------------
+# A budget shared by several agent runs
+# --------------------------------------------------------------------------
+
+class BudgetExhausted(AgentError):
+    """A run was asked for after the shared budget was used up."""
+
+
+class Budget:
+    """A pool of steps, tokens and seconds that several agent runs draw from (`secai all --agent`: threats, design, review and test
+    each have their own ceilings, and now also share one total). A child asks for a share and gets at most what the parent has left
+    (hackingBuddyGPT's `Limits.sub_limit` refuses instead; refusing would end the pipeline at the first module, clamping lets later
+    modules run on what remains). Charging a child charges every ancestor, so no run can spend what its parent no longer has."""
+
+    def __init__(self, max_steps: int | None = None, max_tokens: int | None = None, max_seconds: float | None = None,
+                 parent: "Budget | None" = None):
+        self.max_steps, self.max_tokens, self.max_seconds, self.parent = max_steps, max_tokens, max_seconds, parent
+        self.steps = self.tokens = 0
+        self.seconds = 0.0
+
+    def remaining(self) -> dict:
+        """What may still be spent, None for a dimension that has no limit anywhere up the chain."""
+        own = {"steps": None if self.max_steps is None else self.max_steps - self.steps,
+               "tokens": None if self.max_tokens is None else self.max_tokens - self.tokens,
+               "seconds": None if self.max_seconds is None else self.max_seconds - self.seconds}
+        up = self.parent.remaining() if self.parent else {}
+        return {k: min((x for x in (v, up.get(k)) if x is not None), default=None) for k, v in own.items()}
+
+    def exhausted(self) -> str:
+        """The first dimension with nothing left ('' if there is something in each)."""
+        return next((k for k, v in self.remaining().items() if v is not None and v <= 0), "")
+
+    def child(self, max_steps: int | None = None, max_tokens: int | None = None, max_seconds: float | None = None) -> "Budget":
+        left = self.remaining()
+        pick = lambda want, have: have if want is None else (want if have is None else min(want, have))
+        return Budget(pick(max_steps, left["steps"]), pick(max_tokens, left["tokens"]), pick(max_seconds, left["seconds"]), self)
+
+    def charge(self, steps: int = 0, tokens: int = 0, seconds: float = 0.0) -> None:
+        b: Budget | None = self
+        while b is not None:
+            b.steps, b.tokens, b.seconds = b.steps + steps, b.tokens + tokens, b.seconds + seconds
+            b = b.parent
+
+    def summary(self) -> str:
+        r = self.remaining()
+        return ", ".join(f"{k} {'unlimited' if v is None else max(round(v), 0)} left" for k, v in r.items())
 
 
 # --------------------------------------------------------------------------
@@ -120,11 +175,18 @@ class AgentRun:
 
 class AgentLoop:
     def __init__(self, llm: AgentLLM, tools: list[Tool], max_steps: int = DEFAULT_MAX_STEPS,
-                 max_tokens: int = DEFAULT_MAX_TOKENS, timeout: float = DEFAULT_TIMEOUT):
+                 max_tokens: int = DEFAULT_MAX_TOKENS, timeout: float = DEFAULT_TIMEOUT, budget: Budget | None = None):
         if any(t.name == SUBMIT for t in tools):
             raise ValueError(f"{SUBMIT!r} is reserved")
         self.llm, self.tools, self.gate = llm, {t.name: t for t in tools}, None
-        self.max_steps, self.max_tokens, self.timeout = max_steps, max_tokens, timeout
+        self.max_steps, self.max_tokens, self.timeout, self.budget = max_steps, max_tokens, timeout, budget
+        if budget is not None:
+            if budget.exhausted():
+                raise BudgetExhausted(f"the shared agent budget is used up ({budget.exhausted()}): {budget.summary()}")
+            left = budget.remaining()      # this run may spend at most what the pool has left
+            self.max_steps = min(max_steps, left["steps"]) if left["steps"] is not None else max_steps
+            self.max_tokens = min(max_tokens, left["tokens"]) if left["tokens"] is not None else max_tokens
+            self.timeout = min(timeout, left["seconds"]) if left["seconds"] is not None else timeout
 
     def run(self, system: str, task: str, schema: type[T], gate: Callable[[Any, AgentRun], str | None] | None = None
             ) -> AgentRun:
@@ -138,12 +200,17 @@ class AgentLoop:
         history: list[dict] = [{"role": "user", "text": task}]
         run = AgentRun(result=None)
         started, nudges, limit_hit = time.monotonic(), 0, None
+        spent0 = self.llm.usage["input_tokens"] + self.llm.usage["output_tokens"]
         try:
             return self._run(run, system, history, specs, submit, schema, started, nudges, limit_hit)
         except LLMError as e:
             run.stopped = "aborted"
             e.partial = run  # what the agent did before the provider gave out is still worth keeping
             raise
+        finally:
+            if self.budget is not None:     # what this run used comes out of the pool, whatever way it ended
+                self.budget.charge(run.steps, self.llm.usage["input_tokens"] + self.llm.usage["output_tokens"] - spent0,
+                                   time.monotonic() - started)
 
     def _run(self, run, system, history, specs, submit, schema, started, nudges, limit_hit) -> AgentRun:
         while True:
@@ -157,6 +224,8 @@ class AgentLoop:
                     limit_hit = "timeout"
                 elif run.repeated >= MAX_REPEAT_REFUSALS:
                     limit_hit = "repeated_calls"
+                elif run.stuck:
+                    limit_hit = "stuck"
                 if limit_hit:  # one last turn in which only submit_result is accepted
                     specs = [submit]
                     history.append({"role": "user", "text": f"Budget exhausted ({limit_hit}). Call "
@@ -229,12 +298,44 @@ class AgentLoop:
                     out, err = self._execute(call, specs)
                 run.trace.append(TraceStep(run.steps, call.name, call.input, out, err))
                 results.append({"id": call.id, "name": call.name, "content": out, "is_error": err})
+            if finished is None and results:
+                note = self._stuck_note(run)
+                if note:
+                    results[-1] = {**results[-1], "content": results[-1]["content"] + f"\n[secai] {note}"}
             history.append({"role": "tool", "results": results})
             if finished is not None:
                 run.result, run.stopped = finished, limit_hit or "submitted"
                 return run
             if run.rejected >= MAX_REJECTED:
                 return self._finish_structured(run, system, history[0]["text"], schema)
+
+    @staticmethod
+    def _stuck_note(run: AgentRun) -> str:
+        """A message for the model when its last calls show it going round in circles, or None. The first time a pattern shows it is
+        only a nudge (appended to the last tool result); if the pattern is still there STUCK_GRACE calls later the run is ended
+        (`run.stuck`) and the model gets its one last turn to submit what it has. Patterns, after OpenHands' stuck detector (MIT):
+        the same tool failing with the same error, and two different calls alternating."""
+        t, n = run.trace, len(run.trace)
+        found = {}
+        tail = t[-STUCK_ERRORS - 1:]
+        if len(tail) >= STUCK_ERRORS and all(s.error and s.tool == tail[-1].tool and s.output[:80] == tail[-1].output[:80]
+                                             for s in tail[-STUCK_ERRORS:]) and not tail[-1].output.startswith("repeated call"):
+            found["errors"] = (f"{tail[-1].tool} has failed {STUCK_ERRORS} times with the same error ({tail[-1].output[:80]!r}). "
+                               "Change what you do (other arguments, another tool), or submit what you have.")
+        last = t[-STUCK_ALTERNATING:]
+        key = lambda s: (s.tool, json.dumps(s.input, sort_keys=True, default=str))
+        if len(last) == STUCK_ALTERNATING and key(last[0]) == key(last[2]) == key(last[4]) and key(last[1]) == key(last[3]) == key(last[5]) \
+                and key(last[0]) != key(last[1]):
+            found["alternating"] = (f"you are alternating between the same two calls ({last[0].tool}, {last[1].tool}) and learning nothing "
+                                    "new. Do something different, or submit what you have.")
+        for name, message in found.items():
+            if name not in run.nudged:
+                run.nudged[name] = n
+                return message
+            if n - run.nudged[name] >= STUCK_GRACE:
+                run.stuck = name
+                return f"stopping: {message.split('. ')[0]}. Submit your result now."
+        return ""
 
     def _finish_structured(self, run: AgentRun, system: str, task: str, schema: type[T]) -> AgentRun:
         """The model explored fine but cannot fill the result schema through a tool call (small models and
@@ -451,14 +552,22 @@ def exec_argv(container: str, cmd: str, timeout: int) -> list[str]:
 def run_bounded(argv: list[str], timeout: float, cap: int = SHELL_OUTPUT_BYTES) -> tuple[int, str, bool]:
     """(exit code, output, cut): stdout and stderr together, at most `cap` bytes kept in memory; the process is killed when it
     produces more or runs past `timeout`."""
-    proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    timer = threading.Timer(timeout, proc.kill)
+    # own process group: killing only `sh` would leave its child (e.g. `sleep`) holding the pipe open and the read blocked
+    proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+
+    def kill() -> None:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            proc.kill()
+
+    timer = threading.Timer(timeout, kill)
     timer.start()
     try:
         data = proc.stdout.read(cap + 1)
         cut = len(data) > cap
         if cut:
-            proc.kill()
+            kill()
         proc.wait()
     finally:
         timer.cancel()
@@ -506,6 +615,7 @@ class TargetHTTP:
         self.transport, self.seed, self.budget = transport, seed or {}, budget
         self.log_path, self.count = Path(log_path), 0
         self.ids: set[str] = set()
+        self.texts: dict[str, str] = {}        # request id -> what the model was shown (headers + body start), to check quotes against
         self._cookies: dict[str, dict[str, str]] = {}
         self._logged_in: set[str] = set()
 
@@ -575,6 +685,7 @@ class TargetHTTP:
                              as_form=path == login.get("path") and login.get("form", True))
             rid = f"R{out.pop('n'):02d}"
             self.ids.add(rid)
+            self.texts[rid] = json.dumps(out["headers"]) + "\n" + out["body"]
             return wrap_artifact(f"response {rid}", json.dumps({"request_id": rid} | out, ensure_ascii=False))
 
         return Tool(

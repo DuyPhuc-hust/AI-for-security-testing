@@ -49,6 +49,8 @@ component and per data flow that crosses a trust boundary.
 - Severity follows likelihood x impact. Mitigations must be concrete for this design.
 - Cover each component against all six STRIDE categories before finishing; where a
   category truly does not apply, say so in assumptions rather than inventing a threat.
+- For a threat on a component that calls a language model, also set owasp_llm to the OWASP Top 10 for LLM Applications 2025
+  item it falls under (LLM01..LLM10); it stays separate from the STRIDE category. Leave it empty for every other threat.
 - references: ids that really exist, where they fit: CWE-n, CAPEC-n, MITRE ATLAS techniques (AML.T####, only for AI/LLM
   components) and OWASP ASVS 5.0 requirements written as ASVS-8.3.1. They are looked up in the official lists.
 - Number threats T01, T02, ... in descending severity.
@@ -184,6 +186,17 @@ def _flaw_pass(name: str, text: str, policy_json: str, batched: bool, guides: bo
     return review
 
 
+def distrust_unchecked(got: dict[str, PolicyResult], policies: list[Policy]) -> None:
+    """A requirement with no reviewed criteria gets no judge: the model's verdict for it has no quote and no code behind it, so it
+    stays a needs_review whatever the model said (the single-shot review and the agent review both apply this)."""
+    for p in policies:
+        r = got.get(p.id)
+        if r is not None and r.status != "needs_review":
+            r.rationale = (f"The model said {r.status} without being checked against the design (this requirement has no reviewed "
+                           f"criteria): {r.rationale}")
+            r.status = "needs_review"
+
+
 def review_design(design_path: Path, llm: StructuredLLM, requirements: list[Policy],
                   guides: bool = False) -> DesignReview:
     policies = [p for p in requirements if "design" in p.applies_to]
@@ -203,12 +216,7 @@ def review_design(design_path: Path, llm: StructuredLLM, requirements: list[Poli
     from .criteria_judge import judge_policy
     for p in judged:
         got[p.id] = judge_policy(p, text, design_path.name, llm)
-    for p in batched:                  # no reviewed criteria: the model's verdict has no quote and no code behind it
-        r = got.get(p.id)
-        if r is not None and r.status != "needs_review":
-            r.rationale = (f"The model said {r.status} without being checked against the design (this requirement has no reviewed "
-                           f"criteria): {r.rationale}")
-            r.status = "needs_review"
+    distrust_unchecked(got, batched)
     review.checklist = [got.get(p.id) or PolicyResult(
         policy_id=p.id, status="needs_review", evidence=[], remediation="",
         rationale="The model returned no result for this requirement.") for p in policies]

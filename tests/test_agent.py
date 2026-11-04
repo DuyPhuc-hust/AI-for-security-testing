@@ -360,7 +360,8 @@ def test_agent_review_is_held_to_the_files_it_names_and_a_floor_of_reads():
     ep = {"route": "/x", "methods": ["GET"], "handler": "h", "line": 1, "auth": "none", "inputs": [], "sinks": [],
           "file": "app.py"}
     out = {"entry_points": [ep], "verdicts": [], "new_issues": []}
-    llm = ScriptedLLM([[("submit_result", out)], *_read_all(SAMPLE), [("submit_result", out)]])
+    llm = ScriptedLLM([[("submit_result", out)], *_read_all(SAMPLE), [("get_lens", {"name": "missing-controls"})],
+                       [("submit_result", out)]])
     scan, run = agent_review(SAMPLE, llm, use_semgrep=False, use_bandit=False)
     assert run.gated == 1 and run.stopped == "submitted"
     assert "app.py" in llm.seen[1]["last"]["results"][0]["content"]
@@ -379,6 +380,7 @@ def test_agent_review_applies_verdicts_and_verifies_new_issue_evidence():
                           {"title": "ghost", "file": "nope.py", "line": 1, "cwe": "CWE-1", "severity": "low",
                            "rationale": "r", "fix": "f", "evidence": "x"}]}
     scan, run = agent_review(SAMPLE, ScriptedLLM([[("grep", {"pattern": "SELECT"})], *_read_all(SAMPLE),
+                                                  [("get_lens", {"name": "missing-controls"})],
                                                   [("submit_result", out)]]), use_semgrep=False, use_bandit=False)
     assert [e["route"] for e in scan.entry_points] == ["/x"]  # an entry point in a file that doesn't exist is dropped
     (issue,) = [f for f in scan.findings if f.source == "llm"]
@@ -434,6 +436,7 @@ def test_playbook_tool_serves_one_category_and_rejects_others():
         tool.handler({"category": "../../etc/passwd"})
 
 
+@needs_docker
 def test_agent_scan_against_sandboxed_target_drops_invented_evidence(tmp_path):
     from secai.agents import agent_scan
     finding = {"id": "D01", "title": "IDOR on /orders/<id>", "cwe": "CWE-639", "severity": "high",
@@ -572,3 +575,114 @@ def test_agent_design_facts_the_agent_records_switch_requirements_off_by_code_wi
     assert "word for word" in run.trace[1].output
     still_judged = [r.policy_id for r in result.checklist if r.status == "needs_review"]
     assert still_judged and "POL-12" not in still_judged               # what the facts do not cover is judged as before
+
+
+def test_agent_scan_quote_is_checked_against_what_the_agent_was_shown(server, tmp_path):
+    """The agent path records each response; a quoted passage is verified against it (it used to stay unchecked, so every
+    quote of an agent finding was reported as 'not found')."""
+    from secai.dynamic_scan import keep_cited
+    from secai.models import ScanFinding, ScanReport
+    http = TargetHTTP(_local_transport(server), {}, budget=3, log_path=tmp_path / "r.log")
+    out = http.tool().handler({"method": "GET", "path": "/me"})
+    assert "R01" in out and "anon" in http.texts["R01"]
+
+    def finding(i, quote, ids):
+        return ScanFinding(id=i, title="t", cwe="CWE-1", severity="low", entry_point="/me", evidence_probe_ids=ids,
+                           reproduction="r", remediation="x", confidence=0.5, evidence_quote=quote)
+    report = ScanReport(findings=[finding("D01", "ANON", ["R01"]), finding("D02", "not in the response", ["R01"]),
+                                  finding("D03", "", ["R01"]), finding("D04", "anon", ["R99"])],
+                        secure_entry_points=[])
+    keep_cited(report, http.texts)
+    assert [(f.id, f.quote_verified) for f in report.findings] == [("D01", True), ("D02", False), ("D03", None)]
+    assert [f.status for f in report.findings] == ["exploited", "hypothesis", "hypothesis"]      # only a proven quote is `exploited`
+    assert "| D01 | exploited |" in __import__("secai.report", fromlist=["x"]).scan_markdown(report, tmp_path)
+
+
+def test_run_bounded_kills_the_whole_process_group_on_timeout():
+    """`sh -c 'sleep 30'` leaves `sleep` holding the pipe when only `sh` is killed: the read then blocks for the full 30 s."""
+    import time
+    from secai.agent import run_bounded
+    started = time.time()
+    code, _text, _cut = run_bounded(["sh", "-c", "sleep 30; echo late"], timeout=1)
+    assert time.time() - started < 10 and code != 0
+
+
+def test_agent_review_is_asked_to_apply_the_absent_control_lens_before_it_submits():
+    out = {"entry_points": [], "verdicts": [], "new_issues": []}
+    llm = ScriptedLLM([*_read_all(SAMPLE), [("submit_result", out)], [("get_lens", {"name": "missing-controls"})],
+                       [("submit_result", out)]])
+    _scan, run = agent_review(SAMPLE, llm, use_semgrep=False, use_bandit=False)
+    assert run.gated == 1 and run.stopped == "submitted"
+    assert "absent-control lens" in str(llm.seen[-2]["last"]["results"][0]["content"])
+    lens = next(s for s in run.trace if s.tool == "get_lens")
+    assert "Hard gate" in lens.output and "<!--" not in lens.output and "Copyright" not in lens.output
+
+
+def test_get_lens_serves_only_the_two_vendored_lenses():
+    from secai.review_lenses import LENSES, lens_tool
+    tool = lens_tool()
+    for name in LENSES:
+        assert len(tool.handler({"name": name})) > 1000
+    with pytest.raises(ValueError, match="unknown lens"):
+        tool.handler({"name": "../../etc/passwd"})
+
+
+def _failing_tool():
+    from secai.agent import Tool
+    def boom(args):
+        raise RuntimeError("the target refused the connection")
+    return Tool("probe", "always fails", {"type": "object", "properties": {}, "required": []}, boom)
+
+
+def test_the_same_error_three_times_nudges_once_then_stops_the_run():
+    calls = [[("probe", {"n": i})] for i in range(10)]          # different arguments: not a plain repeat, the same error each time
+    llm = ScriptedLLM([*calls, [("submit_result", {"verdict": "gave up"})]])
+    run = AgentLoop(llm, [_failing_tool()], max_steps=30).run("s", "t", Answer)
+    assert run.stuck == "errors" and run.stopped == "stuck" and run.result.verdict == "gave up"
+    nudged = [s for s in llm.seen if "[secai]" in str(s["last"])]
+    assert len(nudged) >= 1 and "failed 3 times" in str(nudged[0]["last"])
+    assert run.nudged == {"errors": 3}                            # nudged at the 3rd failure; the run was ended STUCK_GRACE calls later
+
+
+def test_two_calls_alternating_are_nudged_and_then_stopped():
+    a, b = ("read_file", {"path": "app.py", "end": 3}), ("list_files", {})
+    llm = ScriptedLLM([[a], [b]] * 8 + [[("submit_result", {"verdict": "ok"})]])
+    run = AgentLoop(llm, file_tools(SAMPLE), max_steps=40).run("s", "t", Answer)
+    # identical calls are also met by the repeat limiter, which may end the run first; either way it ends, and the nudge came first
+    assert run.nudged.get("alternating") == 6 and run.stopped in ("stuck", "repeated_calls")
+    assert run.result.verdict == "ok"
+
+
+def test_a_model_that_changes_course_after_the_nudge_is_not_stopped():
+    llm = ScriptedLLM([[("probe", {"n": 1})], [("probe", {"n": 2})], [("probe", {"n": 3})], [("list_files", {})],
+                       [("read_file", {"path": "app.py", "end": 3})], [("submit_result", {"verdict": "ok"})]])
+    run = AgentLoop(llm, [_failing_tool(), *file_tools(SAMPLE)]).run("s", "t", Answer)
+    assert run.stuck == "" and run.stopped == "submitted" and "errors" in run.nudged
+
+
+def test_budget_child_gets_at_most_what_the_parent_has_left_and_charges_every_ancestor():
+    from secai.agent import Budget
+    root = Budget(max_steps=10, max_tokens=1000)
+    a = root.child(max_steps=6, max_tokens=800)
+    a.charge(steps=5, tokens=700)
+    assert root.remaining() == {"steps": 5, "tokens": 300, "seconds": None}
+    b = root.child(max_steps=8)                                   # asks for 8, the pool has 5
+    assert b.remaining()["steps"] == 5 and b.remaining()["tokens"] == 300
+    b.charge(steps=5)
+    assert root.exhausted() == "steps" and "steps 0 left" in root.summary()
+
+
+def test_agent_runs_draw_from_one_shared_budget_and_the_last_one_is_refused():
+    from secai.agent import Budget, BudgetExhausted
+    budget = Budget(max_steps=3)
+    llm = ScriptedLLM([[("list_files", {})], [("read_file", {"path": "app.py", "end": 2})], [("submit_result", {"verdict": "a"})],
+                       [("list_files", {})], [("submit_result", {"verdict": "b"})]])
+    first = AgentLoop(llm, file_tools(SAMPLE), max_steps=30, budget=budget).run("s", "t", Answer)
+    assert first.result.verdict == "a" and budget.steps == 3 and budget.tokens == 30      # 3 turns, 10 tokens each
+    with pytest.raises(BudgetExhausted, match="used up"):
+        AgentLoop(llm, file_tools(SAMPLE), max_steps=30, budget=budget)
+    roomy = Budget(max_steps=5)
+    roomy.charge(steps=3)                                         # two turns left: the loop's own 30 is clamped to 2
+    more = ScriptedLLM([[("list_files", {})], [("read_file", {"path": "app.py", "end": 2})], [("submit_result", {"verdict": "b"})]])
+    second = AgentLoop(more, file_tools(SAMPLE), max_steps=30, budget=roomy).run("s", "t", Answer)
+    assert second.stopped == "max_steps" and second.result.verdict == "b" and roomy.steps == 6    # the forced final turn is charged too

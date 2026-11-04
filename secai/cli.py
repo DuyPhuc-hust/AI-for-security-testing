@@ -65,7 +65,10 @@ def _hunt(args) -> list[str] | None:
 
 
 def _limits(args) -> dict:
-    return {"max_steps": args.max_steps, "max_tokens": args.max_agent_tokens, "timeout": args.agent_timeout}
+    out = {"max_steps": args.max_steps, "max_tokens": args.max_agent_tokens, "timeout": args.agent_timeout}
+    if getattr(args, "budget", None) is not None:      # `all --agent`: every module draws from one pool
+        out["budget"] = args.budget
+    return out
 
 
 def _save_trace(args, name: str, *runs: AgentRun) -> None:
@@ -285,7 +288,9 @@ def _scan(args, llm):
             print(f"[scan] warning: external tools skipped: {e}", file=sys.stderr)
 
     paths = report.write(args.out, "dynamic_scan", report.scan_markdown(scan_report, work_dir), scan_report.model_dump())
-    print(f"[scan] {len(scan_report.findings)} findings, {len(scan_report.secure_entry_points)} entry points clean -> {paths[0]}")
+    proven = sum(1 for f in scan_report.findings if f.status == "exploited")
+    print(f"[scan] {len(scan_report.findings)} findings ({proven} exploited: quote found in a real response; "
+          f"{len(scan_report.findings) - proven} hypothesis), {len(scan_report.secure_entry_points)} entry points clean -> {paths[0]}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -379,6 +384,9 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--threat-model", type=Path, help="threat_model.json from module 3: the review then checks every "
                    "design threat against the code and reports which are realised, mitigated or not tied to code")
     a.add_argument("--design", type=Path, required=True)
+    a.add_argument("--total-steps", type=int, help="with --agent: one ceiling on model turns for ALL the modules together")
+    a.add_argument("--total-agent-tokens", type=int, help="with --agent: one ceiling on input+output tokens for ALL the modules together")
+    a.add_argument("--total-agent-timeout", type=int, help="with --agent: one wall-clock ceiling in seconds for ALL the modules together")
 
     pr.add_argument("repo", type=Path, help="git repository")
     pr.add_argument("--base", required=True, help="base ref (e.g. main)")
@@ -441,6 +449,10 @@ def main(argv: list[str] | None = None) -> int:
                        help="http mode only: hard cap on requests a test run may send to the target")
 
     args = ap.parse_args(argv)
+    args.budget = None
+    if args.cmd == "all" and args.agent and any(getattr(args, k, None) for k in ("total_steps", "total_agent_tokens", "total_agent_timeout")):
+        from .agent import Budget
+        args.budget = Budget(args.total_steps, args.total_agent_tokens, args.total_agent_timeout)
     if getattr(args, "allow_host_exec", False):
         os.environ["SECAI_ALLOW_HOST_EXEC"] = "1"
     if args.cmd == "serve":
@@ -483,6 +495,8 @@ def main(argv: list[str] | None = None) -> int:
             _design(args, llm)
             findings = _review(args, llm, threats)
             _test(args, llm, findings, threats)
+            if args.budget is not None:
+                print(f"[agent] shared budget after all modules: {args.budget.summary()}")
     except (LLMError, SettingsError, FileNotFoundError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         partial = getattr(e, "partial", None)

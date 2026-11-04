@@ -22,7 +22,7 @@ from .code_scan import (INFRA_FILES, iter_source_files, THREAT_NOTE, TRIAGE_SYST
 from .criteria_judge import judge_policy
 from .design_facts import FactStore, fact_names, question
 from .design_input import load_design_checked
-from .design_review import DESIGN_SYSTEM, THREAT_SYSTEM, finish_threat_model, flaw_quality, verify_flaws
+from .design_review import DESIGN_SYSTEM, THREAT_SYSTEM, distrust_unchecked, finish_threat_model, flaw_quality, verify_flaws
 from .dynamic_scan import DEFAULT_MAX_REQUESTS, JUDGE_SYSTEM
 from .evidence import split_lines, verify_evidence
 from .http_target import load_manifest, new_run_id, running_target
@@ -34,6 +34,8 @@ from .pr_review import SYSTEM as PR_SYSTEM
 from .diff_view import deleted_files, numbered_hunks
 from .pr_review import Change, _git, add_hidden_character_comments, enforce_verdict, load_change, not_reviewed_notice, split_diff
 from .requirements import RECOMMEND_SYSTEM
+from .review_lenses import lens_read, lens_tool
+from .file_rank import rank_files
 from .security_test import SYSTEM_HTTP, SYSTEM_INPROCESS, execute, harness_description
 
 
@@ -43,7 +45,7 @@ MIN_FILES_READ = 5        # the coverage gate asks a code-review agent to open a
 def _loop(llm, tools, limits: dict) -> AgentLoop:
     return AgentLoop(llm, tools, max_steps=limits.get("max_steps", DEFAULT_MAX_STEPS),
                      max_tokens=limits.get("max_tokens", DEFAULT_MAX_TOKENS),
-                     timeout=limits.get("timeout", DEFAULT_TIMEOUT))
+                     timeout=limits.get("timeout", DEFAULT_TIMEOUT), budget=limits.get("budget"))
 
 
 def _opened(run: AgentRun, tool: str = "read_file") -> set[str]:
@@ -202,13 +204,14 @@ def agent_design(design_path: Path, llm, requirements: list[Policy], **limits) -
     for p in policies:
         if p.compliance_criteria:
             got[p.id] = judged.get(p.id) or _by_facts(p, store) or judge_policy(p, text, design_path.name, llm)
+    distrust_unchecked(got, [p for p in policies if not p.compliance_criteria])    # the agent's own word, as in the single-shot review
     review.checklist = [got.get(p.id) or PolicyResult(
         policy_id=p.id, status="needs_review", evidence=[], remediation="",
         rationale="The agent returned no result for this requirement.") for p in policies]
     return review, run
 
 
-def threat_gate(tm: ThreatModel, text: str) -> str | None:
+def threat_gate(tm: ThreatModel, text: str, supplied: str = "") -> str | None:
     """Why a submitted threat model is sent back, or None. Code names what it found, as for a rejected judge answer: threats whose
     design quote is not in the document, and elements or STRIDE cells that hold no threat. The agent cannot rule a cell out
     (that stays with the completeness check); it may add threats the design supports, or submit anyway after the gate's limit."""
@@ -221,7 +224,7 @@ def threat_gate(tm: ThreatModel, text: str) -> str | None:
                      "search_document, or leave the quote out of the claim): "
                      + "; ".join(f"{t.id} {t.title[:50]!r}" for t in bad[:8]))
     from .threat_grounding import ground_threats
-    ungrounded = ground_threats(tm, text)
+    ungrounded = ground_threats(tm, text, supplied)
     if ungrounded:
         parts.append("these threats rest on something the design does not hold (remove the claim, or quote the sentence that "
                      "supports it): " + "; ".join(f"{i}: {'; '.join(r)}" for i, r in list(ungrounded.items())[:6]))
@@ -243,7 +246,7 @@ def agent_threats(design_path: Path, llm, catalog: bool = False, complete: bool 
     run = _loop(llm, document_tools(design_path, text), limits).run(
         THREAT_SYSTEM, (catalog_block() if catalog else "") + f"Build a STRIDE threat model of {design_path.name}. Read all of it (read_document) "
         "before you submit; use search_document to find every mention of a component or data flow.", ThreatModel,
-        gate=lambda result, _run: threat_gate(result, text))
+        gate=lambda result, _run: threat_gate(result, text, catalog_block() if catalog else ""))
     if complete:
         # the agent may stop early (three measured runs on one design gave 23, 6 and 6 threats, two of them with elements still
         # uncovered after only two tool calls): the completeness pass is code-owned and always follows, as for the pipeline's --complete
@@ -290,8 +293,16 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
     system = TRIAGE_SYSTEM + (THREAT_NOTE if threats and threats.threats else "") + ("\n\nYou may read ANY file of the project and follow calls across files, which a "
                               "single-file review cannot: use that to confirm or refute reachability. Report "
                               "entry_points for the whole project, with the file of each.")
-    sources = [str(p.relative_to(root.resolve())) for p in iter_source_files(root)] if root.is_dir() else []
+    system += ("\n\nSAST only reports constructs it has a rule for, so it never points at a missing check. Before you submit, "
+               "call `get_lens` for `missing-controls` and apply it: list every login, reset, logout, cookie write and "
+               "state-changing handler, and report each one that lacks its control (with the quote of the line a fix would edit).")
     flagged = [f.file for f in scan.findings]
+    ranked = rank_files(root, flagged)
+    sources = [r["file"] for r in ranked]                    # highest priority first: the gate's floor of files to read follows this order
+    if ranked:
+        task += ("\n\nFiles in the order they are worth reading (priority = attacker-facing code, how many files import it, whether an "
+                 "entry point reaches it; computed by code, a hint and not a verdict):\n"
+                 + "\n".join(f"{r['priority']:.1f} {r['file']}" for r in ranked[:40]) + (f"\n... and {len(ranked) - 40} more" if len(ranked) > 40 else ""))
 
     def gate(result: AgentReview, run: AgentRun) -> str | None:
         # An agent that submits after reading one file has not reviewed a project. Hold it to the files SAST flagged,
@@ -304,9 +315,12 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
         if sources and len(opened) < min(len(sources), MIN_FILES_READ):
             return (f"you read {len(opened)} file(s); read at least {min(len(sources), MIN_FILES_READ)} "
                     f"(for example: {_unread(sources, opened, 5)}).")
+        if not lens_read(run):
+            return ("you have not applied the absent-control lens: call get_lens with name 'missing-controls', then check each "
+                    "site it lists (login, password reset, logout, cookie writes, debug settings) and report the ones that lack the control.")
         return None
 
-    run = _loop(llm, file_tools(root), limits).run(system, task, AgentReview, gate=gate)
+    run = _loop(llm, [*file_tools(root), lens_tool()], limits).run(system, task, AgentReview, gate=gate)
     root = root.resolve()
     by_id = {f.id: f for f in scan.findings}
     for v in run.result.verdicts:
@@ -617,7 +631,7 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
             tools.append(_playbook_tool())
         run = _loop(llm, tools, limits).run(AGENT_SCAN_SYSTEM, task, ScanReport)
     report = run.result
-    for f in report.findings:  # an id the agent invented cannot be traced to a real response
-        f.evidence_probe_ids = [i for i in f.evidence_probe_ids if i in http.ids]
-    report.findings = [f for f in report.findings if f.evidence_probe_ids]
+    # an id the agent invented cannot be traced to a real response, and a quote must be in what that response showed
+    from .dynamic_scan import keep_cited
+    keep_cited(report, http.texts)
     return report, run

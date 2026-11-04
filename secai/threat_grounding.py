@@ -50,7 +50,9 @@ def ground_threats(tm: ThreatModel, design_text: str, supplied: str = "") -> dic
         invented = sorted({c.upper() for c in _CVE.findall(own)} - known_cves)
         if invented:
             reasons.append("names " + ", ".join(invented) + " which neither the design nor the catalogue supplied")
-        low = _words(own)
+        # what the threat says is wrong, not what it recommends: a mitigation may propose a technology the design lacks
+        # ("use Redis-backed revocation"), which is advice and not a claim about the system
+        low = _words(" ".join([t.title, t.description, t.component, t.design_evidence]))
         for tech, words in TECHNOLOGIES.items():
             if _mentions(low, words) and not _mentions(known, words):
                 reasons.append(f"relies on {tech}, which the design never mentions")

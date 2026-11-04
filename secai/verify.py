@@ -7,6 +7,12 @@ Same here: one separate call per candidate, sees only that candidate and its fil
   needs_validation  - the code shown cannot decide it; the one exact missing fact is named
   rejected          - a concrete reason it is not exploitable (a control, unreachable code, a constant)
 A rejected finding drops out of the report (Finding.reported); needs_validation stays, labelled.
+
+A rejection of a HIGH or CRITICAL finding must point at the place in the code that stops it (`refutation`: file, line and a quote),
+and code looks the quote up: a rejection nobody can check is downgraded to needs_validation, so a serious finding is never dropped on
+the verifier's say-so alone (Clearwing's validator, MIT, requires a cited tie-breaker line for a rejection; VulnHunter's verify phase,
+Apache-2.0, keeps every candidate accounted for). Lower severities are rejected as before. Recall is the measured weakness of module 4,
+and a wrongly dropped real bug costs more there than a finding kept as "needs validation".
 """
 
 from __future__ import annotations
@@ -45,6 +51,8 @@ Read the file and decide:
 - rejected: you found a concrete reason it is not exploitable here - a control on the path, unreachable code,
   a constant or validated value, test/example code - and you name it in reason. A weakness that another layer
   already prevents is a hardening note, not a vulnerability: reject it and say so.
+  For a rejection of a finding the reporter rated high or critical, also give `refutation`: the file, the line and the exact
+  line of code that stops the attack (the control, the constant, the unreachable branch). A rejection with no such place is not accepted.
 - needs_validation: the code shown cannot settle it. missing_fact must be the single exact unresolved fact (for
   example "whether routes under /admin are protected by middleware defined outside this file"). Do not guess.
 Do not confirm on plausibility alone, and do not reject on style grounds. severity is the impact you can
@@ -69,6 +77,12 @@ class FinalFilter(BaseModel):
     plausible_impact: bool = Field(description="there is a plausible negative security effect if it runs in production")
 
 
+class Refutation(BaseModel):
+    file: str = Field(description="the file holding the control, the constant or the unreachable branch that stops the attack")
+    line: int
+    quote: str = Field(description="that line of code copied verbatim")
+
+
 class VerifyVerdict(BaseModel):
     verdict: Literal["confirmed", "needs_validation", "rejected"]
     reason: str = Field(description="why: the control that stops it, or what makes the path real")
@@ -77,6 +91,8 @@ class VerifyVerdict(BaseModel):
     missing_fact: str = Field(default="", description="for needs_validation: the one exact unresolved fact")
     severity: Severity
     final_filter: FinalFilter | None = Field(default=None, description="required when the verdict is confirmed")
+    refutation: Refutation | None = Field(default=None, description="required when the verdict is rejected and the finding is high or "
+                                          "critical: where in the code the attack is stopped (checked against the file)")
 
 
 def failed_questions(v: VerifyVerdict) -> list[str]:
@@ -84,6 +100,23 @@ def failed_questions(v: VerifyVerdict) -> list[str]:
     if v.final_filter is None:
         return ["the five-question final filter was not answered"]
     return [name for name, ok in v.final_filter.model_dump().items() if not ok]
+
+
+SERIOUS = ("high", "critical")
+
+
+def refutation_problem(v: VerifyVerdict, root: Path) -> str:
+    """Why a rejection does not stand ('' when it does): it names no place, the place is not a file of the project, or the quoted line
+    is not there (`evidence.verify_evidence`, the same check that anchors a finding to its line)."""
+    from .evidence import verify_evidence
+    r = v.refutation
+    if r is None:
+        return "it named no place in the code that stops the attack"
+    path = (root / r.file).resolve()
+    if not path.is_file() or not path.is_relative_to(root):
+        return f"the file it cites ({r.file!r}) is not in the project"
+    ok, _ = verify_evidence(split_lines(path.read_text(encoding="utf-8", errors="replace")), r.line, r.quote)
+    return "" if ok else f"the line it quotes is not in {r.file} near line {r.line}"
 
 
 def verify_findings(findings: list[Finding], root: Path, llm: StructuredLLM) -> dict[str, int]:
@@ -110,6 +143,11 @@ def verify_findings(findings: list[Finding], root: Path, llm: StructuredLLM) -> 
         except LLMRefusal:
             counts["skipped"] += 1
             continue
+        if v.verdict == "rejected" and f.severity in SERIOUS:
+            problem = refutation_problem(v, root)
+            if problem:      # a serious finding is not dropped on a rejection nobody can check
+                v = v.model_copy(update={"verdict": "needs_validation", "missing_fact":
+                                         f"the verifier rejected it ({v.reason[:160]}) but {problem}"})
         if v.verdict == "confirmed":
             problems = check_trace(v.trace, root, (f.file, f.line))
             if problems:  # "confirmed" without a trace that holds up against the real files is not confirmed
