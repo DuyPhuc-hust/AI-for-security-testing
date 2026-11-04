@@ -356,8 +356,8 @@ def test_coverage_gate_gives_up_after_its_refusals_and_never_blocks_a_budget_sto
     assert run.stopped == "max_steps" and run.gated == 0 and run.result.verdict == "b"
 
 
-SINKS = [{"sink_id": f"S{i:03d}", "disposition": "missing_control" if i == 1 else "safe", "reason": "no rate limit"}
-         for i in range(1, 8)]     # the seven sites and sinks of the sample project; S001 is its login, which has no limiter
+SINKS = [{"sink_id": f"S{i:03d}", "disposition": "missing_control" if i in (1, 4, 5) else "safe", "reason": "no rate limit"}
+         for i in range(1, 10)]    # the nine sites and sinks of the sample project; S001 is its login (no limiter), S004/S005 its orders and admin routes (no ownership or role check)
 
 
 def test_agent_review_is_held_to_the_files_it_names_and_a_floor_of_reads():
@@ -695,17 +695,17 @@ def test_agent_runs_draw_from_one_shared_budget_and_the_last_one_is_refused():
 def test_every_listed_sink_must_get_a_disposition_and_the_report_shows_the_accounting():
     from secai import report
     out = {"entry_points": [], "verdicts": [], "new_issues": [],
-           "sink_dispositions": [{"sink_id": "S005", "disposition": "tainted", "reason": "request body to pickle"},
+           "sink_dispositions": [{"sink_id": "S007", "disposition": "tainted", "reason": "request body to pickle"},
                                  {"sink_id": "S999", "disposition": "safe", "reason": "an id that is not in the list"}]}
-    full = out | {"sink_dispositions": SINKS[:4] + [{"sink_id": "S005", "disposition": "tainted", "reason": "request body to pickle"}] + SINKS[5:]}
+    full = out | {"sink_dispositions": SINKS[:6] + [{"sink_id": "S007", "disposition": "tainted", "reason": "request body to pickle"}] + SINKS[7:]}
     llm = ScriptedLLM([*_read_all(SAMPLE), [("get_lens", {"name": "missing-controls"})], [("submit_result", out)], [("submit_result", full)]])
     scan, run = agent_review(SAMPLE, llm, use_semgrep=False, use_bandit=False)
     assert run.gated == 1
     refusal = llm.seen[-1]["last"]["results"][0]["content"]
-    assert "have no entry in sink_dispositions" in refusal and "S001" in refusal and "S005" not in refusal
+    assert "have no entry in sink_dispositions" in refusal and "S001" in refusal and "S007" not in refusal
     sc = scan.sink_coverage
-    assert sc["sinks"] == 7 and sc["accounted"] == 7 and sc["by_disposition"]["tainted"] == 1 and not sc["unaccounted"]
-    assert sc["tainted_without_finding"] == [f"S005 app.py:{[i for i, l in enumerate((SAMPLE / 'app.py').read_text().splitlines(), 1) if 'pickle.loads' in l][0]}"]
+    assert sc["sinks"] == 9 and sc["accounted"] == 9 and sc["by_disposition"]["tainted"] == 1 and not sc["unaccounted"]
+    assert sc["tainted_without_finding"] == [f"S007 app.py:{[i for i, l in enumerate((SAMPLE / 'app.py').read_text().splitlines(), 1) if 'pickle.loads' in l][0]}"]
     assert "## Sink accounting" in report.code_markdown(scan, []) and "Called tainted but no finding" in report.code_markdown(scan, [])
 
 
@@ -805,3 +805,20 @@ def test_the_gate_sends_back_a_safe_answer_for_a_control_site_when_code_finds_no
     refusal = llm.seen[-1]["last"]["results"][0]["content"]
     assert run.gated == 1 and "found NO" in refusal and "rate limit, lockout or captcha" in refusal and "session invalidation" in refusal
     assert {f.rule_id for f in scan.findings} == {"absent-control:credential-endpoint", "absent-control:logout", "absent-control:cookie"}
+
+
+def test_authz_sites_are_listed_and_the_handler_is_searched_for_an_ownership_or_role_check(tmp_path):
+    """A route on an object id or a privileged action is a site; a login check alone is authentication, not ownership."""
+    from secai.sinks import control_present, sink_inventory
+    (tmp_path / "app.py").write_text(
+        '@app.route("/orders/<int:order_id>")\ndef get_order(order_id):\n    if current_user() is None:\n        abort(401)\n'
+        '    return db.execute("SELECT * FROM orders WHERE id = ?", (order_id,))\n\n\n'
+        '@app.route("/admin/users/<int:uid>/delete", methods=["POST"])\ndef delete_user(uid):\n    return "deleted"\n\n\n'
+        '@app.route("/invoices/<int:iid>")\ndef invoice(iid):\n    row = db.execute("SELECT * FROM invoices WHERE id = ? AND user_id = ?", (iid, current_user()))\n    return row\n\n\n'
+        '@app.route("/products")\ndef products():\n    return "all"\n')
+    sites = [x for x in sink_inventory(tmp_path) if x["kind"] == "authz-endpoint"]
+    assert [x["line"] for x in sites] == [1, 8, 13]                       # /products names no object and no privileged action
+    got = {x["line"]: control_present("authz-endpoint", tmp_path, x) for x in sites}
+    assert got[1] == "" and got[8] == "" and got[13] == "app.py:13"       # authentication alone is not an ownership check
+    (tmp_path / "hook.py").write_text("@app.before_request\ndef guard():\n    pass\n")
+    assert control_present("authz-endpoint", tmp_path, sites[0]).startswith("hook.py")    # a check applied to every request counts

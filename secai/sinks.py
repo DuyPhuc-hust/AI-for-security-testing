@@ -28,6 +28,7 @@ MAX_SINKS = 80
 # kind -> pattern. Calls whose argument is a plain string literal are not listed (a constant query is not a lead); a call with a variable,
 # an f-string, a concatenation or a format call is.
 _ARG = r"\(\s*(?:f['\"]|[^'\"\s)])"
+_ROUTE = r"""(?:@\w+\.(?:route|get|post|put|patch|delete)|\b(?:app|router)\.(?:get|post|put|patch|delete|all))\(\s*['"]"""
 KINDS: dict[str, re.Pattern] = {
     "sql": re.compile(r"\.(?:execute|executemany|executescript|raw|query)" + _ARG, re.I),
     "command": re.compile(r"\b(?:os\.system|os\.popen|subprocess\.(?:run|call|Popen|check_output|check_call)|child_process\.(?:exec|execSync|spawn)|"
@@ -47,6 +48,8 @@ KINDS: dict[str, re.Pattern] = {
     "credential-endpoint": re.compile(r"""(?:@\w+\.(?:route|get|post|put|patch)|\b(?:app|router)\.(?:get|post|put|patch|all)|\bpath|\burl)\(\s*['"][^'"]*"""
                                       r"(?:login|signin|sign-in|register|signup|reset|forgot|password|otp|2fa|mfa|verify|token|payment|checkout)", re.I),
     "logout": re.compile(r"""(?:@\w+\.(?:route|get|post)|\b(?:app|router)\.(?:get|post|all))\(\s*['"][^'"]*logout|\bdef\s+(?:log_?out|signout)\b""", re.I),
+    # a route that names an object (`<int:order_id>`, `/:id`, `/{id}`) or an action only some users may take: where an ownership or role check belongs
+    "authz-endpoint": re.compile(_ROUTE + r"""[^'"]*(?:<[^>]+>|/:\w+|\{\w+\}|admin|delete|remove|destroy|promote|grant|impersonate|/roles?\b)""", re.I),
 }
 
 # the control that makes a site safe, searched in the whole project: anti-automation for a credential endpoint, session termination for a
@@ -57,13 +60,46 @@ CONTROLS: dict[str, re.Pattern] = {
     "logout": re.compile(r"\bsession\.(?:clear|pop)\(|\.flush\(|\binvalidate\w*\(|\brevoke\w*|\bblacklist\w*|\blogout_user\(|\bdestroy\(|\bjti\b|"
                          r"\btoken_version\b", re.I),
 }
-CWE_OF = {"credential-endpoint": "CWE-307", "logout": "CWE-613", "cookie": "CWE-614"}
+# an ownership, role or permission check (a mere login check is authentication: it does not stop one user reading another's object), or a
+# check applied to every request (a before_request hook, an auth middleware)
+_AUTHZ = re.compile(r"\b(?:is_admin|admin_required|require_admin|requires?_(?:role|permission)\w*|roles?_required|permission\w*|has_perm\w*|"
+                    r"authoriz\w+|\w*\.can\(|\bcan\(|\bowner\w*|\w*\.role\b|\brole\s*(?:==|!=|in)|\buser_id\s*(?:==|!=)|\w+\.user_id\b|"
+                    r"\bAND\s+(?:user_id|owner\w*|customer_id|account_id)\s*=|current_user\w*(?:\(\))?\.\w+\s*(?:==|!=)|(?:==|!=)\s*current_user|"
+                    r"abort\(\s*403|\bForbidden\b|PermissionDenied|status\(\s*403\)|@preauthorize|@secured|before_request|before_action)", re.I)
+_ROUTE_LINE = re.compile(_ROUTE, re.I)
+CWE_OF = {"credential-endpoint": "CWE-307", "logout": "CWE-613", "cookie": "CWE-614", "authz-endpoint": "CWE-862"}
+HANDLER_LINES = 25
+
+
+def handler_text(root: Path, site: dict) -> str:
+    """The route line, the decorators stacked above it and the handler under it: down to the next route, at most HANDLER_LINES lines."""
+    p = (root / site["file"]).resolve()
+    if not p.is_file() or not p.is_relative_to(root):
+        return ""
+    lines = split_lines(p.read_text(encoding="utf-8", errors="replace"))
+    i = site["line"] - 1
+    start = i
+    while start > 0 and lines[start - 1].lstrip().startswith("@"):
+        start -= 1
+    end = i + 1
+    while end < min(len(lines), i + HANDLER_LINES) and not _ROUTE_LINE.search(lines[end]):
+        end += 1
+    return "\n".join(lines[start:end])
 
 
 def control_present(kind: str, root: Path, site: dict | None = None) -> str:
     """'file:line' where the control that belongs at this kind of site exists ('' when none is found): anti-automation or session
     termination anywhere in the project, cookie flags on the write itself (HttpOnly and Secure or SameSite on that line)."""
     root = root.resolve()
+    if kind == "authz-endpoint":
+        # the check must be in the handler (or a decorator on it); a before_request hook anywhere in the project also counts
+        if site and _AUTHZ.search(handler_text(root, site)):
+            return f"{site['file']}:{site['line']}"
+        for p in iter_source_files(root) if root.is_dir() else []:
+            for n, line in enumerate(split_lines(p.read_text(encoding="utf-8", errors="replace")), 1):
+                if re.search(r"\bbefore_request\b|\bbefore_action\b", line) and not line.strip().startswith(("#", "//")):
+                    return f"{p.relative_to(root)}:{n}"
+        return ""
     if kind == "cookie":
         code = (site or {}).get("code", "").lower()
         return f"{site['file']}:{site['line']}" if site and "httponly" in code and ("secure" in code or "samesite" in code) else ""

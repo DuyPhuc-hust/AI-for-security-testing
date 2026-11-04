@@ -277,8 +277,8 @@ class SinkDisposition(BaseModel):
     disposition: Literal["tainted", "constant", "unreachable", "safe", "missing_control"] = Field(
         description="tainted: attacker input reaches it and nothing stops it (also report it as a finding); constant: its argument is "
         "fixed or never attacker-controlled; unreachable: no entry point leads to it; safe: a control on the path stops the attack; "
-        "missing_control: for a credential-endpoint, logout or cookie site, the control that belongs there (rate limit or lockout, "
-        "session invalidation, cookie flags) is absent after you searched the whole project (code checks that claim)")
+        "missing_control: for a credential-endpoint, logout, cookie or authz-endpoint site, the control that belongs there (rate limit or "
+        "lockout, session invalidation, cookie flags, an ownership or role check on the object or action) is absent (code checks that claim)")
     reason: str = Field(description="one sentence: what you read that shows it (file:line of the input, the constant or the control)")
 
 
@@ -290,6 +290,10 @@ class AgentReview(BaseModel):
         default_factory=list, description="one entry per design threat given in the task (empty when none were given)")
     sink_dispositions: list[SinkDisposition] = Field(
         default_factory=list, description="one entry per sink id in the sink list of the task (empty when no list was given)")
+
+
+CONTROL_NAME = {"credential-endpoint": "rate limit or lockout", "logout": "session invalidation", "cookie": "cookie flags",
+                "authz-endpoint": "ownership or role check"}
 
 
 def absent_control_findings(scan: ScanResult, root: Path, sinks: list[dict], given: dict) -> dict:
@@ -313,7 +317,7 @@ def absent_control_findings(scan: ScanResult, root: Path, sinks: list[dict], giv
         n += 1
         scan.findings.append(Finding(
             id=f"A{n:03d}", source="llm", rule_id=f"absent-control:{x['kind']}", file=x["file"], line=x["line"], severity="medium",
-            message=f"No {'rate limit or lockout' if x['kind'] == 'credential-endpoint' else 'session invalidation' if x['kind'] == 'logout' else 'cookie flags'} "
+            message=f"No {CONTROL_NAME[x['kind']]} "
                     f"at this {x['kind'].replace('-', ' ')}: {d.reason}", cwe=CWE_OF[x["kind"]], snippet=x["code"], verdict="true_positive",
             rationale=d.reason, evidence=x["code"], evidence_verified=True))
         made.append(f"{x['id']} {x['file']}:{x['line']}")
@@ -389,7 +393,7 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
     if sinks:
         task += ("\n\nSinks found by code (every call of a dangerous kind with a non-constant argument; a net, not a verdict). Give EACH id a "
                  "`sink_dispositions` entry (tainted / constant / unreachable / safe, with the reason you read), and report every "
-                 "tainted one as a finding. A credential-endpoint, logout or cookie line is a SITE where a control belongs, not a dangerous "
+                 "tainted one as a finding. A credential-endpoint, logout, cookie or authz-endpoint line (a route on an object id or a privileged action: who may use it?) is a SITE where a control belongs, not a dangerous "
                  "call: answer missing_control or safe for it (see the missing-controls lens):\n" + "\n".join(f"{x['id']} {x['kind']} {x['file']}:{x['line']}  {x['code']}" for x in sinks))
     ranked = rank_files(root, flagged)
     sources = [r["file"] for r in ranked]                    # highest priority first: the gate's floor of files to read follows this order
@@ -417,9 +421,10 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
         unsupported = [x for x in sinks if x["kind"] in CWE_OF and claimed.get(x["id"]) is not None
                        and claimed[x["id"]].disposition != "missing_control" and not control_present(x["kind"], root, x)]
         if unsupported:
-            return ("code searched the whole project and found NO " + "; no ".join(sorted({
+            return ("code searched the project and found NO " + "; no ".join(sorted({
                     {"credential-endpoint": "rate limit, lockout or captcha", "logout": "session invalidation",
-                     "cookie": "HttpOnly + Secure/SameSite flags on the cookie write"}[x["kind"]] for x in unsupported}))
+                     "cookie": "HttpOnly + Secure/SameSite flags on the cookie write",
+                     "authz-endpoint": "ownership, role or permission check in the handler"}[x["kind"]] for x in unsupported}))
                     + f", yet you answered something other than missing_control for: "
                     + ", ".join(f"{x['id']} ({x['file']}:{x['line']})" for x in unsupported[:8])
                     + ". Either answer missing_control, or give the file:line of the control in the reason and read that file.")
