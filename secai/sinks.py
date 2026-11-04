@@ -8,6 +8,11 @@ Why: the agent reads what SAST flagged and what it chooses to open, so a sink in
 report ("a miss is silent"). Here code lists every call of a dangerous kind, the agent gives each one a disposition and a reason, and the
 gate refuses a submission that leaves one out. The list is a net, not a verdict: a call the regex catches that is harmless is answered
 `constant` or `safe` in one line.
+
+The list also holds the SITES where a control belongs (a credential endpoint, a logout, a cookie write), after Visa's `missing-controls`
+lens (Apache-2.0, third_party/visa-vulnerability-agentic-harness): a weakness that is an absent control has no line a scanner can flag,
+so code lists the sites and the agent answers `missing_control` or `safe` for each. An absence claim is then checked by code: if the
+control exists anywhere in the project (`control_present`) the claim is refuted and no finding is made from it.
 """
 
 from __future__ import annotations
@@ -38,7 +43,38 @@ KINDS: dict[str, re.Pattern] = {
     "redirect": re.compile(r"\b(?:redirect|sendRedirect|res\.redirect)" + _ARG),
     "weak-crypto": re.compile(r"\bhashlib\.(?:md5|sha1)\(|\bmd5\(|\brandom\.(?:random|randint|choice)\(|\bMath\.random\(", re.I),
     "cookie": re.compile(r"\bset_cookie\(|\bres\.cookie\(", re.I),
+    # control sites: where a control belongs, not a dangerous call
+    "credential-endpoint": re.compile(r"""(?:@\w+\.(?:route|get|post|put|patch)|\b(?:app|router)\.(?:get|post|put|patch|all)|\bpath|\burl)\(\s*['"][^'"]*"""
+                                      r"(?:login|signin|sign-in|register|signup|reset|forgot|password|otp|2fa|mfa|verify|token|payment|checkout)", re.I),
+    "logout": re.compile(r"""(?:@\w+\.(?:route|get|post)|\b(?:app|router)\.(?:get|post|all))\(\s*['"][^'"]*logout|\bdef\s+(?:log_?out|signout)\b""", re.I),
 }
+
+# the control that makes a site safe, searched in the whole project: anti-automation for a credential endpoint, session termination for a
+# logout, cookie flags on the write itself. A match anywhere refutes "the control is absent" (the claim is the agent's, the search is code).
+CONTROLS: dict[str, re.Pattern] = {
+    "credential-endpoint": re.compile(r"\b(?:limiter|ratelimit\w*|rate_limit\w*|throttl\w*|slowapi|express-rate-limit|bucket4j|lockout|"
+                                      r"failed_(?:attempts|login\w*)|login_attempts|captcha|recaptcha)\b", re.I),
+    "logout": re.compile(r"\bsession\.(?:clear|pop)\(|\.flush\(|\binvalidate\w*\(|\brevoke\w*|\bblacklist\w*|\blogout_user\(|\bdestroy\(|\bjti\b|"
+                         r"\btoken_version\b", re.I),
+}
+CWE_OF = {"credential-endpoint": "CWE-307", "logout": "CWE-613", "cookie": "CWE-614"}
+
+
+def control_present(kind: str, root: Path, site: dict | None = None) -> str:
+    """'file:line' where the control that belongs at this kind of site exists ('' when none is found): anti-automation or session
+    termination anywhere in the project, cookie flags on the write itself (HttpOnly and Secure or SameSite on that line)."""
+    root = root.resolve()
+    if kind == "cookie":
+        code = (site or {}).get("code", "").lower()
+        return f"{site['file']}:{site['line']}" if site and "httponly" in code and ("secure" in code or "samesite" in code) else ""
+    rx = CONTROLS.get(kind)
+    if rx is None or not root.is_dir():
+        return ""
+    for p in iter_source_files(root):
+        for n, line in enumerate(split_lines(p.read_text(encoding="utf-8", errors="replace")), 1):
+            if not line.strip().startswith(("#", "//", "*")) and rx.search(line):
+                return f"{p.relative_to(root)}:{n}"
+    return ""
 
 
 def sink_inventory(root: Path, limit: int = MAX_SINKS) -> list[dict]:
@@ -57,4 +93,7 @@ def sink_inventory(root: Path, limit: int = MAX_SINKS) -> list[dict]:
             if kinds:
                 found.append((order.get(rel, 10**6), rel, n, kinds[0], code[:160]))
     found.sort()
+    # a route decorator and the `def` under it name one handler: keep the decorator
+    found = [f for i, f in enumerate(found) if not (f[3] == "logout" and i and found[i - 1][1] == f[1] and found[i - 1][3] == "logout"
+                                                    and found[i - 1][2] == f[2] - 1)]
     return [{"id": f"S{i:03d}", "kind": k, "file": f, "line": n, "code": c} for i, (_, f, n, k, c) in enumerate(found[:limit], 1)]

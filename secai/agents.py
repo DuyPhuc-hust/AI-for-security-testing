@@ -274,9 +274,11 @@ class AgentThreatCheck(ThreatCheck):
 
 class SinkDisposition(BaseModel):
     sink_id: str = Field(description="an id S001... from the sink list in the task")
-    disposition: Literal["tainted", "constant", "unreachable", "safe"] = Field(
+    disposition: Literal["tainted", "constant", "unreachable", "safe", "missing_control"] = Field(
         description="tainted: attacker input reaches it and nothing stops it (also report it as a finding); constant: its argument is "
-        "fixed or never attacker-controlled; unreachable: no entry point leads to it; safe: a control on the path stops the attack")
+        "fixed or never attacker-controlled; unreachable: no entry point leads to it; safe: a control on the path stops the attack; "
+        "missing_control: for a credential-endpoint, logout or cookie site, the control that belongs there (rate limit or lockout, "
+        "session invalidation, cookie flags) is absent after you searched the whole project (code checks that claim)")
     reason: str = Field(description="one sentence: what you read that shows it (file:line of the input, the constant or the control)")
 
 
@@ -288,6 +290,34 @@ class AgentReview(BaseModel):
         default_factory=list, description="one entry per design threat given in the task (empty when none were given)")
     sink_dispositions: list[SinkDisposition] = Field(
         default_factory=list, description="one entry per sink id in the sink list of the task (empty when no list was given)")
+
+
+def absent_control_findings(scan: ScanResult, root: Path, sinks: list[dict], given: dict) -> dict:
+    """One finding per site the agent called `missing_control`, unless code refutes the claim. The site and its line come from code (the
+    inventory), so the evidence is real by construction; what the agent claims is the ABSENCE, and code searches for the control
+    (`sinks.control_present`): a rate limiter, a lockout or session termination anywhere in the project, cookie flags on the write itself.
+    A refuted claim makes no finding and is listed with where the control was found. A site that already has a finding within 3 lines is
+    not reported twice."""
+    from .sinks import CWE_OF, control_present
+    made, refuted, n = [], [], 0
+    for x in sinks:
+        d = given.get(x["id"])
+        if d is None or d.disposition != "missing_control" or x["kind"] not in CWE_OF:
+            continue
+        where = control_present(x["kind"], root, x)
+        if where:
+            refuted.append(f"{x['id']} {x['file']}:{x['line']} (control found at {where})")
+            continue
+        if any(f.file == x["file"] and abs(f.line - x["line"]) <= 3 and f.verdict != "false_positive" for f in scan.findings):
+            continue
+        n += 1
+        scan.findings.append(Finding(
+            id=f"A{n:03d}", source="llm", rule_id=f"absent-control:{x['kind']}", file=x["file"], line=x["line"], severity="medium",
+            message=f"No {'rate limit or lockout' if x['kind'] == 'credential-endpoint' else 'session invalidation' if x['kind'] == 'logout' else 'cookie flags'} "
+                    f"at this {x['kind'].replace('-', ' ')}: {d.reason}", cwe=CWE_OF[x["kind"]], snippet=x["code"], verdict="true_positive",
+            rationale=d.reason, evidence=x["code"], evidence_verified=True))
+        made.append(f"{x['id']} {x['file']}:{x['line']}")
+    return {"findings": made, "refuted": refuted}
 
 
 def retriage_tool_findings(scan: ScanResult, root: Path, llm) -> dict:
@@ -349,7 +379,8 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
     if sinks:
         task += ("\n\nSinks found by code (every call of a dangerous kind with a non-constant argument; a net, not a verdict). Give EACH id a "
                  "`sink_dispositions` entry (tainted / constant / unreachable / safe, with the reason you read), and report every "
-                 "tainted one as a finding:\n" + "\n".join(f"{x['id']} {x['kind']} {x['file']}:{x['line']}  {x['code']}" for x in sinks))
+                 "tainted one as a finding. A credential-endpoint, logout or cookie line is a SITE where a control belongs, not a dangerous "
+                 "call: answer missing_control or safe for it (see the missing-controls lens):\n" + "\n".join(f"{x['id']} {x['kind']} {x['file']}:{x['line']}  {x['code']}" for x in sinks))
     ranked = rank_files(root, flagged)
     sources = [r["file"] for r in ranked]                    # highest priority first: the gate's floor of files to read follows this order
     if ranked:
@@ -409,12 +440,14 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
     known = {x["id"] for x in sinks}
     given = {d.sink_id: d for d in run.result.sink_dispositions if d.sink_id in known}      # an id that is not in the list counts for nothing
     scan.sink_coverage = {"sinks": len(sinks), "accounted": len(given),
-                          "by_disposition": {k: sum(1 for d in given.values() if d.disposition == k) for k in ("tainted", "constant", "unreachable", "safe")},
+                          "by_disposition": {k: sum(1 for d in given.values() if d.disposition == k)
+                                             for k in ("tainted", "constant", "unreachable", "safe", "missing_control")},
                           "unaccounted": [f"{x['id']} {x['file']}:{x['line']}" for x in sinks if x["id"] not in given],
                           "tainted_without_finding": [f"{x['id']} {x['file']}:{x['line']}" for x in sinks if x["id"] in given
                                                       and given[x["id"]].disposition == "tainted"
                                                       and not any(f.file == x["file"] and abs(f.line - x["line"]) <= 3 and f.verdict != "false_positive"
                                                                   for f in scan.findings)]}
+    scan.sink_coverage["absent_controls"] = absent_control_findings(scan, root, sinks, given)
     scan.ledger = [u.model_dump() for u in units]
     scan.tool_errors += [f"coverage ledger: {p}" for p in cov.validate(units, root)]
     from .exclusions import apply_exclusions

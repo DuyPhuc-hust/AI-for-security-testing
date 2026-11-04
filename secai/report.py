@@ -298,6 +298,10 @@ def code_markdown(scan: ScanResult, policies: list[Policy] | None = None) -> str
         out += ["", "## Sink accounting (agent review)",
                 f"Code listed {sc['sinks']} dangerous calls; the agent accounted for {sc['accounted']}: {d['tainted']} tainted, "
                 f"{d['constant']} constant, {d['unreachable']} unreachable, {d['safe']} safe."]
+        if d.get("missing_control"):
+            ac = sc.get("absent_controls") or {"findings": [], "refuted": []}
+            out += [f"- {d['missing_control']} site(s) called a missing control: {len(ac['findings'])} became a finding"
+                    + (f"; **refuted by code (the control exists):** {', '.join(ac['refuted'])}" if ac["refuted"] else "")]
         if sc["unaccounted"]:
             out += ["- **Not accounted for (the agent gave no disposition):** " + ", ".join(sc["unaccounted"])]
         if sc["tainted_without_finding"]:

@@ -356,7 +356,7 @@ def test_coverage_gate_gives_up_after_its_refusals_and_never_blocks_a_budget_sto
     assert run.stopped == "max_steps" and run.gated == 0 and run.result.verdict == "b"
 
 
-SINKS = [{"sink_id": f"S{i:03d}", "disposition": "safe", "reason": "r"} for i in range(1, 7)]     # the six sinks of the sample project
+SINKS = [{"sink_id": f"S{i:03d}", "disposition": "safe", "reason": "r"} for i in range(1, 8)]     # the seven sites and sinks of the sample project
 
 
 def test_agent_review_is_held_to_the_files_it_names_and_a_floor_of_reads():
@@ -694,17 +694,17 @@ def test_agent_runs_draw_from_one_shared_budget_and_the_last_one_is_refused():
 def test_every_listed_sink_must_get_a_disposition_and_the_report_shows_the_accounting():
     from secai import report
     out = {"entry_points": [], "verdicts": [], "new_issues": [],
-           "sink_dispositions": [{"sink_id": "S004", "disposition": "tainted", "reason": "request body to pickle"},
+           "sink_dispositions": [{"sink_id": "S005", "disposition": "tainted", "reason": "request body to pickle"},
                                  {"sink_id": "S999", "disposition": "safe", "reason": "an id that is not in the list"}]}
-    full = out | {"sink_dispositions": SINKS[:3] + [{"sink_id": "S004", "disposition": "tainted", "reason": "request body to pickle"}] + SINKS[4:]}
+    full = out | {"sink_dispositions": SINKS[:4] + [{"sink_id": "S005", "disposition": "tainted", "reason": "request body to pickle"}] + SINKS[5:]}
     llm = ScriptedLLM([*_read_all(SAMPLE), [("get_lens", {"name": "missing-controls"})], [("submit_result", out)], [("submit_result", full)]])
     scan, run = agent_review(SAMPLE, llm, use_semgrep=False, use_bandit=False)
     assert run.gated == 1
     refusal = llm.seen[-1]["last"]["results"][0]["content"]
-    assert "have no entry in sink_dispositions" in refusal and "S001" in refusal and "S004" not in refusal
+    assert "have no entry in sink_dispositions" in refusal and "S001" in refusal and "S005" not in refusal
     sc = scan.sink_coverage
-    assert sc["sinks"] == 6 and sc["accounted"] == 6 and sc["by_disposition"]["tainted"] == 1 and not sc["unaccounted"]
-    assert sc["tainted_without_finding"] == [f"S004 app.py:{[i for i, l in enumerate((SAMPLE / 'app.py').read_text().splitlines(), 1) if 'pickle.loads' in l][0]}"]
+    assert sc["sinks"] == 7 and sc["accounted"] == 7 and sc["by_disposition"]["tainted"] == 1 and not sc["unaccounted"]
+    assert sc["tainted_without_finding"] == [f"S005 app.py:{[i for i, l in enumerate((SAMPLE / 'app.py').read_text().splitlines(), 1) if 'pickle.loads' in l][0]}"]
     assert "## Sink accounting" in report.code_markdown(scan, []) and "Called tainted but no finding" in report.code_markdown(scan, [])
 
 
@@ -747,3 +747,40 @@ def test_agent_review_lets_the_per_file_triage_demote_tool_findings_the_agent_ke
     assert got == {"files": 1, "demoted": 1}
     assert by == {"F1": "false_positive", "F2": "true_positive", "F3": "false_positive", "L1": "true_positive"}   # F3 is not promoted
     assert "demoted by the per-file triage" in scan.findings[0].rationale
+
+
+def _shop(tmp_path, extra=""):
+    (tmp_path / "app.py").write_text('@app.route("/login", methods=["POST"])\ndef login():\n    return "ok"\n' + "\n" * 6
+                                     + '@app.route("/logout")\ndef logout():\n    return "bye"\n'
+                                     + "\n" * 6 + 'resp.set_cookie("sid", value)\n' + extra)
+    return tmp_path
+
+
+def test_control_sites_are_listed_by_code(tmp_path):
+    from secai.sinks import sink_inventory
+    got = {(x["kind"], x["line"]) for x in sink_inventory(_shop(tmp_path))}
+    assert ("credential-endpoint", 1) in got and ("logout", 10) in got and ("cookie", 19) in got and ("logout", 11) not in got
+
+
+def test_a_missing_control_claim_becomes_a_finding_unless_code_finds_the_control(tmp_path):
+    """The site and its line come from code; the agent only claims the control is absent, and code looks for the control."""
+    from secai.agents import absent_control_findings
+    from secai.code_scan import ScanResult
+    from secai.sinks import sink_inventory
+
+    class D:                                                           # a SinkDisposition stand-in
+        def __init__(self, d): self.disposition, self.reason = d, "no rate limit on this handler"
+    root = _shop(tmp_path)
+    sinks = sink_inventory(root)
+    ids = {x["kind"]: x["id"] for x in sinks}
+    given = {ids["credential-endpoint"]: D("missing_control"), ids["logout"]: D("missing_control"), ids["cookie"]: D("safe")}
+    scan = ScanResult("t", [], ["app.py"])
+    got = absent_control_findings(scan, root, sinks, given)
+    assert [(f.rule_id, f.cwe, f.line, f.evidence_verified) for f in scan.findings] == [
+        ("absent-control:credential-endpoint", "CWE-307", 1, True), ("absent-control:logout", "CWE-613", 10, True)]
+    assert len(got["findings"]) == 2 and got["refuted"] == []
+    # the same claim, but the project has a rate limiter and session termination: refuted, no finding
+    (root / "guard.py").write_text("limiter = Limiter()\n\ndef bye():\n    session.clear()\n")
+    scan2 = ScanResult("t", [], ["app.py"])
+    got2 = absent_control_findings(scan2, root, sinks, given)
+    assert scan2.findings == [] and len(got2["refuted"]) == 2 and "guard.py:1" in got2["refuted"][0]
