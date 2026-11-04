@@ -320,6 +320,14 @@ def absent_control_findings(scan: ScanResult, root: Path, sinks: list[dict], giv
     return {"findings": made, "refuted": refuted}
 
 
+# A reason that rests on what the code SAYS about itself ("this is an intentionally vulnerable test fixture") is not a reason to drop a
+# finding: a comment or docstring is written by whoever wrote the code, and the same sentence would silence any finding in any file
+# (measured: the per-file triage demoted the hard-coded Flask secret of vuln_shop in 2 of 3 runs on the strength of its own docstring).
+SELF_DESCRIPTION = re.compile(r"\b(?:test|testing)\s+(?:fixture|app|application|code|data)\b|\bintentionally\s+(?:vulnerable|insecure)\b|"
+                              r"\bnot\s+(?:deployed|used|meant)\s+(?:to|in|for)\s+production\b|\b(?:demo|sample|example|educational|training)\s+"
+                              r"(?:app|application|code|project)\b|\bfor\s+(?:testing|demonstration|education)\s+purposes\b|\bdocstring\b", re.I)
+
+
 def retriage_tool_findings(scan: ScanResult, root: Path, llm) -> dict:
     """A second opinion on the SAST findings the agent kept: the per-file triage call of the single-shot review (the same prompt and
     schema) judges each file's tool findings, and it may only DEMOTE one to false_positive, never promote it.
@@ -350,6 +358,8 @@ def retriage_tool_findings(scan: ScanResult, root: Path, llm) -> dict:
         for v in batch.verdicts:
             f = by_id.get(v.finding_id)
             if f is not None and v.verdict == "false_positive" and f.verdict != "false_positive":
+                if SELF_DESCRIPTION.search(v.rationale):
+                    continue          # the code's own description of itself is not evidence it is safe
                 f.verdict, f.rationale = "false_positive", f"{v.rationale} [demoted by the per-file triage after the agent kept it]"
                 demoted += 1
     return {"files": files, "demoted": demoted}

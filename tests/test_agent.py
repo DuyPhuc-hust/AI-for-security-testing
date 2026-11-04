@@ -737,16 +737,19 @@ def test_agent_review_lets_the_per_file_triage_demote_tool_findings_the_agent_ke
     class Triage:
         def structured(self, system, user, schema):
             assert schema is TriageBatch
-            return TriageBatch(entry_points=[], verdicts=[tv("F1", "false_positive"), tv("F2", "true_positive"), tv("F3", "true_positive")],
+            return TriageBatch(entry_points=[], verdicts=[tv("F1", "false_positive"), tv("F2", "true_positive"), tv("F3", "true_positive"),
+                                                          tv("F4", "false_positive").model_copy(update={"rationale": "an intentionally vulnerable test fixture"})],
                                new_issues=[], threat_checks=[])
     (tmp_path / "a.py").write_text("x = 1\n")
     mk = lambda i, verdict, source="semgrep": Finding(id=i, source=source, rule_id="r", file="a.py", line=1, severity="low", message="m",
                                                       verdict=verdict)
-    scan = ScanResult("t", [mk("F1", "true_positive"), mk("F2", "true_positive"), mk("F3", "false_positive"), mk("L1", "true_positive", "llm")], ["a.py"])
+    scan = ScanResult("t", [mk("F1", "true_positive"), mk("F2", "true_positive"), mk("F3", "false_positive"), mk("F4", "true_positive"),
+                            mk("L1", "true_positive", "llm")], ["a.py"])
     got = retriage_tool_findings(scan, tmp_path, Triage())
     by = {f.id: f.verdict for f in scan.findings}
     assert got == {"files": 1, "demoted": 1}
-    assert by == {"F1": "false_positive", "F2": "true_positive", "F3": "false_positive", "L1": "true_positive"}   # F3 is not promoted
+    assert by == {"F1": "false_positive", "F2": "true_positive", "F3": "false_positive", "F4": "true_positive",
+                  "L1": "true_positive"}       # F3 is not promoted; F4's reason is only the code's own description of itself
     assert "demoted by the per-file triage" in scan.findings[0].rationale
 
 
