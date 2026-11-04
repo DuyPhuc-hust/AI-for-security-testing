@@ -38,7 +38,7 @@ from .pr_review import Change, _git, add_hidden_character_comments, enforce_verd
 from .requirements import RECOMMEND_SYSTEM
 from .review_lenses import lens_read, lens_tool
 from .file_rank import rank_files
-from .sinks import sink_inventory
+from .sinks import CWE_OF, control_present, sink_inventory
 from .security_test import SYSTEM_HTTP, SYSTEM_INPROCESS, execute, harness_description
 
 
@@ -403,6 +403,16 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
         if missing:
             return (f"{len(missing)} of the {len(sinks)} sinks in the list have no entry in sink_dispositions ({', '.join(missing[:12])}"
                     f"{'...' if len(missing) > 12 else ''}). Read each one (read_file) and give it a disposition and a reason.")
+        claimed = {d.sink_id: d for d in result.sink_dispositions}
+        unsupported = [x for x in sinks if x["kind"] in CWE_OF and claimed.get(x["id"]) is not None
+                       and claimed[x["id"]].disposition != "missing_control" and not control_present(x["kind"], root, x)]
+        if unsupported:
+            return ("code searched the whole project and found NO " + "; no ".join(sorted({
+                    {"credential-endpoint": "rate limit, lockout or captcha", "logout": "session invalidation",
+                     "cookie": "HttpOnly + Secure/SameSite flags on the cookie write"}[x["kind"]] for x in unsupported}))
+                    + f", yet you answered something other than missing_control for: "
+                    + ", ".join(f"{x['id']} ({x['file']}:{x['line']})" for x in unsupported[:8])
+                    + ". Either answer missing_control, or give the file:line of the control in the reason and read that file.")
         if not lens_read(run):
             return ("you have not applied the absent-control lens: call get_lens with name 'missing-controls', then check each "
                     "site it lists (login, password reset, logout, cookie writes, debug settings) and report the ones that lack the control.")

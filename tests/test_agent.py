@@ -356,7 +356,8 @@ def test_coverage_gate_gives_up_after_its_refusals_and_never_blocks_a_budget_sto
     assert run.stopped == "max_steps" and run.gated == 0 and run.result.verdict == "b"
 
 
-SINKS = [{"sink_id": f"S{i:03d}", "disposition": "safe", "reason": "r"} for i in range(1, 8)]     # the seven sites and sinks of the sample project
+SINKS = [{"sink_id": f"S{i:03d}", "disposition": "missing_control" if i == 1 else "safe", "reason": "no rate limit"}
+         for i in range(1, 8)]     # the seven sites and sinks of the sample project; S001 is its login, which has no limiter
 
 
 def test_agent_review_is_held_to_the_files_it_names_and_a_floor_of_reads():
@@ -386,7 +387,7 @@ def test_agent_review_applies_verdicts_and_verifies_new_issue_evidence():
                                                   [("get_lens", {"name": "missing-controls"})],
                                                   [("submit_result", out)]]), use_semgrep=False, use_bandit=False)
     assert [e["route"] for e in scan.entry_points] == ["/x"]  # an entry point in a file that doesn't exist is dropped
-    (issue,) = [f for f in scan.findings if f.source == "llm"]
+    (issue,) = [f for f in scan.findings if f.source == "llm" and not f.rule_id.startswith("absent-control")]
     assert issue.evidence_verified and issue.line == scan_line and issue.cwe == "CWE-89"
 
 
@@ -784,3 +785,20 @@ def test_a_missing_control_claim_becomes_a_finding_unless_code_finds_the_control
     scan2 = ScanResult("t", [], ["app.py"])
     got2 = absent_control_findings(scan2, root, sinks, given)
     assert scan2.findings == [] and len(got2["refuted"]) == 2 and "guard.py:1" in got2["refuted"][0]
+
+
+def test_the_gate_sends_back_a_safe_answer_for_a_control_site_when_code_finds_no_control(tmp_path):
+    from secai.agents import agent_review
+    from test_agent import ScriptedLLM
+    root = _shop(tmp_path)
+    from secai.sinks import sink_inventory
+    sinks = sink_inventory(root)
+    answer = lambda kind: [{"sink_id": x["id"], "disposition": kind if x["kind"] in ("credential-endpoint", "logout", "cookie") else "safe",
+                            "reason": "r"} for x in sinks]
+    first = {"entry_points": [], "verdicts": [], "new_issues": [], "sink_dispositions": answer("safe")}
+    second = first | {"sink_dispositions": answer("missing_control")}
+    llm = ScriptedLLM([*_read_all(root), [("get_lens", {"name": "missing-controls"})], [("submit_result", first)], [("submit_result", second)]])
+    scan, run = agent_review(root, llm, use_semgrep=False, use_bandit=False)
+    refusal = llm.seen[-1]["last"]["results"][0]["content"]
+    assert run.gated == 1 and "found NO" in refusal and "rate limit, lockout or captcha" in refusal and "session invalidation" in refusal
+    assert {f.rule_id for f in scan.findings} == {"absent-control:credential-endpoint", "absent-control:logout", "absent-control:cookie"}
