@@ -110,7 +110,7 @@ def test_second_pass_drops_findings_and_keeps_both_verdicts():
     md = report.code_markdown(scan)
     assert "Dropped by the second sceptical pass: 1" in md and "constant-flow: the argument of check_output()" in md and "Second pass:" in md
     views = build_views([f.model_dump() for f in scan.findings])
-    assert list(views) == ["SAST only", "SAST + LLM", "+ second pass"]
+    assert list(views) == ["SAST only", "SAST + code refutation", "SAST + LLM", "+ second pass"]
     assert len(views["+ second pass"]) == len(views["SAST + LLM"]) - 1
 
 
