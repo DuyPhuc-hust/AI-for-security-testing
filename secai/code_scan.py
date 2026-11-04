@@ -57,6 +57,7 @@ class ScanResult:
     ledger: list[dict] = field(default_factory=list)           # coverage units (secai/ledger.py)
     threat_coverage: list[dict] = field(default_factory=list)  # design threat -> what the code review found
     verification: dict[str, int] = field(default_factory=dict)  # verdict counts when --verify was used
+    retriage: dict = field(default_factory=dict)               # agent review: tool findings the per-file triage call demoted (agents.retriage_tool_findings)
     sink_coverage: dict = field(default_factory=dict)          # agent review: sinks listed by code vs accounted for (secai/sinks.py)
 
 

@@ -290,9 +290,44 @@ class AgentReview(BaseModel):
         default_factory=list, description="one entry per sink id in the sink list of the task (empty when no list was given)")
 
 
+def retriage_tool_findings(scan: ScanResult, root: Path, llm) -> dict:
+    """A second opinion on the SAST findings the agent kept: the per-file triage call of the single-shot review (the same prompt and
+    schema) judges each file's tool findings, and it may only DEMOTE one to false_positive, never promote it.
+    Why: measured on vuln_shop with the same model, three runs each, the agent kept the high-recall candidate rules' noise (precision
+    0.56 +- 0.04, recall 0.80 +- 0.10) that the per-file triage rejects (precision 1.00, recall 0.80): the agent triages twenty findings in
+    one long conversation and is less sceptical of each. The agent keeps what it is good at (entry points, new issues, absent controls,
+    sink accounting) and the measured triage keeps the verdicts on tool findings. A refusal or a cut-off answer leaves that file's
+    agent verdicts as they were."""
+    from .code_scan import MAX_FILE_CHARS, triage_file
+    from .llm import LLMRefusal, LLMTruncated
+    root, by_file, demoted, files = root.resolve(), {}, 0, 0
+    for f in scan.findings:
+        if f.source != "llm" and f.verdict != "false_positive":
+            by_file.setdefault(f.file, []).append(f)
+    for rel, findings in by_file.items():
+        path = (root / rel).resolve()
+        if not path.is_file() or not path.is_relative_to(root):
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if len(text) > MAX_FILE_CHARS:
+            continue
+        try:
+            batch = triage_file(rel, text, findings, llm)
+        except (LLMRefusal, LLMTruncated):
+            continue
+        files += 1
+        by_id = {f.id: f for f in findings}
+        for v in batch.verdicts:
+            f = by_id.get(v.finding_id)
+            if f is not None and v.verdict == "false_positive" and f.verdict != "false_positive":
+                f.verdict, f.rationale = "false_positive", f"{v.rationale} [demoted by the per-file triage after the agent kept it]"
+                demoted += 1
+    return {"files": files, "demoted": demoted}
+
+
 def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep: bool = True,
                  use_bandit: bool = True, verify: bool = False, threats: ThreatModel | None = None,
-                 use_secrets: bool = True, exclusions: str | None = None, **limits) -> tuple[ScanResult, AgentRun]:
+                 use_secrets: bool = True, exclusions: str | None = None, retriage: bool = True, **limits) -> tuple[ScanResult, AgentRun]:
     """SAST baseline first (same as the single-shot review); the agent then reads the code on its own,
     triages every tool finding and hunts for what SAST misses, following data flow across files."""
     scan = scan_code(root, llm=None, semgrep_config=semgrep_config, use_semgrep=use_semgrep, use_bandit=use_bandit,
@@ -349,6 +384,8 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
         f = by_id.get(v.finding_id)
         if f is not None:
             f.verdict, f.confidence, f.severity, f.rationale, f.fix = v.verdict, v.confidence, v.severity, v.rationale, v.fix
+    if retriage:
+        scan.retriage = retriage_tool_findings(scan, root, llm)
     scan.entry_points = [ep.model_dump() for ep in run.result.entry_points if _inside(root, ep.file)]
     scan.threat_coverage = summarize_threat_checks(
         threats, [(c.file or "(project)", ThreatCheck(**c.model_dump(exclude={"file"}))) for c in run.result.threat_checks])

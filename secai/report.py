@@ -289,6 +289,9 @@ def code_markdown(scan: ScanResult, policies: list[Policy] | None = None) -> str
             out.append(f"| `{' '.join(ep['methods'])} {_cell(ep['route'])}` | `{ep['file']}:{ep['line']}` {_cell(ep['handler'])} "
                        f"| {auth} | {_cell(', '.join(ep['inputs'])) or '-'} | {_cell(', '.join(ep['sinks'])) or '-'} |")
 
+    if scan.retriage and scan.retriage.get("demoted"):
+        out += ["", f"_The per-file triage demoted {scan.retriage['demoted']} tool finding(s) the agent had kept "
+                    f"({scan.retriage['files']} file(s) re-triaged)._"]
     if scan.sink_coverage and scan.sink_coverage.get("sinks"):
         sc = scan.sink_coverage
         d = sc["by_disposition"]

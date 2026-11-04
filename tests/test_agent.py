@@ -722,3 +722,28 @@ def test_scan_gate_sends_back_a_quote_that_is_not_in_the_response_and_accepts_th
     assert bad and "D01" in bad and "is not in the response to R01" in bad and "anon" in bad     # the real response is shown
     assert "not a request you made" in scan_gate(report("anon", ids=("R42",)), http)
     assert scan_gate(report("anon"), http) is None and scan_gate(report(""), http) is None     # repaired, or no quote: nothing to send back
+
+
+def test_agent_review_lets_the_per_file_triage_demote_tool_findings_the_agent_kept(tmp_path):
+    """Measured: the agent kept SAST noise the single-shot triage rejects. The second opinion may demote, never promote."""
+    from secai.agents import retriage_tool_findings
+    from secai.code_scan import ScanResult
+    from secai.models import Finding, TriageBatch, TriageVerdict
+
+    def tv(i, verdict):
+        return TriageVerdict(finding_id=i, verdict=verdict, confidence=0.9, severity="low", rationale=f"why {i}", fix="")
+
+    class Triage:
+        def structured(self, system, user, schema):
+            assert schema is TriageBatch
+            return TriageBatch(entry_points=[], verdicts=[tv("F1", "false_positive"), tv("F2", "true_positive"), tv("F3", "true_positive")],
+                               new_issues=[], threat_checks=[])
+    (tmp_path / "a.py").write_text("x = 1\n")
+    mk = lambda i, verdict, source="semgrep": Finding(id=i, source=source, rule_id="r", file="a.py", line=1, severity="low", message="m",
+                                                      verdict=verdict)
+    scan = ScanResult("t", [mk("F1", "true_positive"), mk("F2", "true_positive"), mk("F3", "false_positive"), mk("L1", "true_positive", "llm")], ["a.py"])
+    got = retriage_tool_findings(scan, tmp_path, Triage())
+    by = {f.id: f.verdict for f in scan.findings}
+    assert got == {"files": 1, "demoted": 1}
+    assert by == {"F1": "false_positive", "F2": "true_positive", "F3": "false_positive", "L1": "true_positive"}   # F3 is not promoted
+    assert "demoted by the per-file triage" in scan.findings[0].rationale
