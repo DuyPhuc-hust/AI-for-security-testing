@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import re
+from typing import Callable
 from pathlib import Path
 
 import yaml
@@ -543,6 +544,40 @@ def keep_cited(report: ScanReport, texts: dict[str, str]) -> None:
         # mechanical: the finding quoted a passage and that passage is in a response the target really gave. The model cannot set it.
         f.status = "exploited" if f.quote_verified else "hypothesis"
     report.findings = [f for f in report.findings if f.evidence_probe_ids]
+
+
+REPLAYS = 2
+
+
+def replay_check(report: ScanReport, replay: Callable[[str], str | None], times: int = REPLAYS) -> dict[str, int]:
+    """Re-send what an `exploited` finding rests on, and look for its quote again. The idea is pentest-ai's N/N replay oracle (MIT, 0xSteph/pentest-ai,
+    `engine/oracles.py` IdempotentReplayOracle: an attempt passes only if every repeat does) and NeuroSploit's wire replay (MIT, `wire.rs`: the harness
+    re-sends the claimed request itself and what it observes replaces the agent's account); written here from scratch.
+
+    For every cited request that `replay` can send again (it returns None for one that must not be sent twice), the quote has to be in the response
+    each time. All present: `reproduced` is true. One missing: false, and the finding drops to `hypothesis` (what appeared once and does not appear
+    again is not a proof). Nothing re-sendable: null, the status stays as it was. A miss is 'not reproduced', not 'refuted': state can change."""
+    counts = {"reproduced": 0, "not_reproduced": 0, "not_replayable": 0}
+    for f in report.findings:
+        quote = _squash(f.evidence_quote)
+        if f.status != "exploited" or not quote:
+            continue
+        seen = []
+        for rid in f.evidence_probe_ids:
+            first = replay(rid)
+            if first is None:
+                continue
+            seen.append(quote in _squash(first) and all(quote in _squash(replay(rid) or "") for _ in range(times - 1)))
+        if not seen:
+            counts["not_replayable"] += 1
+            continue
+        f.reproduced = any(seen)
+        if f.reproduced:
+            counts["reproduced"] += 1
+        else:
+            f.status = "hypothesis"
+            counts["not_reproduced"] += 1
+    return counts
 
 
 def interpret(probes: list[Probe], runs: list[ProbeRun], llm: StructuredLLM,

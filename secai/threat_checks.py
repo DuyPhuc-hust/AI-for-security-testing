@@ -266,6 +266,46 @@ def llm_check(tm: ThreatModel) -> dict:
     return {"components": rows, "invalid": [list(x) for x in invalid]}
 
 
+# OWASP Top 10 for Agentic Applications (ASI01..ASI10). The ids and the pairing of an item with the kind of component it concerns are written
+# here from the published list; the pairing idea (an architecture pattern detected by keyword forces specific items, instead of asking all ten of
+# every component) is mrwadams/stride-gpt's agentic card (MIT, `core/prompts/threat_model/agentic.md`). No text is copied.
+ASI_ITEMS = tuple(f"ASI{n:02d}" for n in range(1, 11))
+_AGENT_COMPONENT = re.compile(r"\b(agents?|agentic|orchestrators?|planner|mcp|tool servers?|plugins?|ai (?:assistant|agent)|copilot|autonomous)\b", re.I)
+# every agent: goal hijack, identity and privilege, the human who trusts it; a pattern in the name or kind adds what it brings
+_ASI_ALWAYS = ("ASI01", "ASI03", "ASI09")
+_ASI_PATTERNS = (
+    (re.compile(r"\b(memory|vector|embedding|rag|context store|knowledge base)\b", re.I), ("ASI06",)),
+    (re.compile(r"\b(mcp|tools?|plugins?|function[- ]calling|api gateway)\b", re.I), ("ASI02", "ASI04")),
+    (re.compile(r"\b(code (?:execution|interpreter)|sandbox|interpreter|shell|notebook)\b", re.I), ("ASI05",)),
+    (re.compile(r"\b(orchestrators?|multi-?agent|swarm|agents?)\b", re.I), ("ASI07", "ASI08", "ASI10")),
+)
+
+
+def asi_components(tm: ThreatModel) -> list[tuple[str, list[str]]]:
+    """[(component name, ASI items that concern it)] for each component that is an agent or part of one (by the words of its name or kind)."""
+    out = []
+    for c in tm.components:
+        text = f"{c.name} {c.kind}"
+        if _AGENT_COMPONENT.search(text) or any(rx.search(text) for rx, _ in _ASI_PATTERNS[:3]):
+            items = list(_ASI_ALWAYS if _AGENT_COMPONENT.search(text) else ())
+            for rx, add in _ASI_PATTERNS:
+                if rx.search(text):
+                    items += [i for i in add if i not in items]
+            out.append((c.name, sorted(items)))
+    return out
+
+
+def asi_check(tm: ThreatModel) -> dict:
+    """Like `llm_check` for the agentic list, but a component is asked only about the items its kind brings: {"components": [{"element",
+    "relevant", "covered", "missing"}], "invalid": [(threat id, value)]}."""
+    invalid = [(t.id, t.owasp_asi) for t in tm.threats if t.owasp_asi.strip() and t.owasp_asi.strip().upper() not in ASI_ITEMS]
+    rows = []
+    for name, relevant in asi_components(tm):
+        got = sorted({t.owasp_asi.strip().upper() for t in tm.threats if covers(t.component, name) and t.owasp_asi.strip().upper() in ASI_ITEMS})
+        rows.append({"element": name, "relevant": relevant, "covered": got, "missing": [i for i in relevant if i not in got]})
+    return {"components": rows, "invalid": [list(x) for x in invalid]}
+
+
 def run_checks(tm: ThreatModel) -> dict:
     """Everything above in one dict (stored on the threat model and shown in the report)."""
     cells = expected_cells(tm)
@@ -276,4 +316,4 @@ def run_checks(tm: ThreatModel) -> dict:
     ruled = sum(1 for e, _, cat in cells if not cov.has(e, cat) and is_ruled_out(tm, e, cat))
     return {"stride_cells": {"expected": len(cells), "missing": [list(m) for m in miss], "ruled_out": ruled},
             "rules": rules, "references": {"checked": refs["checked"], "unknown": [list(u) for u in refs["unknown"]]},
-            "llm": llm_check(tm)}
+            "llm": llm_check(tm), "asi": asi_check(tm)}

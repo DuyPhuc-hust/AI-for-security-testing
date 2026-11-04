@@ -140,6 +140,14 @@ def checks_markdown(tm: ThreatModel) -> list[str]:
                 + (f" ({', '.join(row['covered'])})" if row["covered"] else "") + "."]
         if row["missing"]:
             out += ["  - no threat names: " + ", ".join(row["missing"]) + " (a prompt to ask whether each applies here, not a finding)"]
+    asi = c.get("asi") or {}
+    for row in asi.get("components", []):
+        out += [f"- OWASP Top 10 for Agentic Applications, component {_md(row['element'])}: {len(row['covered'])}/{len(row['relevant'])} relevant items have a threat"
+                + (f" ({', '.join(row['covered'])})" if row["covered"] else "") + "."]
+        if row["missing"]:
+            out += ["  - no threat names: " + ", ".join(row["missing"]) + " (a prompt to ask whether each applies here, not a finding)"]
+    if asi.get("invalid"):
+        out += ["- `owasp_asi` is not ASI01..ASI10 on: " + ", ".join(f"{tid} ({_md(v)})" for tid, v in asi["invalid"])]
     if llm.get("invalid"):
         out += ["- `owasp_llm` is not LLM01..LLM10 on: " + ", ".join(f"{tid} ({_md(v)})" for tid, v in llm["invalid"])]
     return out
@@ -289,6 +297,8 @@ def code_markdown(scan: ScanResult, policies: list[Policy] | None = None) -> str
             out.append(f"| `{' '.join(ep['methods'])} {_cell(ep['route'])}` | `{ep['file']}:{ep['line']}` {_cell(ep['handler'])} "
                        f"| {auth} | {_cell(', '.join(ep['inputs'])) or '-'} | {_cell(', '.join(ep['sinks'])) or '-'} |")
 
+    if scan.retriage and scan.retriage.get("hedged"):
+        out += ["", f"_{scan.retriage['hedged']} finding(s) the per-file triage wanted to demote were kept as uncertain because its reason was hedged._"]
     if scan.retriage and scan.retriage.get("demoted"):
         out += ["", f"_The per-file triage demoted {scan.retriage['demoted']} tool finding(s) the agent had kept "
                     f"({scan.retriage['files']} file(s) re-triaged)._"]
@@ -455,7 +465,10 @@ def scan_markdown(report, tests_dir: Path) -> str:
         out.append(f"- Entry points not probed: {len(report.not_probed)}")
     out += ["", "## Findings", "| ID | Status | Severity | CWE | Entry point | Title | Scale | Confidence |",
            "|---|---|---|---|---|---|---|---|"]
-    out += [f"| {f.id} | {f.status} | {f.severity} | {f.cwe} | `{f.entry_point}` | {_cell(f.title)} | {_cell(f.scale) or '-'} | {f.confidence:.2f} |"
+    if report.replay:
+        out.insert(len(out) - 4, f"- Re-sent by the tool: {report.replay.get('reproduced', 0)} reproduced, {report.replay.get('not_reproduced', 0)} not reproduced "
+                                 f"(now hypothesis), {report.replay.get('not_replayable', 0)} not re-sendable (a request that writes is never sent twice)")
+    out += [f"| {f.id} | {f.status}{' (reproduced)' if f.reproduced else ''} | {f.severity} | {f.cwe} | `{f.entry_point}` | {_cell(f.title)} | {_cell(f.scale) or '-'} | {f.confidence:.2f} |"
             for f in findings]
     for f in findings:
         out += ["", f"### {f.id} - {f.title}",

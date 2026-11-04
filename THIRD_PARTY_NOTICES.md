@@ -102,3 +102,13 @@ notices above only require that the licence texts in `third_party/` travel with 
 | CloudSecurityAlliance/MAESTRO repo | README says MIT, no LICENSE file; the repo is a web app, not the framework text | skipped |
 | mitre/cti (ATT&CK, CAPEC STIX) | MITRE licence text (reproduce copyright + licence) | not needed: CAPEC ids come from the CAPEC XML above |
 | ACSE-Eval dataset (Hugging Face) | dataset licence not stated in the paper; code MIT | not downloaded; metrics (framework coverage, ROUGE-L, embedding similarity) cited in docs/related_work.md |
+
+### Sixth research round (2026-11-04): sources read, licence from each cloned LICENSE file, nothing vendored
+
+No file, prompt, schema or data was copied from these; each mechanism was rewritten in secai's own words. Idea sources are named in the docstring that uses them.
+
+- cisco-open/ai-deep-sast (Apache-2.0, `741a9e0`), google/mantis (Apache-2.0, `1e15346`), vercel-labs/deepsec (Apache-2.0, `4fa6722`), gadievron/raptor (MIT, `8f8c992`): module 4 (`secai/call_context.py`, `sinks.CLASS_NOTES`, `agents.HEDGE`).
+- 0xSteph/pentest-ai (MIT, `97bc34c`), JoasASantos/NeuroSploit (MIT, `92e8959`): module 5 replay (`dynamic_scan.replay_check`).
+- mrwadams/stride-gpt (MIT, `17f6ebf`): module 3 agentic check (`threat_checks.asi_check`).
+- Read for ideas only because of the licence: trailofbits/skills (CC BY-SA 4.0), OWASP LLM Top 10 repository (CC BY-SA 4.0), Keygraph/Shannon (AGPL-3.0), straylabs-ai/deadend-cli (AGPL-3.0), trailofbits/buttercup (AGPL-3.0), Team-Atlanta/aixcc-afc-atlantis (LICENSE file GPL-3.0), Yrek/TMSupportAgent (Business Source License 1.1).
+- usnistgov/oscal-content (public domain, CC0): examined; vendoring the SP 800-53 catalogue is possible and not done yet.

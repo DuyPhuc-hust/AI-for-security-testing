@@ -103,3 +103,28 @@ def test_an_llm_component_is_checked_against_the_owasp_llm_top_10():
     tm.checks = run_checks(tm)
     text = "\n".join(checks_markdown(tm))
     assert "2/10 items have a threat (LLM01, LLM06)" in text and "no threat names:" in text and "LLM99" in text
+
+
+def test_an_agent_component_is_asked_only_about_the_agentic_items_its_kind_brings():
+    """The pairing idea is stride-gpt's agentic card (MIT); ids and wording are secai's."""
+    from secai.models import Component, Threat, ThreatModel
+    from secai.report import checks_markdown
+    from secai.threat_checks import asi_check, run_checks
+
+    def threat(i, component, asi=""):
+        return Threat(id=i, title="t", stride="Tampering", component=component, description="d", design_evidence="e",
+                      likelihood="low", impact="low", severity="low", mitigation="m", references=[], owasp_asi=asi)
+    tm = ThreatModel(system_summary="s", assumptions=[],
+                     components=[Component(name="Support Agent", kind="AI agent", trust_zone="internal"),
+                                 Component(name="Memory Store", kind="vector store", trust_zone="internal"),
+                                 Component(name="Orders DB", kind="database", trust_zone="internal")],
+                     threats=[threat("T01", "Support Agent", "asi01"), threat("T02", "Memory Store", "ASI06"), threat("T03", "Support Agent", "ASI77")])
+    got = asi_check(tm)
+    rows = {r["element"]: r for r in got["components"]}
+    assert set(rows) == {"Support Agent", "Memory Store"}                      # the database is not part of an agent
+    assert rows["Support Agent"]["covered"] == ["ASI01"] and "ASI03" in rows["Support Agent"]["missing"] and "ASI06" not in rows["Support Agent"]["relevant"]
+    assert rows["Memory Store"]["relevant"] == ["ASI06"] and rows["Memory Store"]["missing"] == []
+    assert got["invalid"] == [["T03", "ASI77"]]
+    tm.checks = run_checks(tm)
+    text = "\n".join(checks_markdown(tm))
+    assert "Agentic Applications, component Memory Store: 1/1" in text and "ASI77" in text

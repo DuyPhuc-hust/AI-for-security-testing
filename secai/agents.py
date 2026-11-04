@@ -38,7 +38,8 @@ from .pr_review import Change, _git, add_hidden_character_comments, enforce_verd
 from .requirements import RECOMMEND_SYSTEM
 from .review_lenses import lens_read, lens_tool
 from .file_rank import rank_files
-from .sinks import CWE_OF, control_present, sink_inventory
+from .call_context import call_context_tool
+from .sinks import CWE_OF, class_notes, control_present, sink_inventory
 from .security_test import SYSTEM_HTTP, SYSTEM_INPROCESS, execute, harness_description
 
 
@@ -240,6 +241,12 @@ def threat_gate(tm: ThreatModel, text: str, supplied: str = "") -> str | None:
         parts.append("STRIDE categories that apply to an element and hold no threat yet: "
                      + "; ".join(f"{e}: {', '.join(c)}" for e, c in list(gaps.items())[:8])
                      + ". Add a threat where the design supports one; do not invent one.")
+    if not left and not gaps:
+        from .threat_checks import asi_check
+        asked = [f"{r['element']}: {', '.join(r['missing'])}" for r in asi_check(tm)["components"] if r["missing"]]
+        if asked:
+            parts.append("OWASP Top 10 for Agentic Applications items no threat names yet, per agent component (set owasp_asi on a threat the design "
+                         "supports; where an item does not apply, leave it, do not invent one): " + "; ".join(asked[:6]) + ".")
     return " ".join(parts) or None
 
 
@@ -332,6 +339,13 @@ SELF_DESCRIPTION = re.compile(r"\b(?:test|testing)\s+(?:fixture|app|application|
                               r"(?:app|application|code|project)\b|\bfor\s+(?:testing|demonstration|education)\s+purposes\b|\bdocstring\b", re.I)
 
 
+# A rejection that says "might", "probably" or "unclear" has not shown the finding is safe. Idea from gadievron/raptor (MIT, `exploitability-validation`
+# SKILL "no hedging": a maybe in the reasoning is a claim not yet checked); here it keeps the finding as `uncertain` instead of dropping it,
+# because a wrongly dropped real bug costs more than a finding kept for a human (the paper 'Sifting the Noise', arXiv 2601.22952, warns the same).
+HEDGE = re.compile(r"\b(?:might|probably|possibly|perhaps|presumably|appears?\s+to|seems?\s+to|unclear|not\s+sure|"
+                   r"assum(?:e|es|ed|ing))\b", re.I)
+
+
 def retriage_tool_findings(scan: ScanResult, root: Path, llm) -> dict:
     """A second opinion on the SAST findings the agent kept: the per-file triage call of the single-shot review (the same prompt and
     schema) judges each file's tool findings, and it may only DEMOTE one to false_positive, never promote it.
@@ -342,7 +356,7 @@ def retriage_tool_findings(scan: ScanResult, root: Path, llm) -> dict:
     agent verdicts as they were."""
     from .code_scan import MAX_FILE_CHARS, triage_file
     from .llm import LLMRefusal, LLMTruncated
-    root, by_file, demoted, files = root.resolve(), {}, 0, 0
+    root, by_file, demoted, files, hedged = root.resolve(), {}, 0, 0, 0
     for f in scan.findings:
         if f.source != "llm" and f.verdict != "false_positive":
             by_file.setdefault(f.file, []).append(f)
@@ -364,9 +378,13 @@ def retriage_tool_findings(scan: ScanResult, root: Path, llm) -> dict:
             if f is not None and v.verdict == "false_positive" and f.verdict != "false_positive":
                 if SELF_DESCRIPTION.search(v.rationale):
                     continue          # the code's own description of itself is not evidence it is safe
+                if HEDGE.search(v.rationale):
+                    f.verdict, f.rationale = "uncertain", f"{v.rationale} [the per-file triage wanted to demote it but hedged: kept as uncertain]"
+                    hedged += 1
+                    continue
                 f.verdict, f.rationale = "false_positive", f"{v.rationale} [demoted by the per-file triage after the agent kept it]"
                 demoted += 1
-    return {"files": files, "demoted": demoted}
+    return {"files": files, "demoted": demoted, "hedged": hedged}
 
 
 def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep: bool = True,
@@ -387,7 +405,8 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
                               "entry_points for the whole project, with the file of each.")
     system += ("\n\nSAST only reports constructs it has a rule for, so it never points at a missing check. Before you submit, "
                "call `get_lens` for `missing-controls` and apply it: list every login, reset, logout, cookie write and "
-               "state-changing handler, and report each one that lacks its control (with the quote of the line a fix would edit).")
+               "state-changing handler, and report each one that lacks its control (with the quote of the line a fix would edit). Before you say a "
+               "check is missing, use `call_context` on the handler: the check may live in a caller or a callee.")
     flagged = [f.file for f in scan.findings]
     sinks = sink_inventory(root)
     if sinks:
@@ -395,6 +414,8 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
                  "`sink_dispositions` entry (tainted / constant / unreachable / safe, with the reason you read), and report every "
                  "tainted one as a finding. A credential-endpoint, logout, cookie or authz-endpoint line (a route on an object id or a privileged action: who may use it?) is a SITE where a control belongs, not a dangerous "
                  "call: answer missing_control or safe for it (see the missing-controls lens):\n" + "\n".join(f"{x['id']} {x['kind']} {x['file']}:{x['line']}  {x['code']}" for x in sinks))
+    if sinks:
+        task += "\n\nWhat to check before you decide each kind of site (notes for the kinds listed above only):\n" + class_notes(sinks)
     ranked = rank_files(root, flagged)
     sources = [r["file"] for r in ranked]                    # highest priority first: the gate's floor of files to read follows this order
     if ranked:
@@ -433,7 +454,7 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
                     "site it lists (login, password reset, logout, cookie writes, debug settings) and report the ones that lack the control.")
         return None
 
-    run = _loop(llm, [*file_tools(root), lens_tool()], limits).run(system, task, AgentReview, gate=gate)
+    run = _loop(llm, [*file_tools(root), lens_tool(), call_context_tool(root)], limits).run(system, task, AgentReview, gate=gate)
     root = root.resolve()
     by_id = {f.id: f for f in scan.findings}
     for v in run.result.verdicts:
@@ -778,8 +799,10 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
         if skills:
             tools.append(_playbook_tool())
         run = _loop(llm, tools, limits).run(AGENT_SCAN_SYSTEM, task, ScanReport, gate=lambda result, _run: scan_gate(result, http))
-    report = run.result
-    # an id the agent invented cannot be traced to a real response, and a quote must be in what that response showed
-    from .dynamic_scan import keep_cited
-    keep_cited(report, http.texts)
+        report = run.result
+        # an id the agent invented cannot be traced to a real response, and a quote must be in what that response showed
+        from .dynamic_scan import keep_cited, replay_check
+        keep_cited(report, http.texts)
+        # then code sends the safe requests of each proof again, while the target is still up: a quote that does not come back is no proof
+        report.replay = replay_check(report, http.replay)
     return report, run

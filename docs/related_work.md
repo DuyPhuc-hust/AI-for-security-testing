@@ -349,3 +349,41 @@ Ba agent con đọc mã (clone nông, không chạy, không import); giấy phé
 
 **Không dùng, có lý do:** hexstrike-ai (không có vòng LLM, bảng điểm tay), deep-eye (pipeline, `fp_replay` coi phản xạ payload là bằng chứng: yếu), BugTraceAI, HackSynth, Shannon, Pentest-Swarm-AI, Cairn (AGPL: chỉ ý tưởng).
 
+
+
+## 18. Vòng nghiên cứu thứ sáu: bốn nhóm dự án mới (2026-11-04)
+
+Ba agent con đọc mã (clone nông, không chạy, không import); giấy phép lấy từ file LICENSE. Mọi cơ chế dưới đây **chưa đo** trên benchmark của secai. Nguồn khởi đầu cho module 4: [so sánh các harness bảo mật mã nguồn mở của Semgrep](https://semgrep.dev/blog/2026/comparing-open-source-ai-code-security-harnesses/).
+
+**Module 4 (review code)**
+
+| Dự án (giấy phép, commit) | Cơ chế đã đọc trong mã | Trạng thái trong secai |
+|---|---|---|
+| cisco-open/ai-deep-sast (Apache-2.0, `741a9e0`; `asvs_5.0.0.json` đi kèm là CC BY-SA, không chép) | `triager.py::_build_investigation_context`: mỗi lần triage nhận thân hàm, 3 caller, 5 callee từ chỉ mục hàm do mã dựng; hai tầng (checklist rồi sâu); dừng khi phủ đủ **và** năng suất giảm | **đã làm** ngữ cảnh caller/callee (`secai/call_context.py`, tool `call_context`); chưa làm tiêu chí dừng theo năng suất |
+| google/mantis (Apache-2.0, `1e15346`) | quét mọi call-site bằng grep (chỉ mục chỉ xếp hạng, không giới hạn); phân loại rẻ từng file rồi mới kiểm sâu; trạng thái NEEDS_RESEARCH thay vì FALSE_POSITIVE khi không khớp | một phần: call-site qua `call_context`; chưa làm hai làn |
+| vercel-labs/deepsec (Apache-2.0, `4fa6722`) | `slug-notes.ts`: một câu "kiểm gì trước khi báo" cho mỗi lớp lỗi, chỉ chèn cho lớp mà bộ quét chạm; `buildRevalidatePrompt`: false-positive phải nêu biện pháp cụ thể, được phép trả `uncertain` | **đã làm** ghi chú theo lớp (`sinks.CLASS_NOTES`, câu viết lại, không chép) |
+| gadievron/raptor (MIT, `8f8c992`) | cổng "không dè dặt": một chữ "maybe/unclear" trong lập luận là điều chưa kiểm; `trust_level` cho entry point; săn biến thể 3 mức | **đã làm** dạng "một lý do hạ bậc có chữ dè dặt chỉ được thành `uncertain`" (`agents.HEDGE`); chưa làm `trust_level` |
+| trailofbits/skills (CC BY-SA 4.0) | `fp-check` (phát biểu lại claim trước, 6 cổng, bảng lý lẽ phải bác), `variant-analysis`, đếm caller của hàm bị sửa trong diff | chỉ ý tưởng (copyleft); chưa làm |
+| paper "Sifting the Noise" (arXiv 2601.22952) | agent chỉ hơn prompt thường với model mạnh; giảm dương tính giả quá tay làm mất lỗi thật | khớp với đo của secai (recall giảm khi hạ quá tay) |
+
+**Module 5 (pentest agent)**
+
+| Dự án (giấy phép, commit) | Cơ chế đã đọc trong mã | Trạng thái trong secai |
+|---|---|---|
+| 0xSteph/pentest-ai (MIT, `97bc34c`) | `verification_recipe` máy đọc được, không có recipe thì chỉ là ứng viên; **N/N replay**; cặp control (payload và chuỗi trơ); loại receipt trung thực (`unescaped_reflection`, không gọi là "XSS verified"); scope gate phủ mọi trường URL của recipe | **đã làm** replay N/N (`dynamic_scan.replay_check`, `TargetHTTP.replay`); chưa làm control twin và recipe |
+| JoasASantos/NeuroSploit (MIT, `92e8959`, Rust, chỉ đọc như thiết kế) | harness tự gửi lại request agent khai (chỉ verb an toàn) và thay lời agent bằng byte quan sát được; validator theo CWE (baseline/attack/lặp, IDOR hai danh tính, ma trận authz "403 so với lỗi nghiệp vụ"); canary do harness sinh | replay thì **đã làm**; baseline/attack, canary và ma trận authz **chưa làm** |
+| Keygraph/Shannon (AGPL-3.0) | mức bằng chứng L1–L4 (chỉ L3+ mới là exploited), công cụ `add_exploit` kiểm id theo hàng đợi, `prerequisites` | chỉ ý tưởng (AGPL), không chép |
+| straylabs-ai/deadend-cli (AGPL-3.0), Buttercup (AGPL-3.0), Atlantis (LICENSE là GPL-3.0, README ghi MIT) | validator regex cờ rồi LLM; PoV phải tái hiện dưới sanitizer (không áp dụng cho web) | không dùng |
+
+**Module 1–3**
+
+| Dự án (giấy phép, commit) | Cơ chế đã đọc trong mã | Trạng thái trong secai |
+|---|---|---|
+| mrwadams/stride-gpt (MIT, `17f6ebf`) | thẻ agentic ASI01–ASI10: phát hiện mẫu kiến trúc bằng từ khoá (RAG, đa agent, thực thi mã, tool/MCP, bộ nhớ), mỗi mẫu bắt buộc một số mục; trường `OWASP_ASI`; cổng synthesis (aggregation phải nối với threat thật, emergent phải có bằng chứng kiểm được); DFD từ ảnh và draw.io (swimlane là ranh giới tin cậy) | **đã làm** `Threat.owasp_asi`, `asi_check` (mỗi thành phần chỉ bị hỏi các mục mà loại của nó kéo theo), nhắc trong `threat_gate`; chưa làm cổng synthesis và đọc ảnh |
+| usnistgov/oscal-content (phạm vi công cộng, CC0) | catalogue NIST SP 800-53 rev5 (JSON, 10,4 MB), baseline LOW/MODERATE/HIGH | chưa làm: có thể chép nguyên làm catalogue chính sách thứ hai |
+| oscal-compass/compliance-trestle, compliance-to-policy (Apache-2.0) | resolve profile (chọn control theo baseline), chuỗi yêu cầu → rule → check → kết quả quan sát | chưa làm; chỉ ý tưởng |
+| OWASP LLM Top 10 repo (CC BY-SA 4.0) | `LLM01..LLM10` | không chép (ShareAlike); secai chỉ dùng id và tên |
+| ivan-sincek/threat-modeling-agent-skills (MIT, `e6edc3d`), emmanuelgjr/llm-threat-modeling-agents (MIT, `3a3c0df`) | bước phân rã (ranh giới, entry point, control) và lượt theo từng môi trường; dedupe theo nguyên nhân gốc; diff hai lần chạy | chưa làm |
+| Yrek/TMSupportAgent (Business Source License 1.1) | bước người duyệt sau khi trích | không dùng (không chép được) |
+
+Không tìm thấy dự án mã nguồn mở nào làm trích yêu cầu bảo mật từ tài liệu hoặc kiểm độ đầy đủ của threat model; đó là "không thấy", không phải "không tồn tại".

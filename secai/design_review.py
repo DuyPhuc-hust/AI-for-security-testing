@@ -51,6 +51,8 @@ component and per data flow that crosses a trust boundary.
   category truly does not apply, say so in assumptions rather than inventing a threat.
 - For a threat on a component that calls a language model, also set owasp_llm to the OWASP Top 10 for LLM Applications 2025
   item it falls under (LLM01..LLM10); it stays separate from the STRIDE category. Leave it empty for every other threat.
+- For a threat on an AI agent, its tools (plugins, MCP servers), its memory or vector store, or the orchestration between agents, also
+  set owasp_asi to the OWASP Top 10 for Agentic Applications item (ASI01..ASI10); empty for every other threat.
 - references: ids that really exist, where they fit: CWE-n, CAPEC-n, MITRE ATLAS techniques (AML.T####, only for AI/LLM
   components) and OWASP ASVS 5.0 requirements written as ASVS-8.3.1. They are looked up in the official lists.
 - Number threats T01, T02, ... in descending severity.

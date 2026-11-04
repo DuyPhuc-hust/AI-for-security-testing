@@ -70,6 +70,36 @@ _ROUTE_LINE = re.compile(_ROUTE, re.I)
 CWE_OF = {"credential-endpoint": "CWE-307", "logout": "CWE-613", "cookie": "CWE-614", "authz-endpoint": "CWE-862"}
 HANDLER_LINES = 25
 
+# What to check before calling a site of this kind a flaw, one sentence a kind, given to the agent only for the kinds the inventory found. The idea
+# is vercel-labs/deepsec's per-class "slug notes" (Apache-2.0, `processor/src/prompt/slug-notes.ts`: inject the checks for the classes a batch hit,
+# not a general checklist); the sentences are written here.
+CLASS_NOTES = {
+    "authz-endpoint": "A login check is not an ownership check: the handler must compare the object's owner with the authenticated identity (not a "
+                      "user id taken from the request), or check a role; a check that lives in a caller, a decorator or a middleware counts, so look "
+                      "there (call_context) before you answer.",
+    "credential-endpoint": "A limiter configured for the app but never applied to this route does not protect it; look for the decorator, the "
+                           "middleware order or the per-account lockout.",
+    "logout": "Clearing the client cookie is not logout if the server keeps the session or token valid: look for server-side invalidation.",
+    "cookie": "Flags may be set globally (app config) rather than on this call: check the config before you report missing flags.",
+    "sql": "Parameter placeholders make a value safe, but a table, column or ORDER BY name built from input is not covered by them.",
+    "command": "A list of arguments without a shell is safe from injection, but an argument that begins with '-' can still be an option; a shell=True "
+               "call with any input is not safe.",
+    "file": "A join with a base directory is not a confinement: check that the resolved path is still under the base (resolve, then compare), and "
+            "that the name cannot be absolute.",
+    "outbound-request": "Check the host the request goes to: a fixed host with a variable path is not SSRF, a variable host or scheme is.",
+    "deserialization": "pickle, yaml.load and marshal on data an attacker can influence execute code; json does not.",
+    "redirect": "A redirect target must be checked against an allow-list or be relative; a prefix check on a string is bypassable.",
+    "template": "Autoescaping protects values, not a template string built from input or a value marked safe.",
+    "code-exec": "eval and exec of anything derived from input is a flaw; a constant or a literal_eval of a literal is not.",
+    "weak-crypto": "md5/sha1/random are only a flaw where the value protects something (a password, a token, a signature); a cache key or a checksum is not.",
+}
+
+
+def class_notes(sinks: list[dict]) -> str:
+    """The notes for the kinds present in `sinks`, as a block for the task ('' when none)."""
+    kinds = list(dict.fromkeys(x["kind"] for x in sinks))
+    return "\n".join(f"- {k}: {CLASS_NOTES[k]}" for k in kinds if k in CLASS_NOTES)
+
 
 def handler_text(root: Path, site: dict) -> str:
     """The route line, the decorators stacked above it and the handler under it: down to the next route, at most HANDLER_LINES lines."""

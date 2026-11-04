@@ -62,6 +62,11 @@ class Threat(BaseModel):
                            "excessive agency, LLM07 system prompt leakage, LLM08 vector and embedding weaknesses, LLM09 "
                            "misinformation, LLM10 unbounded consumption). Kept apart from `stride`: the two taxonomies are "
                            "orthogonal. Empty for any other threat")
+    owasp_asi: str = Field(default="", description="only for a threat on an AI agent, its tools, memory or orchestration: the OWASP Top 10 "
+                           "for Agentic Applications item, ASI01 to ASI10 (ASI01 agent goal hijack, ASI02 tool misuse, ASI03 identity and "
+                           "privilege abuse, ASI04 agentic supply chain, ASI05 unexpected code execution, ASI06 memory and context "
+                           "poisoning, ASI07 insecure inter-agent communication, ASI08 cascading failures, ASI09 human-agent trust "
+                           "exploitation, ASI10 rogue agents). Separate from `stride` and from `owasp_llm`. Empty for any other threat")
 
 
 class DataFlow(BaseModel):
@@ -305,6 +310,9 @@ class ScanFinding(BaseModel):
     status: Literal["exploited", "hypothesis"] = Field(default="hypothesis", description="Set by the tool, leave as is: `exploited` only when "
                                                        "a quote the finding gives is found in what the target really returned for a "
                                                        "cited request; otherwise `hypothesis`")
+    reproduced: Optional[bool] = Field(default=None, description="Set by the tool, leave null: the tool re-sent the safe (GET/HEAD) requests the "
+                                       "finding cites and looked for the quote again. true = it came back every time, false = it did not (the "
+                                       "finding is then `hypothesis`), null = nothing could be re-sent (a request that writes is never re-sent)")
     counterevidence: str = Field(default="", description="the strongest case AGAINST this being a real/severe "
                                  "finding that was actually checked (a specific control, precondition, or "
                                  "narrowed scope) and why it did not clear the finding - empty only if nothing "
@@ -332,6 +340,8 @@ class ScanReport(BaseModel):
     coverage: list[CoverageEntry] = Field(default_factory=list, description="per (entry_point, risk_area) "
                                           "record of what was actually checked and how it closed, beyond "
                                           "the pass/fail summary in secure_entry_points")
+    replay: dict[str, int] = Field(default_factory=dict, description="Set by the tool: how many exploited findings were re-sent and came back "
+                                   "(reproduced), did not (not_reproduced) or could not be re-sent (not_replayable)")
 
 
 # --------------------------------------------------------------------------

@@ -616,6 +616,7 @@ class TargetHTTP:
         self.log_path, self.count = Path(log_path), 0
         self.ids: set[str] = set()
         self.texts: dict[str, str] = {}        # request id -> what the model was shown (headers + body start), to check quotes against
+        self.specs: dict[str, dict] = {}       # request id -> the request as sent, so code can send a safe one again (`replay`)
         self._cookies: dict[str, dict[str, str]] = {}
         self._logged_in: set[str] = set()
 
@@ -670,6 +671,22 @@ class TargetHTTP:
         shown = {k: v for k, v in headers_out.items() if k.lower() in EVIDENCE_HEADERS}
         return {"n": n, "status": resp["status"], "headers": shown, "body": resp["body"][:BODY_CHARS]}
 
+    def replay(self, rid: str) -> str | None:
+        """Send request `rid` again and return what the response shows, in the form `texts` holds. Only a safe, idempotent request is re-sent
+        (GET or HEAD, never the login): a request that writes is not sent twice, so the answer is None. The re-send is code's, outside the
+        agent's budget (it is not the agent's choice), and goes to the same fixed host through the same transport. A transport error is None too:
+        a replay that could not run says nothing either way."""
+        spec = self.specs.get(rid)
+        if spec is None or spec["method"] not in ("GET", "HEAD") or spec["path"] == self.seed.get("login", {}).get("path"):
+            return None
+        self.budget += 2                                   # the request, and a login if the identity has to log in again
+        try:
+            self._login(spec["identity"])
+            out = self._send(spec["identity"], spec["method"], spec["path"], spec["headers"], spec["query"], spec["body"])
+        except Exception:
+            return None
+        return json.dumps(out["headers"]) + "\n" + out["body"]
+
     def tool(self) -> Tool:
         users = ["none", *self.seed.get("users", {})]
 
@@ -686,6 +703,8 @@ class TargetHTTP:
             rid = f"R{out.pop('n'):02d}"
             self.ids.add(rid)
             self.texts[rid] = json.dumps(out["headers"]) + "\n" + out["body"]
+            self.specs[rid] = {"identity": identity, "method": str(args.get("method", "GET")).upper(), "path": path,
+                               "headers": args.get("headers") or {}, "query": args.get("query") or {}, "body": args.get("body")}
             return wrap_artifact(f"response {rid}", json.dumps({"request_id": rid} | out, ensure_ascii=False))
 
         return Tool(

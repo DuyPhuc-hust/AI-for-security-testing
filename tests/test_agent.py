@@ -747,7 +747,7 @@ def test_agent_review_lets_the_per_file_triage_demote_tool_findings_the_agent_ke
                             mk("L1", "true_positive", "llm")], ["a.py"])
     got = retriage_tool_findings(scan, tmp_path, Triage())
     by = {f.id: f.verdict for f in scan.findings}
-    assert got == {"files": 1, "demoted": 1}
+    assert got == {"files": 1, "demoted": 1, "hedged": 0}
     assert by == {"F1": "false_positive", "F2": "true_positive", "F3": "false_positive", "F4": "true_positive",
                   "L1": "true_positive"}       # F3 is not promoted; F4's reason is only the code's own description of itself
     assert "demoted by the per-file triage" in scan.findings[0].rationale
@@ -822,3 +822,74 @@ def test_authz_sites_are_listed_and_the_handler_is_searched_for_an_ownership_or_
     assert got[1] == "" and got[8] == "" and got[13] == "app.py:13"       # authentication alone is not an ownership check
     (tmp_path / "hook.py").write_text("@app.before_request\ndef guard():\n    pass\n")
     assert control_present("authz-endpoint", tmp_path, sites[0]).startswith("hook.py")    # a check applied to every request counts
+
+
+def test_call_context_shows_definition_callers_and_callees(tmp_path):
+    from secai.call_context import call_context
+    (tmp_path / "a.py").write_text("def check(u):\n    return helper(u)\n\n\ndef helper(u):\n    return u\n")
+    (tmp_path / "b.py").write_text("from a import check\n\n\ndef view(u):\n    return check(u)\n")
+    out = call_context(tmp_path, "check")
+    assert "definition a.py:1" in out and "b.py:5 in view" in out and "helper a.py:5" in out
+    assert "no definition" in call_context(tmp_path, "nothing")
+    import pytest
+    with pytest.raises(ValueError):
+        call_context(tmp_path, "a b; rm")
+
+
+def test_class_notes_only_for_the_kinds_found():
+    from secai.sinks import class_notes
+    got = class_notes([{"kind": "authz-endpoint"}, {"kind": "sql"}, {"kind": "sql"}])
+    assert "ownership check" in got and got.count("- sql:") == 1 and "pickle" not in got
+
+
+def test_a_hedged_demotion_is_kept_as_uncertain(tmp_path):
+    from secai.agents import retriage_tool_findings
+    from secai.code_scan import ScanResult
+    from secai.models import Finding
+    (tmp_path / "a.py").write_text("x = 1\n" * 3)
+
+    class V:
+        def __init__(s, i, why): s.finding_id, s.verdict, s.rationale = i, "false_positive", why
+
+    class Batch:
+        verdicts = [V("F1", "it is probably fine here"), V("F2", "the value is a constant")]
+
+    class LLM:
+        def structured(self, *a, **k): return Batch()
+    mk = lambda i: Finding(id=i, source="semgrep", rule_id="r", file="a.py", line=1, severity="high", message="m", cwe="CWE-1", snippet="x", verdict="true_positive")
+    scan = ScanResult("t", [mk("F1"), mk("F2")], ["a.py"])
+    got = retriage_tool_findings(scan, tmp_path, LLM())
+    assert {f.id: f.verdict for f in scan.findings} == {"F1": "uncertain", "F2": "false_positive"} and got["hedged"] == 1 and got["demoted"] == 1
+
+
+def test_replay_resends_only_safe_requests_and_a_quote_that_does_not_come_back_is_no_proof(server, tmp_path):
+    from secai.dynamic_scan import keep_cited, replay_check
+    from secai.models import ScanFinding, ScanReport
+    http = TargetHTTP(_local_transport(server), {}, budget=2, log_path=tmp_path / "r.log")
+    tool = http.tool()
+    tool.handler({"method": "GET", "path": "/me"})                 # R01: the body says "anon"
+    assert "anon" in http.replay("R01") and http.replay("R99") is None
+    tool.handler({"method": "POST", "path": "/me"})                # R02: a request that writes (the test server then sets a cookie)
+    assert http.replay("R02") is None
+    assert http.count == 3                                          # the re-send is code's: the agent's budget of 2 was not touched by it
+
+    def finding(i, ids, quote):
+        return ScanFinding(id=i, title="t", cwe="CWE-1", severity="low", entry_point="/me", evidence_probe_ids=ids, reproduction="r",
+                           remediation="x", confidence=0.5, evidence_quote=quote)
+    http.texts["R01"] = '{}\nanon'                              # what the first (anonymous) response showed, before the cookie
+    report = ScanReport(findings=[finding("D01", ["R01"], "anon"), finding("D02", ["R01", "R02"], "anon")], secure_entry_points=[])
+    keep_cited(report, http.texts)
+    assert [f.status for f in report.findings] == ["exploited", "exploited"]
+    assert replay_check(report, lambda rid: '{}\nanon' if rid == "R01" else http.replay(rid)) == {"reproduced": 2, "not_reproduced": 0, "not_replayable": 0}
+    assert [f.reproduced for f in report.findings] == [True, True]
+    # a response that no longer carries the quote on the second send: not reproduced, and the finding is only a hypothesis
+    sent = iter(["anon here", "something else"])
+    report2 = ScanReport(findings=[finding("D01", ["R01"], "anon")], secure_entry_points=[])
+    keep_cited(report2, http.texts)
+    assert replay_check(report2, lambda rid: next(sent)) == {"reproduced": 0, "not_reproduced": 1, "not_replayable": 0}
+    assert report2.findings[0].reproduced is False and report2.findings[0].status == "hypothesis"
+    # a finding that rests only on a write request stays as it was
+    http.texts["R02"] = "{}\nanon"                                  # (what the write's response showed, so the quote is found there)
+    report3 = ScanReport(findings=[finding("D03", ["R02"], "anon")], secure_entry_points=[])
+    keep_cited(report3, http.texts)
+    assert replay_check(report3, http.replay)["not_replayable"] == 1 and report3.findings[0].reproduced is None
