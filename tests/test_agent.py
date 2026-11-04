@@ -356,10 +356,13 @@ def test_coverage_gate_gives_up_after_its_refusals_and_never_blocks_a_budget_sto
     assert run.stopped == "max_steps" and run.gated == 0 and run.result.verdict == "b"
 
 
+SINKS = [{"sink_id": f"S{i:03d}", "disposition": "safe", "reason": "r"} for i in range(1, 7)]     # the six sinks of the sample project
+
+
 def test_agent_review_is_held_to_the_files_it_names_and_a_floor_of_reads():
     ep = {"route": "/x", "methods": ["GET"], "handler": "h", "line": 1, "auth": "none", "inputs": [], "sinks": [],
           "file": "app.py"}
-    out = {"entry_points": [ep], "verdicts": [], "new_issues": []}
+    out = {"entry_points": [ep], "verdicts": [], "new_issues": [], "sink_dispositions": SINKS}
     llm = ScriptedLLM([[("submit_result", out)], *_read_all(SAMPLE), [("get_lens", {"name": "missing-controls"})],
                        [("submit_result", out)]])
     scan, run = agent_review(SAMPLE, llm, use_semgrep=False, use_bandit=False)
@@ -374,7 +377,7 @@ def test_agent_review_applies_verdicts_and_verifies_new_issue_evidence():
                              "inputs": [], "sinks": [], "file": "app.py"},
                             {"route": "/ghost", "methods": ["GET"], "handler": "h", "line": 1, "auth": "none",
                              "inputs": [], "sinks": [], "file": "missing.py"}],
-           "verdicts": [],
+           "verdicts": [], "sink_dispositions": SINKS,
            "new_issues": [{"title": "SQLi", "file": "app.py", "line": scan_line + 5, "cwe": "89", "severity": "high",
                            "rationale": "r", "fix": "f", "evidence": evidence},
                           {"title": "ghost", "file": "nope.py", "line": 1, "cwe": "CWE-1", "severity": "low",
@@ -446,7 +449,7 @@ def test_agent_scan_against_sandboxed_target_drops_invented_evidence(tmp_path):
            "secure_entry_points": [], "not_probed": [], "coverage": []}
     llm = ScriptedLLM([[("http_request", {"method": "GET", "path": "/orders/2", "identity": "alice"})],
                        [("http_request", {"method": "GET", "path": "http://example.com/"})],
-                       [("submit_result", out)]])
+                       [("submit_result", out)], [("submit_result", out)], [("submit_result", out)]])   # the scan gate sends an invented id back twice
     report, run = agent_scan(SAMPLE, llm, [{"route": "/orders/<id>"}], tmp_path / "scan", max_requests=10,
                              run_id="agent-test")
     first = run.trace[0]
@@ -608,7 +611,7 @@ def test_run_bounded_kills_the_whole_process_group_on_timeout():
 
 
 def test_agent_review_is_asked_to_apply_the_absent_control_lens_before_it_submits():
-    out = {"entry_points": [], "verdicts": [], "new_issues": []}
+    out = {"entry_points": [], "verdicts": [], "new_issues": [], "sink_dispositions": SINKS}
     llm = ScriptedLLM([*_read_all(SAMPLE), [("submit_result", out)], [("get_lens", {"name": "missing-controls"})],
                        [("submit_result", out)]])
     _scan, run = agent_review(SAMPLE, llm, use_semgrep=False, use_bandit=False)
@@ -686,3 +689,36 @@ def test_agent_runs_draw_from_one_shared_budget_and_the_last_one_is_refused():
     more = ScriptedLLM([[("list_files", {})], [("read_file", {"path": "app.py", "end": 2})], [("submit_result", {"verdict": "b"})]])
     second = AgentLoop(more, file_tools(SAMPLE), max_steps=30, budget=roomy).run("s", "t", Answer)
     assert second.stopped == "max_steps" and second.result.verdict == "b" and roomy.steps == 6    # the forced final turn is charged too
+
+
+def test_every_listed_sink_must_get_a_disposition_and_the_report_shows_the_accounting():
+    from secai import report
+    out = {"entry_points": [], "verdicts": [], "new_issues": [],
+           "sink_dispositions": [{"sink_id": "S004", "disposition": "tainted", "reason": "request body to pickle"},
+                                 {"sink_id": "S999", "disposition": "safe", "reason": "an id that is not in the list"}]}
+    full = out | {"sink_dispositions": SINKS[:3] + [{"sink_id": "S004", "disposition": "tainted", "reason": "request body to pickle"}] + SINKS[4:]}
+    llm = ScriptedLLM([*_read_all(SAMPLE), [("get_lens", {"name": "missing-controls"})], [("submit_result", out)], [("submit_result", full)]])
+    scan, run = agent_review(SAMPLE, llm, use_semgrep=False, use_bandit=False)
+    assert run.gated == 1
+    refusal = llm.seen[-1]["last"]["results"][0]["content"]
+    assert "have no entry in sink_dispositions" in refusal and "S001" in refusal and "S004" not in refusal
+    sc = scan.sink_coverage
+    assert sc["sinks"] == 6 and sc["accounted"] == 6 and sc["by_disposition"]["tainted"] == 1 and not sc["unaccounted"]
+    assert sc["tainted_without_finding"] == [f"S004 app.py:{[i for i, l in enumerate((SAMPLE / 'app.py').read_text().splitlines(), 1) if 'pickle.loads' in l][0]}"]
+    assert "## Sink accounting" in report.code_markdown(scan, []) and "Called tainted but no finding" in report.code_markdown(scan, [])
+
+
+def test_scan_gate_sends_back_a_quote_that_is_not_in_the_response_and_accepts_the_repair(server, tmp_path):
+    from secai.agents import scan_gate
+    from secai.models import ScanFinding, ScanReport
+    http = TargetHTTP(_local_transport(server), {}, budget=3, log_path=tmp_path / "r.log")
+    http.tool().handler({"method": "GET", "path": "/me"})                       # R01: the body says "anon"
+
+    def report(quote, ids=("R01",)):
+        return ScanReport(findings=[ScanFinding(id="D01", title="t", cwe="CWE-1", severity="low", entry_point="/me",
+                                                evidence_probe_ids=list(ids), reproduction="r", remediation="x", confidence=0.5,
+                                                evidence_quote=quote)], secure_entry_points=[])
+    bad = scan_gate(report("the admin password is hunter2"), http)
+    assert bad and "D01" in bad and "is not in the response to R01" in bad and "anon" in bad     # the real response is shown
+    assert "not a request you made" in scan_gate(report("anon", ids=("R42",)), http)
+    assert scan_gate(report("anon"), http) is None and scan_gate(report(""), http) is None     # repaired, or no quote: nothing to send back

@@ -13,6 +13,8 @@ import re
 import uuid
 from pathlib import Path
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from .agent import (DEFAULT_MAX_STEPS, DEFAULT_MAX_TOKENS, DEFAULT_TIMEOUT, AgentLoop, AgentRun, Tool, TargetHTTP,
@@ -36,6 +38,7 @@ from .pr_review import Change, _git, add_hidden_character_comments, enforce_verd
 from .requirements import RECOMMEND_SYSTEM
 from .review_lenses import lens_read, lens_tool
 from .file_rank import rank_files
+from .sinks import sink_inventory
 from .security_test import SYSTEM_HTTP, SYSTEM_INPROCESS, execute, harness_description
 
 
@@ -269,12 +272,22 @@ class AgentThreatCheck(ThreatCheck):
     file: str = Field(default="", description="the file the evidence is in")
 
 
+class SinkDisposition(BaseModel):
+    sink_id: str = Field(description="an id S001... from the sink list in the task")
+    disposition: Literal["tainted", "constant", "unreachable", "safe"] = Field(
+        description="tainted: attacker input reaches it and nothing stops it (also report it as a finding); constant: its argument is "
+        "fixed or never attacker-controlled; unreachable: no entry point leads to it; safe: a control on the path stops the attack")
+    reason: str = Field(description="one sentence: what you read that shows it (file:line of the input, the constant or the control)")
+
+
 class AgentReview(BaseModel):
     entry_points: list[AgentEntryPoint] = Field(description="the attack surface: every entry point, with its file")
     verdicts: list[TriageVerdict] = Field(description="one verdict per SAST finding id given in the task")
     new_issues: list[NewIssue] = Field(description="real vulnerabilities the SAST tools did not report")
     threat_checks: list[AgentThreatCheck] = Field(
         default_factory=list, description="one entry per design threat given in the task (empty when none were given)")
+    sink_dispositions: list[SinkDisposition] = Field(
+        default_factory=list, description="one entry per sink id in the sink list of the task (empty when no list was given)")
 
 
 def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep: bool = True,
@@ -297,6 +310,11 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
                "call `get_lens` for `missing-controls` and apply it: list every login, reset, logout, cookie write and "
                "state-changing handler, and report each one that lacks its control (with the quote of the line a fix would edit).")
     flagged = [f.file for f in scan.findings]
+    sinks = sink_inventory(root)
+    if sinks:
+        task += ("\n\nSinks found by code (every call of a dangerous kind with a non-constant argument; a net, not a verdict). Give EACH id a "
+                 "`sink_dispositions` entry (tainted / constant / unreachable / safe, with the reason you read), and report every "
+                 "tainted one as a finding:\n" + "\n".join(f"{x['id']} {x['kind']} {x['file']}:{x['line']}  {x['code']}" for x in sinks))
     ranked = rank_files(root, flagged)
     sources = [r["file"] for r in ranked]                    # highest priority first: the gate's floor of files to read follows this order
     if ranked:
@@ -315,6 +333,10 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
         if sources and len(opened) < min(len(sources), MIN_FILES_READ):
             return (f"you read {len(opened)} file(s); read at least {min(len(sources), MIN_FILES_READ)} "
                     f"(for example: {_unread(sources, opened, 5)}).")
+        missing = [x["id"] for x in sinks if x["id"] not in {d.sink_id for d in result.sink_dispositions}]
+        if missing:
+            return (f"{len(missing)} of the {len(sinks)} sinks in the list have no entry in sink_dispositions ({', '.join(missing[:12])}"
+                    f"{'...' if len(missing) > 12 else ''}). Read each one (read_file) and give it a disposition and a reason.")
         if not lens_read(run):
             return ("you have not applied the absent-control lens: call get_lens with name 'missing-controls', then check each "
                     "site it lists (login, password reset, logout, cookie writes, debug settings) and report the ones that lack the control.")
@@ -347,6 +369,15 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
     for rel in sorted(opened):
         cov.close(units, rel, "general", "triage",
                   [(f.id, f.line) for f in scan.findings if f.file == rel and f.verdict != "false_positive"])
+    known = {x["id"] for x in sinks}
+    given = {d.sink_id: d for d in run.result.sink_dispositions if d.sink_id in known}      # an id that is not in the list counts for nothing
+    scan.sink_coverage = {"sinks": len(sinks), "accounted": len(given),
+                          "by_disposition": {k: sum(1 for d in given.values() if d.disposition == k) for k in ("tainted", "constant", "unreachable", "safe")},
+                          "unaccounted": [f"{x['id']} {x['file']}:{x['line']}" for x in sinks if x["id"] not in given],
+                          "tainted_without_finding": [f"{x['id']} {x['file']}:{x['line']}" for x in sinks if x["id"] in given
+                                                      and given[x["id"]].disposition == "tainted"
+                                                      and not any(f.file == x["file"] and abs(f.line - x["line"]) <= 3 and f.verdict != "false_positive"
+                                                                  for f in scan.findings)]}
     scan.ledger = [u.model_dump() for u in units]
     scan.tool_errors += [f"coverage ledger: {p}" for p in cov.validate(units, root)]
     from .exclusions import apply_exclusions
@@ -575,6 +606,28 @@ def _playbook_tool() -> Tool:
                 "what to rule out.", _schema(category={"type": "string"}), playbook)
 
 
+def scan_gate(report: ScanReport, http: TargetHTTP) -> str | None:
+    """Why a submitted scan report is sent back, or None. The check is the one `keep_cited` runs afterwards (cited ids must be real
+    requests, a quoted passage must be in what that response showed), run BEFORE the report is final so the agent can repair it with the
+    real response in front of it (Aider's lint-then-reflect loop: a deterministic verifier, the error handed back, at most the gate's
+    MAX_GATE_REFUSALS rounds). A finding the agent cannot repair stays a `hypothesis`; it is never dropped for a quote."""
+    from .dynamic_scan import _squash
+    problems = []
+    for f in report.findings:
+        unreal = [i for i in f.evidence_probe_ids if i not in http.texts]
+        if unreal:
+            problems.append(f"{f.id}: {', '.join(unreal)} is not a request you made (ids you received: "
+                            f"{', '.join(sorted(http.texts)[:8])}{'...' if len(http.texts) > 8 else ''})")
+            continue
+        quote = _squash(f.evidence_quote)
+        if quote and not any(quote in _squash(http.texts[i]) for i in f.evidence_probe_ids):
+            shown = http.texts[f.evidence_probe_ids[0]] if f.evidence_probe_ids else ""
+            problems.append(f"{f.id}: the quote {f.evidence_quote[:80]!r} is not in the response to {', '.join(f.evidence_probe_ids)}, which "
+                            f"showed: {shown[:240]!r}. Copy a passage exactly from a cited response, or leave evidence_quote empty "
+                            "(the finding is then a hypothesis, not proven).")
+    return "; ".join(problems[:6]) + ("" if len(problems) <= 6 else f"; ... {len(problems) - 6} more") if problems else None
+
+
 def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_requests: int = DEFAULT_MAX_REQUESTS,
                run_id: str | None = None, allow_shell: bool = False, allow_tools: bool = True,
                skills: bool = False, **limits) -> tuple[ScanReport, AgentRun]:
@@ -629,7 +682,7 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
             tools.append(scanner_tool(net, port, work_dir / "scanner_out"))
         if skills:
             tools.append(_playbook_tool())
-        run = _loop(llm, tools, limits).run(AGENT_SCAN_SYSTEM, task, ScanReport)
+        run = _loop(llm, tools, limits).run(AGENT_SCAN_SYSTEM, task, ScanReport, gate=lambda result, _run: scan_gate(result, http))
     report = run.result
     # an id the agent invented cannot be traced to a real response, and a quote must be in what that response showed
     from .dynamic_scan import keep_cited

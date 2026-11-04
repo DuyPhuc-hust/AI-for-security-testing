@@ -289,6 +289,16 @@ def code_markdown(scan: ScanResult, policies: list[Policy] | None = None) -> str
             out.append(f"| `{' '.join(ep['methods'])} {_cell(ep['route'])}` | `{ep['file']}:{ep['line']}` {_cell(ep['handler'])} "
                        f"| {auth} | {_cell(', '.join(ep['inputs'])) or '-'} | {_cell(', '.join(ep['sinks'])) or '-'} |")
 
+    if scan.sink_coverage and scan.sink_coverage.get("sinks"):
+        sc = scan.sink_coverage
+        d = sc["by_disposition"]
+        out += ["", "## Sink accounting (agent review)",
+                f"Code listed {sc['sinks']} dangerous calls; the agent accounted for {sc['accounted']}: {d['tainted']} tainted, "
+                f"{d['constant']} constant, {d['unreachable']} unreachable, {d['safe']} safe."]
+        if sc["unaccounted"]:
+            out += ["- **Not accounted for (the agent gave no disposition):** " + ", ".join(sc["unaccounted"])]
+        if sc["tainted_without_finding"]:
+            out += ["- **Called tainted but no finding within 3 lines:** " + ", ".join(sc["tainted_without_finding"])]
     if scan.ledger:
         from .ledger import Unit, ledger_markdown
         out += ledger_markdown([Unit(**u) for u in scan.ledger])
