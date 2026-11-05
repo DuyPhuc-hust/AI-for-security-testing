@@ -107,7 +107,15 @@ def _requirements(args, llm):
                 _json.dumps(oscal_profile(args.preset, _policies(args)), indent=2), encoding="utf-8")
             written.append(f"profile_{args.preset}.oscal.json")
         print(f"[requirements] OSCAL -> {', '.join(str(args.out / w) for w in written)}")
-    if args.flaw_coverage or args.oscal:
+    if args.overlap:
+        from .policy_overlap import overlap, overlap_markdown
+        files = args.overlap if args.overlap != ["all"] else sorted(Path("policies").glob("*.yaml"))
+        pols = [p for f in files if Path(f).name not in ("presets.yaml", "scan_categories.yaml", "cwe_hints.yaml", "design_flaws.yaml") for p in load_policies(Path(f))]
+        result = overlap(pols)
+        paths = report.write(args.out, "policy_overlap", overlap_markdown(result, f"{len(files)} file(s)"), {k: v for k, v in result.items()})
+        print(f"[requirements] {result['total']} requirements, {result['linked']} linked across catalogues in {len(result['clusters'])} clusters, "
+              f"at most {result['unique_controls']} distinct controls -> {paths[0]}")
+    if args.flaw_coverage or args.oscal or args.overlap:
         return
     if args.audit:
         from .policy_audit import audit, audit_markdown
@@ -152,7 +160,7 @@ def _threats(args, llm) -> ThreatModel:
         _save_trace(args, "threat_model", run)
     else:
         tm = threat_model(args.design, llm, catalog=getattr(args, "catalog", False), complete=getattr(args, "complete", False),
-                          knowledge=not getattr(args, "no_knowledge", False))
+                          knowledge=not getattr(args, "no_knowledge", False), runs=getattr(args, "runs", 1))
     gaps = library_gaps(tm)
     paths = report.write(args.out, "threat_model", report.threats_markdown(tm, args.design.name, gaps),
                          tm.model_dump() | {"library_gaps": gaps})
@@ -320,6 +328,8 @@ def main(argv: list[str] | None = None) -> int:
                    "references, near-duplicates, and which items of --standard it covers")
     q.add_argument("--flaw-coverage", action="store_true", help="which of the 19 security design flaws (Tuma et al.) the "
                    "selected policies check, touch or leave as a gap (no LLM)")
+    q.add_argument("--overlap", nargs="+", metavar="FILE", help="which requirements of different catalogues are about the same control (shared NIST, CWE, ASVS, "
+                   "OpenCRE ids), no LLM: give policy files, or `all` for every file in policies/")
     q.add_argument("--oscal", action="store_true", help="export the policy file as an OSCAL catalog and the --preset as an "
                    "OSCAL profile into --out (no LLM)")
     q.add_argument("--standard", type=Path, default=Path("policies/asvs_5.0.yaml"),
@@ -337,6 +347,8 @@ def main(argv: list[str] | None = None) -> int:
         if name == "threats":
             d.add_argument("--catalog", action="store_true", help="show the model a reference list of high-severity "
                            "catalog threats (OWASP pytm) per element type; the gap report is produced either way")
+            d.add_argument("--runs", type=int, default=1, help="ask the model this many times (at most 5) and keep the union of the threats, each still checked "
+                           "against the design by code; costs this many times as much")
             d.add_argument("--no-knowledge", action="store_true", help="leave out the calibration guidance, example threat statements and GenAI "
                            "reference threats copied from awslabs/threat-designer and threat-composer (to measure their effect)")
             d.add_argument("--complete", action="store_true", help="completeness pass: one extra call for every "

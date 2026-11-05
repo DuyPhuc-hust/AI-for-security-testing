@@ -57,6 +57,10 @@ Không được viết là "agent tốt hơn một lượt trên dự án nhiề
 | 2 | Kiểm soát tham chiếu của Microsoft cloud security benchmark (CC BY 4.0) cho bước tìm lỗi | Chưa đo (một lần chạy, hết hạn mức ngày): tuỳ chọn `--knowledge`, mặc định tắt | Không được viết là đã cải thiện |
 | 1 | Thêm MCSB (86), OpenSSF OSPS (67, mức 1–3), NIST SSDF (42) vào thư viện yêu cầu, cộng NIST 800-53 (156) từ trước | Thư viện dữ liệu có test, chưa đo | Mở rộng độ phủ, chưa phải cải thiện đo được |
 
+## Cập nhật 2026-11-05 (các việc không cần model; chi tiết ở README)
+
+Cổng độ đầy đủ tài liệu thiết kế (module 2, tất định), điều kiện áp dụng và báo cáo trùng lặp giữa các catalogue (module 1: 757 yêu cầu quy về nhiều nhất 392 control), `--runs N` để hợp nhiều lần chạy (module 3, chưa đo), vết ghi token từng bước và đính chính rằng bộ nén lịch sử của agent **đã có** (module 4), và phép đo giới hạn ngôn ngữ trên NodeGoat (SAST 0 vấn đề, kho điểm liệt kê 17 chỗ). Tất cả chưa có số đo hiệu quả bằng model; không được viết như đã cải thiện.
+
 ## Giới hạn chung
 Một model nhỏ; bốn thiết kế của tác giả; nhãn do AI soạn; khoảng tin cậy coi mỗi phép chấm là độc lập (thực tế cùng mục chuẩn lặp qua các lần chạy nên khoảng thật rộng hơn);
 hạn mức API ngày của Gemini làm một số phép đo dừng giữa chừng (module 4: 19/30 ca) và hầu hết chỉ một lần chạy.

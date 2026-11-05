@@ -52,6 +52,7 @@ FEATURES: dict[str, str] = {
     "container": r"\b(dockerfile|docker-compose|kubernetes|k8s|helm|container|from\s+python|from\s+node)\b",
     "microservices": r"\b(microservice|service mesh|grpc|message queue|rabbitmq|apache kafka|kafka[- ]?(consumer|producer|topic|broker)|inter-service|service-to-service)\b",
     "backup": r"\b(backups?|db[_ ]dump|pg_dump|mysqldump|disaster recovery)\b",
+    "ci_cd": r"\b(ci/cd|github actions|\.github/workflows|gitlab[- ]ci|jenkins|jenkinsfile|circleci|travis|azure pipelines|build pipeline|deploy(?:ment)? pipeline|release (?:process|pipeline)|sbom|artifact (?:signing|registry))\b",
     "admin": r"\b(admin|administrator|superuser|back[- ]?office|/admin)\b",
     "llm": r"\b(llm|openai|anthropic|gpt-?\d|langchain|chatbot|embedding|large language model|system prompt|prompt injection|llama-?\d|ollama)\b",
 }

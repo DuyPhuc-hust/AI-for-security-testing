@@ -40,3 +40,18 @@ def test_licence_notice_and_every_copied_file_travel_together():
     d = ROOT / "third_party" / "ossf-security-baseline"
     assert "Apache License" in (d / "LICENSE").read_text()[:200] and "UNMODIFIED" in (d / "NOTICE").read_text()
     assert len(list(d.glob("OSPS-*.yaml"))) == 8 and len(list((d / "mappings").glob("osps-to-*.yaml"))) == 14
+
+
+def test_build_and_release_requirements_apply_only_to_a_project_with_a_pipeline(tmp_path):
+    from secai.applicability import classify, detect_profile
+    from secai.library import load_mcsb, load_ssdf
+    pols = {p.id: p for p in [*load_osps(), *load_ssdf(), *load_mcsb()]}
+    with_ci, without = tmp_path / "a.md", tmp_path / "b.md"
+    with_ci.write_text("# Shop\nReleases are built by GitHub Actions and published with an SBOM. The shop keeps orders in a database.\n")
+    without.write_text("# Shop\nCustomers browse products and place orders through the web app.\n")
+    gated = [pols["OSPS-BR-01.01"], pols["MCSB-DS-1"], next(p for p in pols.values() if p.id.startswith("SSDF-PS."))]
+    assert all(p.requires_any for p in gated) and not pols["OSPS-AC-01.01"].requires_any
+    a, b = detect_profile(with_ci, None), detect_profile(without, None)
+    assert all(classify(p, a)[0] == "applicable" for p in gated)
+    assert all(classify(p, b)[0] == "uncertain" for p in gated)                  # not selected by the deterministic step; the model decides
+    assert classify(pols["OSPS-AC-01.01"], b)[0] == "applicable"

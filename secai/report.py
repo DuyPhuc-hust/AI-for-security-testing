@@ -56,6 +56,14 @@ def design_markdown(dr: DesignReview, source: str, policies: list[Policy]) -> st
            "## Design flaws", "| ID | Severity | Title | Violates |", "|---|---|---|---|"]
     out += [f"| {_cell(f.id)} | {f.severity} | {_cell(f.title)} | {_cell(', '.join(f.policy_ids)) or '-'} |" for f in dr.flaws]
     out += checklist_markdown(policies, dr.checklist)
+    if dr.completeness:
+        gaps = [r["what"] for r in dr.completeness if not r["shown"]]
+        out += ["", "## Design completeness (OpenSSF Security Baseline, family SA; checked by code, no model)",
+                "Which basics the document shows. A row marked *not shown* means no sentence uses the words that answer it; it does not say the design is wrong. A review "
+                "of a document that omits these can only answer 'insufficient evidence' for the requirements that depend on them." + (
+                    f" **Not shown: {', '.join(gaps)}.**" if gaps else " All four are shown."), "",
+                "| Question | Shown | First sentence that answers it |", "|---|---|---|"]
+        out += [f"| {_cell(r['what'])} | {'yes' if r['shown'] else '**no**'} | {_cell(r['evidence'])[:200] or '-'} |" for r in dr.completeness]
     out += ["", "## Flaw details"]
     for f in dr.flaws:
         out += ["", f"### {_md(f.id)} - {_md(f.title)}", f"**Severity:** {f.severity}", "", _md(f.description), "",

@@ -24,6 +24,9 @@ SRC = ROOT / "third_party" / "mcsb" / "Microsoft_cloud_security_benchmark_v1.xls
 OUT = ROOT / "policies" / "mcsb_v1.yaml"
 _M = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 _NS = {"m": _M}
+# Features (secai/applicability.py) a domain's controls are about: without one in the project, the control is not selected. Only the domains whose subject is obviously
+# optional; the others apply to every design.
+REQUIRES = {"DS": ["ci_cd"], "BR": ["backup", "database"]}
 DOMAIN = {"NS": ("architecture", ["design"]), "IM": ("authentication", ["design"]), "PA": ("access-control", ["design"]), "DP": ("data-protection", ["design"]),
           "AM": ("architecture", ["design"]), "LT": ("logging", ["design"]), "IR": ("general", ["design"]), "PV": ("configuration", ["design"]),
           "ES": ("configuration", ["design"]), "BR": ("architecture", ["design"]), "DS": ("configuration", ["design", "code"]), "GS": ("general", ["design"])}
@@ -85,7 +88,7 @@ def build() -> list[dict]:
             category, applies = DOMAIN[dom]
             out.append({"id": f"MCSB-{cid}", "title": rec[:100], "requirement": principle, "applies_to": list(applies), "severity": "medium",
                         "references": [f"Microsoft cloud security benchmark v1 {cid}", *(f"NIST SP 800-53 r4 {n}" for n in nist)], "cwe": [], "category": category,
-                        "tags": ["mcsb", f"mcsb-{dom.lower()}"], "level": 2})
+                        "tags": ["mcsb", f"mcsb-{dom.lower()}"], "level": 2, "requires_any": list(REQUIRES.get(dom, []))})
     return out
 
 

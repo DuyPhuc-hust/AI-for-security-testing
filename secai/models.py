@@ -536,6 +536,8 @@ class DesignReview(BaseModel):
     summary: str
     flaws: list[DesignFlaw]
     checklist: list[PolicyResult] = Field(description="One result per requirement supplied")
+    completeness: list[dict] = Field(default_factory=list, description="Set by the tool, leave empty: which basics the document shows (actors and actions, "
+                                     "external interfaces, network zones, a security assessment), each with the first sentence that answers it (secai.design_completeness)")
 
 
 # --------------------------------------------------------------------------

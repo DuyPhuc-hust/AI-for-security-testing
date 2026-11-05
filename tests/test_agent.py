@@ -964,3 +964,25 @@ def test_a_demotion_that_rests_on_an_assumption_about_deployment_is_not_applied(
     scan = ScanResult("t", [mk("F1"), mk("F2")], ["a.py"])
     got = retriage_tool_findings(scan, tmp_path, Triage())
     assert {f.id: f.verdict for f in scan.findings} == {"F1": "true_positive", "F2": "false_positive"} and got["demoted"] == 1
+
+
+def test_each_trace_step_records_the_tokens_of_the_model_call_that_chose_it():
+    """Where a run's cost goes could only be estimated from totals; per-call tokens make it exact."""
+    from secai.agent import AgentLoop, trace_data
+    llm = ScriptedLLM([[("list_files", {})], [("list_files", {"x": 1})], [("submit_result", {"verdict": "ok"})]])
+    run = AgentLoop(llm, file_tools(SAMPLE)).run("sys", "task", Answer)
+    assert [s.tokens_in for s in run.trace] == [10, 10] and all(s.tokens_out >= 0 for s in run.trace)
+    assert all("tokens_in" in s for s in trace_data(run)["trace"])
+
+
+def test_the_sink_inventory_and_authz_sites_see_a_javascript_app_where_the_python_sast_rules_see_nothing(tmp_path):
+    """Measured on OWASP NodeGoat (25 JS files): the SAST tools reported 0 issues (their rules are Python), the inventory listed 17 sites, among them its known server-side eval,
+    open redirect and an object-id route. The inventory is regex-based and language-independent."""
+    from secai.sinks import control_present, sink_inventory
+    (tmp_path / "routes.js").write_text(
+        'app.get("/allocations/:userId", isLoggedIn, allocations.display);\n\n\n'
+        'function contribute(req, res) {\n    const preTax = eval(req.body.preTax);\n    return res.redirect(req.query.url);\n}\n')
+    got = {(x["kind"], x["line"]) for x in sink_inventory(tmp_path)}
+    assert ("authz-endpoint", 1) in got and ("code-exec", 5) in got and ("redirect", 6) in got
+    site = next(x for x in sink_inventory(tmp_path) if x["kind"] == "authz-endpoint")
+    assert control_present("authz-endpoint", tmp_path, site) == ""          # isLoggedIn is authentication, not an ownership or role check

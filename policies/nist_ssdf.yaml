@@ -26,6 +26,7 @@ policies:
   - nist-ssdf
   - ssdf-po
   level: 2
+  requires_any: []
 - id: SSDF-PO.1.2
   title: Define Security Requirements for Software Development (PO.1.2)
   requirement: Identify and document all security requirements for organization-developed software to meet, and maintain the
@@ -44,6 +45,7 @@ policies:
   - nist-ssdf
   - ssdf-po
   level: 2
+  requires_any: []
 - id: SSDF-PO.1.3
   title: Define Security Requirements for Software Development (PO.1.3)
   requirement: Communicate requirements to all third parties who will provide commercial software components to the organization
@@ -62,6 +64,7 @@ policies:
   - nist-ssdf
   - ssdf-po
   level: 2
+  requires_any: []
 - id: SSDF-PO.2.1
   title: Implement Roles and Responsibilities (PO.2.1)
   requirement: Create new roles and alter responsibilities for existing roles as needed to encompass all parts of the SDLC.
@@ -80,6 +83,7 @@ policies:
   - nist-ssdf
   - ssdf-po
   level: 2
+  requires_any: []
 - id: SSDF-PO.2.2
   title: Implement Roles and Responsibilities (PO.2.2)
   requirement: Provide role-based training for all personnel with responsibilities that contribute to secure development.
@@ -98,6 +102,7 @@ policies:
   - nist-ssdf
   - ssdf-po
   level: 2
+  requires_any: []
 - id: SSDF-PO.2.3
   title: Implement Roles and Responsibilities (PO.2.3)
   requirement: Obtain upper management or authorizing official commitment to secure development, and convey that commitment
@@ -114,6 +119,7 @@ policies:
   - nist-ssdf
   - ssdf-po
   level: 2
+  requires_any: []
 - id: SSDF-PO.3.1
   title: Implement Supporting Toolchains (PO.3.1)
   requirement: Specify which tools or tool types must or should be included in each toolchain to mitigate identified risks,
@@ -130,6 +136,7 @@ policies:
   - nist-ssdf
   - ssdf-po
   level: 2
+  requires_any: []
 - id: SSDF-PO.3.2
   title: Implement Supporting Toolchains (PO.3.2)
   requirement: Follow recommended security practices to deploy, operate, and maintain tools and toolchains.
@@ -146,6 +153,7 @@ policies:
   - nist-ssdf
   - ssdf-po
   level: 2
+  requires_any: []
 - id: SSDF-PO.3.3
   title: Implement Supporting Toolchains (PO.3.3)
   requirement: Configure tools to generate artifacts of their support of secure software development practices as defined
@@ -162,6 +170,7 @@ policies:
   - nist-ssdf
   - ssdf-po
   level: 2
+  requires_any: []
 - id: SSDF-PO.4.1
   title: Define and Use Criteria for Software Security Checks (PO.4.1)
   requirement: Define criteria for software security checks and track throughout the SDLC.
@@ -178,6 +187,7 @@ policies:
   - nist-ssdf
   - ssdf-po
   level: 2
+  requires_any: []
 - id: SSDF-PO.4.2
   title: Define and Use Criteria for Software Security Checks (PO.4.2)
   requirement: Implement processes, mechanisms, etc. to gather and safeguard the necessary information in support of the criteria.
@@ -194,6 +204,7 @@ policies:
   - nist-ssdf
   - ssdf-po
   level: 2
+  requires_any: []
 - id: SSDF-PO.5.1
   title: Implement and Maintain Secure Environments for Software Development (PO.5.1)
   requirement: Separate and protect each environment involved in software development.
@@ -210,6 +221,7 @@ policies:
   - nist-ssdf
   - ssdf-po
   level: 2
+  requires_any: []
 - id: SSDF-PO.5.2
   title: Implement and Maintain Secure Environments for Software Development (PO.5.2)
   requirement: Secure and harden development endpoints (i.e., endpoints for software designers, developers, testers, builders,
@@ -227,6 +239,7 @@ policies:
   - nist-ssdf
   - ssdf-po
   level: 2
+  requires_any: []
 - id: SSDF-PS.1.1
   title: Protect All Forms of Code from Unauthorized Access and Tampering (PS.1.1)
   requirement: Store all forms of code – including source code, executable code, and configuration-as-code – based on the
@@ -245,6 +258,8 @@ policies:
   - nist-ssdf
   - ssdf-ps
   level: 2
+  requires_any:
+  - ci_cd
 - id: SSDF-PS.2.1
   title: Provide a Mechanism for Verifying Software Release Integrity (PS.2.1)
   requirement: Make software integrity verification information available to software acquirers.
@@ -261,6 +276,8 @@ policies:
   - nist-ssdf
   - ssdf-ps
   level: 2
+  requires_any:
+  - ci_cd
 - id: SSDF-PS.3.1
   title: Archive and Protect Each Software Release (PS.3.1)
   requirement: Securely archive the necessary files and supporting data (e.g., integrity verification information, provenance
@@ -278,6 +295,8 @@ policies:
   - nist-ssdf
   - ssdf-ps
   level: 2
+  requires_any:
+  - ci_cd
 - id: SSDF-PS.3.2
   title: Archive and Protect Each Software Release (PS.3.2)
   requirement: Collect, safeguard, maintain, and share provenance data for all components of each software release (e.g.,
@@ -294,6 +313,8 @@ policies:
   - nist-ssdf
   - ssdf-ps
   level: 2
+  requires_any:
+  - ci_cd
 - id: SSDF-PW.1.1
   title: Design Software to Meet Security Requirements and Mitigate Security Risks (PW.1.1)
   requirement: Use forms of risk modeling – such as threat modeling, attack modeling, or attack surface mapping – to help
@@ -314,6 +335,7 @@ policies:
   - nist-ssdf
   - ssdf-pw
   level: 2
+  requires_any: []
 - id: SSDF-PW.1.2
   title: Design Software to Meet Security Requirements and Mitigate Security Risks (PW.1.2)
   requirement: Track and maintain the software’s security requirements, risks, and design decisions.
@@ -331,6 +353,7 @@ policies:
   - nist-ssdf
   - ssdf-pw
   level: 2
+  requires_any: []
 - id: SSDF-PW.1.3
   title: Design Software to Meet Security Requirements and Mitigate Security Risks (PW.1.3)
   requirement: Where appropriate, build in support for using standardized security features and services (e.g., enabling software
@@ -349,6 +372,7 @@ policies:
   - nist-ssdf
   - ssdf-pw
   level: 2
+  requires_any: []
 - id: SSDF-PW.2.1
   title: Review the Software Design to Verify Compliance with Security Requirements and Risk Information (PW.
   requirement: Have 1) a qualified person (or people) who were not involved with the design and/or 2) automated processes
@@ -367,6 +391,7 @@ policies:
   - nist-ssdf
   - ssdf-pw
   level: 2
+  requires_any: []
 - id: SSDF-PW.4.1
   title: Reuse Existing, Well-Secured Software When Feasible Instead of Duplicating Functionality (PW.4.1)
   requirement: Acquire and maintain well-secured software components (e.g., software libraries, modules, middleware, frameworks)
@@ -386,6 +411,7 @@ policies:
   - nist-ssdf
   - ssdf-pw
   level: 2
+  requires_any: []
 - id: SSDF-PW.4.2
   title: Reuse Existing, Well-Secured Software When Feasible Instead of Duplicating Functionality (PW.4.2)
   requirement: Create and maintain well-secured software components in-house following SDLC processes to meet common internal
@@ -404,6 +430,7 @@ policies:
   - nist-ssdf
   - ssdf-pw
   level: 2
+  requires_any: []
 - id: SSDF-PW.4.4
   title: Reuse Existing, Well-Secured Software When Feasible Instead of Duplicating Functionality (PW.4.4)
   requirement: Verify that acquired commercial, open-source, and all other third-party software components comply with the
@@ -424,6 +451,7 @@ policies:
   - nist-ssdf
   - ssdf-pw
   level: 2
+  requires_any: []
 - id: SSDF-PW.5.1
   title: Create Source Code by Adhering to Secure Coding Practices (PW.5.1)
   requirement: Follow all secure coding practices that are appropriate to the development languages and environment to meet
@@ -441,6 +469,7 @@ policies:
   - nist-ssdf
   - ssdf-pw
   level: 2
+  requires_any: []
 - id: SSDF-PW.6.1
   title: Configure the Compilation, Interpreter, and Build Processes to Improve Executable Security (PW.6.1)
   requirement: Use compiler, interpreter, and build tools that offer features to improve executable security.
@@ -457,6 +486,7 @@ policies:
   - nist-ssdf
   - ssdf-pw
   level: 2
+  requires_any: []
 - id: SSDF-PW.6.2
   title: Configure the Compilation, Interpreter, and Build Processes to Improve Executable Security (PW.6.2)
   requirement: Determine which compiler, interpreter, and build tool features should be used and how each should be configured,
@@ -475,6 +505,7 @@ policies:
   - nist-ssdf
   - ssdf-pw
   level: 2
+  requires_any: []
 - id: SSDF-PW.7.1
   title: Review and/or Analyze Human-Readable Code to Identify Vulnerabilities and Verify Compliance with Sec
   requirement: Determine whether code review (a person looks directly at the code to find issues) and/or code analysis (tools
@@ -493,6 +524,7 @@ policies:
   - nist-ssdf
   - ssdf-pw
   level: 2
+  requires_any: []
 - id: SSDF-PW.7.2
   title: Review and/or Analyze Human-Readable Code to Identify Vulnerabilities and Verify Compliance with Sec
   requirement: Perform the code review and/or code analysis based on the organization’s secure coding standards, and record
@@ -511,6 +543,7 @@ policies:
   - nist-ssdf
   - ssdf-pw
   level: 2
+  requires_any: []
 - id: SSDF-PW.8.1
   title: Test Executable Code to Identify Vulnerabilities and Verify Compliance with Security Requirements (P
   requirement: Determine whether executable code testing should be performed to find vulnerabilities not identified by previous
@@ -528,6 +561,7 @@ policies:
   - nist-ssdf
   - ssdf-pw
   level: 2
+  requires_any: []
 - id: SSDF-PW.8.2
   title: Test Executable Code to Identify Vulnerabilities and Verify Compliance with Security Requirements (P
   requirement: Scope the testing, design the tests, perform the testing, and document the results, including recording and
@@ -545,6 +579,7 @@ policies:
   - nist-ssdf
   - ssdf-pw
   level: 2
+  requires_any: []
 - id: SSDF-PW.9.1
   title: Configure Software to Have Secure Settings by Default (PW.9.1)
   requirement: Define a secure baseline by determining how to configure each setting that has an effect on security or a security-related
@@ -562,6 +597,7 @@ policies:
   - nist-ssdf
   - ssdf-pw
   level: 2
+  requires_any: []
 - id: SSDF-PW.9.2
   title: Configure Software to Have Secure Settings by Default (PW.9.2)
   requirement: Implement the default settings (or groups of default settings, if applicable), and document each setting for
@@ -579,6 +615,7 @@ policies:
   - nist-ssdf
   - ssdf-pw
   level: 2
+  requires_any: []
 - id: SSDF-RV.1.1
   title: Identify and Confirm Vulnerabilities on an Ongoing Basis (RV.1.1)
   requirement: Gather information from software acquirers, users, and public sources on potential vulnerabilities in the software
@@ -595,6 +632,7 @@ policies:
   - nist-ssdf
   - ssdf-rv
   level: 2
+  requires_any: []
 - id: SSDF-RV.1.2
   title: Identify and Confirm Vulnerabilities on an Ongoing Basis (RV.1.2)
   requirement: Review, analyze, and/or test the software’s code to identify or confirm the presence of previously undetected
@@ -611,6 +649,7 @@ policies:
   - nist-ssdf
   - ssdf-rv
   level: 2
+  requires_any: []
 - id: SSDF-RV.1.3
   title: Identify and Confirm Vulnerabilities on an Ongoing Basis (RV.1.3)
   requirement: Have a policy that addresses vulnerability disclosure and remediation, and implement the roles, responsibilities,
@@ -628,6 +667,7 @@ policies:
   - nist-ssdf
   - ssdf-rv
   level: 2
+  requires_any: []
 - id: SSDF-RV.2.1
   title: Assess, Prioritize, and Remediate Vulnerabilities (RV.2.1)
   requirement: Analyze each vulnerability to gather sufficient information about risk to plan its remediation or other risk
@@ -645,6 +685,7 @@ policies:
   - nist-ssdf
   - ssdf-rv
   level: 2
+  requires_any: []
 - id: SSDF-RV.2.2
   title: Assess, Prioritize, and Remediate Vulnerabilities (RV.2.2)
   requirement: Plan and implement risk responses for vulnerabilities.
@@ -661,6 +702,7 @@ policies:
   - nist-ssdf
   - ssdf-rv
   level: 2
+  requires_any: []
 - id: SSDF-RV.3.1
   title: Analyze Vulnerabilities to Identify Their Root Causes (RV.3.1)
   requirement: Analyze identified vulnerabilities to determine their root causes.
@@ -675,6 +717,7 @@ policies:
   - nist-ssdf
   - ssdf-rv
   level: 2
+  requires_any: []
 - id: SSDF-RV.3.2
   title: Analyze Vulnerabilities to Identify Their Root Causes (RV.3.2)
   requirement: Analyze the root causes over time to identify patterns, such as a particular secure coding practice not being
@@ -691,6 +734,7 @@ policies:
   - nist-ssdf
   - ssdf-rv
   level: 2
+  requires_any: []
 - id: SSDF-RV.3.3
   title: Analyze Vulnerabilities to Identify Their Root Causes (RV.3.3)
   requirement: Review the software for similar vulnerabilities to eradicate a class of vulnerabilities, and proactively fix
@@ -707,6 +751,7 @@ policies:
   - nist-ssdf
   - ssdf-rv
   level: 2
+  requires_any: []
 - id: SSDF-RV.3.4
   title: Analyze Vulnerabilities to Identify Their Root Causes (RV.3.4)
   requirement: Review the SDLC process, and update it if appropriate to prevent (or reduce the likelihood of) the root cause
@@ -723,3 +768,4 @@ policies:
   - nist-ssdf
   - ssdf-rv
   level: 2
+  requires_any: []

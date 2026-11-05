@@ -34,6 +34,7 @@ policies:
   - mcsb
   - mcsb-ns
   level: 2
+  requires_any: []
 - id: MCSB-NS-2
   title: Secure cloud native services with network controls
   requirement: Secure cloud services by establishing a private access point for the resources. You should also disable or
@@ -52,6 +53,7 @@ policies:
   - mcsb
   - mcsb-ns
   level: 2
+  requires_any: []
 - id: MCSB-NS-3
   title: Deploy firewall at the edge of enterprise network
   requirement: Deploy a firewall to perform advanced filtering on network traffic to and from external networks. You can also
@@ -73,6 +75,7 @@ policies:
   - mcsb
   - mcsb-ns
   level: 2
+  requires_any: []
 - id: MCSB-NS-4
   title: Deploy intrusion detection/intrusion prevention systems (IDS/IPS)
   requirement: Use network intrusion detection and intrusion prevention systems (IDS/IPS) to inspect the network and payload
@@ -92,6 +95,7 @@ policies:
   - mcsb
   - mcsb-ns
   level: 2
+  requires_any: []
 - id: MCSB-NS-5
   title: Deploy DDOS protection
   requirement: Deploy distributed denial of service (DDoS) protection to protect your network and applications from attacks.
@@ -108,6 +112,7 @@ policies:
   - mcsb
   - mcsb-ns
   level: 2
+  requires_any: []
 - id: MCSB-NS-6
   title: Deploy web application firewall
   requirement: Deploy a web application firewall (WAF) and configure the appropriate rules to protect your web applications
@@ -124,6 +129,7 @@ policies:
   - mcsb
   - mcsb-ns
   level: 2
+  requires_any: []
 - id: MCSB-NS-7
   title: Simplify network security configuration
   requirement: When managing a complex network environment, use tools to simplify, centralize and enhance the network security
@@ -142,6 +148,7 @@ policies:
   - mcsb
   - mcsb-ns
   level: 2
+  requires_any: []
 - id: MCSB-NS-8
   title: Detect and disable insecure services and protocols
   requirement: Detect and disable insecure services and protocols at the OS, application, or software package layer. Deploy
@@ -160,6 +167,7 @@ policies:
   - mcsb
   - mcsb-ns
   level: 2
+  requires_any: []
 - id: MCSB-NS-9
   title: Connect on-premises or cloud network privately
   requirement: Use private connections for secure communication between different networks, such as cloud service provider
@@ -178,6 +186,7 @@ policies:
   - mcsb
   - mcsb-ns
   level: 2
+  requires_any: []
 - id: MCSB-NS-10
   title: Ensure Domain Name System (DNS) security
   requirement: 'Ensure that Domain Name System (DNS) security configuration protects against known risks: - Use trusted authoritative
@@ -198,6 +207,7 @@ policies:
   - mcsb
   - mcsb-ns
   level: 2
+  requires_any: []
 - id: MCSB-IM-1
   title: Use centralized identity and authentication system
   requirement: Use a centralized identity and authentication system to govern your organization's identities and authentications
@@ -217,6 +227,7 @@ policies:
   - mcsb
   - mcsb-im
   level: 2
+  requires_any: []
 - id: MCSB-IM-2
   title: Protect identity and authentication systems
   requirement: 'Secure your identity and authentication system as a high priority in your organization''s cloud security practice.
@@ -238,6 +249,7 @@ policies:
   - mcsb
   - mcsb-im
   level: 2
+  requires_any: []
 - id: MCSB-IM-3
   title: Manage application identities securely and automatically
   requirement: Use managed application identities instead of creating human accounts for applications to access resources
@@ -259,6 +271,7 @@ policies:
   - mcsb
   - mcsb-im
   level: 2
+  requires_any: []
 - id: MCSB-IM-4
   title: Authenticate server and services
   requirement: 'Authenticate remote servers and services from your client side to ensure you are connecting to trusted server
@@ -277,6 +290,7 @@ policies:
   - mcsb
   - mcsb-im
   level: 2
+  requires_any: []
 - id: MCSB-IM-5
   title: Use single sign-on (SSO) for application access
   requirement: Use single sign-on (SSO) to simplify the user experience for authenticating to resources including applications
@@ -295,6 +309,7 @@ policies:
   - mcsb
   - mcsb-im
   level: 2
+  requires_any: []
 - id: MCSB-IM-6
   title: Use strong authentication controls
   requirement: 'Enforce strong authentication controls (strong passwordless authentication or multi-factor authentication)
@@ -320,6 +335,7 @@ policies:
   - mcsb
   - mcsb-im
   level: 2
+  requires_any: []
 - id: MCSB-IM-7
   title: Restrict resource access based on conditions
   requirement: Explicitly validate trusted signals to allow or deny user access to resources, as part of a zero-trust access
@@ -339,6 +355,7 @@ policies:
   - mcsb
   - mcsb-im
   level: 2
+  requires_any: []
 - id: MCSB-IM-8
   title: Restrict the exposure of credential and secrets
   requirement: 'Ensure that application developers securely handle credentials and secrets: - Avoid embedding the credentials
@@ -357,6 +374,7 @@ policies:
   - mcsb
   - mcsb-im
   level: 2
+  requires_any: []
 - id: MCSB-IM-9
   title: Secure user access to existing applications
   requirement: 'In a hybrid environment, where you have on-premises applications or non-native cloud applications using legacy
@@ -378,6 +396,7 @@ policies:
   - mcsb
   - mcsb-im
   level: 2
+  requires_any: []
 - id: MCSB-PA-1
   title: Separate and limit highly privileged/administrative users
   requirement: Ensure you identify all high business impact accounts. Limit the number of privileged/administrative accounts
@@ -395,6 +414,7 @@ policies:
   - mcsb
   - mcsb-pa
   level: 2
+  requires_any: []
 - id: MCSB-PA-2
   title: Avoid standing access for user accounts and permissions
   requirement: Instead of creating standing privileges, use just-in-time (JIT) mechanism to assign privileged access to the
@@ -411,6 +431,7 @@ policies:
   - mcsb
   - mcsb-pa
   level: 2
+  requires_any: []
 - id: MCSB-PA-3
   title: Manage lifecycle of identities and entitlements
   requirement: Use an automated process or technical control to manage the identity and access lifecycle including the request,
@@ -429,6 +450,7 @@ policies:
   - mcsb
   - mcsb-pa
   level: 2
+  requires_any: []
 - id: MCSB-PA-4
   title: Review and reconcile user access regularly
   requirement: Conduct regular review of privileged account entitlements. Ensure the access granted to the accounts are valid
@@ -446,6 +468,7 @@ policies:
   - mcsb
   - mcsb-pa
   level: 2
+  requires_any: []
 - id: MCSB-PA-5
   title: Set up emergency access
   requirement: Set up emergency access to ensure that you are not accidentally locked out of your critical cloud infrastructure
@@ -464,6 +487,7 @@ policies:
   - mcsb
   - mcsb-pa
   level: 2
+  requires_any: []
 - id: MCSB-PA-6
   title: Use privileged access workstations / channel for administrative tasks
   requirement: Secured, isolated workstations are critically important for the security of sensitive roles like administrator,
@@ -482,6 +506,7 @@ policies:
   - mcsb
   - mcsb-pa
   level: 2
+  requires_any: []
 - id: MCSB-PA-7
   title: Follow just enough administration (least privilege) principle
   requirement: Follow the just enough administration (least privilege) principle to manage permissions at fine-grained level.
@@ -500,6 +525,7 @@ policies:
   - mcsb
   - mcsb-pa
   level: 2
+  requires_any: []
 - id: MCSB-PA-8
   title: Determine access process for cloud provider support
   requirement: Establish an approval process and access path for requesting and approving vendor support request and temporary
@@ -518,6 +544,7 @@ policies:
   - mcsb
   - mcsb-pa
   level: 2
+  requires_any: []
 - id: MCSB-DP-1
   title: Discover, classify, and label sensitive data
   requirement: Establish and maintain an inventory of the sensitive data, based on the defined sensitive data scope. Use tools
@@ -535,6 +562,7 @@ policies:
   - mcsb
   - mcsb-dp
   level: 2
+  requires_any: []
 - id: MCSB-DP-2
   title: Monitor anomalies and threats targeting sensitive data
   requirement: Monitor for anomalies around sensitive data, such as unauthorized transfer of data to locations outside of
@@ -553,6 +581,7 @@ policies:
   - mcsb
   - mcsb-dp
   level: 2
+  requires_any: []
 - id: MCSB-DP-3
   title: Encrypt sensitive data in transit
   requirement: Protect the data in transit against 'out of band' attacks (such as traffic capture) using encryption to ensure
@@ -571,6 +600,7 @@ policies:
   - mcsb
   - mcsb-dp
   level: 2
+  requires_any: []
 - id: MCSB-DP-4
   title: Enable data at rest encryption by default
   requirement: To complement access controls, data at rest should be protected against 'out of band' attacks (such as accessing
@@ -587,6 +617,7 @@ policies:
   - mcsb
   - mcsb-dp
   level: 2
+  requires_any: []
 - id: MCSB-DP-5
   title: Use customer-managed key option in data at rest encryption when required
   requirement: If required for regulatory compliance, define the use case and service scope where customer-managed key option
@@ -604,6 +635,7 @@ policies:
   - mcsb
   - mcsb-dp
   level: 2
+  requires_any: []
 - id: MCSB-DP-6
   title: Use a secure key management process
   requirement: Document and implement an enterprise cryptographic key management standard, processes, and procedures to control
@@ -624,6 +656,7 @@ policies:
   - mcsb
   - mcsb-dp
   level: 2
+  requires_any: []
 - id: MCSB-DP-7
   title: Use a secure certificate management process
   requirement: Document and implement an enterprise certificate management standard, processes and procedures which includes
@@ -644,6 +677,7 @@ policies:
   - mcsb
   - mcsb-dp
   level: 2
+  requires_any: []
 - id: MCSB-DP-8
   title: Ensure security of key and certificate repository
   requirement: Ensure the security of the key vault service used for the cryptographic key and certificate lifecycle management.
@@ -663,6 +697,7 @@ policies:
   - mcsb
   - mcsb-dp
   level: 2
+  requires_any: []
 - id: MCSB-AM-1
   title: Track asset inventory and their risks
   requirement: Track your asset inventory by query and discover all your cloud resources. Logically organize your assets by
@@ -682,6 +717,7 @@ policies:
   - mcsb
   - mcsb-am
   level: 2
+  requires_any: []
 - id: MCSB-AM-2
   title: Use only approved services
   requirement: Ensure that only approved cloud services can be used, by auditing and restricting which services users can
@@ -699,6 +735,7 @@ policies:
   - mcsb
   - mcsb-am
   level: 2
+  requires_any: []
 - id: MCSB-AM-3
   title: Ensure security of asset lifecycle management
   requirement: Ensure security attributes or configurations of the assets are always updated during the asset lifecycle.
@@ -715,6 +752,7 @@ policies:
   - mcsb
   - mcsb-am
   level: 2
+  requires_any: []
 - id: MCSB-AM-4
   title: Limit access to asset management
   requirement: Limit users' access to asset management features, to avoid accidental or malicious modification of the assets
@@ -731,6 +769,7 @@ policies:
   - mcsb
   - mcsb-am
   level: 2
+  requires_any: []
 - id: MCSB-AM-5
   title: Use only approved applications in virtual machine
   requirement: Ensure that only authorized software executes by creating an allow list and block the unauthorized software
@@ -750,6 +789,7 @@ policies:
   - mcsb
   - mcsb-am
   level: 2
+  requires_any: []
 - id: MCSB-LT-1
   title: Enable threat detection capabilities
   requirement: To support threat detection scenarios, monitor all known resource types for known and expected threats and
@@ -770,6 +810,7 @@ policies:
   - mcsb
   - mcsb-lt
   level: 2
+  requires_any: []
 - id: MCSB-LT-2
   title: Enable threat detection for identity and access management
   requirement: Detect threats for identities and access management by monitoring the user and application sign-in and access
@@ -790,6 +831,7 @@ policies:
   - mcsb
   - mcsb-lt
   level: 2
+  requires_any: []
 - id: MCSB-LT-3
   title: Enable logging for security investigation
   requirement: Enable logging for your cloud resources to meet the requirements for security incident investigations and security
@@ -809,6 +851,7 @@ policies:
   - mcsb
   - mcsb-lt
   level: 2
+  requires_any: []
 - id: MCSB-LT-4
   title: Enable network logging for security investigation
   requirement: Enable logging for your network services to support network-related incident investigations, threat hunting,
@@ -829,6 +872,7 @@ policies:
   - mcsb
   - mcsb-lt
   level: 2
+  requires_any: []
 - id: MCSB-LT-5
   title: Centralize security log management and analysis
   requirement: Centralize logging storage and analysis to enable correlation across log data. For each log source, ensure
@@ -850,6 +894,7 @@ policies:
   - mcsb
   - mcsb-lt
   level: 2
+  requires_any: []
 - id: MCSB-LT-6
   title: Configure log storage retention
   requirement: Plan your log retention strategy according to your compliance, regulation, and business requirements. Configure
@@ -866,6 +911,7 @@ policies:
   - mcsb
   - mcsb-lt
   level: 2
+  requires_any: []
 - id: MCSB-LT-7
   title: Use approved time synchronization sources
   requirement: Use approved time synchronization sources for your logging time stamp which include date, time and time zone
@@ -882,6 +928,7 @@ policies:
   - mcsb
   - mcsb-lt
   level: 2
+  requires_any: []
 - id: MCSB-IR-1
   title: Preparation - update incident response plan and handling process
   requirement: Ensure your organization follows industry best practice to develop processes and plans to respond to security
@@ -902,6 +949,7 @@ policies:
   - mcsb
   - mcsb-ir
   level: 2
+  requires_any: []
 - id: MCSB-IR-2
   title: Preparation - setup incident contact information
   requirement: Ensure the security alerts and incident notification from the cloud service provider's platform and your environments
@@ -921,6 +969,7 @@ policies:
   - mcsb
   - mcsb-ir
   level: 2
+  requires_any: []
 - id: MCSB-IR-3
   title: Detection and analysis - create incidents based on high-quality alerts
   requirement: Ensure you have a process to create high-quality alerts and measure the quality of alerts. This allows you
@@ -941,6 +990,7 @@ policies:
   - mcsb
   - mcsb-ir
   level: 2
+  requires_any: []
 - id: MCSB-IR-4
   title: Detection and analysis - investigate an incident
   requirement: Ensure the security operation team can query and use diverse data sources as they investigate potential incidents,
@@ -961,6 +1011,7 @@ policies:
   - mcsb
   - mcsb-ir
   level: 2
+  requires_any: []
 - id: MCSB-IR-5
   title: Detection and analysis - prioritize incidents
   requirement: Provide context to security operations teams to help them determine which incidents ought to first be focused
@@ -980,6 +1031,7 @@ policies:
   - mcsb
   - mcsb-ir
   level: 2
+  requires_any: []
 - id: MCSB-IR-6
   title: Containment, eradication and recovery - automate the incident handling
   requirement: Automate the manual, repetitive tasks to speed up response time and reduce the burden on analysts. Manual tasks
@@ -1000,6 +1052,7 @@ policies:
   - mcsb
   - mcsb-ir
   level: 2
+  requires_any: []
 - id: MCSB-IR-7
   title: Post-incident activity - conduct lesson learned and retain evidence
   requirement: Conduct lessons learned in your organization periodically and/or after major incidents, to improve your future
@@ -1017,6 +1070,7 @@ policies:
   - mcsb
   - mcsb-ir
   level: 2
+  requires_any: []
 - id: MCSB-PV-1
   title: Define and establish secure configurations
   requirement: Define the security configuration baselines for different resource types in the cloud. Alternatively, use configuration
@@ -1035,6 +1089,7 @@ policies:
   - mcsb
   - mcsb-pv
   level: 2
+  requires_any: []
 - id: MCSB-PV-2
   title: Audit and enforce secure configurations
   requirement: Continuously monitor and alert when there is a deviation from the defined configuration baseline. Enforce the
@@ -1053,6 +1108,7 @@ policies:
   - mcsb
   - mcsb-pv
   level: 2
+  requires_any: []
 - id: MCSB-PV-3
   title: Define and establish secure configurations for compute resources
   requirement: Define the secure configuration baselines for your compute resources, such as VMs and containers. Use configuration
@@ -1072,6 +1128,7 @@ policies:
   - mcsb
   - mcsb-pv
   level: 2
+  requires_any: []
 - id: MCSB-PV-4
   title: Audit and enforce secure configurations for compute resources
   requirement: Continuously monitor and alert when there is a deviation from the defined configuration baseline in your compute
@@ -1090,6 +1147,7 @@ policies:
   - mcsb
   - mcsb-pv
   level: 2
+  requires_any: []
 - id: MCSB-PV-5
   title: Perform vulnerability assessments
   requirement: Perform vulnerabilities assessment for your cloud resources at all tiers in a fixed schedule or on-demand.
@@ -1110,6 +1168,7 @@ policies:
   - mcsb
   - mcsb-pv
   level: 2
+  requires_any: []
 - id: MCSB-PV-6
   title: Rapidly and automatically remediate vulnerabilities
   requirement: Rapidly and automatically deploy patches and updates to remediate vulnerabilities in your cloud resources.
@@ -1132,6 +1191,7 @@ policies:
   - mcsb
   - mcsb-pv
   level: 2
+  requires_any: []
 - id: MCSB-PV-7
   title: Conduct regular red team operations
   requirement: Simulate real-world attacks to provide a more complete view of your organization's vulnerability. Red team
@@ -1152,6 +1212,7 @@ policies:
   - mcsb
   - mcsb-pv
   level: 2
+  requires_any: []
 - id: MCSB-ES-1
   title: Use Endpoint Detection and Response (EDR)
   requirement: Enable Endpoint Detection and Response (EDR) capabilities for VMs and integrate with SIEM and security operations
@@ -1171,6 +1232,7 @@ policies:
   - mcsb
   - mcsb-es
   level: 2
+  requires_any: []
 - id: MCSB-ES-2
   title: Use modern anti-malware software
   requirement: Use anti-malware solutions (also known as endpoint protection) capable of real-time protection and periodic
@@ -1190,6 +1252,7 @@ policies:
   - mcsb
   - mcsb-es
   level: 2
+  requires_any: []
 - id: MCSB-ES-3
   title: Ensure anti-malware software and signatures are updated
   requirement: Ensure anti-malware signatures are updated rapidly and consistently for the anti-malware solution.
@@ -1206,6 +1269,7 @@ policies:
   - mcsb
   - mcsb-es
   level: 2
+  requires_any: []
 - id: MCSB-BR-1
   title: Ensure regular automated backups
   requirement: Ensure backup of business-critical resources, either during resource creation or enforced through policy for
@@ -1224,6 +1288,9 @@ policies:
   - mcsb
   - mcsb-br
   level: 2
+  requires_any:
+  - backup
+  - database
 - id: MCSB-BR-2
   title: Protect backup and recovery data
   requirement: Ensure backup data and operations are protected from data exfiltration, data compromise, ransomware/malware
@@ -1242,6 +1309,9 @@ policies:
   - mcsb
   - mcsb-br
   level: 2
+  requires_any:
+  - backup
+  - database
 - id: MCSB-BR-3
   title: Monitor backups
   requirement: Ensure all business-critical protectable resources are compliant with the defined backup policy and standard.
@@ -1257,6 +1327,9 @@ policies:
   - mcsb
   - mcsb-br
   level: 2
+  requires_any:
+  - backup
+  - database
 - id: MCSB-BR-4
   title: Regularly test backup
   requirement: Periodically perform data recovery tests of your backup to verify that the backup configurations and availability
@@ -1275,6 +1348,9 @@ policies:
   - mcsb
   - mcsb-br
   level: 2
+  requires_any:
+  - backup
+  - database
 - id: MCSB-DS-1
   title: Conduct threat modeling
   requirement: 'Perform threat modeling to identify the potential threats and enumerate the mitigating controls. Ensure your
@@ -1300,6 +1376,8 @@ policies:
   - mcsb
   - mcsb-ds
   level: 2
+  requires_any:
+  - ci_cd
 - id: MCSB-DS-2
   title: Ensure software supply chain security
   requirement: 'Ensure your enterprise’s SDLC (Software Development Lifecycle) or process include a set of security controls
@@ -1329,6 +1407,8 @@ policies:
   - mcsb
   - mcsb-ds
   level: 2
+  requires_any:
+  - ci_cd
 - id: MCSB-DS-3
   title: Secure DevOps infrastructure
   requirement: 'Ensure the DevOps infrastructure and pipeline follow security best practices across environments including
@@ -1352,6 +1432,8 @@ policies:
   - mcsb
   - mcsb-ds
   level: 2
+  requires_any:
+  - ci_cd
 - id: MCSB-DS-4
   title: Integrate static application security testing into DevOps pipeline
   requirement: Ensure static application security testing (SAST) fuzzy testing, interactive testing, mobile application testing,
@@ -1370,6 +1452,8 @@ policies:
   - mcsb
   - mcsb-ds
   level: 2
+  requires_any:
+  - ci_cd
 - id: MCSB-DS-5
   title: Integrate dynamic application security testing into DevOps pipeline
   requirement: Ensure dynamic application security testing (DAST) are part of the gating controls in the CI/CD workflow. The
@@ -1388,6 +1472,8 @@ policies:
   - mcsb
   - mcsb-ds
   level: 2
+  requires_any:
+  - ci_cd
 - id: MCSB-DS-6
   title: Enforce security of workload throughout DevOps lifecycle
   requirement: 'Ensure the workload is secured throughout the entire lifecycle in development, testing, and deployment stage.
@@ -1416,6 +1502,8 @@ policies:
   - mcsb
   - mcsb-ds
   level: 2
+  requires_any:
+  - ci_cd
 - id: MCSB-DS-7
   title: Enable logging and monitoring in DevOps
   requirement: Ensure your logging and monitoring scope includes non-production environments and CI/CD workflow elements used
@@ -1440,6 +1528,8 @@ policies:
   - mcsb
   - mcsb-ds
   level: 2
+  requires_any:
+  - ci_cd
 - id: MCSB-GS-1
   title: Align organization roles, responsibilities and accountabilities
   requirement: N/A
@@ -1459,6 +1549,7 @@ policies:
   - mcsb
   - mcsb-gs
   level: 2
+  requires_any: []
 - id: MCSB-GS-2
   title: Define and implement enterprise segmentation/separation of duties strategy
   requirement: N/A
@@ -1476,6 +1567,7 @@ policies:
   - mcsb
   - mcsb-gs
   level: 2
+  requires_any: []
 - id: MCSB-GS-3
   title: Define and implement data protection strategy
   requirement: N/A
@@ -1497,6 +1589,7 @@ policies:
   - mcsb
   - mcsb-gs
   level: 2
+  requires_any: []
 - id: MCSB-GS-4
   title: Define and implement network security strategy
   requirement: N/A
@@ -1525,6 +1618,7 @@ policies:
   - mcsb
   - mcsb-gs
   level: 2
+  requires_any: []
 - id: MCSB-GS-5
   title: Define and implement security posture management strategy
   requirement: N/A
@@ -1550,6 +1644,7 @@ policies:
   - mcsb
   - mcsb-gs
   level: 2
+  requires_any: []
 - id: MCSB-GS-6
   title: Define and implement identity and privileged access strategy
   requirement: N/A
@@ -1577,6 +1672,7 @@ policies:
   - mcsb
   - mcsb-gs
   level: 2
+  requires_any: []
 - id: MCSB-GS-7
   title: Define and implement logging, threat detection and incident response strategy
   requirement: N/A
@@ -1597,6 +1693,7 @@ policies:
   - mcsb
   - mcsb-gs
   level: 2
+  requires_any: []
 - id: MCSB-GS-8
   title: Define and implement backup and recovery strategy
   requirement: N/A
@@ -1614,6 +1711,7 @@ policies:
   - mcsb
   - mcsb-gs
   level: 2
+  requires_any: []
 - id: MCSB-GS-9
   title: Define and implement endpoint security strategy
   requirement: N/A
@@ -1631,6 +1729,7 @@ policies:
   - mcsb
   - mcsb-gs
   level: 2
+  requires_any: []
 - id: MCSB-GS-10
   title: Define and implement DevOps security strategy
   requirement: N/A
@@ -1657,6 +1756,7 @@ policies:
   - mcsb
   - mcsb-gs
   level: 2
+  requires_any: []
 - id: MCSB-GS-11
   title: Define and implement multi-cloud security strategy
   requirement: N/A
@@ -1671,3 +1771,4 @@ policies:
   - mcsb
   - mcsb-gs
   level: 2
+  requires_any: []

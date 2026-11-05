@@ -9,7 +9,7 @@ from pathlib import Path
 from .design_input import load_design, load_design_checked
 from .doc_retrieval import split_sections
 from .llm import NOISE_RULES, UNTRUSTED_NOTE, LLMTruncated, StructuredLLM, wrap_artifact
-from .models import SEVERITY_ORDER, STRIDE_CATEGORIES, Component, DataFlow, DesignReview, Policy, PolicyResult, ThreatCompletion, ThreatModel
+from .models import SEVERITY_ORDER, STRIDE_CATEGORIES, Component, DataFlow, DesignReview, Policy, PolicyResult, Threat, ThreatCompletion, ThreatModel
 
 DESIGN_SYSTEM = f"""You are a senior application security architect reviewing a
 design document BEFORE any code is written. Find design-level security flaws:
@@ -217,6 +217,8 @@ def review_design(design_path: Path, llm: StructuredLLM, requirements: list[Poli
         review.summary += f" [Flaw evidence found verbatim in the design: {q['evidence_verified']}/{q['flaws']}.]"
     if input_notes:
         review.summary += " [The design was changed before review (hidden content removed or bytes replaced): " + "; ".join(input_notes) + ".]"
+    from .design_completeness import design_completeness
+    review.completeness = design_completeness(text)
     got = {r.policy_id: r for r in review.checklist}
     from .criteria_judge import judge_policy
     for p in judged:
@@ -390,10 +392,33 @@ def merge_threat_models(models: list[ThreatModel]) -> ThreatModel:
         assumptions=list(dict.fromkeys([a for m in models for a in m.assumptions] + conflicts)), threats=threats)
 
 
-def threat_model(design_path: Path, llm: StructuredLLM, catalog: bool = False, complete: bool = False, knowledge: bool = True) -> ThreatModel:
+def merge_runs(models: list[ThreatModel]) -> ThreatModel:
+    """The union of several runs over the SAME design. Unlike `merge_threat_models` (consecutive parts of one long design, where titles repeat exactly), runs word the
+    same threat differently, so a threat is a duplicate when its component and STRIDE category match one already kept and its title is alike (difflib ratio >= SIMILAR_TITLE,
+    as in `threat_diff`); the first wording is kept, with the higher severity of the two. Components, flows and boundaries are united as for parts. Each run was already
+    verified against the design; the merged model is verified again by `finish_threat_model`, so a threat that only one run found still needs its sentence."""
+    import difflib
+    from .threat_checks import norm_name
+    from .threat_diff import SIMILAR_TITLE, _title
+    base = merge_threat_models([m.model_copy(update={"threats": []}) for m in models])
+    kept: list[Threat] = []
+    for m in models:
+        for t in m.threats:
+            twin = next((k for k in kept if norm_name(k.component) == norm_name(t.component) and k.stride == t.stride
+                         and difflib.SequenceMatcher(None, _title(k), _title(t)).ratio() >= SIMILAR_TITLE), None)
+            if twin is None:
+                kept.append(t)
+            elif SEVERITY_ORDER[t.severity] < SEVERITY_ORDER[twin.severity]:
+                twin.severity = t.severity
+    kept.sort(key=lambda t: SEVERITY_ORDER[t.severity])
+    base.threats = kept
+    base.system_summary = f"[union of {len(models)} runs] " + models[0].system_summary
+    return base
+
+
+def _threat_model_once(design_path: Path, text: str, llm: StructuredLLM, catalog: bool, complete: bool, knowledge: bool) -> ThreatModel:
     from .threatlib import catalog_block
     from .threat_knowledge import system_addition, user_addition
-    text, input_notes = load_design_checked(design_path)
     parts = design_windows(text)
     models = []
     for n, part in enumerate(parts, 1):
@@ -405,6 +430,19 @@ def threat_model(design_path: Path, llm: StructuredLLM, catalog: bool = False, c
     model = models[0] if len(models) == 1 else merge_threat_models(models)
     if complete:
         model = complete_threat_model(model, text, llm, design_path.name, cells=True)
+    return model
+
+
+MAX_RUNS = 5
+
+
+def threat_model(design_path: Path, llm: StructuredLLM, catalog: bool = False, complete: bool = False, knowledge: bool = True, runs: int = 1) -> ThreatModel:
+    """`runs` > 1: the model is asked that many times and the union of the answers is kept (`merge_runs`). Measured: three runs on one design found different items
+    (d1: 1, 3 and 2 of 7), so the union finds more than any one run, at `runs` times the cost; every threat in it is still checked against the design by code."""
+    text, input_notes = load_design_checked(design_path)
+    runs = max(1, min(int(runs), MAX_RUNS))
+    models = [_threat_model_once(design_path, text, llm, catalog, complete, knowledge) for _ in range(runs)]
+    model = models[0] if runs == 1 else merge_runs(models)
     model.threats.sort(key=lambda t: SEVERITY_ORDER[t.severity])
     finish_threat_model(model, text, input_notes)
     return model

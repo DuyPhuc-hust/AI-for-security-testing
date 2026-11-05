@@ -20,6 +20,8 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "third_party" / "nist-ssdf" / "NIST_SP800-218_ver1_catalog.json"
 OUT = ROOT / "policies" / "nist_ssdf.yaml"
+# SSDF's "protect the software" tasks (signing, archiving releases) are about a build and release pipeline.
+REQUIRES = {"PS": ["ci_cd"]}
 GROUP = {"PO": ("general", ["design"]), "PS": ("dependencies", ["design"]), "PW": ("architecture", ["code", "design"]), "RV": ("general", ["design"])}
 CROSS = {"OWASPASVS": "OWASP ASVS 4.0", "SP80053": "NIST SP 800-53", "NISTCSF": "NIST CSF", "SP800160": "NIST SP 800-160"}
 HEADER = """\
@@ -55,7 +57,8 @@ def build() -> list[dict]:
                     if label:
                         refs.append(f"{label} {_text(link.get('text', ''))}")
                 out.append({"id": f"SSDF-{task['id']}", "title": f"{_text(practice['title'])} ({task['id']})"[:100], "requirement": _text(stmt), "applies_to": list(applies),
-                            "severity": "low", "references": refs, "cwe": [], "category": category, "tags": ["nist-ssdf", f"ssdf-{g['id'].lower()}"], "level": 2})
+                            "severity": "low", "references": refs, "cwe": [], "category": category, "tags": ["nist-ssdf", f"ssdf-{g['id'].lower()}"], "level": 2,
+                            "requires_any": list(REQUIRES.get(g["id"], []))})
     return out
 
 

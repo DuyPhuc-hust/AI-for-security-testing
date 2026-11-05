@@ -202,6 +202,8 @@ def agent_design(design_path: Path, llm, requirements: list[Policy], **limits) -
     review = run.result
     review.flaws.sort(key=lambda f: SEVERITY_ORDER[f.severity])
     verify_flaws(review, text)
+    from .design_completeness import design_completeness
+    review.completeness = design_completeness(text)
     if review.flaws:
         review.summary += f" [Flaw evidence found verbatim in the design: {flaw_quality(review)['evidence_verified']}/{len(review.flaws)}.]"
     if input_notes:

@@ -235,7 +235,7 @@ Lệnh tái hiện: `scripts/fetch_targets.sh`, `eval/make_benchmark_truth.py`, 
 
 **Kết quả `vulpy`.** SAST thuần 4/8 (recall 0,50). Agent 30 bước: 0,38 (hết bước khi đã đọc 23 file). Agent 90 bước trước sửa: 0,38 (tự nộp sau 40 bước). Nguyên nhân: bước phân loại lại hạ 28–32 finding của công cụ mỗi lần, kể cả khoá hard-code ("placeholder trong ứng dụng mẫu") và `debug=True` ("chỉ bind loopback"), tức lập luận dựa trên giả định về nơi mã chạy. Sau khi chặn các lý do đó: recall 0,50, 0/5 decoy bị báo. Agent không tìm ra lỗi ngữ nghĩa nào trong nhãn (mật khẩu lưu rõ, cookie không ký, username trong đường dẫn, ghi đè username qua JSON) ở bất kỳ lần nào.
 
-**Đe doạ tính hợp lệ.** Bản sửa dựa trên `vulpy` nên mẫu này nay không còn độc lập cho quy tắc đó; ba lần chạy `vuln_shop` sau sửa giống hệt nhau nên không cho thêm thông tin so với một lần; chỉ một lần chạy mỗi cấu hình trên `vulpy`; một model nhỏ; nhãn `vulpy` do một người đọc và không liệt kê mọi vấn đề thật (cookie thiếu cờ, không chống brute-force); chi phí token tăng bậc hai theo độ dài hội thoại và chưa có bộ nén lịch sử.
+**Đe doạ tính hợp lệ.** Bản sửa dựa trên `vulpy` nên mẫu này nay không còn độc lập cho quy tắc đó; ba lần chạy `vuln_shop` sau sửa giống hệt nhau nên không cho thêm thông tin so với một lần; chỉ một lần chạy mỗi cấu hình trên `vulpy`; một model nhỏ; nhãn `vulpy` do một người đọc và không liệt kê mọi vấn đề thật (cookie thiếu cờ, không chống brute-force); chi phí token chưa được quy đầy đủ về từng nguồn (bộ nén lịch sử đã có, `_compact`; ước tính khoảng 46% quy được: lời nhắc lặp, kết quả tool, định nghĩa tool, phân loại lại; phần còn lại cần số token từng lần gọi, vết nay đã ghi).
 
 ### 4.4.3 PR review (222 PR có đáp án, baseline không LLM)
 

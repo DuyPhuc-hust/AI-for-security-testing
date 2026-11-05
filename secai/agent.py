@@ -106,6 +106,8 @@ class TraceStep:
     input: dict
     output: str
     error: bool = False
+    tokens_in: int = 0      # input tokens of the model call that chose this step (the same for every call of one turn): where a run's cost goes
+    tokens_out: int = 0
 
 
 @dataclass
@@ -179,6 +181,7 @@ class AgentLoop:
         if any(t.name == SUBMIT for t in tools):
             raise ValueError(f"{SUBMIT!r} is reserved")
         self.llm, self.tools, self.gate = llm, {t.name: t for t in tools}, None
+        self.last_call_tokens = (0, 0)
         self.max_steps, self.max_tokens, self.timeout, self.budget = max_steps, max_tokens, timeout, budget
         if budget is not None:
             if budget.exhausted():
@@ -296,7 +299,7 @@ class AgentLoop:
                                 f"again.{again} Do something different, or submit your result."), True
                 else:
                     out, err = self._execute(call, specs)
-                run.trace.append(TraceStep(run.steps, call.name, call.input, out, err))
+                run.trace.append(TraceStep(run.steps, call.name, call.input, out, err, *self.last_call_tokens))
                 results.append({"id": call.id, "name": call.name, "content": out, "is_error": err})
             if finished is None and results:
                 note = self._stuck_note(run)
@@ -368,9 +371,13 @@ class AgentLoop:
 
     def _turn(self, system: str, history: list[dict], specs: list[Tool]) -> Turn:
         history = self._compact(history)
+        before = dict(getattr(self.llm, "usage", None) or {})
         # a long agent run must survive a provider hiccup: rate limits / 5xx / connection errors wait and retry
-        return with_retry(lambda: self.llm.agent_turn(system, history, specs), getattr(self.llm, "on_wait", None),
+        turn = with_retry(lambda: self.llm.agent_turn(system, history, specs), getattr(self.llm, "on_wait", None),
                           budget=getattr(self.llm, "wait_budget", TOTAL_WAIT))
+        after = getattr(self.llm, "usage", None) or {}
+        self.last_call_tokens = (max(0, after.get("input_tokens", 0) - before.get("input_tokens", 0)), max(0, after.get("output_tokens", 0) - before.get("output_tokens", 0)))
+        return turn
 
     def _execute(self, call: ToolCall, specs: list[Tool]) -> tuple[str, bool]:
         tool = self.tools.get(call.name)

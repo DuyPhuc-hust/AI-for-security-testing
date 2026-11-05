@@ -20,6 +20,8 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "third_party" / "ossf-security-baseline"
 OUT = ROOT / "policies" / "ossf_osps_baseline.yaml"
+# Build and release requirements are about a CI/CD pipeline; without one in the project they are not selected (the other families apply to any project).
+REQUIRES = {"BR": ["ci_cd"]}
 FAMILY = {"AC": ("access-control", ["design"]), "BR": ("dependencies", ["code", "design"]), "DO": ("general", ["design"]), "GV": ("general", ["design"]),
           "LE": ("general", ["design"]), "QA": ("general", ["code", "design"]), "SA": ("architecture", ["design"]), "VM": ("dependencies", ["design"])}
 MAPPING_LABEL = {"ssdf": "NIST SSDF", "opencre": "OpenCRE", "csf": "NIST CSF", "800-161": "NIST SP 800-161", "slsa": "SLSA", "cra": "EU CRA", "pcidss": "PCI DSS",
@@ -61,7 +63,8 @@ def build() -> list[dict]:
                 levels = sorted(int(m.removeprefix("maturity-")) for m in r.get("applicability", []) if m.startswith("maturity-"))
                 out.append({"id": r["id"], "title": _text(c["title"])[:100], "requirement": _text(r["text"]), "applies_to": list(applies), "severity": "low",
                             "references": [f"OpenSSF Security Baseline {r['id']}", *dict.fromkeys(cross.get(c["id"], []))], "cwe": [], "category": category,
-                            "tags": ["ossf-osps", f"osps-{family.lower()}", *(["design-completeness"] if family == "SA" else [])], "level": levels[0] if levels else 1})
+                            "tags": ["ossf-osps", f"osps-{family.lower()}", *(["design-completeness"] if family == "SA" else [])], "level": levels[0] if levels else 1,
+                            "requires_any": list(REQUIRES.get(family, []))})
     return out
 
 
