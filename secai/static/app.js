@@ -66,6 +66,7 @@ function ask(title, fields, submitLabel = "OK") {
     form.replaceChildren(h("h2", {}, title), ...fields.map((f) => f.node),
       h("div", { class: "row spread" }, h("button", { class: "btn", value: "cancel", formnovalidate: true }, "Cancel"),
         h("button", { class: "btn primary", value: "ok" }, submitLabel)));
+    dlg.returnValue = "";   // Esc closes without setting it, so a stale "ok" from the previous dialog would submit
     dlg.onclose = () => resolve(dlg.returnValue === "ok" ? Object.fromEntries(fields.map((f) => [f.name, f.get()])) : null);
     dlg.showModal();
   });

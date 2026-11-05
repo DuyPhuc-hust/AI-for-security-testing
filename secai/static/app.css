@@ -62,7 +62,8 @@ h2 { margin: 0 0 4px; font-size: 18px; font-weight: 600; letter-spacing: -.01em;
 .page-head { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-start; justify-content: space-between; margin-bottom: 16px; }
 .page-head p { margin: 0; color: var(--ink-2); }
 .section-title { margin: 28px 0 10px; } .section-title:first-of-type { margin-top: 4px; }
-.section-title h2 { margin: 0; font-size: 16px; } .section-title p { margin: 0; color: var(--ink-2); font-size: 13.5px; }
+.hint { margin: 0 0 18px; color: var(--ink-2); max-width: 72ch; }
+.section-title h2 { margin: 0; font-size: 16px; } .section-title span, .section-title p { margin: 0; color: var(--ink-2); font-size: 13.5px; }
 
 /* ---- form controls (a control's border is 3:1 against what it sits on) ---- */
 input, select, textarea { background: var(--surface); border: 1px solid var(--input-border); border-radius: var(--r-ctl); padding: 6px 10px; min-height: 34px; }
