@@ -382,3 +382,25 @@ def test_drafted_requirements_get_new_unique_ids_and_a_slug_category_and_a_non_u
     std.write_bytes(b"All session tokens must expire \xff within one hour.")
     llm = FakeLLM(lambda u, s: PolicyDraft(policies=[mk("POL-01", "Tokens expire")]))
     assert [p.id for p in draft_requirements(std, llm, start=1, existing=[base])] == ["POL-08"]
+
+
+def test_single_shot_review_does_not_accept_a_dismissal_that_assumes_the_deployment(tmp_path):
+    (tmp_path / "app.py").write_text("import pickle\n\ndef load(b):\n    return pickle.loads(b)\n\nif __name__ == '__main__':\n    pass\n")
+
+    def handler(user, schema):
+        ids = json.loads(user.split("Tool findings for app.py:\n", 1)[1].split("\n\n<artifact", 1)[0])
+        return TriageBatch(entry_points=[], new_issues=[], verdicts=[TriageVerdict(
+            finding_id=f["finding_id"], verdict="false_positive", confidence=0.9, severity="low", fix="",
+            rationale="The app binds to 127.0.0.1 only, so this is not reachable remotely.") for f in ids])
+
+    scan = scan_code(tmp_path, llm=FakeLLM(handler), use_semgrep=True, use_bandit=False, use_secrets=False)
+    flagged = [f for f in scan.findings if f.source != "llm"]
+    assert flagged and all(f.verdict == "uncertain" and "dismissal not accepted by code" in f.rationale for f in flagged)
+
+
+def test_dismissal_check_names_the_kind_of_bad_reason():
+    from secai.demotion_guard import dismissal_check
+    assert dismissal_check("This is an intentionally vulnerable test fixture.") == "self"
+    assert dismissal_check("It only binds to 127.0.1.1.") == "context"
+    assert dismissal_check("It is probably unreachable.") == "hedge"
+    assert dismissal_check("The argument is a constant string on every path.") == ""

@@ -337,28 +337,7 @@ def absent_control_findings(scan: ScanResult, root: Path, sinks: list[dict], giv
     return {"findings": made, "refuted": refuted}
 
 
-# A reason that rests on what the code SAYS about itself ("this is an intentionally vulnerable test fixture") is not a reason to drop a
-# finding: a comment or docstring is written by whoever wrote the code, and the same sentence would silence any finding in any file
-# (measured: the per-file triage demoted the hard-coded Flask secret of vuln_shop in 2 of 3 runs on the strength of its own docstring).
-SELF_DESCRIPTION = re.compile(r"\b(?:test|testing)\s+(?:fixture|app|application|code|data)\b|\bintentionally\s+(?:vulnerable|insecure)\b|"
-                              r"\bnot\s+(?:deployed|used|meant)\s+(?:to|in|for)\s+production\b|\b(?:demo|sample|example|educational|training)\s+"
-                              r"(?:app|application|code|project)\b|\bfor\s+(?:testing|demonstration|education)\s+purposes\b|\bdocstring\b", re.I)
-
-
-# A rejection that says "might", "probably" or "unclear" has not shown the finding is safe. Idea from gadievron/raptor (MIT, `exploitability-validation`
-# SKILL "no hedging": a maybe in the reasoning is a claim not yet checked); here it keeps the finding as `uncertain` instead of dropping it,
-# because a wrongly dropped real bug costs more than a finding kept for a human (the paper 'Sifting the Noise', arXiv 2601.22952, warns the same).
-HEDGE = re.compile(r"\b(?:might|probably|possibly|perhaps|presumably|appears?\s+to|seems?\s+to|unclear|not\s+sure|"
-                   r"assum(?:e|es|ed|ing))\b", re.I)
-
-
-# A reason that rests on an ASSUMPTION about where the code runs ("only a local sample app", "binds to loopback so it is not exposed", "just a placeholder") is no
-# more evidence than the code's own description: the code does not show how it is deployed. Measured on vulpy (a multi-file app not used to tune anything):
-# the per-file triage demoted the hard-coded Flask secret key as "a placeholder in a sample/local app context" and, in another run, flask debug=True because it
-# "binds only to the loopback interface"; with 28-32 tool findings demoted per run, recall fell from 0.50 (SAST) to 0.38 while the tools had reported no false positive.
-CONTEXT_ASSUMPTION = re.compile(r"\b(?:sample|local|development|dev|demo|internal|toy)\s+(?:app|application|context|environment|use|setup|only)\b|"
-                                r"\b(?:loopback|localhost|127\.\d+\.\d+\.\d+)\b|\bplaceholder\b|\bnot\s+(?:exposed|remotely\s+\w+|externally\s+\w+|reachable|accessible)\b|"
-                                r"\bonly\s+used\s+(?:internally|locally)\b|\bbinds?\s+(?:exclusively\s+|only\s+)?to\b", re.I)
+from .demotion_guard import CONTEXT_ASSUMPTION, HEDGE, SELF_DESCRIPTION   # when a model may not drop a tool finding (shared with the single-shot review)
 
 
 def retriage_tool_findings(scan: ScanResult, root: Path, llm) -> dict:
