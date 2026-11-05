@@ -829,6 +829,7 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
     with running_target(target, manifest, run_id) as (net, port):
         http = TargetHTTP(docker_transport(f"secai-target-{run_id}", port), manifest.seed, max_requests,
                           work_dir / "requests.log")
+        http.port = port                       # the oracles that make the target fetch its own URL need to know where it listens
         from .oracles import oracle_tool
         tools = [*file_tools(target), http.tool(), oracle_tool(http)]
         if allow_shell:

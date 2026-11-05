@@ -35,6 +35,9 @@ AGENT_FILE = re.compile(
 # VS Code (benign, Microsoft): these three gave 18 findings on 18 files (an HTML comment in SKILL.md; `$(git config user.name)` in a documented command; a TypeScript
 # `import { Foo } from` line). They are left out of the static scan; the other rules fired 0 times on those files (tests/test_agent_files.py keeps the corpus numbers).
 NOISY_ON_DOCUMENTATION = {"ATR-2026-00120", "ATR-2026-00066", "ATR-2026-01980"}
+# Second calibration, once the prompt-injection rules were added: 600 random Markdown files on this machine (site-packages, node_modules, /usr/share/doc, VS Code), sample A, gave
+# 124 files (21 percent) with a hit from 294 rules; the 19 rules below are the ones that fired. On sample B (600 other files, not used to choose) the remaining rules hit 14 files (2.3 percent).
+NOISY_ON_PROSE = frozenset({'ATR-2026-00554', 'ATR-2026-00227', 'ATR-2026-00237', 'ATR-2026-00135', 'ATR-2026-00064', 'ATR-2026-00244', 'ATR-2026-00454', 'ATR-2026-00002', 'ATR-2026-00083', 'ATR-2026-00063', 'ATR-2026-00060', 'ATR-2026-00443', 'ATR-2026-00133', 'ATR-2026-00005', 'ATR-2026-00088', 'ATR-2026-00012', 'ATR-2026-00013', 'ATR-2026-00122', 'ATR-2026-00497'})
 SEVERITY = {"critical": "critical", "high": "high", "medium": "medium", "low": "low"}
 
 
@@ -50,7 +53,7 @@ class Rule:
     tn: list[str]
 
 
-_SAMPLE_FIELDS = ("input", "content", "tool_args", "tool_description", "tool_name", "tool_response")
+_SAMPLE_FIELDS = ("input", "content", "user_input", "tool_args", "tool_description", "tool_name", "tool_response")
 
 
 def _sample(case: dict) -> str:
@@ -65,7 +68,7 @@ def load_rules() -> tuple[list[Rule], list[str]]:
     rules, skipped = [], []
     for f in sorted(RULE_DIR.glob("*/*.yaml")):
         d = yaml.safe_load(f.read_text(encoding="utf-8"))
-        if d["id"] in NOISY_ON_DOCUMENTATION:
+        if d["id"] in NOISY_ON_DOCUMENTATION or d["id"] in NOISY_ON_PROSE:
             continue
         det = d["detection"]
         try:

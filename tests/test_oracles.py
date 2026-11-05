@@ -153,3 +153,142 @@ def test_the_new_oracles_work_through_the_budgeted_transport_with_redirects_not_
         assert [r.verdict for r in http.oracle_results] == ["confirmed", "confirmed", "confirmed", "not_confirmed"]
     finally:
         srv.shutdown()
+
+
+# ---- xxe, xpath_injection, ssrf, jwt_signature_not_verified ----
+
+PASSWD = "root:x:0:0:root:/root:/bin/bash\n"
+
+
+def test_xxe_needs_file_content_for_the_entity_and_not_for_the_control():
+    from secai.oracles import xxe
+    vuln = lambda v: Resp(200, PASSWD) if "file:///etc/passwd" in v else Resp(200, "parse error: no such file")
+    assert xxe(vuln).verdict == "confirmed"
+    assert xxe(lambda v: Resp(200, "ok")).verdict == "not_confirmed"
+    assert xxe(lambda v: Resp(200, PASSWD)).verdict == "not_confirmed"          # every answer holds the file: no clean comparison
+    echo = lambda v: Resp(200, f"you sent: {v}")                                # a raw echo shows the entity declaration, never the file content
+    assert xxe(echo).verdict == "not_confirmed"
+
+
+def test_xpath_injection_uses_a_boolean_differential_or_an_xpath_error():
+    from secai.oracles import xpath_injection
+    page = "<user>" + "alice " * 80 + "</user>"
+
+    def vuln(v):
+        if v == "a" or v.endswith("'1'='2") or v.endswith("1=2"):
+            return Resp(200, "<none/>")                                         # nothing matched
+        return Resp(200, page)                                                  # the TRUE condition matches every user
+    assert xpath_injection(vuln, "a").verdict == "confirmed"
+    assert xpath_injection(lambda v: Resp(200, "same"), "a").verdict == "not_confirmed"
+    assert xpath_injection(lambda v: Resp(500, "XPathEvalError: Invalid expression") if "'" in v else Resp(200, "ok"), "a").kind == "xpath_error_signature"
+    assert xpath_injection(lambda v: Resp(500, "XPathEvalError: Invalid expression"), "a").verdict == "not_confirmed"      # the baseline already errors
+
+
+HOME = Resp(200, "Welcome to the shop " + " ".join(f"product{i} price{i}" for i in range(40)))
+
+
+def test_ssrf_needs_the_targets_own_page_back_for_a_loopback_url_and_not_for_the_control():
+    from secai.oracles import ssrf
+    fetching = lambda u: HOME if u.startswith("http://127.0.0.1:8000/") else Resp(502, "could not fetch")
+    assert ssrf(fetching, HOME, [8000]).verdict == "confirmed"
+    assert ssrf(lambda u: Resp(200, "ok"), HOME, [8000]).verdict == "not_confirmed"
+    assert ssrf(lambda u: HOME, HOME, [8000]).verdict == "not_confirmed"        # the control URL also returns the page: the answer does not depend on the URL
+    assert ssrf(fetching, Resp(200, "tiny"), [8000]).verdict == "not_confirmed"
+
+
+def _jwt(payload, key="k"):
+    import base64, hashlib, hmac
+    e = lambda b: base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+    h, p = e(json.dumps({"alg": "HS256", "typ": "JWT"}).encode()), e(json.dumps(payload).encode())
+    return f"{h}.{p}." + e(hmac.new(key.encode(), f"{h}.{p}".encode(), hashlib.sha256).digest())
+
+
+def test_jwt_oracle_confirms_only_when_a_forged_token_is_accepted():
+    import base64, hashlib, hmac
+    from secai.oracles import forged_tokens, jwt_signature_not_verified
+    token = _jwt({"sub": "alice"})
+    assert [l for l, _ in forged_tokens(token)] == ["alg none, no signature", "damaged signature", "changed payload, old signature"] and forged_tokens("nope") == []
+    page = "account of alice " * 20
+
+    def decode_only(tok):                                                       # never checks the signature
+        try:
+            json.loads(base64.urlsafe_b64decode(tok.split(".")[1] + "=="))
+            return Resp(200, page)
+        except Exception:
+            return Resp(401, "invalid token")
+
+    def verifying(tok):
+        parts = tok.split(".")
+        if len(parts) != 3:
+            return Resp(401, "invalid token")
+        want = base64.urlsafe_b64encode(hmac.new(b"k", f"{parts[0]}.{parts[1]}".encode(), hashlib.sha256).digest()).rstrip(b"=").decode()
+        return Resp(200, page) if parts[2] == want else Resp(401, "invalid token")
+    got = jwt_signature_not_verified(decode_only, token)
+    assert got.verdict == "confirmed" and got.kind == "jwt_forged_token_accepted"
+    assert jwt_signature_not_verified(verifying, token).verdict == "not_confirmed"
+    assert jwt_signature_not_verified(lambda t: Resp(200, page), token).verdict == "not_confirmed"      # a garbage token is accepted too: no dependence on the token
+    assert jwt_signature_not_verified(verifying, "not-a-jwt").verdict == "not_confirmed"
+
+
+class _Four(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _reply(self, status, body):
+        self.send_response(status)
+        self.end_headers()
+        self.wfile.write(body.encode())
+
+    def do_GET(self):
+        import base64
+        import re
+        import urllib.request
+        u = urllib.parse.urlparse(self.path)
+        q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
+        if u.path == "/":
+            return self._reply(200, "Welcome to the shop " + " ".join(f"product{i} price{i}" for i in range(40)))
+        if u.path == "/xml":
+            return self._reply(200, PASSWD if "SYSTEM \"file:///etc/passwd\"" in q.get("doc", "") else "parsed")
+        if u.path == "/xpath":
+            v = q.get("n", "")
+            return self._reply(200, "<none/>" if v == "a" or v.endswith("'1'='2") or v.endswith("1=2") else "<user>" + "alice " * 80 + "</user>")
+        if u.path == "/fetch":
+            try:
+                return self._reply(200, urllib.request.urlopen(q.get("url", ""), timeout=3).read().decode()) if q.get("url", "").startswith("http://127.0.0.1:") \
+                    else self._reply(502, "could not fetch")
+            except Exception:
+                return self._reply(502, "could not fetch")
+        if u.path == "/me":
+            tok = self.headers.get("Authorization", "").replace("Bearer ", "")
+            try:
+                json.loads(base64.urlsafe_b64decode(tok.split(".")[1] + "=="))
+                return self._reply(200, "account of alice " * 20)
+            except Exception:
+                return self._reply(401, "invalid token")
+        self._reply(404, "not found")
+
+
+def test_the_four_new_oracles_work_through_the_budgeted_transport(tmp_path):
+    from http.server import ThreadingHTTPServer
+    from secai.agent import TargetHTTP
+    from test_agent import _local_transport
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _Four)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        http = TargetHTTP(_local_transport(f"http://127.0.0.1:{srv.server_port}"), {}, budget=400, log_path=tmp_path / "r.log")
+        http.port = srv.server_port
+        tool = oracle_tool(http)
+        run = lambda **a: json.loads(tool.handler(a).split("\n", 1)[1].rsplit("\n", 1)[0])             # noqa: E731
+        assert run(kind="xxe", path="/xml", param="doc")["verdict"] == "confirmed"
+        assert run(kind="xpath_injection", path="/xpath", param="n")["verdict"] == "confirmed"
+        assert run(kind="ssrf", path="/fetch", param="url")["verdict"] == "confirmed"
+        assert run(kind="jwt_signature_not_verified", path="/me", token=_jwt({"sub": "alice"}))["verdict"] == "confirmed"
+        assert run(kind="xxe", path="/none", param="doc")["verdict"] == "not_confirmed"
+        http.port = None
+        try:
+            tool.handler({"kind": "ssrf", "path": "/fetch", "param": "url"})
+            raise AssertionError("ssrf without a port must be refused")
+        except ValueError as e:
+            assert "port" in str(e)
+    finally:
+        srv.shutdown()
