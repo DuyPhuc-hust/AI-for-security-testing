@@ -986,3 +986,14 @@ def test_the_sink_inventory_and_authz_sites_see_a_javascript_app_where_the_pytho
     assert ("authz-endpoint", 1) in got and ("code-exec", 5) in got and ("redirect", 6) in got
     site = next(x for x in sink_inventory(tmp_path) if x["kind"] == "authz-endpoint")
     assert control_present("authz-endpoint", tmp_path, site) == ""          # isLoggedIn is authentication, not an ownership or role check
+
+
+def test_cookie_flags_written_under_the_call_count_but_flags_after_the_call_do_not(tmp_path):
+    from secai.sinks import control_present, sink_inventory
+    (tmp_path / "a.js").write_text(
+        'res.cookie("sid", token, {\n    httpOnly: true,\n    secure: true,\n    sameSite: "lax",\n});\n\n\n'
+        'res.cookie("theme", dark);\nconst other = { httpOnly: true, secure: true };\n')
+    sites = {x["line"]: x for x in sink_inventory(tmp_path) if x["kind"] == "cookie"}
+    assert set(sites) == {1, 8}
+    assert control_present("cookie", tmp_path, sites[1]) == "a.js:1"          # flags on the following lines of the same call
+    assert control_present("cookie", tmp_path, sites[8]) == ""                # the later unrelated object is not this call's options

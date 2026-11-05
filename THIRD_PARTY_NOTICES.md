@@ -140,3 +140,9 @@ Considered and not copied: Threagile (MIT; its 43 risk rules are Go code, and it
 licence was not verified), OWASP AI Exchange (repository and licence not verified), NIST SP 800-53 SA-8 enhancements (abstract; would add "insufficient evidence"), the CNCF security whitepaper and
 obsTR threat-modeling-templates (single-author, not authoritative; not copied yet).
 
+### Written for secai, not copied (2026-11-05)
+
+`rules/javascript-security.yaml` (13 Semgrep rules for JavaScript and TypeScript) was written by the secai authors from public knowledge of the Node and Express APIs. No rule text was taken from the Semgrep registry
+(Semgrep Rules License, not redistributable), from opengrep-rules (Commons Clause), from Trail of Bits (AGPL-3.0) or from any other rule set. Developed while reading OWASP NodeGoat (Apache-2.0, fetched by
+`scripts/fetch_targets.sh nodegoat`, never copied into this repository); `eval/ground_truth_nodegoat.yaml` records only file names, CWE ids and line numbers.
+

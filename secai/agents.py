@@ -801,7 +801,8 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
         extra += ("You also have `run_scanner`: run an external DAST tool (nuclei/nikto/sqlmap/wapiti) against "
                   "the target for broad coverage, then confirm anything interesting it reports with your own "
                   "http_request before filing it.\n\n")
-    extra += ("You also have `run_oracle`: when you suspect reflected output, SQL injection or an object readable by another identity, ask it "
+    extra += ("You also have `run_oracle`: when you suspect reflected output, SQL injection, template injection, an open redirect, file path traversal or an "
+              "object readable by another identity, ask it "
               "to confirm: CODE sends a payload and a control, repeated, and answers from the responses (a finding that cites its "
               "request_ids is exploited). Use it instead of judging one response by eye; not_confirmed is not proof of safety.\n\n")
     if skills:

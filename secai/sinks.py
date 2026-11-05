@@ -69,6 +69,7 @@ _AUTHZ = re.compile(r"\b(?:is_admin|admin_required|require_admin|requires?_(?:ro
 _ROUTE_LINE = re.compile(_ROUTE, re.I)
 CWE_OF = {"credential-endpoint": "CWE-307", "logout": "CWE-613", "cookie": "CWE-614", "authz-endpoint": "CWE-862"}
 HANDLER_LINES = 25
+COOKIE_LINES = 8        # a cookie call's options may be written under it
 
 # What to check before calling a site of this kind a flaw, one sentence a kind, given to the agent only for the kinds the inventory found. The idea
 # is vercel-labs/deepsec's per-class "slug notes" (Apache-2.0, `processor/src/prompt/slug-notes.ts`: inject the checks for the classes a batch hit,
@@ -131,7 +132,19 @@ def control_present(kind: str, root: Path, site: dict | None = None) -> str:
                     return f"{p.relative_to(root)}:{n}"
         return ""
     if kind == "cookie":
+        # the flags are often on the lines under the call (`res.cookie("a", v, {` then `httpOnly: true,`): read the call's own lines, up to COOKIE_LINES, to the closing parenthesis
         code = (site or {}).get("code", "").lower()
+        if site:
+            p = (root / site["file"]).resolve()
+            if p.is_file() and p.is_relative_to(root):
+                lines = split_lines(p.read_text(encoding="utf-8", errors="replace"))[site["line"] - 1:site["line"] - 1 + COOKIE_LINES]
+                depth, taken = 0, []
+                for ln in lines:
+                    taken.append(ln)
+                    depth += ln.count("(") - ln.count(")")
+                    if depth <= 0:
+                        break
+                code = " ".join(taken).lower()
         return f"{site['file']}:{site['line']}" if site and "httponly" in code and ("secure" in code or "samesite" in code) else ""
     rx = CONTROLS.get(kind)
     if rx is None or not root.is_dir():

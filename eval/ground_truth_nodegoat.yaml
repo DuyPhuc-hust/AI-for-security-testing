@@ -1,0 +1,16 @@
+# Ground truth for OWASP NodeGoat (Apache-2.0, github.com/OWASP/NodeGoat commit c5cb68a, scripts/fetch_targets.sh nodegoat): ONLY vulnerabilities that were read in its code, six of the
+# many it ships. File mode: a finding with one of an item's CWEs in its file is a hit. No decoys (the app has no safe twin). Labels written by one reader after the SAST rules for
+# JavaScript were written, so recall on this file is IN-SAMPLE: the rules were developed looking at these very lines. It shows that the rules fire on them, not how they generalise.
+mode: file
+tolerance: 0
+cwe_equivalents:
+  CWE-95: [CWE-94]
+source: {name: OWASP NodeGoat, url: https://github.com/OWASP/NodeGoat, license: Apache-2.0, commit: c5cb68a7084e4ae7dcc60e6a98768720a81841e8}
+vulnerabilities:
+  - {id: NG01, file: app/routes/contributions.js, cwe: [CWE-95, CWE-94], title: "server-side eval() of req.body.preTax, afterTax and roth (lines 32-34)"}
+  - {id: NG02, file: app/routes/index.js, cwe: [CWE-601], title: "res.redirect(req.query.url) (line 72)"}
+  - {id: NG03, file: app/data/allocations-dao.js, cwe: [CWE-943, CWE-89, CWE-74], title: "MongoDB $where built from a template string with request values (lines 73 and 78)"}
+  - {id: NG04, file: app/routes/research.js, cwe: [CWE-918], title: "needle.get(req.query.url + req.query.symbol) (lines 15-16)"}
+  - {id: NG05, file: app/routes/profile.js, cwe: [CWE-1333, CWE-400], title: "ReDoS: regex ([0-9]+)+# on the bank routing number (line 59)"}
+  - {id: NG06, file: config/env/all.js, cwe: [CWE-798, CWE-259, CWE-321], title: "hard-coded cookieSecret and cryptoKey (lines 8-9)"}
+decoys: []

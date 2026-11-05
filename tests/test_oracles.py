@@ -83,3 +83,73 @@ def test_the_tool_sends_through_the_budgeted_transport_and_records_citable_ids(t
             tool.handler({"kind": "nope", "path": "/x"})
     finally:
         srv.shutdown()
+
+
+def test_template_injection_needs_the_product_for_the_expression_and_not_for_the_control():
+    import re
+    from secai.oracles import template_injection
+
+    def engine(v):                               # a toy template engine: {{a*b}} is evaluated, everything else is echoed
+        m = re.fullmatch(r"\{\{(\d+)\*(\d+)\}\}", v)
+        return Resp(200, f"hello {int(m.group(1)) * int(m.group(2))}" if m else f"hello {v}")
+    got = template_injection(engine)
+    assert got.verdict == "confirmed" and got.kind == "template_expression_evaluated"
+    assert template_injection(lambda v: Resp(200, f"you said {v}")).verdict == "not_confirmed"          # an echo shows the factors, never the product
+
+
+def test_open_redirect_reads_the_location_header_of_a_redirect_that_is_not_followed():
+    from secai.oracles import open_redirect
+    assert open_redirect(lambda v: Resp(302, "", {"location": v})).verdict == "confirmed"
+    assert open_redirect(lambda v: Resp(302, "", {"location": "/home"})).verdict == "not_confirmed"           # redirects, but not where the request says
+    assert open_redirect(lambda v: Resp(200, "ok", {"location": v})).verdict == "not_confirmed"              # not a 3xx
+    assert open_redirect(lambda v: Resp(302, "", {"location": "https://evil.example/"})).verdict == "not_confirmed"
+
+
+def test_path_traversal_needs_system_file_content_and_a_clean_control():
+    from secai.oracles import path_traversal
+    passwd = "root:x:0:0:root:/root:/bin/bash\ndaemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\n"
+    assert path_traversal(lambda v: Resp(200, passwd) if v.endswith("etc/passwd") else Resp(404, "not found")).verdict == "confirmed"
+    assert path_traversal(lambda v: Resp(404, "not found")).verdict == "not_confirmed"
+    assert path_traversal(lambda v: Resp(200, passwd)).verdict == "not_confirmed"                           # every name returns it: the baseline and the control already show it
+
+
+class _Vulnerable(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        import re
+        u = urllib.parse.urlparse(self.path)
+        q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
+        if u.path == "/redir":
+            self.send_response(302)
+            self.send_header("Location", q.get("next", "/"))
+            self.end_headers()
+            return
+        if u.path == "/tmpl":
+            body = re.sub(r"\{\{(\d+)\*(\d+)\}\}", lambda m: str(int(m.group(1)) * int(m.group(2))), q.get("q", ""))
+        elif u.path == "/file":
+            body = "root:x:0:0:root:/root:/bin/bash\n" if q.get("name", "").endswith("etc/passwd") else "no such file"
+        else:
+            body = "ok"
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(body.encode())
+
+
+def test_the_new_oracles_work_through_the_budgeted_transport_with_redirects_not_followed(tmp_path):
+    from secai.agent import TargetHTTP
+    from test_agent import _local_transport
+    srv = HTTPServer(("127.0.0.1", 0), _Vulnerable)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        http = TargetHTTP(_local_transport(f"http://127.0.0.1:{srv.server_port}"), {}, budget=80, log_path=tmp_path / "r.log")
+        tool = oracle_tool(http)
+        run = lambda **a: json.loads(tool.handler(a).split("\n", 1)[1].rsplit("\n", 1)[0])             # noqa: E731
+        assert run(kind="open_redirect", path="/redir", param="next")["verdict"] == "confirmed"
+        assert run(kind="template_injection", path="/tmpl", param="q")["verdict"] == "confirmed"
+        assert run(kind="path_traversal", path="/file", param="name")["verdict"] == "confirmed"
+        assert run(kind="open_redirect", path="/none", param="next")["verdict"] == "not_confirmed"
+        assert [r.verdict for r in http.oracle_results] == ["confirmed", "confirmed", "confirmed", "not_confirmed"]
+    finally:
+        srv.shutdown()

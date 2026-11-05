@@ -1,0 +1,180 @@
+# Local Semgrep rules for JavaScript / TypeScript (Node, Express), written for secai from public knowledge of the Node and Express APIs; no rule text was copied from another
+# rule set (the registry's rules are not redistributable, see THIRD_PARTY_NOTICES.md). Before these, the scan of a JavaScript project found NOTHING: every other local rule and Bandit
+# are Python-only. Pattern rules, not taint tracking: each flags a call or construct whose argument is not a string literal, so they are high-recall and the noisier kind; the
+# agent or the LLM triage judges them. A literal argument is excluded by `pattern-not`.
+rules:
+  - id: js-eval-of-non-literal
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: eval() or new Function() on a value that is not a literal - code injection if any part comes from the request.
+    metadata: {cwe: ["CWE-95"]}
+    patterns:
+      - pattern-either:
+          - pattern: eval($X)
+          - pattern: new Function(..., $X)
+          - pattern: setTimeout($X, ...)
+          - pattern: setInterval($X, ...)
+      - pattern-not: eval("...")
+      - pattern-not: new Function(..., "...")
+      - pattern-not: setTimeout(function () {...}, ...)
+      - pattern-not: setTimeout(() => {...}, ...)
+      - pattern-not: setInterval(function () {...}, ...)
+      - pattern-not: setInterval(() => {...}, ...)
+      - pattern-not: setTimeout($F, ...)
+      - pattern-not: setInterval($F, ...)
+      - pattern-not-regex: (setTimeout|setInterval)\(\s*[A-Za-z_$][\w$.]*\s*[,)]
+
+  - id: js-command-injection
+    languages: [javascript, typescript]
+    severity: ERROR
+    paths:
+      exclude: ["Gruntfile.js", "gulpfile.js", "*.config.js"]
+    message: A shell command built from a value that is not a literal - command injection if any part comes from the request.
+    metadata: {cwe: ["CWE-78"]}
+    patterns:
+      - pattern-either:
+          - pattern: $CP.exec($X, ...)
+          - pattern: $CP.execSync($X, ...)
+          - pattern: exec($X, ...)
+          - pattern: execSync($X, ...)
+      - pattern-not: $CP.exec("...", ...)
+      - pattern-not: $CP.execSync("...", ...)
+      - pattern-not: exec("...", ...)
+      - pattern-not: execSync("...", ...)
+      - metavariable-regex:
+          metavariable: $X
+          regex: (?s)^(?!\s*["'`][^"'`$+]*["'`]\s*$).*
+
+  - id: js-open-redirect
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Redirect to a URL taken from the request - open redirect.
+    metadata: {cwe: ["CWE-601"]}
+    pattern-either:
+      - pattern: $RES.redirect($REQ.query.$P)
+      - pattern: $RES.redirect($REQ.body.$P)
+      - pattern: $RES.redirect($REQ.params.$P)
+      - pattern: $RES.redirect($REQ.headers.$P)
+      - pattern: $RES.redirect(..., $REQ.query.$P)
+      - pattern: $RES.redirect($REQ.query.$P + ...)
+      - pattern: $RES.redirect(... + $REQ.query.$P)
+      - pattern: $RES.location($REQ.query.$P)
+
+  - id: js-sql-built-from-string
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: SQL query built by concatenation or a template string - possible SQL injection.
+    metadata: {cwe: ["CWE-89"]}
+    pattern-either:
+      - pattern: $DB.query("..." + $X, ...)
+      - pattern: $DB.query(`...${$X}...`, ...)
+      - pattern: $DB.execute("..." + $X, ...)
+      - pattern: $DB.execute(`...${$X}...`, ...)
+      - pattern: $DB.raw("..." + $X, ...)
+      - pattern: $DB.raw(`...${$X}...`, ...)
+
+  - id: js-nosql-where-from-string
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: MongoDB $where evaluates a JavaScript string; building it from a value is NoSQL / code injection.
+    metadata: {cwe: ["CWE-943"]}
+    pattern-either:
+      - pattern: '{$where: `...${$X}...`}'
+      - pattern: '{$where: "..." + $X}'
+      - pattern: '{"$where": `...${$X}...`}'
+      - pattern: '{"$where": "..." + $X}'
+
+  - id: js-request-url-fetched
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: An outbound request to a URL built from the request - server-side request forgery.
+    metadata: {cwe: ["CWE-918"]}
+    pattern-either:
+      - pattern: $HTTP.get($REQ.query.$P + ..., ...)
+      - pattern: $HTTP.get($REQ.body.$P + ..., ...)
+      - pattern: $HTTP.get($REQ.query.$P, ...)
+      - pattern: $HTTP.get($REQ.body.$P, ...)
+      - pattern: $HTTP.request($REQ.query.$P, ...)
+      - pattern: $HTTP.post($REQ.query.$P, ...)
+      - pattern: fetch($REQ.query.$P, ...)
+      - pattern: fetch($REQ.body.$P, ...)
+      - pattern: axios.get($REQ.query.$P, ...)
+      - pattern: axios.get($REQ.body.$P, ...)
+      - pattern: |
+          $URL = $REQ.query.$P + ...;
+          ...
+          $HTTP.get($URL, ...)
+
+  - id: js-path-from-request
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: A file path taken from the request - path traversal.
+    metadata: {cwe: ["CWE-22"]}
+    pattern-either:
+      - pattern: $FS.readFile($REQ.query.$P, ...)
+      - pattern: $FS.readFile($REQ.params.$P, ...)
+      - pattern: $FS.readFileSync($REQ.query.$P, ...)
+      - pattern: $FS.readFileSync($REQ.params.$P, ...)
+      - pattern: $RES.sendFile($REQ.query.$P, ...)
+      - pattern: $RES.sendFile($REQ.params.$P, ...)
+      - pattern: $RES.download($REQ.query.$P, ...)
+      - pattern: $RES.download($REQ.params.$P, ...)
+      - pattern: path.join(..., $REQ.query.$P, ...)
+      - pattern: path.join(..., $REQ.params.$P, ...)
+
+  - id: js-hardcoded-secret
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: A secret, key or password written into the source (a name that says secret, key or password, bound to a literal with no spaces).
+    metadata: {cwe: ["CWE-798"]}
+    paths:
+      exclude: ["Gruntfile.js", "gulpfile.js", "*.config.js", "**/*.test.js", "**/*.spec.js"]
+    pattern-regex: (?i)\b[\w$]*(secret|password|passwd|apikey|api_key|privatekey|private_key|cryptokey|crypto_key|signingkey|access_token|auth_token)[\w$]*\s*[:=]\s*["'][^\s"'$\{\}]{6,}["']
+
+  - id: js-weak-hash
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: MD5 or SHA-1 is not a safe hash for passwords or signatures.
+    metadata: {cwe: ["CWE-328"]}
+    pattern-either:
+      - pattern: crypto.createHash("md5")
+      - pattern: crypto.createHash("sha1")
+      - pattern: $C.createHash("md5")
+      - pattern: $C.createHash("sha1")
+
+  - id: js-math-random
+    languages: [javascript, typescript]
+    severity: INFO
+    message: Math.random() is not a cryptographically secure source; do not use it for tokens, ids or secrets.
+    metadata: {cwe: ["CWE-338"]}
+    pattern: Math.random()
+
+  - id: js-regex-nested-quantifier
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: A regular expression with a repeated group inside a repeat can take exponential time (ReDoS).
+    metadata: {cwe: ["CWE-1333"]}
+    pattern-regex: /\([^()/]*[+*][^()/]*\)[+*]
+
+  - id: js-insecure-cookie-or-session
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Session cookie without httpOnly or with secure/httpOnly turned off.
+    metadata: {cwe: ["CWE-614"]}
+    pattern-either:
+      - pattern: '{httpOnly: false, ...}'
+      - pattern: '{secure: false, ...}'
+      - pattern: '{..., httpOnly: false}'
+      - pattern: '{..., secure: false}'
+
+  - id: js-reflected-request-in-response
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: A request value written into the response without encoding - reflected XSS.
+    metadata: {cwe: ["CWE-79"]}
+    pattern-either:
+      - pattern: $RES.send(... + $REQ.query.$P + ...)
+      - pattern: $RES.send(`...${$REQ.query.$P}...`)
+      - pattern: $RES.send($REQ.query.$P)
+      - pattern: $RES.send($REQ.body.$P)
+      - pattern: $RES.write($REQ.query.$P)
