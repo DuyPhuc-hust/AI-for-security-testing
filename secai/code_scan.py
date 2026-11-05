@@ -404,6 +404,7 @@ def scan_code(
     candidate_rules: bool | None = None,
     checkpoint: Path | None = None,
     control_leads: bool = False,
+    agent_files: bool = False,
 ) -> ScanResult:
     root = root.resolve()
     files = iter_source_files(root)
@@ -423,6 +424,12 @@ def scan_code(
         found, notes = scan_secrets(root)
         raw += found
         errors += notes
+    if agent_files:
+        from .agent_files import scan_agent_files
+        found, info = scan_agent_files(root)
+        raw += found
+        if info["files"]:
+            errors.append(f"agent files scanned with Agent Threat Rules ({info['rules']} rules): {', '.join(info['files'][:6])}{'...' if len(info['files']) > 6 else ''}")
     if control_leads:
         from .absent_controls import control_leads as _leads
         raw += _leads(root, [f for f in raw if f.file not in INFRA_FILES])

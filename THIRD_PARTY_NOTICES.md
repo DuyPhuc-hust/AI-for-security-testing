@@ -155,3 +155,13 @@ obsTR threat-modeling-templates (single-author, not authoritative; not copied ye
 | `third_party/ui-design-skills/jakubkrehel-skills/` | jakubkrehel/skills | MIT | same |
 | `third_party/ui-design-skills/ui-ux-pro-max/` (two CSV files) | nextlevelbuilder/ui-ux-pro-max-skill | MIT | same; its scripts were not run |
 | `secai/static/fonts/` (IBM Plex Sans 400/500/600, IBM Plex Mono 400, latin subset) | IBM Plex, via Fontsource | SIL OFL 1.1 (licence files beside the fonts) | served same-origin by the web app |
+
+### Agent Threat Rules (2026-11-05)
+
+| Path | Source | Licence | Use |
+|---|---|---|---|
+| `third_party/atr/rules/` (89 YAML files: `tool-poisoning` and `skill-compromise`, pattern tier, with test cases) | Agent-Threat-Rule/agent-threat-rules, commit 8dcd3a6d | MIT (`third_party/atr/LICENSE`) | `secai/agent_files.py`, `review --agent-files on`: static scan of MCP configs, SKILL.md and agent instruction files. Copied unmodified; 79 are used (7 are not reproduced by secai's engine on their own examples, 3 are noisy on documentation). |
+
+Read and not copied: Aguara (garagon/aguara, Apache-2.0 per its listings; 177 rules in a Go scanner; licence file not opened), Agentic Radar (splx-ai/agentic-radar, Apache-2.0 per its listings; maps LangGraph/CrewAI/AutoGen
+workflows to OWASP risks; licence file not opened), CVE-Bench (uiuc-kang-lab/cve-bench, Apache-2.0 per its listings; 40 Docker-hosted CVEs for exploit agents; a candidate benchmark for module 5, not fetched, it
+needs a model).
