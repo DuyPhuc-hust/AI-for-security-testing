@@ -61,6 +61,25 @@ Không được viết là "agent tốt hơn một lượt trên dự án nhiề
 
 Cổng độ đầy đủ tài liệu thiết kế (module 2, tất định), điều kiện áp dụng và báo cáo trùng lặp giữa các catalogue (module 1: 757 yêu cầu quy về nhiều nhất 392 control), `--runs N` để hợp nhiều lần chạy (module 3, chưa đo), vết ghi token từng bước và đính chính rằng bộ nén lịch sử của agent **đã có** (module 4), và phép đo giới hạn ngôn ngữ trên NodeGoat (SAST 0 vấn đề, kho điểm liệt kê 17 chỗ). Tất cả chưa có số đo hiệu quả bằng model; không được viết như đã cải thiện.
 
+## Tổng hợp cuối ngày 2026-11-05: đã làm gì, đo được gì, đánh giá (840 test, 2 bị bỏ qua)
+
+Quy ước: **Đo ngoài mẫu** = trên dữ liệu không dùng để chỉnh; **Trong mẫu** = trên dữ liệu mà tác giả đã nhìn khi viết luật; **Chưa đo** = chưa có số.
+
+| Module | Đã làm (tính đến nay) | Số đo hiện có | Đánh giá |
+|---|---|---|---|
+| 1. Yêu cầu / policy | Thư viện 757 yêu cầu (ASVS 345, NIST 800-53 156, MCSB 86, OSPS 67, SSDF 42, mẫu riêng); điều kiện áp dụng `requires_any`; báo cáo trùng lặp; bộ gợi ý tất định có bằng chứng, mô hình chỉ xử lý nhóm "chưa chắc"; giao diện nhóm theo danh mục | Bước tất định trên 10 dự án P 0,885, R 0,864 (kém hơn chọn tất cả); **bộ gợi ý bằng mô hình chưa đo** | Phủ rộng và có test. Giá trị so với "chọn tất cả" chưa chứng minh. |
+| 2. Design review | Bộ chấm tiêu chí tất định + sự kiện có trích dẫn; xóa nội dung ẩn; kiểm tra bằng chứng nguyên văn; cổng độ đầy đủ tài liệu (không cần mô hình); `--knowledge` MCSB | 163/192 khớp nhãn, 0 pass sai, quá bảo thủ (2/14 ô tuân thủ được đạt); `--knowledge` **chưa đo** | Không bịa, nhưng bảo thủ. Nhãn do AI soạn, tác giả duyệt. |
+| 3. Mô hình mối đe dọa | Phương pháp STRIDE/DREAD/PASTA chép từ nguồn mở; hướng dẫn hiệu chỉnh + ví dụ GenAI; cổng nộp (trích dẫn, độ phủ phần tử, ô STRIDE, OWASP Agentic); `--complete`; `--runs N`; `threats-diff`; xuất Threat Dragon | Recall chặt pipeline 0,291 → `--complete` 0,364 → agent 0,439; hướng dẫn mới 0,273 → 0,409 (chưa có ý nghĩa thống kê); `--runs` **chưa đo** | Xu hướng tốt, chưa vượt độ lệch. Số lượng threat ổn định hơn (23/6/6 → 10/9/9). |
+| 4. Code / PR review | SAST luật cục bộ Python (8 luật, thêm JWT) và JavaScript (13 luật); `const_flow` bác báo nhầm bằng AST (nay hiểu `match`); bỏ cảnh báo chỉ vì `import`; bỏ file JS nén; kiểm kê sink và điểm lẽ ra phải có kiểm soát; `--control-leads`; chốt chặn hạ cấp dùng chung (một lượt, agent, phân loại lại); chế độ agent; quét tệp cấu hình agent bằng ATR (`--agent-files`); Strix 54 skill nạp sẵn; review PR; sinh test | SAST + loại bằng code, Youden: Benchmark dev 0,37, holdout 0,37 (trước 0,33 và 0,36); vulpy recall 0,50, FP 0; NodeGoat 6/6 (trong mẫu); 2 repo lạ đọc tay: 6/8 và 8/16. Với mô hình: agent `vuln_shop` recall 0,90 / precision 0,90; agent vulpy 0,50 (= SAST, trước sửa 0,25 và 0,38) | **Phần mạnh nhất và có nhiều số đo nhất.** Lọc báo nhầm tốt; vẫn bỏ sót khoảng một nửa lỗi, nhất là lỗi ngữ nghĩa. Agent chưa vượt SAST thuần trên dự án nhiều file. |
+| 5. Pentest / quét động | Sandbox Docker mạng `--internal`; `TargetHTTP` có id, ghi và phát lại; 6 oracle (reflection, SQL boolean, đọc chéo danh tính, template injection, open redirect, path traversal); công cụ DAST ngoài; Strix `get_skill` / `get_playbook`; bộ chạy XBOW | **Chưa có số đo hiệu quả** (chưa chạy agent trên thử thách nào) | Nền tảng an toàn và có test; hiệu quả phát hiện chưa biết. CVE-Bench là ứng viên để đo. |
+| Giao diện web | Làm lại theo thanh bên trái; bỏ các dấu hiệu "AI slop"; font IBM Plex cùng origin; tương phản WCAG AA hai chế độ; test thiết kế (`tests/test_ui_design_rules.py`) | 5 tab duyệt được bằng trình duyệt thật, 0 lỗi hiển thị | Dùng được và sạch. Chưa kiểm tra tab Results khi có dữ liệu thật. |
+
+**Điều đã có bằng chứng (đo ngoài mẫu):** bộ lọc bằng mã giảm báo nhầm mà không mất true positive; thiết kế "mô hình đề xuất, mã quyết định" cho kết quả không bịa; lỗi của mô hình (hạ nhầm lỗi thật vì "test app", "bind localhost", "băm thì đủ ngẫu nhiên") được phát hiện bằng đo và chặn bằng mã.
+
+**Điều chưa có bằng chứng:** chế độ agent hay skill của Strix giúp tìm thêm lỗi (vulpy: không đổi); `--control-leads` tổng quát (chỉ đo trong mẫu: vuln_shop 0,70 → 1,00); `--agent-files` (bộ thử 6 + 6 tệp do tác giả viết: 4/6 và 0/6); module 5; mọi phép đo trên mô hình mạnh hơn.
+
+**Hạn chế phương pháp cần nói trong luận văn:** luật và chốt chặn được viết sau khi xem chính các lần chạy (đo lại trên chúng là trong mẫu); mỗi cấu hình mô hình chạy 1 đến 3 lần trên một mô hình nhỏ miễn phí (flash-lite), không tất định; `gemini-3.5-flash` hết hạn mức ngay trong một lần chạy agent; recall tổng thể của phần không dùng mô hình vẫn quanh 0,5.
+
 ## Giới hạn chung
 Một model nhỏ; bốn thiết kế của tác giả; nhãn do AI soạn; khoảng tin cậy coi mỗi phép chấm là độc lập (thực tế cùng mục chuẩn lặp qua các lần chạy nên khoảng thật rộng hơn);
 hạn mức API ngày của Gemini làm một số phép đo dừng giữa chừng (module 4: 19/30 ca) và hầu hết chỉ một lần chạy.
