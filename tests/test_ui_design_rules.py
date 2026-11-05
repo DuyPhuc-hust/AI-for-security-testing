@@ -73,3 +73,8 @@ def test_no_decorative_punctuation_in_visible_strings():
     for token in ("▾", " — ", " · "):
         assert token not in JS.replace("// ", ""), token
     assert 'class="logo"' not in HTML and "<span class=\"logo\"" not in HTML
+
+
+def test_dialog_cancel_skips_form_validation():
+    # a required field left empty must not stop Cancel from closing the dialog
+    assert re.search(r'value: "cancel", formnovalidate: true', JS)

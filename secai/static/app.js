@@ -64,7 +64,7 @@ function ask(title, fields, submitLabel = "OK") {
   return new Promise((resolve) => {
     const dlg = document.getElementById("dialog"), form = document.getElementById("dialog-form");
     form.replaceChildren(h("h2", {}, title), ...fields.map((f) => f.node),
-      h("div", { class: "row spread" }, h("button", { class: "btn", value: "cancel" }, "Cancel"),
+      h("div", { class: "row spread" }, h("button", { class: "btn", value: "cancel", formnovalidate: true }, "Cancel"),
         h("button", { class: "btn primary", value: "ok" }, submitLabel)));
     dlg.onclose = () => resolve(dlg.returnValue === "ok" ? Object.fromEntries(fields.map((f) => [f.name, f.get()])) : null);
     dlg.showModal();
