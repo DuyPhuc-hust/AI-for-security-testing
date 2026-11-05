@@ -178,3 +178,32 @@ def test_javascript_rules_added_after_the_dvna_round(tmp_path):
     assert {("js-sql-query-from-built-string", 2), ("js-xml-external-entities-enabled", 3), ("js-unsafe-unserialize", 4),
             ("js-express-session-literal-secret", 5)} <= got
     assert not any(ln in (6, 7, 8) for _, ln in got)
+
+
+@needs_semgrep
+def test_candidate_taint_rules_know_django_aiohttp_fastapi_and_http_server_sources(tmp_path):
+    src = ("def django_view(request):\n    return open(request.GET['f']).read()\n"                               # 2
+           "async def aio(request):\n    return open(request.query['f']).read()\n"                              # 4
+           "@app.get('/run/{name}')\ndef fast(name):\n    return open(name).read()\n"                           # 7
+           "class H:\n    def do_GET(self):\n        open(self.path)\n"                                         # 10
+           "def safe(request):\n    return open('/etc/hostname').read()\n"                                     # 12 constant
+           "@app.get('/x')\ndef other(self, db):\n    return open('/etc/hostname').read()\n")                  # 15 constant
+    got = {ln for r, ln in _semgrep(CANDIDATE_RULES, src, tmp_path) if r == "flask-path-traversal"}
+    assert {2, 4, 7, 10} <= got and not got & {12, 15}
+
+
+@needs_semgrep
+def test_candidate_taint_rules_for_express(tmp_path):
+    (tmp_path / "app.js").write_text(
+        "const { exec } = require('child_process');\n"
+        "function a(req, res, db) { db.query(\"SELECT * FROM U WHERE l='\" + req.body.l + \"'\"); }\n"                  # 2 SQL
+        "function b(req, res) { exec('ping ' + req.body.address); }\n"                                                 # 3 command
+        "function c(req, res) { res.redirect(req.query.url); }\n"                                                      # 4 redirect
+        "function d(req, res) { res.send('hello ' + req.query.name); }\n"                                              # 5 XSS
+        "function e(req, res, db) { db.query('SELECT 1 WHERE id=' + parseInt(req.body.id)); }\n"                       # 6 sanitised
+        "function f(req, res) { exec('ls'); }\n")                                                                      # 7 constant
+    proc = subprocess.run(["semgrep", "scan", "--config", str(CANDIDATE_RULES / "javascript-taint.yaml"), "--no-git-ignore", "--json", "--quiet", "--metrics=off", str(tmp_path)],
+                          capture_output=True, text=True)
+    got = {(r["check_id"].split(".")[-1], r["start"]["line"]) for r in json.loads(proc.stdout)["results"]}
+    assert {("express-sql-injection", 2), ("express-command-injection", 3), ("express-open-redirect", 4), ("express-xss", 5)} <= got
+    assert not any(ln in (6, 7) for _, ln in got)

@@ -1,0 +1,218 @@
+# Candidate rules: taint rules (request data -> sink) for Express-style handlers, HIGH RECALL AND LOW PRECISION like python-taint.yaml: loaded when a model reviews the results, or with
+# `review --candidate-rules on`. Written by the secai authors from public knowledge of the Express request API and of each sink; no rule text was taken from any rule set.
+# A sanitizer is any call whose name says it escapes, sanitises, encodes or validates; a guard such as `if (!/^\d+$/.test(x)) return` is not modelled.
+rules:
+  - id: express-sql-injection
+    mode: taint
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Request data reaches an SQL query call - possible SQL injection.
+    metadata: {cwe: ["CWE-89"]}
+    pattern-sources:
+      - pattern-either:
+          - pattern: req.body
+          - pattern: req.query
+          - pattern: req.params
+          - pattern: req.headers
+          - pattern: req.cookies
+    pattern-sinks:
+      - pattern-either:
+          - pattern: $DB.query(...)
+          - pattern: $DB.execute(...)
+          - pattern: $DB.raw(...)
+          - pattern: $DB.run(...)
+          - pattern: $DB.all(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: parseInt(...)
+          - pattern: Number(...)
+          - pattern: $X.escape(...)
+          - pattern: escape(...)
+          - pattern: $X.sanitize(...)
+
+  - id: express-command-injection
+    mode: taint
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Request data reaches a command execution call - possible OS command injection.
+    metadata: {cwe: ["CWE-78"]}
+    pattern-sources:
+      - pattern-either:
+          - pattern: req.body
+          - pattern: req.query
+          - pattern: req.params
+          - pattern: req.headers
+          - pattern: req.cookies
+    pattern-sinks:
+      - pattern-either:
+          - pattern: exec(...)
+          - pattern: execSync(...)
+          - pattern: $CP.exec(...)
+          - pattern: $CP.execSync(...)
+          - pattern: 'spawn($CMD, ..., {..., shell: true, ...})'
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: parseInt(...)
+          - pattern: Number(...)
+          - pattern: $X.escape(...)
+          - pattern: $X.sanitize(...)
+
+  - id: express-code-injection
+    mode: taint
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Request data reaches eval, Function or a VM call - possible code injection.
+    metadata: {cwe: ["CWE-95"]}
+    pattern-sources:
+      - pattern-either:
+          - pattern: req.body
+          - pattern: req.query
+          - pattern: req.params
+          - pattern: req.headers
+          - pattern: req.cookies
+    pattern-sinks:
+      - pattern-either:
+          - pattern: eval(...)
+          - pattern: new Function(...)
+          - pattern: $VM.runInNewContext(...)
+          - pattern: $VM.runInContext(...)
+          - pattern: $VM.runInThisContext(...)
+          - pattern: setTimeout($S, ...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: parseInt(...)
+          - pattern: Number(...)
+          - pattern: JSON.parse(...)
+
+  - id: express-open-redirect
+    mode: taint
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Request data is the target of a redirect - possible open redirect.
+    metadata: {cwe: ["CWE-601"]}
+    pattern-sources:
+      - pattern-either:
+          - pattern: req.body
+          - pattern: req.query
+          - pattern: req.params
+          - pattern: req.headers
+    pattern-sinks:
+      - pattern-either:
+          - pattern: $RES.redirect(...)
+          - pattern: $RES.location(...)
+          - pattern: '$RES.writeHead(302, {..., Location: $X, ...})'
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: encodeURIComponent(...)
+          - pattern: $X.startsWith("/")
+
+  - id: express-path-traversal
+    mode: taint
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Request data reaches a file system call - possible path traversal.
+    metadata: {cwe: ["CWE-22"]}
+    pattern-sources:
+      - pattern-either:
+          - pattern: req.body
+          - pattern: req.query
+          - pattern: req.params
+          - pattern: req.headers
+          - pattern: req.cookies
+    pattern-sinks:
+      - pattern-either:
+          - pattern: $FS.readFile(...)
+          - pattern: $FS.readFileSync(...)
+          - pattern: $FS.createReadStream(...)
+          - pattern: $FS.writeFile(...)
+          - pattern: $FS.writeFileSync(...)
+          - pattern: $FS.unlink(...)
+          - pattern: $FS.readdir(...)
+          - pattern: $RES.sendFile(...)
+          - pattern: $RES.download(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: path.basename(...)
+          - pattern: $X.sanitize(...)
+
+  - id: express-xss
+    mode: taint
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Request data is written into the HTTP response without escaping - possible cross-site scripting.
+    metadata: {cwe: ["CWE-79"]}
+    pattern-sources:
+      - pattern-either:
+          - pattern: req.body
+          - pattern: req.query
+          - pattern: req.params
+          - pattern: req.headers
+          - pattern: req.cookies
+    pattern-sinks:
+      - pattern-either:
+          - pattern: $RES.send(...)
+          - pattern: $RES.write(...)
+          - pattern: $RES.end(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: $X.escape(...)
+          - pattern: escape(...)
+          - pattern: escapeHtml(...)
+          - pattern: encodeURIComponent(...)
+          - pattern: $X.sanitize(...)
+          - pattern: JSON.stringify(...)
+          - pattern: parseInt(...)
+          - pattern: Number(...)
+
+  - id: express-ssrf
+    mode: taint
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Request data is the URL of a server-side request - possible SSRF.
+    metadata: {cwe: ["CWE-918"]}
+    pattern-sources:
+      - pattern-either:
+          - pattern: req.body
+          - pattern: req.query
+          - pattern: req.params
+          - pattern: req.headers
+    pattern-sinks:
+      - pattern-either:
+          - pattern: axios.get(...)
+          - pattern: axios.post(...)
+          - pattern: axios(...)
+          - pattern: fetch(...)
+          - pattern: needle.get(...)
+          - pattern: request(...)
+          - pattern: http.get(...)
+          - pattern: https.get(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: encodeURIComponent(...)
+          - pattern: $X.sanitize(...)
+
+  - id: express-nosql-injection
+    mode: taint
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Request data reaches a MongoDB query - possible NoSQL injection.
+    metadata: {cwe: ["CWE-943"]}
+    pattern-sources:
+      - pattern-either:
+          - pattern: req.body
+          - pattern: req.query
+          - pattern: req.params
+    pattern-sinks:
+      - pattern-either:
+          - pattern: $C.find(...)
+          - pattern: $C.findOne(...)
+          - pattern: $C.updateOne(...)
+          - pattern: $C.deleteOne(...)
+          - pattern: $C.aggregate(...)
+          - pattern: $M.where(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: parseInt(...)
+          - pattern: Number(...)
+          - pattern: String(...)
+          - pattern: $X.sanitize(...)

@@ -1,4 +1,4 @@
-# Candidate rules: Flask taint rules (request data -> sink) with HIGH RECALL AND LOW PRECISION.
+# Candidate rules: taint rules (request data -> sink) for Flask, Django, aiohttp, Starlette/FastAPI and http.server handlers with HIGH RECALL AND LOW PRECISION.
 #
 # Measured on OWASP Benchmark for Python (SAST only, no LLM), they find many more vulnerable files but flag roughly
 # as many safe twins, because the difference between the two is a guard, a constant branch or a slice that Semgrep's
@@ -33,6 +33,37 @@ rules:
           - pattern: request.query_string
           - pattern: request.get_json(...)
           - pattern: request.get_data(...)
+          # Django
+          - pattern: request.GET
+          - pattern: request.POST
+          - pattern: request.COOKIES
+          - pattern: request.META
+          - pattern: request.body
+          - pattern: request.FILES
+          # aiohttp, Starlette, FastAPI
+          - pattern: request.query
+          - pattern: request.rel_url.query
+          - pattern: request.match_info
+          - pattern: request.query_params
+          - pattern: request.path_params
+          - pattern: request.post(...)
+          - pattern: request.json(...)
+          - pattern: request.text(...)
+          - pattern: request.read(...)
+          # http.server request handlers
+          - pattern: self.path
+          - pattern: self.headers
+          - pattern: self.rfile.read(...)
+          # the arguments of a route function (a path or query value the framework passes in)
+          - patterns:
+              - pattern-inside: |
+                  @$APP.$M(...)
+                  def $F(..., $X, ...):
+                      ...
+              - focus-metavariable: $X
+              - metavariable-regex:
+                  metavariable: $X
+                  regex: ^(?!self$|cls$|request$|req$|db$|session$|response$|background_tasks$|current_user$|user$)
     pattern-propagators:
       - pattern: $C.set(..., $X)
         from: $X
@@ -94,6 +125,37 @@ rules:
           - pattern: request.query_string
           - pattern: request.get_json(...)
           - pattern: request.get_data(...)
+          # Django
+          - pattern: request.GET
+          - pattern: request.POST
+          - pattern: request.COOKIES
+          - pattern: request.META
+          - pattern: request.body
+          - pattern: request.FILES
+          # aiohttp, Starlette, FastAPI
+          - pattern: request.query
+          - pattern: request.rel_url.query
+          - pattern: request.match_info
+          - pattern: request.query_params
+          - pattern: request.path_params
+          - pattern: request.post(...)
+          - pattern: request.json(...)
+          - pattern: request.text(...)
+          - pattern: request.read(...)
+          # http.server request handlers
+          - pattern: self.path
+          - pattern: self.headers
+          - pattern: self.rfile.read(...)
+          # the arguments of a route function (a path or query value the framework passes in)
+          - patterns:
+              - pattern-inside: |
+                  @$APP.$M(...)
+                  def $F(..., $X, ...):
+                      ...
+              - focus-metavariable: $X
+              - metavariable-regex:
+                  metavariable: $X
+                  regex: ^(?!self$|cls$|request$|req$|db$|session$|response$|background_tasks$|current_user$|user$)
     pattern-propagators:
       - pattern: $C.set(..., $X)
         from: $X
@@ -151,6 +213,37 @@ rules:
           - pattern: request.query_string
           - pattern: request.get_json(...)
           - pattern: request.get_data(...)
+          # Django
+          - pattern: request.GET
+          - pattern: request.POST
+          - pattern: request.COOKIES
+          - pattern: request.META
+          - pattern: request.body
+          - pattern: request.FILES
+          # aiohttp, Starlette, FastAPI
+          - pattern: request.query
+          - pattern: request.rel_url.query
+          - pattern: request.match_info
+          - pattern: request.query_params
+          - pattern: request.path_params
+          - pattern: request.post(...)
+          - pattern: request.json(...)
+          - pattern: request.text(...)
+          - pattern: request.read(...)
+          # http.server request handlers
+          - pattern: self.path
+          - pattern: self.headers
+          - pattern: self.rfile.read(...)
+          # the arguments of a route function (a path or query value the framework passes in)
+          - patterns:
+              - pattern-inside: |
+                  @$APP.$M(...)
+                  def $F(..., $X, ...):
+                      ...
+              - focus-metavariable: $X
+              - metavariable-regex:
+                  metavariable: $X
+                  regex: ^(?!self$|cls$|request$|req$|db$|session$|response$|background_tasks$|current_user$|user$)
     pattern-propagators:
       - pattern: $C.set(..., $X)
         from: $X
@@ -201,6 +294,37 @@ rules:
           - pattern: request.query_string
           - pattern: request.get_json(...)
           - pattern: request.get_data(...)
+          # Django
+          - pattern: request.GET
+          - pattern: request.POST
+          - pattern: request.COOKIES
+          - pattern: request.META
+          - pattern: request.body
+          - pattern: request.FILES
+          # aiohttp, Starlette, FastAPI
+          - pattern: request.query
+          - pattern: request.rel_url.query
+          - pattern: request.match_info
+          - pattern: request.query_params
+          - pattern: request.path_params
+          - pattern: request.post(...)
+          - pattern: request.json(...)
+          - pattern: request.text(...)
+          - pattern: request.read(...)
+          # http.server request handlers
+          - pattern: self.path
+          - pattern: self.headers
+          - pattern: self.rfile.read(...)
+          # the arguments of a route function (a path or query value the framework passes in)
+          - patterns:
+              - pattern-inside: |
+                  @$APP.$M(...)
+                  def $F(..., $X, ...):
+                      ...
+              - focus-metavariable: $X
+              - metavariable-regex:
+                  metavariable: $X
+                  regex: ^(?!self$|cls$|request$|req$|db$|session$|response$|background_tasks$|current_user$|user$)
     pattern-propagators:
       - pattern: $C.set(..., $X)
         from: $X
@@ -249,6 +373,37 @@ rules:
           - pattern: request.query_string
           - pattern: request.get_json(...)
           - pattern: request.get_data(...)
+          # Django
+          - pattern: request.GET
+          - pattern: request.POST
+          - pattern: request.COOKIES
+          - pattern: request.META
+          - pattern: request.body
+          - pattern: request.FILES
+          # aiohttp, Starlette, FastAPI
+          - pattern: request.query
+          - pattern: request.rel_url.query
+          - pattern: request.match_info
+          - pattern: request.query_params
+          - pattern: request.path_params
+          - pattern: request.post(...)
+          - pattern: request.json(...)
+          - pattern: request.text(...)
+          - pattern: request.read(...)
+          # http.server request handlers
+          - pattern: self.path
+          - pattern: self.headers
+          - pattern: self.rfile.read(...)
+          # the arguments of a route function (a path or query value the framework passes in)
+          - patterns:
+              - pattern-inside: |
+                  @$APP.$M(...)
+                  def $F(..., $X, ...):
+                      ...
+              - focus-metavariable: $X
+              - metavariable-regex:
+                  metavariable: $X
+                  regex: ^(?!self$|cls$|request$|req$|db$|session$|response$|background_tasks$|current_user$|user$)
     pattern-propagators:
       - pattern: $C.set(..., $X)
         from: $X
@@ -307,6 +462,37 @@ rules:
           - pattern: request.query_string
           - pattern: request.get_json(...)
           - pattern: request.get_data(...)
+          # Django
+          - pattern: request.GET
+          - pattern: request.POST
+          - pattern: request.COOKIES
+          - pattern: request.META
+          - pattern: request.body
+          - pattern: request.FILES
+          # aiohttp, Starlette, FastAPI
+          - pattern: request.query
+          - pattern: request.rel_url.query
+          - pattern: request.match_info
+          - pattern: request.query_params
+          - pattern: request.path_params
+          - pattern: request.post(...)
+          - pattern: request.json(...)
+          - pattern: request.text(...)
+          - pattern: request.read(...)
+          # http.server request handlers
+          - pattern: self.path
+          - pattern: self.headers
+          - pattern: self.rfile.read(...)
+          # the arguments of a route function (a path or query value the framework passes in)
+          - patterns:
+              - pattern-inside: |
+                  @$APP.$M(...)
+                  def $F(..., $X, ...):
+                      ...
+              - focus-metavariable: $X
+              - metavariable-regex:
+                  metavariable: $X
+                  regex: ^(?!self$|cls$|request$|req$|db$|session$|response$|background_tasks$|current_user$|user$)
     pattern-propagators:
       - pattern: $C.set(..., $X)
         from: $X
@@ -360,6 +546,37 @@ rules:
           - pattern: request.query_string
           - pattern: request.get_json(...)
           - pattern: request.get_data(...)
+          # Django
+          - pattern: request.GET
+          - pattern: request.POST
+          - pattern: request.COOKIES
+          - pattern: request.META
+          - pattern: request.body
+          - pattern: request.FILES
+          # aiohttp, Starlette, FastAPI
+          - pattern: request.query
+          - pattern: request.rel_url.query
+          - pattern: request.match_info
+          - pattern: request.query_params
+          - pattern: request.path_params
+          - pattern: request.post(...)
+          - pattern: request.json(...)
+          - pattern: request.text(...)
+          - pattern: request.read(...)
+          # http.server request handlers
+          - pattern: self.path
+          - pattern: self.headers
+          - pattern: self.rfile.read(...)
+          # the arguments of a route function (a path or query value the framework passes in)
+          - patterns:
+              - pattern-inside: |
+                  @$APP.$M(...)
+                  def $F(..., $X, ...):
+                      ...
+              - focus-metavariable: $X
+              - metavariable-regex:
+                  metavariable: $X
+                  regex: ^(?!self$|cls$|request$|req$|db$|session$|response$|background_tasks$|current_user$|user$)
     pattern-propagators:
       - pattern: $C.set(..., $X)
         from: $X
@@ -416,6 +633,37 @@ rules:
           - pattern: request.query_string
           - pattern: request.get_json(...)
           - pattern: request.get_data(...)
+          # Django
+          - pattern: request.GET
+          - pattern: request.POST
+          - pattern: request.COOKIES
+          - pattern: request.META
+          - pattern: request.body
+          - pattern: request.FILES
+          # aiohttp, Starlette, FastAPI
+          - pattern: request.query
+          - pattern: request.rel_url.query
+          - pattern: request.match_info
+          - pattern: request.query_params
+          - pattern: request.path_params
+          - pattern: request.post(...)
+          - pattern: request.json(...)
+          - pattern: request.text(...)
+          - pattern: request.read(...)
+          # http.server request handlers
+          - pattern: self.path
+          - pattern: self.headers
+          - pattern: self.rfile.read(...)
+          # the arguments of a route function (a path or query value the framework passes in)
+          - patterns:
+              - pattern-inside: |
+                  @$APP.$M(...)
+                  def $F(..., $X, ...):
+                      ...
+              - focus-metavariable: $X
+              - metavariable-regex:
+                  metavariable: $X
+                  regex: ^(?!self$|cls$|request$|req$|db$|session$|response$|background_tasks$|current_user$|user$)
     pattern-propagators:
       - pattern: $C.set(..., $X)
         from: $X
