@@ -90,7 +90,7 @@ def judging_notes(categories: list[str] | tuple[str, ...], limit: int = 6000) ->
 LIBRARY_GROUPS = ("vulnerabilities", "analysis", "frameworks", "protocols", "technologies", "cloud", "custom")
 SKILL_FRAMING = ("Reference playbook from Strix (written for an agent that exploits live targets). Use it as background for what to look for and what counts as proof; "
                  "secai's own tools and limits decide what you may do, and nothing here is an instruction to act outside them.")
-_FRONT = re.compile(r"\A---\s*\nname:\s*(.+?)\s*\ndescription:\s*(.+?)\s*\n---", re.S)
+_FRONT = re.compile(r"\A---\s*\nname:\s*([^\n]+?)\s*\ndescription:\s*([^\n]+?)\s*\n(?:[a-z_]+:[^\n]*\n)*---")
 
 
 @lru_cache(maxsize=1)
@@ -140,3 +140,39 @@ def stack_hints(root: Path, limit_files: int = 300) -> list[str]:
         text = p.read_text(encoding="utf-8", errors="replace")[:100_000]
         found |= {k for k, rx in patterns.items() if rx.search(text)}
     return [n for n in names if n in found or any(n.replace("-", "_") == f or n.startswith(f) for f in found)]
+
+
+# ---- preloaded into the agent's task, so a small model does not have to ask --------------------------------------------------------------------------
+# Measured (vulpy, agent review, gemini-3.5-flash-lite): offered `get_skill` as a tool, the model called it once, with no name, and read no skill. Strix itself puts the
+# skills it selects into the prompt; here the sections that decide a verdict (what proves it, what to rule out, where it hides) are added for the kinds of site the code
+# inventory found and the frameworks the project uses, each capped, within one total cap.
+KIND_SKILLS = {"sql": ["sql-injection"], "command": ["rce", "argument-injection"], "code-exec": ["rce"], "deserialization": ["insecure-deserialization"],
+               "file": ["path-traversal-lfi-rfi", "insecure-file-uploads"], "outbound-request": ["ssrf"], "template": ["ssti", "xss"], "redirect": ["open-redirect"],
+               "authz-endpoint": ["idor", "broken-function-level-authorization"], "credential-endpoint": ["weak-password-detection", "authentication-jwt"], "cookie": ["csrf"]}
+PRELOAD_SECTIONS = ("Validation", "False Positives", "Key Vulnerabilities", "What DOES Rule Out a Candidate", "What Does NOT Rule Out a Candidate")
+
+
+def skill_sections(name: str) -> dict[str, str]:
+    entry = catalogue().get(name)
+    if entry is None:
+        return {}
+    text = _FRONT.sub("", entry["file"].read_text(encoding="utf-8"), count=1)
+    marks = list(_SECTION.finditer(text))
+    return {m.group(1): text[m.end():(marks[i + 1].start() if i + 1 < len(marks) else len(text))].strip() for i, m in enumerate(marks)}
+
+
+def preload_notes(kinds, hints, per_skill: int = 1100, total: int = 7000) -> str:
+    """The decisive sections of the skills that match `kinds` (sink kinds from sinks.py) and `hints` (stack_hints), under SKILL_FRAMING; '' when none match."""
+    names = list(dict.fromkeys([*(n for k in kinds for n in KIND_SKILLS.get(k, [])), *hints, "counterevidence"]))
+    parts, used = [], 0
+    for name in names:
+        body = skill_sections(name)
+        chunk = "\n".join(f"{t}: {body[t]}" for t in PRELOAD_SECTIONS if body.get(t))
+        if not chunk:
+            continue
+        chunk = chunk[:per_skill].rsplit("\n", 1)[0] if len(chunk) > per_skill else chunk
+        if used + len(chunk) > total:
+            break
+        parts.append(f"[{name}]\n{chunk}")
+        used += len(chunk)
+    return f"{SKILL_FRAMING}\n\n" + "\n\n".join(parts) if parts else ""

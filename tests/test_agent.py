@@ -1015,3 +1015,18 @@ def test_agent_review_offers_strix_skills_by_default_and_can_switch_them_off():
     agent_review(SAMPLE, off, use_semgrep=False, use_bandit=False, skills=False)
     assert "get_skill" not in off.seen[0]["tools"]
     assert len(catalogue()) == 54 and "fastapi" in catalogue() and len(skill_text("fastapi")) < 8000
+
+
+def test_playbook_notes_are_preloaded_for_the_sites_found_and_capped():
+    from secai.skill_lib import preload_notes
+    notes = preload_notes({"authz-endpoint", "sql"}, ["fastapi"])
+    assert "[idor]" in notes and "[sql-injection]" in notes and "[fastapi]" in notes and "Validation:" in notes and len(notes) < 7500
+    assert preload_notes(set(), []) != "" and "[counterevidence]" in preload_notes(set(), [])     # the refutation discipline is always there
+    ep = {"route": "/x", "methods": ["GET"], "handler": "h", "line": 1, "auth": "none", "inputs": [], "sinks": [], "file": "app.py"}
+    out = {"entry_points": [ep], "verdicts": [], "new_issues": [], "sink_dispositions": SINKS}
+    script = lambda: [*_read_all(SAMPLE), [("get_lens", {"name": "missing-controls"})], [("submit_result", out)]]
+    on, off = ScriptedLLM(script()), ScriptedLLM(script())
+    agent_review(SAMPLE, on, use_semgrep=False, use_bandit=False)
+    agent_review(SAMPLE, off, use_semgrep=False, use_bandit=False, skills=False)
+    first = lambda llm: str(llm.seen[0]["last"])
+    assert "Playbook notes" in first(on) and "[idor]" in first(on) and "Playbook notes" not in first(off)

@@ -464,6 +464,10 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
         from .skill_lib import stack_hints
         tools.append(_skill_tool())
         hints = stack_hints(root)
+        from .skill_lib import preload_notes
+        notes = preload_notes({x["kind"] for x in sinks}, hints)
+        if notes:
+            task += "\n\nPlaybook notes for the kinds of site and frameworks found (background; what proves a finding, what to rule out):\n" + notes
         task += ("\n\nYou can read Strix's playbooks with `get_skill` (no name lists them): one per weakness class (for example the class of a sink you are unsure about) "
                  "and per framework or service." + (f" This project appears to use: {', '.join(hints)}; read those first." if hints else ""))
     run = _loop(llm, tools, limits).run(system, task, AgentReview, gate=gate)
