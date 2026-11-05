@@ -67,3 +67,13 @@ rules:
     patterns:
       - pattern: $R.set_cookie(...)
       - pattern-not: $R.set_cookie(..., secure=True, ...)
+
+  - id: jwt-signature-not-verified
+    languages: [python]
+    severity: ERROR
+    message: JWT decoded without verifying its signature - anyone can forge the claims.
+    metadata: {cwe: ["CWE-347"]}
+    pattern-either:
+      - pattern: jwt.decode(..., verify=False, ...)
+      - pattern: 'jwt.decode(..., options={..., "verify_signature": False, ...}, ...)'
+      - pattern: jwt.decode(..., algorithms=["none"], ...)

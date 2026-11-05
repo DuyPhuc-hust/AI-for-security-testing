@@ -107,3 +107,34 @@ def test_bandit_import_checks_are_not_findings(tmp_path):
                                    "issue_severity": "LOW", "issue_text": "t", "issue_cwe": {"id": 78}}
     data = {"results": [row("B404", "blacklist", 1), row("B602", "subprocess_popen_with_shell_equals_true", 3)]}
     assert [f.rule_id.split(":")[0] for f in parse_bandit(data, tmp_path.resolve())] == ["B602"]
+
+
+@needs_semgrep
+def test_jwt_rule_flags_unverified_decodes_only(tmp_path):
+    src = ("import jwt\n"
+           "def a(t): return jwt.decode(t, verify=False)\n"
+           "def b(t): return jwt.decode(t, key, algorithms=['HS256'], options={'verify_signature': False})\n"
+           "def c(t): return jwt.decode(t, key, algorithms=['HS256'])\n"
+           "def d(t): return jwt.decode(t, key, algorithms=['none'])\n")
+    assert _semgrep(LOCAL_RULES, src, tmp_path) == [("jwt-signature-not-verified", 2), ("jwt-signature-not-verified", 3),
+                                                    ("jwt-signature-not-verified", 5)]
+
+
+def test_minified_and_bundled_files_are_recognised(tmp_path):
+    from secai.code_scan import is_bundled
+    (tmp_path / "jquery.min.js").write_text("x=1")
+    (tmp_path / "loader.js").write_text("(function(){" + "a=1;" * 300 + "})()")            # one 1.2 KB line: under the limit
+    (tmp_path / "long.js").write_text("(function(){" + "a=1;" * 3000 + "})()\n")            # a 12 KB line
+    (tmp_path / "app.js").write_text("const a = 1;\n" * 400)
+    (tmp_path / "app.py").write_text("x = 1\n" * 10)
+    assert is_bundled(tmp_path / "jquery.min.js") and is_bundled(tmp_path / "long.js")
+    assert not is_bundled(tmp_path / "app.js") and not is_bundled(tmp_path / "app.py") and not is_bundled(tmp_path / "loader.js")
+
+
+@needs_semgrep
+def test_findings_in_bundled_files_are_left_out(tmp_path):
+    (tmp_path / "vendor_lib.js").write_text("var f=function(x){return eval(x)};" * 200 + "\n")
+    (tmp_path / "app.py").write_text("import pickle\ndef f(b): return pickle.loads(b)\n")
+    r = scan_code(tmp_path, llm=None, use_bandit=False, use_secrets=False)
+    assert {f.file for f in r.findings} == {"app.py"}
+    assert any("minified or bundled" in e for e in r.tool_errors)

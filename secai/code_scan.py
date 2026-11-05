@@ -66,11 +66,32 @@ class ScanResult:
 # SAST runners
 # --------------------------------------------------------------------------
 
+MINIFIED_LINE = 2000          # a source line this long is machine output, not something a person wrote or reviews
+MINIFIED_MEAN_LINE = 300      # ...or a file of more than a few KB whose lines average this many characters
+_BUNDLE_NAME = re.compile(r"\.(?:min|bundle|packed)\.(?:js|mjs|cjs|css)$|[.-](?:umd|esm)\.js$", re.I)
+
+
+def is_bundled(path: Path) -> bool:
+    """A minified or bundled file (jquery.min.js, a Google Charts loader, a webpack bundle). Rules and a model reading it only report
+    the library's own code (eval, Math.random, child_process in a vendored dependency), never the project's: measured on
+    we45/Vulnerable-Flask-App, a 110 KB minified loader.js gave 15 of the 43 findings. Judged by name, then by the shape of the text."""
+    if path.suffix not in {".js", ".mjs", ".cjs", ".ts", ".css"}:
+        return False
+    if _BUNDLE_NAME.search(path.name):
+        return True
+    try:
+        head = path.read_bytes()[:400_000].decode("utf-8", errors="replace")
+    except OSError:
+        return False
+    lines = head.split("\n")
+    return max((len(x) for x in lines), default=0) > MINIFIED_LINE or (len(head) > 5000 and len(head) / max(1, len(lines)) > MINIFIED_MEAN_LINE)
+
+
 def iter_source_files(root: Path) -> list[Path]:
     files = []
     for p in sorted(root.rglob("*")):
         if (p.is_file() and p.suffix in SOURCE_SUFFIXES and p.name not in INFRA_FILES
-                and not (SKIP_DIRS & set(p.parts))):
+                and not (SKIP_DIRS & set(p.parts)) and not is_bundled(p)):
             files.append(p)
     return files
 
@@ -401,7 +422,10 @@ def scan_code(
         found, notes = scan_secrets(root)
         raw += found
         errors += notes
-    findings = dedupe([f for f in raw if Path(f.file).name not in INFRA_FILES])
+    bundled = {f.file for f in raw if is_bundled(root / f.file)}            # the tools scan these too; their findings are the library's, not the project's
+    findings = dedupe([f for f in raw if Path(f.file).name not in INFRA_FILES and f.file not in bundled])
+    if bundled:
+        errors.append(f"left out of the findings, minified or bundled: {', '.join(sorted(bundled)[:5])}{'...' if len(bundled) > 5 else ''}")
     from .const_flow import refute_constant_sinks
     const_flow = refute_constant_sinks(findings, root)      # code disproves what it can prove constant, before any model reads the findings
     result = ScanResult(str(root), findings, [str(p.relative_to(root)) for p in files], tool_errors=errors)
