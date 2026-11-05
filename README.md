@@ -241,6 +241,8 @@ Rút ra từ các dự án tương tự (xem [docs/related_work.md](docs/related
 Kiểm thử theo chính sách: module Security tests chỉ sinh test cho những finding của code review có CWE
 thuộc các chính sách đã chọn.
 
+Giao diện web được làm lại theo các skill thiết kế mã nguồn mở (Anthropic `frontend-design`, `jakubkrehel/skills`, dữ liệu `ui-ux-pro-max`) để tránh vẻ "AI slop": bỏ logo gradient, tiêu đề in hoa giãn chữ, bóng đổ trên mọi thẻ, dấu chấm giữa/gạch dài trang trí; mỗi màn hình chỉ một nút nền đặc; font IBM Plex (SIL OFL) phục vụ cùng origin; tương phản WCAG AA ở cả hai chế độ sáng/tối. `tests/test_ui_design_rules.py` kiểm tra các điểm máy kiểm được; nguyên tắc ở `docs/ui_design_principles.md`.
+
 Bảo mật của chính web app: chỉ nghe `127.0.0.1` và **không có đăng nhập** (không mở ra mạng); từ chối Host lạ
 và mọi request ghi thiếu header `X-SecAI` (chống DNS rebinding / CSRF từ trang khác); upload zip bị chặn
 path traversal, symlink, zip bomb, `.git`; giao diện escape toàn bộ nội dung báo cáo trước khi hiển thị;

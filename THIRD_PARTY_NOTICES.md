@@ -146,3 +146,12 @@ obsTR threat-modeling-templates (single-author, not authoritative; not copied ye
 (Semgrep Rules License, not redistributable), from opengrep-rules (Commons Clause), from Trail of Bits (AGPL-3.0) or from any other rule set. Developed while reading OWASP NodeGoat (Apache-2.0, fetched by
 `scripts/fetch_targets.sh nodegoat`, never copied into this repository); `eval/ground_truth_nodegoat.yaml` records only file names, CWE ids and line numbers.
 
+
+### Web UI design guidance and fonts (2026-11-05)
+
+| Path | Source | Licence | Use |
+|---|---|---|---|
+| `third_party/ui-design-skills/frontend-design/` | anthropics/skills, frontend-design | Apache-2.0 | reading material for the UI redesign; not shipped |
+| `third_party/ui-design-skills/jakubkrehel-skills/` | jakubkrehel/skills | MIT | same |
+| `third_party/ui-design-skills/ui-ux-pro-max/` (two CSV files) | nextlevelbuilder/ui-ux-pro-max-skill | MIT | same; its scripts were not run |
+| `secai/static/fonts/` (IBM Plex Sans 400/500/600, IBM Plex Mono 400, latin subset) | IBM Plex, via Fontsource | SIL OFL 1.1 (licence files beside the fonts) | served same-origin by the web app |

@@ -1,0 +1,5 @@
+Design guidance for the web UI (secai/static), copied UNMODIFIED, one directory per source, licence file beside each:
+- frontend-design/SKILL.md: anthropics/skills (commit ca45fc4), skills/frontend-design, Apache-2.0 (its own LICENSE.txt; the repository as a whole carries no single licence, each skill has its own).
+- jakubkrehel-skills/*.md: jakubkrehel/skills (commit 60bf140), MIT, (c) 2026 Jakub Krehel: better-colors, better-typography, better-layout, better-ui, better-accessibility, better-writing, interface-review.
+- ui-ux-pro-max/ux-guidelines.csv and ui-reasoning.csv: nextlevelbuilder/ui-ux-pro-max-skill (commit ccce51c), MIT, (c) 2024 Next Level Builder.
+They are text for a person or an agent to read; no code from these repositories is run or shipped. The scripts of ui-ux-pro-max were not executed. docs/ui_design_principles.md distils what was applied.

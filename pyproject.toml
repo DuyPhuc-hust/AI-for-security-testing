@@ -34,4 +34,4 @@ secai = "secai.cli:main"
 packages = ["secai"]
 
 [tool.setuptools.package-data]
-secai = ["static/*", "_data/**/*"]
+secai = ["static/*", "static/fonts/*", "_data/**/*"]

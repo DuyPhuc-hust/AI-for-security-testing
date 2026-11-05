@@ -134,7 +134,7 @@ async function loadProjects(selectId) {
   const id = selectId ?? state.project?.id ?? state.projects[0]?.id;
   const sel = document.getElementById("project-select");
   sel.replaceChildren(...state.projects.map((p) => h("option", { value: p.id }, p.name)));
-  if (!state.projects.length) sel.append(h("option", { value: "" }, "— no project —"));
+  if (!state.projects.length) sel.append(h("option", { value: "" }, "No project"));
   if (id) sel.value = id;
   await loadProject(sel.value);
 }
@@ -212,7 +212,7 @@ function policyRow(p) {
       h("div", {}, p.requirement),
       h("div", { class: "chips" }, badge(p.category), p.applies_to.map((a) => badge(a)), p.source !== "builtin" ? badge(p.source) : null,
         p.tags.map((t) => h("span", { class: "stat" }, `#${t}`))),
-      h("div", { class: "stat" }, `References: ${p.references.join(", ") || "—"} · CWE: ${p.cwe.join(", ") || "—"}`),
+      h("div", { class: "stat" }, `References: ${p.references.join(", ") || "none"}. CWE: ${p.cwe.join(", ") || "none"}.`),
       approve || remove ? h("div", { class: "actions" }, approve, remove) : null) : null);
 }
 
@@ -280,26 +280,26 @@ async function renderPolicies() {
     h("div", { class: "card" },
       h("div", { class: "row spread" },
         h("div", {}, h("h2", {}, "Policy library"),
-          h("div", { class: "muted small" }, `${state.total || 0} templates · only the ones you select are used when you run a module.`)),
+          h("div", { class: "muted small" }, `${state.total || 0} templates. Only the ones you select are used when you run a module.`)),
         h("div", { class: "row" },
           h("button", { class: "btn primary", disabled: !state.project, onclick: guard(recommend) }, "AI recommend"),
-          h("details", { class: "menu" }, h("summary", { class: "btn" }, "More ▾"),
+          h("details", { class: "menu" }, h("summary", { class: "btn" }, "More"),
             h("div", { class: "menu-pop" },
               menuItem("Add preset to selection", applyPreset(false), !state.project),
               menuItem("Save selection as set", guard(saveSet), !state.project),
               menuItem("New policy…", guard(newPolicy)),
               menuItem("Generate policies with AI…", guard(generatePolicies)))))),
-      h("div", { class: "row" , }, h("span", { class: "muted small" }, "Preset"), presetSel,
+      h("div", { class: "row" }, h("span", { class: "muted small" }, "Preset"), presetSel,
         h("button", { class: "btn", disabled: !state.project, onclick: applyPreset(true) }, "Use preset"))),
     state.project ? null : needProject(),
     drafts ? h("div", { class: "banner info" }, `${drafts} AI-generated draft(s) waiting for approval. Approve a draft to make it selectable.`) : null,
     h("div", { class: "card" }, filterControls(),
       h("div", { class: "selbar" },
-        h("span", {}, h("strong", {}, `${state.selected.size} selected`), ` · ${shown.length} shown`),
+        h("span", {}, h("strong", {}, `${state.selected.size} selected`), `, ${shown.length} shown`),
         h("div", { class: "row" },
           h("button", { class: "btn small ghost", disabled: !state.project, onclick: () => { shown.filter((p) => p.status === "active").forEach((p) => state.selected.add(p.id)); persistSelection(); renderPolicies(); } }, "Select shown"),
           h("button", { class: "btn small ghost", disabled: !state.project || !state.selected.size, onclick: () => { state.selected.clear(); persistSelection(); renderPolicies(); } }, "Clear selection")))),
-    categories.length ? categories.map(group) : h("p", { class: "muted" }, "No policies match these filters."));
+    categories.length ? h("div", { class: "list" }, categories.map(group)) : h("p", { class: "muted" }, "No policies match these filters."));
 }
 
 async function newPolicy() {
@@ -326,7 +326,7 @@ async function generatePolicies() {
     field("count", "How many", h("input", { type: "number", min: 1, max: 40, value: 15 })),
   ], "Generate");
   if (!val) return;
-  banner("Generating — this can take a minute…", "info");
+  banner("Generating. This can take a minute.", "info");
   const res = await api("/api/policies/generate", { method: "POST", json: { brief: val.brief, count: Number(val.count) } });
   banner(`${res.created.length} drafts created. Review and approve the ones you want.`, "info");
   state.filters = { status: "draft" };
@@ -360,7 +360,7 @@ function uploadCard(kind, title, help, accept, textOption) {
   return h("div", { class: "card" },
     h("div", { class: "drop-head" }, h("h2", {}, title), has ? badge(kind === "design" ? "uploaded" : (f.source_files === 1 ? "1 source file" : `${f.source_files || "✓"} source files`), "ok") : badge(kind === "patched" ? "optional" : "missing", kind === "patched" ? "" : "bad")),
     h("p", { class: "muted small" }, help),
-    h("div", { class: "row" }, fileInput, h("button", { class: "btn primary", onclick: upload }, "Upload"),
+    h("div", { class: "row" }, fileInput, h("button", { class: "btn accent", onclick: upload }, "Upload"),
       has ? h("button", { class: "btn ghost danger", onclick: guard(async () => { await api(`/api/projects/${state.project.id}/files/${kind}`, { method: "DELETE" }); await loadProject(state.project.id); }) }, "Remove") : null),
     text ? h("details", { class: "inline" }, h("summary", {}, "…or paste the text instead"), text,
       h("div", { class: "row" }, h("button", { class: "btn", onclick: guard(async () => {
@@ -447,7 +447,7 @@ function renderRun() {
             h("span", { class: "muted small" }, "max steps"), maxSteps))),
       h("div", { class: "foot" },
         h("span", { class: "stat" }, ["design", "review", "pr", "test"].includes(key) ? `${state.selected.size} policies selected` : ""),
-        h("button", { class: "btn primary", disabled: busy || missing.length > 0, onclick: guard(() => startRun(key, { ...(key === "review" ? (noAI.checked ? { no_llm: true } : {})
+        h("button", { class: "btn accent", disabled: busy || missing.length > 0, onclick: guard(() => startRun(key, { ...(key === "review" ? (noAI.checked ? { no_llm: true } : {})
           : key === "test" ? { mode: httpMode.value, max_requests: Number(maxReq.value) || 200 }
           : key === "scan" ? { max_requests: Number(scanMaxReq.value) || 400, max_probes: Number(scanMaxProbes.value) || 60,
                                max_probes_per_entry: Number(scanMaxPerEntry.value) || 3,
@@ -477,18 +477,18 @@ function renderResults() {
   const list = h("div", { class: "card" }, h("h2", {}, "Runs"),
     state.runs.length ? state.runs.map((r) => h("div", { class: "run-row" + (r.id === state.runId ? " sel" : ""), onclick: guard(() => showRun(r.id)) },
       h("strong", {}, MODULES[r.module]?.title || r.module),
-      h("span", { class: "muted small" }, new Date(r.created).toLocaleString() + (r.policy_ids.length ? ` · ${r.policy_ids.length} policies` : "")),
+      h("span", { class: "muted small" }, new Date(r.created).toLocaleString() + (r.policy_ids.length ? `, ${r.policy_ids.length} policies` : "")),
       badge(r.status, r.status === "done" ? "ok" : r.status === "error" ? "bad" : "draft"),
       h("span", {}))) : h("div", { class: "row" }, h("span", { class: "muted" }, "No runs yet."), h("button", { class: "btn small", onclick: () => setTab("run") }, "Go to Run modules")));
   const d = state.runDetail && state.runDetail.project_id === state.project.id ? state.runDetail : null;
   const detail = !d ? null : h("div", { class: "card" },
-    h("div", { class: "row spread" }, h("h2", {}, `${MODULES[d.module]?.title || d.module} — ${d.status}`),
+    h("div", { class: "row spread" }, h("h2", {}, `${MODULES[d.module]?.title || d.module}: ${d.status}`),
       d.status === "done" ? h("div", { class: "row" },
         ["md", "json"].concat(d.has_sarif ? ["sarif"] : [], d.module === "threats" ? ["tdmodel"] : [])
           .map((fmt) => h("a", { class: "btn", href: `/api/runs/${d.id}/download?format=${fmt}` }, fmt === "tdmodel" ? "Threat Dragon" : fmt.toUpperCase()))) : null),
     d.status === "error" ? h("div", { class: "banner" }, d.error) : null,
     d.status === "queued" || d.status === "running" ? h("p", { class: "muted" }, "Working… this page updates automatically.") : null,
-    d.usage?.calls ? h("p", { class: "stat" }, `${d.usage.provider ? `${d.usage.provider}: ${d.usage.model} · ` : ""}${d.usage.calls} model calls · ${d.usage.input_tokens} in / ${d.usage.output_tokens} out tokens`) : null,
+    d.usage?.calls ? h("p", { class: "stat" }, `${d.usage.provider ? `${d.usage.provider}: ${d.usage.model}, ` : ""}${d.usage.calls} model calls, ${d.usage.input_tokens} in / ${d.usage.output_tokens} out tokens`) : null,
     d.module === "recommend" && d.status === "done" ? h("div", { class: "row" }, h("button", { class: "btn primary", onclick: guard(async () => {
       d.data.selected.forEach((s) => state.selected.add(s.policy_id)); persistSelection(); banner(`${d.data.selected.length} recommended policies added to the selection.`, "info"); setTab("policies");
     }) }, "Add recommended to selection")) : null,
@@ -535,7 +535,7 @@ async function renderSettings() {
   const test = guard(async () => {
     result.replaceChildren(h("span", { class: "muted" }, "Testing…"));
     const r = await api("/api/settings/test", { method: "POST" });
-    result.replaceChildren(r.ok ? badge(`OK — ${r.provider}: ${r.model} (${r.detail})`, "ok") : h("div", { class: "banner" }, r.error));
+    result.replaceChildren(r.ok ? badge(`OK: ${r.provider}: ${r.model} (${r.detail})`, "ok") : h("div", { class: "banner" }, r.error));
   });
 
   mount(root, 
