@@ -271,7 +271,7 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
                                             use_bandit=not options.get("no_bandit"),
                                             verify=bool(options.get("verify")),
                                             exclusions=options.get("exclusions") or None,
-                                            use_secrets=not options.get("no_secrets"), **lim)
+                                            use_secrets=not options.get("no_secrets"), skills=not options.get("no_skills"), **lim)
             runs.append(run)
         else:
             # per-file results survive a failed run (quota, network), so running the module again continues from there

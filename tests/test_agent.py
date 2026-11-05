@@ -997,3 +997,21 @@ def test_cookie_flags_written_under_the_call_count_but_flags_after_the_call_do_n
     assert set(sites) == {1, 8}
     assert control_present("cookie", tmp_path, sites[1]) == "a.js:1"          # flags on the following lines of the same call
     assert control_present("cookie", tmp_path, sites[8]) == ""                # the later unrelated object is not this call's options
+
+
+def test_agent_review_offers_strix_skills_by_default_and_can_switch_them_off():
+    from secai.skill_lib import catalogue, skill_list, skill_text
+    ep = {"route": "/x", "methods": ["GET"], "handler": "h", "line": 1, "auth": "none", "inputs": [], "sinks": [], "file": "app.py"}
+    out = {"entry_points": [ep], "verdicts": [], "new_issues": [], "sink_dispositions": SINKS}
+    script = lambda: [*_read_all(SAMPLE), [("get_lens", {"name": "missing-controls"})], [("get_skill", {"name": "idor"})], [("get_skill", {})],
+                      [("get_skill", {"name": "../../etc/passwd"})], [("submit_result", out)]]
+    llm = ScriptedLLM(script())
+    _scan, run = agent_review(SAMPLE, llm, use_semgrep=False, use_bandit=False)
+    assert "get_skill" in llm.seen[0]["tools"]
+    outputs = {s.tool + str(s.input.get("name", "")): s for s in run.trace if s.tool == "get_skill"}
+    assert "Reference playbook from Strix" in outputs["get_skillidor"].output and "idor" in skill_list()
+    assert not outputs["get_skill"].error and not outputs["get_skill../../etc/passwd"].output.count("root:") and outputs["get_skill../../etc/passwd"].error   # a name is looked up, never opened as a path
+    off = ScriptedLLM([*_read_all(SAMPLE), [("get_lens", {"name": "missing-controls"})], [("submit_result", out)]])
+    agent_review(SAMPLE, off, use_semgrep=False, use_bandit=False, skills=False)
+    assert "get_skill" not in off.seen[0]["tools"]
+    assert len(catalogue()) == 54 and "fastapi" in catalogue() and len(skill_text("fastapi")) < 8000

@@ -1,0 +1,4 @@
+
+Added 2026-11-05 from usestrix/strix commit fde37a149fc942dd107666441a1989f187d30c3b (Apache-2.0, unmodified; the reference checkout was clean): skills/{frameworks,protocols,technologies,cloud,custom}/*.md
+(21 files). The earlier 33 files under skills/{vulnerabilities,analysis}/ stay at commit 4bf353f (xss.md, counterevidence.md and source_aware_discovery.md differ in the newer commit).
+Not copied: skills/tooling (Strix's shell tools, which secai's agent does not have), scan_modes, reconnaissance and coordination (Strix's own agent orchestration).

@@ -175,7 +175,8 @@ def _review(args, llm, threats: ThreatModel | None = None) -> list[Finding]:
     if args.agent and llm is not None:
         scan, run = agents.agent_review(args.target, llm, semgrep_config=args.semgrep_config,
                                         use_semgrep=not args.no_semgrep, use_bandit=not args.no_bandit,
-                                        verify=args.verify, threats=threats, use_secrets=not args.no_secrets, exclusions=args.exclusions, **_limits(args))
+                                        verify=args.verify, threats=threats, use_secrets=not args.no_secrets, exclusions=args.exclusions,
+                                        skills=not args.no_skills, **_limits(args))
         _save_trace(args, "code_review", run)
     else:
         scan = scan_code(args.target, llm=llm, semgrep_config=args.semgrep_config,
@@ -271,7 +272,7 @@ def _scan(args, llm):
             raise SystemExit("error: --agent scan needs --sandbox docker (the target runs in the isolated network)")
         scan_report, run = agents.agent_scan(args.target, llm, entry_points, work_dir,
                                              max_requests=args.max_requests, allow_shell=args.shell,
-                                             allow_tools=not args.no_external_tools, skills=args.skills,
+                                             allow_tools=not args.no_external_tools, skills=args.skills or not args.no_skills,
                                              **_limits(args))
         _save_trace(args, "dynamic_scan", run)
     else:
@@ -402,6 +403,8 @@ def main(argv: list[str] | None = None) -> int:
                        "network) continues where it stopped when you run the same command again. Off by default: "
                        "a plain re-run asks the model afresh, which repeated measurements need")
         p.add_argument("--no-secrets", action="store_true", help="skip the Gitleaks-rule secret scan (222 rules)")
+        p.add_argument("--no-skills", action="store_true",
+                       help="agent mode: do not give the agent `get_skill` (Strix's playbooks for frameworks and weakness classes, read on demand; on by default)")
         p.add_argument("--semgrep-config", help="semgrep --config value (default: local rules/)")
         p.add_argument("--verify", action="store_true",
                        help="adversarial verification: a fresh LLM call per finding tries to DISPROVE it and returns "
@@ -451,6 +454,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="agent scan only (--agent): also give the agent a shell that runs commands INSIDE the "
                     "sandboxed target container (isolated --internal network, no host or internet access) - a "
                     "stronger, deeper scan of the target, still confined to that one box. Off by default")
+    sc.add_argument("--no-skills", action="store_true",
+                    help="agent mode: do not give the agent `get_skill` / `get_playbook` (Strix's playbooks, read on demand; they are on by default)")
     sc.add_argument("--skills", action="store_true",
                     help="give the planner and the judge Strix's per-weakness playbooks (testing method; what "
                     "counts as proof and what to rule out) for the classes under test; more prompt tokens")

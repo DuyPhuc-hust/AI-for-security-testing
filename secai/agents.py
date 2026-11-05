@@ -384,7 +384,8 @@ def retriage_tool_findings(scan: ScanResult, root: Path, llm) -> dict:
 
 def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep: bool = True,
                  use_bandit: bool = True, verify: bool = False, threats: ThreatModel | None = None,
-                 use_secrets: bool = True, exclusions: str | None = None, retriage: bool = True, **limits) -> tuple[ScanResult, AgentRun]:
+                 use_secrets: bool = True, exclusions: str | None = None, retriage: bool = True, skills: bool = True,
+                 **limits) -> tuple[ScanResult, AgentRun]:
     """SAST baseline first (same as the single-shot review); the agent then reads the code on its own,
     triages every tool finding and hunts for what SAST misses, following data flow across files."""
     scan = scan_code(root, llm=None, semgrep_config=semgrep_config, use_semgrep=use_semgrep, use_bandit=use_bandit,
@@ -458,7 +459,14 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
                     "site it lists (login, password reset, logout, cookie writes, debug settings) and report the ones that lack the control.")
         return None
 
-    run = _loop(llm, [*file_tools(root), lens_tool(), call_context_tool(root), guidance_tool()], limits).run(system, task, AgentReview, gate=gate)
+    tools = [*file_tools(root), lens_tool(), call_context_tool(root), guidance_tool()]
+    if skills:
+        from .skill_lib import stack_hints
+        tools.append(_skill_tool())
+        hints = stack_hints(root)
+        task += ("\n\nYou can read Strix's playbooks with `get_skill` (no name lists them): one per weakness class (for example the class of a sink you are unsure about) "
+                 "and per framework or service." + (f" This project appears to use: {', '.join(hints)}; read those first." if hints else ""))
+    run = _loop(llm, tools, limits).run(system, task, AgentReview, gate=gate)
     root = root.resolve()
     by_id = {f.id: f for f in scan.findings}
     for v in run.result.verdicts:
@@ -729,6 +737,21 @@ def _playbook_tool() -> Tool:
                 "what to rule out.", _schema(category={"type": "string"}), playbook)
 
 
+def _skill_tool() -> Tool:
+    """`get_skill(name)`: the text of one of Strix's playbooks (frameworks, protocols, services, weakness classes, analysis discipline); no name lists them."""
+    from .skill_lib import skill_list, skill_text
+
+    def skill(args: dict) -> str:
+        name = str(args.get("name", "")).strip()
+        if not name or name == "list":
+            return wrap_artifact("skills", skill_list())
+        return wrap_artifact(f"skill:{name}", skill_text(name))
+
+    return Tool("get_skill", "Reference playbook (from Strix) for a framework, protocol, cloud service or weakness class: attack surface, what to test, what counts as "
+                "proof, what to rule out. Call with no name to list them. Read it when the code uses that framework or you are unsure how to confirm a class.",
+                _schema(name={"type": "string"}), skill)
+
+
 def scan_gate(report: ScanReport, http: TargetHTTP) -> str | None:
     """Why a submitted scan report is sent back, or None. The check is the one `keep_cited` runs afterwards (cited ids must be real
     requests, a quoted passage must be in what that response showed), run BEFORE the report is final so the agent can repair it with the
@@ -788,7 +811,7 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
               "request_ids is exploited). Use it instead of judging one response by eye; not_confirmed is not proof of safety.\n\n")
     if skills:
         from .skill_lib import category_skills
-        extra += ("You also have `get_playbook`: a pentesting playbook for one weakness category (" +
+        extra += ("You also have `get_skill` (the full Strix playbook of a framework, protocol, service or weakness class; no name lists them) and `get_playbook`: a pentesting playbook for one weakness category (" +
                   ", ".join(category_skills()) + "). Fetch it before testing a class you are unsure how to prove "
                   "or rule out.\n\n")
     if entry_points:
@@ -810,6 +833,7 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
             tools.append(scanner_tool(net, port, work_dir / "scanner_out"))
         if skills:
             tools.append(_playbook_tool())
+            tools.append(_skill_tool())
         run = _loop(llm, tools, limits).run(AGENT_SCAN_SYSTEM, task, ScanReport, gate=lambda result, _run: scan_gate(result, http))
         report = run.result
         # an id the agent invented cannot be traced to a real response, and a quote must be in what that response showed
