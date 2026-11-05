@@ -377,6 +377,36 @@ Phân biệt rõ **đã kiểm toán mã** (một agent độc lập đọc mã 
 
 Nhãn và tiêu chí do AI soạn được tác giả duyệt và ghi là **duyệt**, không phải gán nhãn độc lập.
 
+## Đo agent với model thật, 2026-11-05 (Gemini `gemini-3.5-flash-lite`, gói miễn phí, 15 request/phút)
+
+Lần đầu có model sau khi thêm kho điểm kiểm soát/phân quyền, `call_context`, `get_guidance`, `variant-hunt`, bước bác bỏ bằng mã. Tất cả `secai --agent review` (hoặc không `--agent` cho cột một lượt), chấm bằng `eval/evaluate.py`.
+
+**`vuln_shop` (10 lỗi, 3 lần mỗi dòng).** Lưu ý: kho điểm `authz-endpoint` được viết khi đã biết V04/V05 hay bị sót, nên đây là kết quả **trên mẫu đã chỉnh**, chưa độc lập.
+
+| Chế độ | Recall | Precision | Lỗi sót | Token vào / lần |
+|---|---|---|---|---|
+| Một lượt | 0,80 ± 0,00 | 1,00 | V04, V10 (cả 3 lần) | 8–16 nghìn |
+| Agent, trước quy tắc "bối cảnh" bên dưới | 0,93 ± 0,06 | 0,86 ± 0,13 (0,91 ± 0,09 với kiểm tra bằng chứng) | V05 ở 2/3 lần | 86–118 nghìn |
+| Agent, sau quy tắc | 0,90 ± 0,00 | 0,90 ± 0,00 | V05 (cả 3 lần) | 62–98 nghìn |
+
+- V04 (IDOR) và V10 (không chống brute-force) được tìm **3/3 lần ở cả hai dòng agent**, một lượt thì không: đó là tác dụng đo được của điểm `authz-endpoint` và `credential-endpoint` do mã liệt kê.
+- **V05 thực ra được tìm cả 3 lần** (`app.py:57` "Missing Authentication and Authorization on Admin Endpoint") nhưng model gắn CWE-863 (Incorrect Authorization) thay vì CWE-862/306/285 như nhãn chấp nhận, nên bộ chấm tính đồng thời là sót và là báo nhầm. Nhãn đáp án **không** được đổi sau khi thấy kết quả. (CWE-862, "Missing Authorization", mới đúng khi không có kiểm tra nào.)
+- Agent tốn khoảng **10 lần** token vào của một lượt. Chi phí tăng bậc hai theo độ dài hội thoại vì mỗi bước gửi lại toàn bộ lịch sử; chưa có bộ nén lịch sử (condenser) và `vulpy` bên dưới cho thấy đó là chỗ thiếu thật.
+
+**`vulpy` (35 file, 8 lỗi; mẫu chưa dùng để chỉnh lúc đo lần đầu).**
+
+| Cấu hình | Recall | Báo nhầm decoy | Ghi chú |
+|---|---|---|---|
+| SAST thuần | 0,50 | 0/5 | 4/8 lỗi |
+| Agent, 30 bước (mặc định), trước quy tắc | 0,38 | 0/5 | dừng vì hết bước (`max_steps`) khi đã đọc 23 file |
+| Agent, 90 bước và 2,5 triệu token, trước quy tắc | 0,38 | 0/5 | tự nộp sau 40 bước; 743 nghìn token vào |
+| Agent, 90 bước, **sau quy tắc** | **0,50** | 0/5 | tự nộp sau 36 bước; 818 nghìn token vào |
+
+- **Agent không tìm ra lỗi ngữ nghĩa nào trong nhãn** (mật khẩu lưu rõ, cookie phiên không ký, username trong đường dẫn, ghi đè username qua JSON) ở bất kỳ lần nào. Nó có thêm các finding hợp lý khác (cookie thiếu cờ `Secure`, đăng nhập không chống brute-force) nhưng nhãn không liệt kê chúng nên không tính. Vậy **trên mẫu nhiều file chưa chỉnh, agent với model này chưa hơn SAST thuần**.
+- **Nguyên nhân mất finding ở hai dòng 0,38:** bước phân loại lại từng file (`retriage_tool_findings`) hạ 28–32 finding của công cụ mỗi lần chạy, kể cả khoá Flask `'aaaaaaa'` hard-code ("placeholder trong bối cảnh ứng dụng mẫu/cục bộ") và `debug=True` ("chỉ bind loopback"): lập luận dựa vào **giả định về nơi mã chạy**, không dựa vào mã; công cụ không báo nhầm cái nào trên mẫu này nên bước đó chỉ có thể làm mất. Sửa: `agents.CONTEXT_ASSUMPTION` chặn các lý do như vậy (mẫu/cục bộ/loopback/placeholder/"không bị lộ"…), cùng loại với `SELF_DESCRIPTION` đã chặn trước cho V01; có test. Sau sửa recall về 0,50 và `vuln_shop` giữ nguyên F1 (0,90 so với 0,89).
+- **Lưu ý trung thực:** vì sửa dựa trên `vulpy`, mẫu này nay là mẫu dev cho riêng quy tắc đó; muốn có phép đo độc lập cần một dự án nhiều file khác. Ba lần chạy `vuln_shop` sau sửa giống hệt nhau (độ lệch 0,00), nên 3 lần không cho nhiều thông tin hơn một lần. Chỉ một lần chạy mỗi dòng của `vulpy`.
+- **Việc rút ra:** (1) thêm bộ nén lịch sử cho agent (chi phí bậc hai); (2) điều tra vì sao cookie không cờ (`bad/libsession.py:7`) và đăng nhập không tạo finding `absent-control` dù được liệt kê; (3) agent không tự tìm lỗi ngữ nghĩa kiểu mật khẩu lưu rõ hay ghi đè username: có thể cần model mạnh hơn `flash-lite`.
+
 ## Tiếp tục trên máy khác (ví dụ Mac), cập nhật 2026-11-04
 
 ```bash

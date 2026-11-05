@@ -212,6 +212,16 @@ Lệnh tái hiện: `scripts/fetch_targets.sh`, `eval/make_benchmark_truth.py`, 
 
 **Giới hạn.** Một lần chạy mỗi mẫu (SAST tất định nên không có độ lệch giữa các lần, nhưng mẫu hữu hạn nên khoảng tin cậy vẫn rộng); mẫu dev bị chỉnh luật theo; `vulpy` chỉ 8 mục và nhãn do một người đọc, chưa có người thứ hai đối chiếu; tất cả là SAST thuần, không nói gì về SAST+LLM hay agent.
 
+### 4.4.2c Agent với model thật sau các thay đổi ngày 2026-11-04 (2026-11-05, Gemini `gemini-3.5-flash-lite`)
+
+**Thiết lập.** `secai --agent review` trên `samples/vuln_shop` (3 lần mỗi chế độ, so với một lượt cùng model) và trên `targets/vulpy_sample` (35 file Python, 8 lỗi, 1 lần mỗi cấu hình; ground truth ở 4.4.2b). Gói miễn phí giới hạn 15 request mỗi phút; secai tự chờ và thử lại.
+
+**Kết quả `vuln_shop`.** Một lượt: recall 0,80 ± 0,00, precision 1,00, sót V04 và V10 ở cả 3 lần, 8–16 nghìn token vào. Agent: recall 0,93 ± 0,06 và precision 0,86 ± 0,13 trước khi thêm quy tắc chặn lý do dựa trên giả định bối cảnh, 0,90 ± 0,00 và 0,90 ± 0,00 sau đó; V04 và V10 được tìm 3/3 lần ở cả hai; 62–118 nghìn token vào. V05 được tìm cả 3 lần nhưng gắn CWE-863 thay vì CWE-862/306/285 nên bị chấm vừa là sót vừa là báo nhầm; nhãn không bị đổi sau khi thấy kết quả. Kho điểm phân quyền được viết khi đã biết V04 và V05 hay bị sót, nên kết quả này là trên mẫu đã chỉnh.
+
+**Kết quả `vulpy`.** SAST thuần 4/8 (recall 0,50). Agent 30 bước: 0,38 (hết bước khi đã đọc 23 file). Agent 90 bước trước sửa: 0,38 (tự nộp sau 40 bước). Nguyên nhân: bước phân loại lại hạ 28–32 finding của công cụ mỗi lần, kể cả khoá hard-code ("placeholder trong ứng dụng mẫu") và `debug=True` ("chỉ bind loopback"), tức lập luận dựa trên giả định về nơi mã chạy. Sau khi chặn các lý do đó: recall 0,50, 0/5 decoy bị báo. Agent không tìm ra lỗi ngữ nghĩa nào trong nhãn (mật khẩu lưu rõ, cookie không ký, username trong đường dẫn, ghi đè username qua JSON) ở bất kỳ lần nào.
+
+**Đe doạ tính hợp lệ.** Bản sửa dựa trên `vulpy` nên mẫu này nay không còn độc lập cho quy tắc đó; ba lần chạy `vuln_shop` sau sửa giống hệt nhau nên không cho thêm thông tin so với một lần; chỉ một lần chạy mỗi cấu hình trên `vulpy`; một model nhỏ; nhãn `vulpy` do một người đọc và không liệt kê mọi vấn đề thật (cookie thiếu cờ, không chống brute-force); chi phí token tăng bậc hai theo độ dài hội thoại và chưa có bộ nén lịch sử.
+
 ### 4.4.3 PR review (222 PR có đáp án, baseline không LLM)
 
 | Chỉ số | Kết quả |

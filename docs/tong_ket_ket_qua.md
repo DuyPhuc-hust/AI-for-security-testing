@@ -40,6 +40,15 @@ gán nhãn độc lập). Kết quả là một **thử nghiệm sơ bộ (pilot
 
 **Kết quả âm đã ghi:** luật cộng đồng của registry Semgrep (`p/python`) trên Benchmark cho Youden 0,16, thấp hơn bộ luật cục bộ (0,24); thử model cục bộ 3B (Ollama) cho thấy đường ống chạy nhưng model quá yếu và quá chậm trên CPU (4,7 token/giây) để đo agent; bộ test hiện là 774 test.
 
+## Cập nhật 2026-11-05: lần đầu đo agent với model thật sau các thay đổi của module 4 (Gemini `gemini-3.5-flash-lite`; chi tiết ở README)
+
+| Mẫu | Một lượt | Agent | Đọc kết quả |
+|---|---|---|---|
+| `vuln_shop` (10 lỗi, 3 lần; mẫu đã chỉnh) | recall 0,80, precision 1,00 | recall 0,90 ± 0,00, precision 0,90 ± 0,00 (trước quy tắc bối cảnh: 0,93 ± 0,06 và 0,86 ± 0,13) | Agent tìm V04 và V10 (3/3) mà một lượt bỏ sót; V05 được tìm nhưng gắn CWE-863 nên bộ chấm tính là sót kèm một báo nhầm. Tốn khoảng 10 lần token vào. |
+| `vulpy` (35 file, 8 lỗi; 1 lần) | SAST thuần 0,50 | 0,38 trước sửa, 0,50 sau sửa | **Chưa hơn SAST thuần**; không tìm lỗi ngữ nghĩa nào trong nhãn. Bước phân loại lại hạ finding của công cụ dựa trên giả định về bối cảnh triển khai; đã chặn và có test. |
+
+Không được viết là "agent tốt hơn một lượt trên dự án nhiều file": số đo trên `vuln_shop` là mẫu đã chỉnh và trên `vulpy` agent chỉ ngang SAST.
+
 ## Giới hạn chung
 Một model nhỏ; bốn thiết kế của tác giả; nhãn do AI soạn; khoảng tin cậy coi mỗi phép chấm là độc lập (thực tế cùng mục chuẩn lặp qua các lần chạy nên khoảng thật rộng hơn);
 hạn mức API ngày của Gemini làm một số phép đo dừng giữa chừng (module 4: 19/30 ca) và hầu hết chỉ một lần chạy.

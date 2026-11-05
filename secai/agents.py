@@ -349,6 +349,15 @@ HEDGE = re.compile(r"\b(?:might|probably|possibly|perhaps|presumably|appears?\s+
                    r"assum(?:e|es|ed|ing))\b", re.I)
 
 
+# A reason that rests on an ASSUMPTION about where the code runs ("only a local sample app", "binds to loopback so it is not exposed", "just a placeholder") is no
+# more evidence than the code's own description: the code does not show how it is deployed. Measured on vulpy (a multi-file app not used to tune anything):
+# the per-file triage demoted the hard-coded Flask secret key as "a placeholder in a sample/local app context" and, in another run, flask debug=True because it
+# "binds only to the loopback interface"; with 28-32 tool findings demoted per run, recall fell from 0.50 (SAST) to 0.38 while the tools had reported no false positive.
+CONTEXT_ASSUMPTION = re.compile(r"\b(?:sample|local|development|dev|demo|internal|toy)\s+(?:app|application|context|environment|use|setup|only)\b|"
+                                r"\b(?:loopback|localhost|127\.\d+\.\d+\.\d+)\b|\bplaceholder\b|\bnot\s+(?:exposed|remotely\s+\w+|externally\s+\w+|reachable|accessible)\b|"
+                                r"\bonly\s+used\s+(?:internally|locally)\b|\bbinds?\s+(?:exclusively\s+|only\s+)?to\b", re.I)
+
+
 def retriage_tool_findings(scan: ScanResult, root: Path, llm) -> dict:
     """A second opinion on the SAST findings the agent kept: the per-file triage call of the single-shot review (the same prompt and
     schema) judges each file's tool findings, and it may only DEMOTE one to false_positive, never promote it.
@@ -379,8 +388,8 @@ def retriage_tool_findings(scan: ScanResult, root: Path, llm) -> dict:
         for v in batch.verdicts:
             f = by_id.get(v.finding_id)
             if f is not None and v.verdict == "false_positive" and f.verdict != "false_positive":
-                if SELF_DESCRIPTION.search(v.rationale):
-                    continue          # the code's own description of itself is not evidence it is safe
+                if SELF_DESCRIPTION.search(v.rationale) or CONTEXT_ASSUMPTION.search(v.rationale):
+                    continue          # the code's own description of itself, or an assumption about where it runs, is not evidence it is safe
                 if HEDGE.search(v.rationale):
                     f.verdict, f.rationale = "uncertain", f"{v.rationale} [the per-file triage wanted to demote it but hedged: kept as uncertain]"
                     hedged += 1

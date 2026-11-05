@@ -938,3 +938,29 @@ def test_a_local_server_gets_empty_content_instead_of_null_on_a_tool_call_messag
     ok = lambda url: OpenAICompatLLM("m", base_url=url, client=object()).null_content_ok           # noqa: E731
     assert ok(None) and ok("https://api.openai.com/v1") and ok("https://generativelanguage.googleapis.com/v1beta/openai/")
     assert not ok("http://127.0.0.1:11434/v1") and not ok("http://localhost:8000/v1")
+
+
+def test_a_demotion_that_rests_on_an_assumption_about_deployment_is_not_applied(tmp_path):
+    """Measured on vulpy: the per-file triage demoted a hard-coded key as 'a placeholder in a sample/local app context' and debug=True because the app 'binds
+    to loopback'. The code does not show where it runs, so such a reason cannot clear a finding; a reason that cites what the code does still can."""
+    from secai.agents import CONTEXT_ASSUMPTION, retriage_tool_findings
+    from secai.code_scan import ScanResult
+    from secai.models import Finding, TriageBatch, TriageVerdict
+    for text in ("a placeholder in a sample/local app context", "the app binds exclusively to the loopback interface", "this is not exposed to the internet",
+                 "only used internally", "development environment only"):
+        assert CONTEXT_ASSUMPTION.search(text), text
+    for text in ("the argument is a constant, never user input", "the query is parameterised so the value cannot change its structure", "validated by an allow-list"):
+        assert not CONTEXT_ASSUMPTION.search(text), text
+
+    def tv(i, why):
+        return TriageVerdict(finding_id=i, verdict="false_positive", confidence=0.9, severity="low", rationale=why, fix="")
+
+    class Triage:
+        def structured(self, system, user, schema):
+            return TriageBatch(entry_points=[], verdicts=[tv("F1", "only a placeholder in a sample app context"), tv("F2", "the value is a constant, never user input")],
+                               new_issues=[], threat_checks=[])
+    (tmp_path / "a.py").write_text("x = 1\n")
+    mk = lambda i: Finding(id=i, source="semgrep", rule_id="r", file="a.py", line=1, severity="low", message="m", verdict="true_positive")
+    scan = ScanResult("t", [mk("F1"), mk("F2")], ["a.py"])
+    got = retriage_tool_findings(scan, tmp_path, Triage())
+    assert {f.id: f.verdict for f in scan.findings} == {"F1": "true_positive", "F2": "false_positive"} and got["demoted"] == 1
