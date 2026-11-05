@@ -182,7 +182,7 @@ def _review(args, llm, threats: ThreatModel | None = None) -> list[Finding]:
                          use_semgrep=not args.no_semgrep, use_bandit=not args.no_bandit,
                          use_secrets=not args.no_secrets, second_pass=args.second_pass, verify=args.verify, threats=threats,
                          exclusions=args.exclusions, hunt=_hunt(args), prior_ledger=_prior_ledger(args),
-                         candidate_rules={"on": True, "off": False}.get(args.candidate_rules),
+                         candidate_rules={"on": True, "off": False}.get(args.candidate_rules), control_leads=args.control_leads == "on",
                          checkpoint=args.out / ".checkpoint" / "code_review" if args.resume else None)
     policies = _policies(args)
     if llm is not None:
@@ -385,6 +385,9 @@ def main(argv: list[str] | None = None) -> int:
                        "security-audit-skill guidance). CLASSES is 'all' (default when the flag is bare) or a "
                        "comma-separated subset of: injection, access-control, resource-and-file, crypto-and-secrets, "
                        "business-logic, feature-abuse, chained. Cost: files x classes extra calls")
+        p.add_argument("--control-leads", choices=["on", "off"], default="off",
+                       help="also report, without a model, the sites where a control belongs and none is found (no ownership check on a route "
+                            "that takes an id, no lockout on a login, no session invalidation at logout); each is a lead for triage, not a proven flaw")
         p.add_argument("--candidate-rules", choices=["on", "off"], default=None,
                        help="high-recall taint rules (rules-candidates/): they find many more vulnerable files but "
                        "also flag many safe ones, so by default they run only when an LLM reviews the results")

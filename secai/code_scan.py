@@ -403,6 +403,7 @@ def scan_code(
     prior_ledger: list[dict] | None = None,
     candidate_rules: bool | None = None,
     checkpoint: Path | None = None,
+    control_leads: bool = False,
 ) -> ScanResult:
     root = root.resolve()
     files = iter_source_files(root)
@@ -422,6 +423,9 @@ def scan_code(
         found, notes = scan_secrets(root)
         raw += found
         errors += notes
+    if control_leads:
+        from .absent_controls import control_leads as _leads
+        raw += _leads(root, [f for f in raw if f.file not in INFRA_FILES])
     bundled = {f.file for f in raw if is_bundled(root / f.file)}            # the tools scan these too; their findings are the library's, not the project's
     findings = dedupe([f for f in raw if Path(f.file).name not in INFRA_FILES and f.file not in bundled])
     if bundled:
