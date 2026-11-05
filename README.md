@@ -466,6 +466,24 @@ Giao diện cũ bị chê rối. Tôi chụp ảnh từng tab bằng Firefox th�
 - **Module 5, thêm ba oracle cho `run_oracle`** (`secai/oracles.py`): `template_injection` (biểu thức số học trong bốn cú pháp mẫu với hai thừa số ngẫu nhiên mới; xác nhận khi **tích** xuất hiện cho biểu thức mà không xuất hiện cho control thay phép nhân bằng `x`), `open_redirect` (URL ở một máy chủ ngẫu nhiên không tồn tại; xác nhận khi phản hồi 3xx có `Location` trỏ đúng tới máy chủ đó còn control thì không; redirect không bao giờ được theo), `path_traversal` (chuỗi `../`, `....//`, mã hoá URL tới `/etc/passwd` hoặc `win.ini`; xác nhận khi nội dung tệp hệ thống xuất hiện hai lần còn baseline và control cho tệp không tồn tại thì không). Có test cả bằng hàm giả lẫn qua đúng đường vận chuyển có ngân sách và chặn redirect. **Chưa đo bằng model** (cần agent chọn dùng chúng).
 - **Module 4, cờ cookie đọc cả các dòng dưới lời gọi** (`sinks.control_present`): `res.cookie("sid", t, {` rồi `httpOnly: true,` ở dòng sau trước đây bị coi là thiếu cờ; nay đọc đến dấu đóng ngoặc của chính lời gọi (tối đa 8 dòng), và cờ nằm ở một đối tượng khác phía sau thì không tính.
 
+## Nhật ký thay đổi 2026-11-05 (tổng hợp; chi tiết và số đo ở các mục phía trên và `docs/tong_ket_ket_qua.md`)
+
+Trạng thái cuối ngày: nhánh `feat/agent-sandbox-tools`, 850 test qua, 2 bị bỏ qua. Mọi phép đo dùng một model nhỏ miễn phí (Gemini `gemini-3.5-flash-lite`) hoặc không dùng model; số "trong mẫu" là số trên dữ liệu mà luật được viết theo.
+
+| Phần | Thay đổi | Cờ / vị trí | Kết quả đo |
+|---|---|---|---|
+| Giao diện web | Làm lại theo thanh bên trái, bỏ dấu hiệu "AI slop", font IBM Plex cùng origin, tương phản WCAG AA hai chế độ; sửa nút Cancel và Esc của hộp thoại | `secai/static/`, `tests/test_ui_design_rules.py`, `docs/ui_design_principles.md` | Duyệt 5 tab bằng trình duyệt thật |
+| Module 4, SAST | Bỏ cảnh báo Bandit B401-B415 (chỉ vì `import`); `const_flow` hiểu `match` và sink XML/XPath; bỏ file JS nén; luật JWT không kiểm chữ ký; 10 luật API nguy hiểm (XXE, XPath, `autoescape=False`, `debug=True`, SSTI, SQL trong biến, `libxmljs`, `unserialize`, secret express-session) | `secai/code_scan.py`, `secai/const_flow.py`, `rules/` | Benchmark dev Youden 0,33 → 0,45, holdout 0,36 → 0,37 (không hại); 4 dự án nhỏ ngoài mẫu 0,20 / 0,40 / 0,54 / 0,67 → 0,60 / 0,80 / 0,69 / 0,78 (sau là trong mẫu) |
+| Module 4, rule ứng viên | Nguồn dữ liệu Django, aiohttp, FastAPI, `http.server`, tham số route; 8 rule taint Express | `rules-candidates/`, `--candidate-rules on` | Benchmark dev 0,42 → 0,50, holdout 0,38 → 0,42 |
+| Module 4, thiếu kiểm soát | Gợi ý bằng mã cho route theo id không kiểm quyền, login không chống brute-force, logout không hủy phiên | `--control-leads on` (mặc định tắt), `secai/absent_controls.py` | vuln_shop recall 0,70 → 1,00 (trong mẫu) |
+| Module 4, chốt chặn mô hình | Lý do loại finding dựa trên "test app", "bind localhost", từ do dự, hoặc "băm thì đủ ngẫu nhiên" bị từ chối; dùng chung cho một lượt, agent và phân loại lại | `secai/demotion_guard.py` | Agent vulpy 0,25 / 0,38 → 0,50 (bằng SAST; trong mẫu); vuln_shop vẫn precision 1,00 |
+| Module 4, agent | Strix: thêm 21 skill (tổng 54), công cụ `get_skill` bật mặc định, nạp sẵn phần quyết định của skill hợp với dự án | `--no-skills` để tắt, `secai/skill_lib.py` | Agent vulpy vẫn 0,50, chưa thấy lợi ích đo được; mô hình nhỏ không tự gọi `get_skill` |
+| Module 4, tệp cấu hình agent | Quét `mcp.json`, `SKILL.md`, `AGENTS.md`, `CLAUDE.md`, `.cursorrules` bằng Agent Threat Rules (MIT, 313 tệp chép nguyên văn, 275 rule dùng) | `--agent-files on` (mặc định tắt), `secai/agent_files.py`, `third_party/atr/` | Bộ thử 6 + 6 tệp tự viết: 5/6 tệp độc hại, 0/6 lành mạnh; 2,3% tệp Markdown thường bị báo (mẫu kiểm tra 600 tệp) |
+| Module 5 | 4 oracle mới: XXE, XPath injection, SSRF (loopback), JWT token giả (tổng 10 oracle); `agent_scan` có `get_skill` | `secai/oracles.py` | Chỉ kiểm bằng máy chủ giả; chưa chạy trên đích thật hay với mô hình |
+| Đo lường | 4 dự án ngoài mẫu có đáp án (DVNA, dvpwa, DSVW, Vulnerable-Flask-App); đo agent và một lượt trên vulpy, vuln_shop với Gemini | `eval/ground_truth_*.yaml`, `scripts/fetch_targets.sh small` | Xem bảng và hạn chế trong `docs/tong_ket_ket_qua.md` |
+
+Chưa làm vì cần key hoặc hạn mức: đo agent với mô hình mạnh hơn (hạn mức `gemini-3.5-flash` hết ngay trong một lần chạy), đo module 5 trên đích thật (CVE-Bench, XBOW), A/B `design --knowledge` và `threats --runs 3`, và đo `--control-leads` ngoài mẫu.
+
 ## Tiếp tục trên máy khác (ví dụ Mac), cập nhật 2026-11-04
 
 ```bash
@@ -479,7 +497,7 @@ python eval/make_benchmark_truth.py --per-cwe 8 --seed 7 --exclude eval/ground_t
        --out eval/ground_truth_benchmarkpython_holdout.yaml --copy-to targets/benchmark_holdout                     # mẫu giữ lại, 185 file
 python eval/make_vulpy_truth.py --copy-to targets/vulpy_sample                                                      # vulpy, 35 file
 git status --short eval/        # phải trống: ba file ground truth sinh lại giống hệt bản đã commit
-python -m pytest -q             # 774 passed, 2 skipped (test dùng Docker bị bỏ qua nếu Docker không chạy)
+python -m pytest -q             # 850 passed, 2 skipped (test dùng Docker bị bỏ qua nếu Docker không chạy); `fetch_targets.sh all` nay tải cả 4 dự án nhỏ
 ```
 
 Module 5 và các test Docker cần Docker Desktop (Mac) đang chạy. Model: key Google AI Studio qua `OPENAI_API_KEY` với `--provider openai --base-url https://generativelanguage.googleapis.com/v1beta/openai/ --model gemini-3.5-flash-lite` (chỉ truyền qua biến môi trường, không ghi vào file). Ollama cloud không dùng được (đòi credit), model cục bộ 3B quá yếu và chậm.
