@@ -404,3 +404,20 @@ def test_dismissal_check_names_the_kind_of_bad_reason():
     assert dismissal_check("It only binds to 127.0.1.1.") == "context"
     assert dismissal_check("It is probably unreachable.") == "hedge"
     assert dismissal_check("The argument is a constant string on every path.") == ""
+
+
+def test_checked_verdict_keeps_a_tool_finding_the_model_dismissed_as_test_code():
+    from secai.demotion_guard import checked_verdict
+    assert checked_verdict("bandit", "false_positive", "Pseudo-random in test script.")[0] == "uncertain"
+    assert checked_verdict("bandit", "false_positive", "Hardcoded password in test app.")[0] == "uncertain"
+    assert checked_verdict("llm", "false_positive", "Pseudo-random in test script.")[0] == "false_positive"       # the model's own issue is not a tool finding
+    assert checked_verdict("bandit", "true_positive", "Pseudo-random in test script.")[0] == "true_positive"
+    assert checked_verdict("bandit", "false_positive", "The argument is a constant string.")[0] == "false_positive"
+
+
+def test_a_weak_generator_is_not_excused_by_length_or_hashing():
+    from secai.demotion_guard import checked_verdict, dismissal_check
+    why = "random.getrandbits(2048) is hashed with sha256, so the key is unpredictable."
+    assert checked_verdict("bandit", "false_positive", why, "CWE-330")[0] == "uncertain"
+    assert dismissal_check(why, "CWE-89") == ""                                    # only for weak-randomness findings
+    assert checked_verdict("bandit", "false_positive", "Wait, let's re-read: it is fine.", "CWE-89")[0] == "uncertain"

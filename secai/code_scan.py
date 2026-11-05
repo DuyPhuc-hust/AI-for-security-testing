@@ -475,13 +475,8 @@ def scan_code(
                 continue  # ignore verdicts for ids that were not in this file
             f.verdict, f.confidence, f.severity = v.verdict, v.confidence, v.severity
             f.rationale, f.fix = v.rationale, v.fix
-            if v.verdict == "false_positive" and f.source != "llm":
-                from .demotion_guard import dismissal_check
-                why = dismissal_check(v.rationale)
-                if why:      # the reason is not evidence about the code: keep the finding for a human (measured on vulpy: debug=True dismissed as bound to 127.0.1.1)
-                    f.verdict = "uncertain"
-                    f.rationale = (f"{v.rationale} [dismissal not accepted by code: the reason rests on "
-                                   f"{ {'self': 'what the code says about itself', 'context': 'an assumption about where it runs', 'hedge': 'a hedge, not evidence'}[why] }]")
+            from .demotion_guard import checked_verdict
+            f.verdict, f.rationale = checked_verdict(f.source, f.verdict, f.rationale, f.cwe)      # measured on vulpy: debug=True dismissed as bound to 127.0.1.1
         lines = split_lines(source)
         for issue in batch.new_issues:
             new_count += 1

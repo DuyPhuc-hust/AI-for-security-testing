@@ -337,7 +337,7 @@ def absent_control_findings(scan: ScanResult, root: Path, sinks: list[dict], giv
     return {"findings": made, "refuted": refuted}
 
 
-from .demotion_guard import CONTEXT_ASSUMPTION, HEDGE, SELF_DESCRIPTION   # when a model may not drop a tool finding (shared with the single-shot review)
+from .demotion_guard import CONTEXT_ASSUMPTION, HEDGE, SELF_DESCRIPTION, checked_verdict, dismissal_check   # when a model may not drop a tool finding (shared with the single-shot review)
 
 
 def retriage_tool_findings(scan: ScanResult, root: Path, llm) -> dict:
@@ -370,9 +370,10 @@ def retriage_tool_findings(scan: ScanResult, root: Path, llm) -> dict:
         for v in batch.verdicts:
             f = by_id.get(v.finding_id)
             if f is not None and v.verdict == "false_positive" and f.verdict != "false_positive":
-                if SELF_DESCRIPTION.search(v.rationale) or CONTEXT_ASSUMPTION.search(v.rationale):
-                    continue          # the code's own description of itself, or an assumption about where it runs, is not evidence it is safe
-                if HEDGE.search(v.rationale):
+                why = dismissal_check(v.rationale, f.cwe)
+                if why in ("self", "context", "crypto"):
+                    continue          # the code's own description of itself, an assumption about where it runs, or a wrong crypto excuse is not evidence it is safe
+                if why == "hedge":
                     f.verdict, f.rationale = "uncertain", f"{v.rationale} [the per-file triage wanted to demote it but hedged: kept as uncertain]"
                     hedged += 1
                     continue
@@ -464,6 +465,7 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
         f = by_id.get(v.finding_id)
         if f is not None:
             f.verdict, f.confidence, f.severity, f.rationale, f.fix = v.verdict, v.confidence, v.severity, v.rationale, v.fix
+            f.verdict, f.rationale = checked_verdict(f.source, f.verdict, f.rationale, f.cwe)     # the agent's own dismissal, e.g. 'Hardcoded password in test app' (measured on vulpy)
     if retriage:
         scan.retriage = retriage_tool_findings(scan, root, llm)
     from .trust import audit_entry_points
