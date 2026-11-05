@@ -72,3 +72,35 @@ def test_a_finding_on_the_line_that_builds_the_query_is_judged_by_the_calls_that
     assert argument_is_constant(bad, 2)[0] is False
     assert argument_is_constant(two, 2)[0] is False               # the second execute() takes the tainted version
     assert argument_is_constant(unused, 2)[0] is False            # no dangerous call uses it: nothing is claimed
+
+
+MATCH_SRC = '''from flask import request
+def f():
+    param = request.form.get("x")
+    possible = "ABC"
+    guess = possible[{idx}]
+    match guess:
+        case 'A':
+            bar = param
+        case 'B':
+            bar = 'bob'
+        case 'C' | 'D':
+            bar = param
+        case _:
+            bar = 'x'
+    eval(bar)
+'''
+
+
+def test_match_with_constant_subject_picks_the_one_case():
+    assert argument_is_constant(MATCH_SRC.format(idx=1), 15)[0] is True      # 'B' -> bar = 'bob'
+
+
+def test_match_case_that_takes_request_data_is_not_refuted():
+    assert argument_is_constant(MATCH_SRC.format(idx=2), 15)[0] is False     # 'C' -> bar = param
+
+
+def test_match_with_unknown_subject_or_missing_default_is_not_refuted():
+    assert argument_is_constant(MATCH_SRC.format(idx=1).replace("guess = possible[1]", "guess = param"), 15)[0] is False
+    src = 'from flask import request\ndef f():\n    bar = request.args.get("a")\n    match 1:\n        case 2:\n            bar = "k"\n    eval(bar)\n'
+    assert argument_is_constant(src, 7)[0] is False                           # case 2 does not match: the tainted value falls through

@@ -251,6 +251,52 @@ class _Flow:
                     out.add(n.value.id)
         return out
 
+    @staticmethod
+    def _pattern_binds(p: ast.AST) -> set[str]:
+        return {n.name for n in ast.walk(p) if isinstance(n, (ast.MatchAs, ast.MatchStar)) and n.name} | \
+               {n.rest for n in ast.walk(p) if isinstance(n, ast.MatchMapping) and n.rest}
+
+    @staticmethod
+    def _pattern_decides(p: ast.AST, value: object) -> bool | None:
+        """True / False when a `case` pattern certainly does / does not match the constant `value`; None when it cannot be told (class, sequence, mapping patterns)."""
+        if isinstance(p, ast.MatchValue) and isinstance(p.value, ast.Constant):
+            return type(p.value.value) is type(value) and p.value.value == value
+        if isinstance(p, ast.MatchSingleton):
+            return p.value is value
+        if isinstance(p, ast.MatchAs) and p.pattern is None:
+            return True                                           # `case _` or `case name`: irrefutable
+        if isinstance(p, ast.MatchOr):
+            sub = [_Flow._pattern_decides(q, value) for q in p.patterns]
+            return True if True in sub else (False if all(x is False for x in sub) else None)
+        return None
+
+    def _match(self, s: ast.Match, env: dict) -> dict | None:
+        """`match`: with a constant subject the first case that certainly matches is the only one run, cases that certainly do not are skipped, and an unclear
+        case is a branch; with an unknown subject every case is a branch. A name a pattern captures is attacker-dependent. If no case is sure to match, the
+        path where none ran is joined in as well."""
+        subject = self.ev(s.subject, env)
+        outs, settled = [], False
+        for case in s.cases:
+            verdict = _Flow._pattern_decides(case.pattern, subject.const) if subject.const is not _NO else None
+            if verdict is False:
+                continue
+            benv = copy.deepcopy(env)
+            for name in _Flow._pattern_binds(case.pattern):
+                benv[name] = NOT_FREE
+            if case.guard is not None:
+                self.ev(case.guard, benv)
+            sure = verdict is True and case.guard is None
+            outs.append(self.run(case.body, benv))
+            if sure:
+                settled = True
+                break
+        if not settled:
+            outs.append(env)
+        merged = None
+        for o in outs:
+            merged = _join_env(merged, o)
+        return merged
+
     def stmt(self, s: ast.stmt, env: dict) -> dict | None:
         if isinstance(s, ast.Assign):
             v = self.ev(s.value, env)
@@ -281,6 +327,8 @@ class _Flow:
             a = self.run(s.body, copy.deepcopy(env))
             b = self.run(s.orelse, copy.deepcopy(env))
             return _join_env(a, b)
+        if isinstance(s, ast.Match):
+            return self._match(s, env)
         if isinstance(s, (ast.For, ast.While, ast.AsyncFor)):
             for name in self._writes(s.body) | {n.id for n in ast.walk(s.target) if isinstance(n, ast.Name)} if isinstance(s, ast.For) else self._writes(s.body):
                 env[name] = NOT_FREE

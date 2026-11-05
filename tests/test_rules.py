@@ -98,3 +98,12 @@ def test_bandit_eval_and_exec_are_code_injection_not_os_command_injection(tmp_pa
                         result("B324", "hashlib", 3, 327), result("B602", "subprocess_popen_with_shell_equals_true", 3, 78)]}
     cwes = {f.rule_id.split(":")[0]: f.cwe for f in parse_bandit(data, tmp_path.resolve())}
     assert cwes == {"B307": "CWE-94", "B102": "CWE-94", "B324": "CWE-327", "B602": "CWE-78"}   # real shell calls keep CWE-78
+
+
+def test_bandit_import_checks_are_not_findings(tmp_path):
+    """B404 flags the `import subprocess` line itself; it must not become a CWE-78 finding (B602 etc. report the calls)."""
+    (tmp_path / "a.py").write_text("import subprocess\n")
+    row = lambda tid, name, line: {"filename": str(tmp_path / "a.py"), "test_id": tid, "test_name": name, "line_number": line,
+                                   "issue_severity": "LOW", "issue_text": "t", "issue_cwe": {"id": 78}}
+    data = {"results": [row("B404", "blacklist", 1), row("B602", "subprocess_popen_with_shell_equals_true", 3)]}
+    assert [f.rule_id.split(":")[0] for f in parse_bandit(data, tmp_path.resolve())] == ["B602"]

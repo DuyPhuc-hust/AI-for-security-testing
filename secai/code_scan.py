@@ -124,9 +124,18 @@ def parse_semgrep(data: dict, root: Path) -> list[Finding]:
 _BANDIT_CWE_OVERRIDE = {"B102": "CWE-94", "B307": "CWE-94"}
 
 
+# B401-B415 are Bandit's "blacklist import" checks: the finding is the `import subprocess` / `import pickle` line itself, an informational "consider the
+# security implications", not a weakness. Reported as a finding (CWE-78 for subprocess) it flags every file that merely imports the module, safe or not
+# (measured on OWASP Benchmark for Python: 0 of those hits told a vulnerable file from its safe twin). The dangerous CALLS are still reported by B602/B603,
+# B301, B307 and the local rules.
+_BANDIT_IMPORT_CHECKS = {f"B4{n:02d}" for n in range(1, 16)}
+
+
 def parse_bandit(data: dict, root: Path) -> list[Finding]:
     out = []
     for r in data.get("results", []):
+        if r.get("test_id") in _BANDIT_IMPORT_CHECKS:
+            continue
         try:
             rel = str(Path(r["filename"]).resolve().relative_to(root))
         except ValueError:
