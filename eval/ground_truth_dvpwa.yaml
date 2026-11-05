@@ -1,0 +1,18 @@
+# Ground truth for DVPWA (anxolerd/dvpwa, MIT, commit a1d8f89). The project documents no vulnerability list by file, so these labels were read from the code by one reader on 2026-11-05 before any
+# scan of it was looked at: OUT of sample for the rules, but labelled by the author of this thesis, not by the project. No decoys.
+mode: file
+tolerance: 0
+cwe_equivalents:
+  CWE-95: [CWE-94]
+  CWE-78: [CWE-77]
+  CWE-22: [CWE-23, CWE-36]
+  CWE-79: [CWE-80]
+  CWE-94: [CWE-95, CWE-96]
+source: {name: Damn Vulnerable Python Web Application, url: https://github.com/anxolerd/dvpwa, license: MIT, commit: a1d8f89fac2e57093189853c6527c2b01fc1d9c1}
+vulnerabilities:
+  - {id: DV01, file: sqli/dao/student.py, cwe: [CWE-89], title: "Student.create builds an INSERT with % formatting of the name"}
+  - {id: DV02, file: sqli/dao/user.py, cwe: [CWE-327, CWE-328, CWE-916], title: "check_password compares an unsalted MD5 hash"}
+  - {id: DV03, file: sqli/app.py, cwe: [CWE-79], title: "Jinja2 environment created with autoescape=False (stored XSS through reviews)"}
+  - {id: DV04, file: sqli/app.py, cwe: [CWE-489, CWE-215], title: "Application(debug=True)"}
+  - {id: DV05, file: sqli/app.py, cwe: [CWE-352], title: "csrf_middleware is commented out of the middleware list"}
+decoys: []

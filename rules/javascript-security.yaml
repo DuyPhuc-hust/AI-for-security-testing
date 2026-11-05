@@ -178,3 +178,52 @@ rules:
       - pattern: $RES.send($REQ.query.$P)
       - pattern: $RES.send($REQ.body.$P)
       - pattern: $RES.write($REQ.query.$P)
+
+  # --- added 2026-11-05 after testing on DVNA, which the rules above were not written from ---
+  - id: js-sql-query-from-built-string
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: SQL text built by concatenation or a template string in a variable, then run - possible SQL injection.
+    metadata: {cwe: ["CWE-89"]}
+    patterns:
+      - pattern-either:
+          - pattern: |
+              var $Q = $E;
+              ...
+              $DB.query($Q, ...)
+          - pattern: |
+              let $Q = $E;
+              ...
+              $DB.query($Q, ...)
+          - pattern: |
+              const $Q = $E;
+              ...
+              $DB.query($Q, ...)
+      - metavariable-regex:
+          metavariable: $E
+          regex: (?s)^(?=.*["'`]).*(\+|\$\{)
+
+  - id: js-xml-external-entities-enabled
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: XML parsed with entity substitution enabled (noent) - XXE (file read, SSRF).
+    metadata: {cwe: ["CWE-611"]}
+    pattern-either:
+      - pattern: '$L.parseXml($S, {..., noent: true, ...})'
+      - pattern: '$L.parseXmlString($S, {..., noent: true, ...})'
+
+  - id: js-unsafe-unserialize
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: unserialize() of data (node-serialize and similar) can execute code embedded in the data.
+    metadata: {cwe: ["CWE-502"]}
+    pattern: $S.unserialize(...)
+
+  - id: js-express-session-literal-secret
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Session secret written as a string literal in the source - anyone with the code can forge sessions.
+    metadata: {cwe: ["CWE-798"]}
+    pattern-either:
+      - pattern: 'session({..., secret: "...", ...})'
+      - pattern: '$S.session({..., secret: "...", ...})'

@@ -77,3 +77,68 @@ rules:
       - pattern: jwt.decode(..., verify=False, ...)
       - pattern: 'jwt.decode(..., options={..., "verify_signature": False, ...}, ...)'
       - pattern: jwt.decode(..., algorithms=["none"], ...)
+
+  # --- added 2026-11-05 after testing on projects not used to write the rules (DVPWA, DSVW, Vulnerable-Flask-App); each is an API-misuse pattern, not a data-flow claim ---
+  - id: xml-external-entities-enabled
+    languages: [python]
+    severity: ERROR
+    message: XML parser configured to resolve external entities - XXE (file read, SSRF).
+    metadata: {cwe: ["CWE-611"]}
+    pattern-either:
+      - pattern: $P.XMLParser(..., resolve_entities=True, ...)
+      - pattern: XMLParser(..., resolve_entities=True, ...)
+      - pattern: $P.setFeature(xml.sax.handler.feature_external_ges, True)
+      - pattern: $P.setFeature(feature_external_ges, True)
+
+  - id: xpath-built-from-string
+    languages: [python]
+    severity: ERROR
+    message: XPath expression built by string formatting or concatenation - possible XPath injection.
+    metadata: {cwe: ["CWE-643"]}
+    pattern-either:
+      - pattern: $X.xpath("..." % $Y, ...)
+      - pattern: $X.xpath("..." + $Y, ...)
+      - pattern: $X.xpath(f"...", ...)
+      - pattern: $X.xpath("...".format(...), ...)
+      - pattern: $F.XPath("..." % $Y)
+      - pattern: $F.XPath(f"...")
+      - pattern: |
+          $Q = f"..."
+          ...
+          $F.XPath($Q, ...)
+      - pattern: |
+          $Q = "..." % $Y
+          ...
+          $F.XPath($Q, ...)
+      - pattern: |
+          $Q = "..." + $Y
+          ...
+          $F.XPath($Q, ...)
+
+  - id: jinja2-autoescape-disabled
+    languages: [python]
+    severity: WARNING
+    message: Template engine created with autoescape=False - values are written into HTML unescaped (XSS).
+    metadata: {cwe: ["CWE-79"]}
+    pattern: $F(..., autoescape=False, ...)
+
+  - id: web-framework-debug-true
+    languages: [python]
+    severity: WARNING
+    message: Debug mode enabled on the application object - it can expose tracebacks and an interactive console.
+    metadata: {cwe: ["CWE-489"]}
+    pattern-either:
+      - pattern: web.Application(..., debug=True, ...)
+      - pattern: Application(..., debug=True, ...)
+      - pattern: FastAPI(..., debug=True, ...)
+      - pattern: Starlette(..., debug=True, ...)
+      - pattern: $APP.config["DEBUG"] = True
+
+  - id: render-template-string-non-literal
+    languages: [python]
+    severity: WARNING
+    message: render_template_string on a template that is not a literal - if any part of it comes from the request this is server-side template injection.
+    metadata: {cwe: ["CWE-1336"]}
+    patterns:
+      - pattern: render_template_string($T, ...)
+      - pattern-not: render_template_string("...", ...)

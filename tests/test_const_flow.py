@@ -104,3 +104,18 @@ def test_match_with_unknown_subject_or_missing_default_is_not_refuted():
     assert argument_is_constant(MATCH_SRC.format(idx=1).replace("guess = possible[1]", "guess = param"), 15)[0] is False
     src = 'from flask import request\ndef f():\n    bar = request.args.get("a")\n    match 1:\n        case 2:\n            bar = "k"\n    eval(bar)\n'
     assert argument_is_constant(src, 7)[0] is False                           # case 2 does not match: the tainted value falls through
+
+
+XXE_SRC = '''import xml.sax, xml.dom.minidom
+from flask import request
+def f():
+    bar = {value}
+    parser = xml.sax.make_parser()
+    parser.setFeature(xml.sax.handler.feature_external_ges, True)
+    return xml.dom.minidom.parseString(bar, parser)
+'''
+
+
+def test_xxe_configuration_is_refuted_only_when_the_parsed_text_is_constant():
+    assert argument_is_constant(XXE_SRC.format(value="'<a/>'"), 6, "CWE-611")[0] is True
+    assert argument_is_constant(XXE_SRC.format(value="request.form.get('x')"), 6, "CWE-611")[0] is False

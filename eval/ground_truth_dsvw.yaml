@@ -1,0 +1,28 @@
+# Ground truth for DSVW (stamparm/DSVW, Unlicense, commit 9ca3c9a): one 65-line file, dsvw.py; the classes of weakness were read from the code by one reader on 2026-11-05, AFTER one SAST run on it had been seen (labels from the code, not from that output).
+# Partly in sample: the scan result was seen and no rule was changed for it, but the labeller was not blind to it. In file mode each CWE counts once. No decoys.
+mode: file
+tolerance: 0
+cwe_equivalents:
+  CWE-95: [CWE-94]
+  CWE-78: [CWE-77]
+  CWE-22: [CWE-23, CWE-36]
+  CWE-79: [CWE-80]
+  CWE-94: [CWE-95, CWE-96]
+  CWE-918: [CWE-22]
+  CWE-330: [CWE-338]
+source: {name: Damn Small Vulnerable Web, url: https://github.com/stamparm/DSVW, license: Unlicense, commit: 9ca3c9acf3defa0a6148d40e5f5cebeb5dcbb908}
+vulnerabilities:
+  - {id: DS01, file: dsvw.py, cwe: [CWE-89], title: "SQL built by concatenation / % formatting (id, comment, login)"}
+  - {id: DS02, file: dsvw.py, cwe: [CWE-502], title: "pickle.loads of the object parameter"}
+  - {id: DS03, file: dsvw.py, cwe: [CWE-78], title: "subprocess.run('nslookup ' + domain, shell=True)"}
+  - {id: DS04, file: dsvw.py, cwe: [CWE-94, CWE-98], title: "exec of a file or URL named by the include parameter"}
+  - {id: DS05, file: dsvw.py, cwe: [CWE-611], title: "lxml XMLParser(load_dtd=True, resolve_entities=True)"}
+  - {id: DS06, file: dsvw.py, cwe: [CWE-643], title: "XPath built with % formatting of the name parameter"}
+  - {id: DS07, file: dsvw.py, cwe: [CWE-22, CWE-73], title: "open(os.path.abspath(path)) of the path parameter"}
+  - {id: DS08, file: dsvw.py, cwe: [CWE-918], title: "urlopen of a URL from the path / include parameter"}
+  - {id: DS09, file: dsvw.py, cwe: [CWE-79], title: "reflected (v) and stored (comment) values written into HTML unescaped"}
+  - {id: DS10, file: dsvw.py, cwe: [CWE-601], title: "redir parameter used as the redirect target"}
+  - {id: DS11, file: dsvw.py, cwe: [CWE-134, CWE-1336], title: "params['tmpl'].format(open(__file__), os): format string on user input"}
+  - {id: DS12, file: dsvw.py, cwe: [CWE-400, CWE-770], title: "size parameter drives an unbounded nested loop"}
+  - {id: DS13, file: dsvw.py, cwe: [CWE-330, CWE-338], title: "session id built with random.choices"}
+decoys: []

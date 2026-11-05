@@ -138,3 +138,43 @@ def test_findings_in_bundled_files_are_left_out(tmp_path):
     r = scan_code(tmp_path, llm=None, use_bandit=False, use_secrets=False)
     assert {f.file for f in r.findings} == {"app.py"}
     assert any("minified or bundled" in e for e in r.tool_errors)
+
+
+@needs_semgrep
+def test_python_api_misuse_rules_added_after_the_dvpwa_dsvw_round(tmp_path):
+    src = ("import lxml.etree, xml.sax, xml.sax.handler\n"
+           "from jinja2 import Environment\n"
+           "from aiohttp import web\n"
+           "def a(): return lxml.etree.XMLParser(load_dtd=True, resolve_entities=True)\n"             # 4  XXE
+           "def b(p): p.setFeature(xml.sax.handler.feature_external_ges, True)\n"                    # 5  XXE
+           "def c(r, n): return r.xpath(\"//u[n='%s']\" % n)\n"                                      # 6  XPath
+           "def d(r, n):\n    q = f\"//u[n='{n}']\"\n    return lxml.etree.XPath(q)\n"               # 8  XPath (variable)
+           "def e(r): return r.xpath(\"//u[n='x']\")\n"                                              # 10 fine
+           "def f(): return Environment(autoescape=False)\n"                                        # 11 autoescape
+           "def g(): return Environment(autoescape=True)\n"                                         # 12 fine
+           "def h(): return web.Application(debug=True)\n"                                          # 13 debug
+           "def i(t): return render_template_string(t)\n"                                           # 14 SSTI
+           "def j(): return render_template_string('<p>hi</p>')\n")                                 # 15 fine
+    got = {(r, ln) for r, ln in _semgrep(LOCAL_RULES, src, tmp_path)}
+    want = {("xml-external-entities-enabled", 4), ("xml-external-entities-enabled", 5), ("xpath-built-from-string", 6), ("xpath-built-from-string", 8),
+            ("jinja2-autoescape-disabled", 11), ("web-framework-debug-true", 13), ("render-template-string-non-literal", 14)}
+    assert want <= got and not any(ln in (10, 12, 15) for _, ln in got)
+
+
+@needs_semgrep
+def test_javascript_rules_added_after_the_dvna_round(tmp_path):
+    (tmp_path / "app.js").write_text(
+        "const libxmljs = require('libxmljs'); const serialize = require('node-serialize'); const session = require('express-session');\n"
+        "function a(req, db) { var q = \"SELECT * FROM U WHERE l='\" + req.body.l + \"'\"; return db.sequelize.query(q, {}); }\n"       # 2
+        "function b(req) { return libxmljs.parseXmlString(req.body.x, {noent: true}); }\n"                                          # 3
+        "function c(req) { return serialize.unserialize(req.body.d); }\n"                                                           # 4
+        "app.use(session({ secret: 'keyboard cat', resave: false }));\n"                                                            # 5
+        "function d(req, db) { return db.sequelize.query('SELECT 1', {}); }\n"                                                      # 6 fine
+        "function e(req) { return libxmljs.parseXmlString(req.body.x, {noent: false}); }\n"                                         # 7 fine
+        "app.use(session({ secret: process.env.SECRET }));\n")                                                                      # 8 fine
+    proc = subprocess.run(["semgrep", "scan", "--config", str(LOCAL_RULES), "--no-git-ignore", "--json", "--quiet", "--metrics=off", str(tmp_path)],
+                          capture_output=True, text=True)
+    got = {(r["check_id"].split(".")[-1], r["start"]["line"]) for r in json.loads(proc.stdout)["results"]}
+    assert {("js-sql-query-from-built-string", 2), ("js-xml-external-entities-enabled", 3), ("js-unsafe-unserialize", 4),
+            ("js-express-session-literal-secret", 5)} <= got
+    assert not any(ln in (6, 7, 8) for _, ln in got)

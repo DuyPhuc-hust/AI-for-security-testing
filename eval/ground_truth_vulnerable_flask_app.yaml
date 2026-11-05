@@ -1,0 +1,24 @@
+# Ground truth for we45/Vulnerable-Flask-App (MIT per its repository, commit b6a4f97): app/app.py, labels read from the code by one reader on 2026-11-05 AFTER one SAST run on it had been seen. VF06 is IN sample: the jwt-signature-not-verified rule was written
+# because of it; the other labels were not used to change a rule. The labeller was not blind to the scan. No decoys.
+mode: file
+tolerance: 0
+cwe_equivalents:
+  CWE-95: [CWE-94]
+  CWE-78: [CWE-77]
+  CWE-22: [CWE-23, CWE-36]
+  CWE-79: [CWE-80]
+  CWE-94: [CWE-95, CWE-96]
+  CWE-798: [CWE-259, CWE-321]
+  CWE-330: [CWE-338]
+source: {name: Vulnerable-Flask-App, url: https://github.com/we45/Vulnerable-Flask-App, license: MIT, commit: b6a4f97afd466e83e1f60781494252dec1c37039}
+vulnerabilities:
+  - {id: VF01, file: app/app.py, cwe: [CWE-798, CWE-259], title: "hard-coded SECRET_KEY_HMAC and Flask secret_key (lines 26-28)"}
+  - {id: VF02, file: app/app.py, cwe: [CWE-327, CWE-328], title: "hashlib.md5 of the password (line 141)"}
+  - {id: VF03, file: app/app.py, cwe: [CWE-89], title: "search builds a SQL string and runs it with db.engine.execute (line 261)"}
+  - {id: VF04, file: app/app.py, cwe: [CWE-502, CWE-20], title: "yaml.load of an uploaded file (line 329)"}
+  - {id: VF05, file: app/app.py, cwe: [CWE-1336, CWE-94, CWE-79], title: "render_template_string on a template built with request.url (lines 101-114)"}
+  - {id: VF06, file: app/app.py, cwe: [CWE-347], title: "jwt.decode(token, verify=False) in insecure_verify (line 97)"}
+  - {id: VF07, file: app/app.py, cwe: [CWE-639, CWE-862], title: "/get/<cust_id> returns any customer to any holder of a token (line 221)"}
+  - {id: VF08, file: app/app.py, cwe: [CWE-330, CWE-338], title: "random used for ids and numbers (lines 295, 319)"}
+  - {id: VF09, file: app/app.py, cwe: [CWE-200, CWE-312], title: "get_customer returns the card number cc_num in clear"}
+decoys: []

@@ -34,7 +34,11 @@ SINKS: dict[str, tuple[str, ...]] = {
     "run": ("args",), "call": ("args",), "Popen": ("args",), "check_output": ("args",), "check_call": ("args",),
     "eval": ("expression",), "exec": ("object",), "compile": ("source",),
     "redirect": ("location",), "send_file": ("path_or_file",), "open": ("file",), "loads": ("s", "data"),
+    "parseString": ("string",), "fromstring": ("text", "xml"), "XML": ("text",), "parse": ("source",), "xpath": ("_path",), "XPath": ("path",),
 }
+# an XML parser is configured on one line (`setFeature(feature_external_ges, True)`) and fed on another: for a CWE-611 finding the calls that matter are the
+# parse calls of the same function, whichever line the scanner flagged
+XML_PARSE_CALLS = {"parseString", "fromstring", "XML", "parse"}
 _PURE_FUNCS = {"str", "int", "float", "bool", "len", "repr", "abs", "min", "max", "round", "ord", "chr", "list", "tuple", "sorted", "reversed", "sum", "format"}
 _PURE_METHODS = {"upper", "lower", "strip", "lstrip", "rstrip", "replace", "format", "join", "split", "title", "capitalize", "startswith", "endswith", "find",
                  "count", "encode", "decode", "zfill", "ljust", "rjust", "center", "casefold", "swapcase", "isdigit", "isalpha", "isalnum", "index", "partition"}
@@ -380,13 +384,16 @@ def _call_name(n: ast.Call) -> str:
     return n.func.attr if isinstance(n.func, ast.Attribute) else n.func.id if isinstance(n.func, ast.Name) else ""
 
 
-def sink_calls_for(tree: ast.AST, fn: ast.AST, line: int) -> tuple[list[ast.Call], str]:
+def sink_calls_for(tree: ast.AST, fn: ast.AST, line: int, xml_config: bool = False) -> tuple[list[ast.Call], str]:
     """The dangerous calls a finding on `line` is about: those on (or spanning) that line; failing that, when the line assigns a plain name (the
     scanner flagged the place a query or command string is BUILT), every dangerous call in the same function that takes that name as an argument.
     Returns (calls, name of the first), [] when there are none."""
     calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and n.lineno <= line <= (n.end_lineno or n.lineno) and _call_name(n) in SINKS]
     if calls:
         return calls, _call_name(calls[0])
+    if xml_config:
+        parsers = [n for n in ast.walk(fn) if isinstance(n, ast.Call) and _call_name(n) in XML_PARSE_CALLS]
+        return parsers, _call_name(parsers[0]) if parsers else ""
     names = {t.id for n in ast.walk(fn) if isinstance(n, ast.Assign) and n.lineno <= line <= (n.end_lineno or n.lineno)
              for t in n.targets if isinstance(t, ast.Name)}
     names |= {n.target.id for n in ast.walk(fn) if isinstance(n, ast.AugAssign) and n.lineno <= line <= (n.end_lineno or n.lineno)
@@ -398,7 +405,7 @@ def sink_calls_for(tree: ast.AST, fn: ast.AST, line: int) -> tuple[list[ast.Call
     return users, _call_name(users[0]) if users else ""
 
 
-def argument_is_constant(source: str, line: int) -> tuple[bool, str]:
+def argument_is_constant(source: str, line: int, cwe: str = "") -> tuple[bool, str]:
     """(True, why) when every path to the dangerous call(s) a finding on `line` is about reaches it with attacker-independent arguments; (False, why
     not) otherwise."""
     try:
@@ -408,7 +415,7 @@ def argument_is_constant(source: str, line: int) -> tuple[bool, str]:
     fn = _enclosing_function(tree, line)
     if fn is None:
         return False, "the call is not inside a function"
-    calls, name = sink_calls_for(tree, fn, line)
+    calls, name = sink_calls_for(tree, fn, line, xml_config=cwe.upper() == "CWE-611")
     if not calls:
         return False, "no known dangerous call on that line or using the name assigned there"
     flow = _Flow({id(c) for c in calls})
@@ -422,7 +429,7 @@ def argument_is_constant(source: str, line: int) -> tuple[bool, str]:
 
 # Only weaknesses where the attacker's value reaching the argument is the whole problem: a finding of another kind on a line that happens to hold a call
 # named like a sink (`app.run(debug=True)`) is not this module's to refute.
-INJECTION_CWES = {"CWE-78", "CWE-77", "CWE-89", "CWE-94", "CWE-95", "CWE-96", "CWE-22", "CWE-23", "CWE-36", "CWE-601", "CWE-502"}
+INJECTION_CWES = {"CWE-78", "CWE-77", "CWE-89", "CWE-94", "CWE-95", "CWE-96", "CWE-22", "CWE-23", "CWE-36", "CWE-601", "CWE-502", "CWE-611", "CWE-643"}
 
 
 def refute_constant_sinks(findings: list, root: Path) -> dict[str, int]:
@@ -441,7 +448,7 @@ def refute_constant_sinks(findings: list, root: Path) -> dict[str, int]:
         if src is None:
             continue
         checked += 1
-        ok, why = argument_is_constant(src, f.line)
+        ok, why = argument_is_constant(src, f.line, f.cwe or "")
         if ok:
             f.excluded_by = f"constant-flow: {why}"
             refuted += 1
