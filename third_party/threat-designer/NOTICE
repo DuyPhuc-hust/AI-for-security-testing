@@ -1,0 +1,3 @@
+awslabs/threat-designer (Apache-2.0, commit 2bec24e): backend/threat_designer/prompts.py copied UNMODIFIED.
+secai/threat_knowledge.py reads two blocks from it at run time: <quality_guidance> (calibration of likelihood and impact, target specificity, attack chains,
+shared responsibility) and the THREAT SOURCES / TRUST BOUNDARIES / DATA FLOWS paragraphs of <methodology>. The module is not imported (it depends on LangGraph and AWS).

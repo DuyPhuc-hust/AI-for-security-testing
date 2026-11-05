@@ -124,3 +124,19 @@ No file, prompt, schema or data was copied from these; each mechanism was rewrit
 | `third_party/raptor/hunt.md` | gadievron/raptor | MIT | `secai/review_lenses.py` lens `variant-hunt` |
 
 Considered and not copied: raptor `stage-f-review.md` (bound to raptor's own output files), mantis `SKILL.md` files (bound to its sub-agent and state plumbing), stride-gpt `agentic.md` (MIT file, but it paraphrases OWASP text whose licence is CC BY-SA).
+
+### Copied unmodified in the eighth round (2026-11-05, modules 1 to 3), licence file and NOTICE beside each
+
+| Directory | Source | Licence | Used by |
+|---|---|---|---|
+| `third_party/threat-composer/` (`threatStatementExamples.json`, `GenAIChatbot.threatpack.json`) | awslabs/threat-composer | Apache-2.0 | `secai/threat_knowledge.py`: example threat statements per STRIDE letter; reference GenAI chatbot threats for a design that uses a language model |
+| `third_party/threat-designer/prompts.py` | awslabs/threat-designer | Apache-2.0 | `secai/threat_knowledge.py` reads its `<quality_guidance>` block and the THREAT SOURCES / TRUST BOUNDARIES / DATA FLOWS paragraphs of `<methodology>` as text (the module is not imported) |
+| `third_party/mcsb/Microsoft_cloud_security_benchmark_v1.xlsx` | Microsoft cloud security benchmark v1, MicrosoftDocs/SecurityBenchmarks | CC BY 4.0 (attribution only; credit, link and "changes were made" are in the NOTICE and the generated file's header) | `scripts/import_mcsb.py` -> `policies/mcsb_v1.yaml` (86 controls); `secai/design_knowledge.py` |
+| `third_party/ossf-security-baseline/` (`OSPS-*.yaml`, `mappings/`) | ossf/security-baseline | Apache-2.0 | `scripts/import_ossf_osps.py` -> `policies/ossf_osps_baseline.yaml` (67 requirements, maturity levels, cross-walks) |
+| `third_party/nist-ssdf/NIST_SP800-218_ver1_catalog.json` | usnistgov/oscal-content, NIST SP 800-218 SSDF | public domain, CC0 waiver | `scripts/import_ssdf.py` -> `policies/nist_ssdf.yaml` (42 tasks) |
+
+Considered and not copied: Threagile (MIT; its 43 risk rules are Go code, and its checks need model fields secai's schema lacks, so they stay a reference), center-for-threat-informed-defense/mappings-explorer
+(Apache-2.0, NIST 800-53 to ATT&CK, 2 MB; a threat cites CAPEC and CWE ids here, not ATT&CK techniques, so nothing consumes it yet), OpenThreatModel (CC BY-SA), CSA MAESTRO (no LICENSE file), OpenCRE data (the data
+licence was not verified), OWASP AI Exchange (repository and licence not verified), NIST SP 800-53 SA-8 enhancements (abstract; would add "insufficient evidence"), the CNCF security whitepaper and
+obsTR threat-modeling-templates (single-author, not authoritative; not copied yet).
+

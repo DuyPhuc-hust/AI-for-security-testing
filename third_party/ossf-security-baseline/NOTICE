@@ -1,0 +1,4 @@
+ossf/security-baseline (Apache-2.0, commit c62696c): baseline/OSPS-{AC,BR,DO,GV,LE,QA,SA,VM}.yaml (the Open Source Project Security Baseline, 67 assessment
+requirements with maturity levels 1 to 3) and baseline/mappings/*.yaml (14 cross-walks from OSPS controls to NIST SSDF, OpenCRE, NIST CSF, NIST SP 800-161, SLSA, EU CRA, PCI DSS,
+OpenSSF Scorecard, OWASP SAMM, the Best Practices Badge, ISO/IEC 18974, BSI TR-03185-2, PS-SCRM and UK SSCoP), copied UNMODIFIED. LICENSE is the upstream file. The files are marked draft
+upstream. scripts/import_ossf_osps.py turns them into policies/ossf_osps_baseline.yaml.

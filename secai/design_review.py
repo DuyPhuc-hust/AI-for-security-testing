@@ -165,7 +165,9 @@ def flaw_quality(review: DesignReview) -> dict:
             "duplicates": dup, "redundancy": round(dup / n, 3) if n else 0.0}
 
 
-def _flaw_pass(name: str, text: str, policy_json: str, batched: bool, guides: bool, llm: StructuredLLM) -> DesignReview:
+def _flaw_pass(name: str, text: str, policy_json: str, batched: bool, guides: bool, llm: StructuredLLM, knowledge: bool = False) -> DesignReview:
+    from .design_knowledge import controls_block
+    reference = controls_block() if knowledge else ""
     parts = design_windows(text)
     reviews = []
     for n, part in enumerate(parts, 1):
@@ -173,6 +175,7 @@ def _flaw_pass(name: str, text: str, policy_json: str, batched: bool, guides: bo
                                            "part shows; another part is reviewed separately.\n\n")
         user = (
             (domain_rules_block(part) if guides else "")
+            + reference
             + f"# Security requirements\n{policy_json if batched else 'none - return an empty checklist'}\n\n" + note
             + wrap_artifact(name, part)
         )
@@ -200,13 +203,13 @@ def distrust_unchecked(got: dict[str, PolicyResult], policies: list[Policy]) -> 
 
 
 def review_design(design_path: Path, llm: StructuredLLM, requirements: list[Policy],
-                  guides: bool = False) -> DesignReview:
+                  guides: bool = False, knowledge: bool = False) -> DesignReview:
     policies = [p for p in requirements if "design" in p.applies_to]
     judged = [p for p in policies if p.compliance_criteria]       # these get one criteria-based call each (criteria_judge)
     batched = [p for p in policies if not p.compliance_criteria]
     policy_json = json.dumps([{"id": p.id, "title": p.title, "requirement": p.requirement} for p in batched], indent=2)
     text, input_notes = load_design_checked(design_path)
-    review = _flaw_pass(design_path.name, text, policy_json, bool(batched), guides, llm)
+    review = _flaw_pass(design_path.name, text, policy_json, bool(batched), guides, llm, knowledge)
     review.flaws.sort(key=lambda f: SEVERITY_ORDER[f.severity])
     verify_flaws(review, text)
     if review.flaws:
@@ -387,17 +390,18 @@ def merge_threat_models(models: list[ThreatModel]) -> ThreatModel:
         assumptions=list(dict.fromkeys([a for m in models for a in m.assumptions] + conflicts)), threats=threats)
 
 
-def threat_model(design_path: Path, llm: StructuredLLM, catalog: bool = False, complete: bool = False) -> ThreatModel:
+def threat_model(design_path: Path, llm: StructuredLLM, catalog: bool = False, complete: bool = False, knowledge: bool = True) -> ThreatModel:
     from .threatlib import catalog_block
+    from .threat_knowledge import system_addition, user_addition
     text, input_notes = load_design_checked(design_path)
     parts = design_windows(text)
     models = []
     for n, part in enumerate(parts, 1):
         note = "" if len(parts) == 1 else (f"NOTE: this is part {n} of {len(parts)} of a longer design. Model only what this "
                                            "part shows; the other parts are modelled separately and merged.\n\n")
-        user = (catalog_block() if catalog else "") + "Build a STRIDE threat model of this design document.\n\n" + note \
+        user = (catalog_block() if catalog else "") + (user_addition(part) if knowledge else "") + "Build a STRIDE threat model of this design document.\n\n" + note \
             + wrap_artifact(design_path.name, part)
-        models.append(llm.structured(THREAT_SYSTEM, user, ThreatModel))
+        models.append(llm.structured(THREAT_SYSTEM + (system_addition() if knowledge else ""), user, ThreatModel))
     model = models[0] if len(models) == 1 else merge_threat_models(models)
     if complete:
         model = complete_threat_model(model, text, llm, design_path.name, cells=True)

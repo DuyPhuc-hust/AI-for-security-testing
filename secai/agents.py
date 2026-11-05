@@ -252,11 +252,12 @@ def threat_gate(tm: ThreatModel, text: str, supplied: str = "") -> str | None:
     return " ".join(parts) or None
 
 
-def agent_threats(design_path: Path, llm, catalog: bool = False, complete: bool = True, **limits) -> tuple[ThreatModel, AgentRun]:
+def agent_threats(design_path: Path, llm, catalog: bool = False, complete: bool = True, knowledge: bool = True, **limits) -> tuple[ThreatModel, AgentRun]:
     from .threatlib import catalog_block
+    from .threat_knowledge import system_addition, user_addition
     text, input_notes = load_design_checked(design_path)
     run = _loop(llm, [*document_tools(design_path, text), method_tool()], limits).run(
-        THREAT_SYSTEM, (catalog_block() if catalog else "") + f"Build a STRIDE threat model of {design_path.name}. Read all of it (read_document) "
+        THREAT_SYSTEM + (system_addition() if knowledge else ""), (catalog_block() if catalog else "") + (user_addition(text) if knowledge else "") + f"Build a STRIDE threat model of {design_path.name}. Read all of it (read_document) "
         "before you submit; use search_document to find every mention of a component or data flow. Call `get_method` with 'stride' "
         "first: it is a written method (decompose, trust boundaries, per-element threats) to follow.", ThreatModel,
         gate=lambda result, _run: threat_gate(result, text, catalog_block() if catalog else ""))

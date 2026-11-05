@@ -172,6 +172,21 @@ Một agent độc lập đọc mã module 3 và báo 14 mục; tôi chạy lạ
 Có 20 test mới: 10 trong `tests/test_threat_checks.py` (khớp tên, loại phần tử, kho log, ô do code loại, gộp, id và `unaddressed`, luật, prompt, markdown), 5 cho xuất Threat Dragon, 4 cho công cụ chấm, 1 cho thiết kế rỗng và file không UTF-8. Hiệu năng với 5.000 thành phần: 17,6 giây (sau khi sửa lần đầu, do một vòng lặp lồng nhau) xuống 1,7 giây.
 **Chưa sửa:** `quote_in` coi một câu nằm trong khối code của tài liệu là phát biểu của thiết kế (mức thấp, đã ghi nhận). **Chưa đo lại** bằng model thật sau các thay đổi này.
 
+### 4.3.x Module 3: tri thức chép nguyên văn từ threat-designer và threat-composer, A/B (2026-11-05, Gemini `gemini-3.5-flash-lite`)
+
+**Mục đích.** Đo xem việc đưa vào prompt (a) hướng dẫn hiệu chỉnh của awslabs/threat-designer, (b) 12 câu threat mẫu và (c) gói threat GenAI (chỉ khi thiết kế nhắc tới model ngôn ngữ) của awslabs/threat-composer, cả hai Apache-2.0 và chép nguyên văn, có làm tăng recall của module 3 hay không. Chỉ là văn bản nền: mọi threat vẫn cần một câu chép nguyên từ thiết kế, do mã kiểm.
+
+**Thiết lập.** Bốn thiết kế `eval/design_samples/d1..d4` (22 mục chuẩn), `secai threats --complete` (một lượt cộng bước bổ sung), 3 lần mỗi thiết kế mỗi chế độ, xen kẽ bật và tắt (`--no-knowledge`), cùng model và cùng ngày; chấm bằng `eval/evaluate_design.py` (recall chặt: cùng chữ STRIDE và đủ từ khoá).
+
+| Chế độ | Recall chặt | Wilson 95% | Threat mỗi lần | Phần tử chưa có threat | Câu trích nguyên văn | Token vào / ra mỗi lần |
+|---|---|---|---|---|---|---|
+| Tắt | 18/66 = 0,273 | 0,18–0,39 | 3,8 | 58 | 46/46 | 5,7 nghìn / 2,7 nghìn |
+| Bật | 27/66 = 0,409 | 0,30–0,53 | 5,2 | 39 | 62/62 | 6,4 nghìn / 3,0 nghìn |
+
+Theo thiết kế (số mục chuẩn tìm được trong 3 lần, bật so với tắt): d1 (7 mục) [1,3,2] so với [1,1,2]; d2 (5 mục) [1,3,1] so với [0,0,1]; d3 (8 mục) [4,4,5] so với [3,3,3]; d4 (2 mục) [1,1,1] so với [2,1,1].
+
+**Đọc kết quả.** Cải thiện có xu hướng rõ ở ba thiết kế trong bốn, chi phí token tăng khoảng 13%, câu trích vẫn 100% nguyên văn. Khoảng tin cậy chồng nhau và các lần chạy không độc lập (cùng mục chuẩn lặp), nên chưa đủ để nói là có ý nghĩa thống kê. d4 kém nhẹ (một mục trong một lần). Một lần đo nhỏ với một model nhỏ trên bốn thiết kế do tác giả viết.
+
 ## 4.4 RQ2 - Code review và PR review
 
 ### 4.4.1 Code review trên vuln_shop

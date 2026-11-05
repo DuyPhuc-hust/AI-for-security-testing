@@ -49,6 +49,14 @@ gán nhãn độc lập). Kết quả là một **thử nghiệm sơ bộ (pilot
 
 Không được viết là "agent tốt hơn một lượt trên dự án nhiều file": số đo trên `vuln_shop` là mẫu đã chỉnh và trên `vulpy` agent chỉ ngang SAST.
 
+## Cập nhật 2026-11-05 (module 1, 2, 3: chép nguyên văn từ dự án mã nguồn mở; chi tiết ở README và chuong4 mục 4.3.x)
+
+| Module | Việc làm | Số đo | Đọc kết quả |
+|---|---|---|---|
+| 3 | Đưa hướng dẫn hiệu chỉnh (threat-designer) và ví dụ/gói GenAI (threat-composer), Apache-2.0, vào prompt | Recall chặt 0,273 → 0,409 (24 lần chạy xen kẽ, 4 thiết kế); câu trích nguyên văn vẫn 100%; token +13% | Xu hướng rõ ở 3/4 thiết kế, khoảng tin cậy chồng nhau: chưa có ý nghĩa thống kê |
+| 2 | Kiểm soát tham chiếu của Microsoft cloud security benchmark (CC BY 4.0) cho bước tìm lỗi | Chưa đo (một lần chạy, hết hạn mức ngày): tuỳ chọn `--knowledge`, mặc định tắt | Không được viết là đã cải thiện |
+| 1 | Thêm MCSB (86), OpenSSF OSPS (67, mức 1–3), NIST SSDF (42) vào thư viện yêu cầu, cộng NIST 800-53 (156) từ trước | Thư viện dữ liệu có test, chưa đo | Mở rộng độ phủ, chưa phải cải thiện đo được |
+
 ## Giới hạn chung
 Một model nhỏ; bốn thiết kế của tác giả; nhãn do AI soạn; khoảng tin cậy coi mỗi phép chấm là độc lập (thực tế cùng mục chuẩn lặp qua các lần chạy nên khoảng thật rộng hơn);
 hạn mức API ngày của Gemini làm một số phép đo dừng giữa chừng (module 4: 19/30 ca) và hầu hết chỉ một lần chạy.

@@ -1,0 +1,5 @@
+Microsoft cloud security benchmark v1, (c) Microsoft Corporation, licensed Creative Commons Attribution 4.0 International (CC BY 4.0), from
+https://github.com/MicrosoftDocs/SecurityBenchmarks (commit 8b9505a), file "Microsoft Cloud Security Benchmark/Microsoft_cloud_security_benchmark_v1.xlsx", copied UNMODIFIED.
+LICENSE is the upstream file (CC BY 4.0); LICENSE-CODE is the upstream MIT licence for its code samples. Attribution as the licence requires: credit Microsoft, link
+https://creativecommons.org/licenses/by/4.0/, and say that changes were made: scripts/import_mcsb.py turns each control's Recommendation and Security Principle text into a
+secai policy (the cloud-specific Azure and AWS guidance columns are not used). No endorsement by Microsoft is implied.

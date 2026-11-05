@@ -387,3 +387,19 @@ Ba agent con đọc mã (clone nông, không chạy, không import); giấy phé
 | Yrek/TMSupportAgent (Business Source License 1.1) | bước người duyệt sau khi trích | không dùng (không chép được) |
 
 Không tìm thấy dự án mã nguồn mở nào làm trích yêu cầu bảo mật từ tài liệu hoặc kiểm độ đầy đủ của threat model; đó là "không thấy", không phải "không tồn tại".
+
+
+## 19. Vòng nghiên cứu thứ sáu và bảy: chép nguyên văn cho module 1, 2, 3 (2026-11-05)
+
+Ba agent con đọc mã (clone nông, không chạy, không import); giấy phép lấy từ file LICENSE, tôi xác minh lại các nguồn được chép. Khác các vòng trước, vòng này ưu tiên **chép nguyên file** (MIT, Apache-2.0, CC0, phạm vi công cộng, CC BY chỉ cần ghi công) và nối vào code; mỗi nguồn có LICENSE và NOTICE (xem `THIRD_PARTY_NOTICES.md`).
+
+| Module | Nguồn (giấy phép) | Đã chép | Nối vào |
+|---|---|---|---|
+| 3 | awslabs/threat-designer (Apache-2.0) | `prompts.py`: khối `<quality_guidance>` và các đoạn THREAT SOURCES/TRUST BOUNDARIES/DATA FLOWS | `threat_knowledge.system_addition()` vào prompt hệ thống của pipeline và agent |
+| 3 | awslabs/threat-composer (Apache-2.0) | 40 câu threat mẫu (có nhãn STRIDE), gói threat GenAI (37 threat gắn OWASP LLM Top 10) | ví dụ cách viết theo từng chữ STRIDE; gói GenAI chỉ khi thiết kế nhắc tới model ngôn ngữ |
+| 2 | Microsoft cloud security benchmark v1 (CC BY 4.0) | bảng `.xlsx` | `policies/mcsb_v1.yaml` (86 control, ánh xạ NIST 800-53 r4); `design_knowledge.controls_block()` (mạng, danh tính, đặc quyền, dữ liệu, nhật ký) cho bước tìm lỗi, **tuỳ chọn `--knowledge`, mặc định tắt vì chưa đo** |
+| 1 | ossf/security-baseline (Apache-2.0) | 8 họ `OSPS-*.yaml` và 14 tệp ánh xạ | `policies/ossf_osps_baseline.yaml` (67 yêu cầu, mức trưởng thành 1–3, tham chiếu chéo sang SSDF, OpenCRE, CSF, SLSA, CRA…); họ SA gồm 4 yêu cầu về độ đầy đủ của tài liệu thiết kế |
+| 1 | NIST SP 800-218 SSDF (phạm vi công cộng, CC0) | catalogue OSCAL JSON | `policies/nist_ssdf.yaml` (42 task, tham chiếu ASVS 4.0, NIST SP 800-53, CSF, SP 800-160) |
+
+**Không chép, có lý do:** Threagile (MIT, nhưng 43 luật là mã Go và cần trường dữ liệu mà schema của secai không có); mappings-explorer (Apache-2.0, 2 MB, ánh xạ NIST 800-53 sang ATT&CK, nhưng threat của secai trích CAPEC/CWE chứ không phải ATT&CK nên chưa có nơi dùng); OpenThreatModel (CC BY-SA); CSA MAESTRO (không có file LICENSE); dữ liệu OpenCRE và OWASP AI Exchange (chưa xác minh được giấy phép); các mục mở rộng SA-8 của NIST (trừu tượng, dễ thành "không đủ bằng chứng"); CNCF whitepaper và obsTR (một tác giả, chưa chép).
+

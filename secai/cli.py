@@ -139,7 +139,7 @@ def _design(args, llm):
         dr, run = agents.agent_design(args.design, llm, policies, **_limits(args))
         _save_trace(args, "design_review", run)
     else:
-        dr = review_design(args.design, llm, policies, guides=getattr(args, "guides", False))
+        dr = review_design(args.design, llm, policies, guides=getattr(args, "guides", False), knowledge=getattr(args, "knowledge", False))
     paths = report.write(args.out, "design_review", report.design_markdown(dr, args.design.name, policies),
                          dr.model_dump())
     fails = sum(1 for r in dr.checklist if r.status == "fail")
@@ -148,10 +148,11 @@ def _design(args, llm):
 
 def _threats(args, llm) -> ThreatModel:
     if args.agent:
-        tm, run = agents.agent_threats(args.design, llm, catalog=getattr(args, "catalog", False), **_limits(args))
+        tm, run = agents.agent_threats(args.design, llm, catalog=getattr(args, "catalog", False), knowledge=not getattr(args, "no_knowledge", False), **_limits(args))
         _save_trace(args, "threat_model", run)
     else:
-        tm = threat_model(args.design, llm, catalog=getattr(args, "catalog", False), complete=getattr(args, "complete", False))
+        tm = threat_model(args.design, llm, catalog=getattr(args, "catalog", False), complete=getattr(args, "complete", False),
+                          knowledge=not getattr(args, "no_knowledge", False))
     gaps = library_gaps(tm)
     paths = report.write(args.out, "threat_model", report.threats_markdown(tm, args.design.name, gaps),
                          tm.model_dump() | {"library_gaps": gaps})
@@ -331,9 +332,13 @@ def main(argv: list[str] | None = None) -> int:
         if name == "design":
             d.add_argument("--guides", action="store_true", help="add Cloudflare's per-domain rules (web/auth, client "
                            "side, AI/LLM, data isolation, cloud) for the domains the design touches")
+            d.add_argument("--knowledge", action="store_true", help="give the flaw pass the reference controls of the Microsoft cloud security benchmark "
+                           "(network, identity, privileged access, data protection, logging). Off by default: its effect is not measured yet")
         if name == "threats":
             d.add_argument("--catalog", action="store_true", help="show the model a reference list of high-severity "
                            "catalog threats (OWASP pytm) per element type; the gap report is produced either way")
+            d.add_argument("--no-knowledge", action="store_true", help="leave out the calibration guidance, example threat statements and GenAI "
+                           "reference threats copied from awslabs/threat-designer and threat-composer (to measure their effect)")
             d.add_argument("--complete", action="store_true", help="completeness pass: one extra call for every "
                            "component / boundary-crossing flow the first pass left without a threat; the model adds "
                            "threats or states why none applies, and what stays unaddressed is listed in the report")
