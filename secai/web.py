@@ -119,6 +119,9 @@ def create_app(data_dir: Path, llm_factory: Callable[[], StructuredLLM] | None =
         response.headers["Content-Security-Policy"] = "default-src 'self'; frame-ancestors 'none'"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
+        # StaticFiles sends an ETag but no Cache-Control, so a browser may reuse its copy of app.css or app.js without asking: after an upgrade the page
+        # then runs the old UI. `no-cache` makes it revalidate every time (a 304 when nothing changed), and API answers are never reused.
+        response.headers.setdefault("Cache-Control", "no-cache")
         return response
 
     def project_or_404(pid: str) -> dict:

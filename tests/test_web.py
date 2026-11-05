@@ -347,3 +347,11 @@ def test_threat_run_can_be_downloaded_for_threat_dragon(make_client):
     design = client.post(f"/api/projects/{pid}/runs", json={"module": "recommend"}, headers=H).json()
     assert client.get(f"/api/runs/{design['id']}/download", params={"format": "tdmodel"}).status_code in (404, 409)
     assert client.get("/favicon.ico").status_code == 204
+
+
+def test_static_files_are_revalidated_so_an_upgrade_is_not_hidden_by_the_browser_cache(tmp_path):
+    from fastapi.testclient import TestClient
+    from secai.web import create_app
+    client = TestClient(create_app(tmp_path))
+    for path in ("/app.css", "/app.js", "/", "/api/health"):
+        assert client.get(path).headers.get("cache-control") == "no-cache", path

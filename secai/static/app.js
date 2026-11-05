@@ -3,17 +3,17 @@
 // markdown renderer, which HTML-escapes its input first (reports contain untrusted code).
 
 const MODULES = {
-  recommend: { title: "Recommend policies", desc: "AI picks the library policies that apply to this project.", needs: [] },
-  design: { title: "Design review", desc: "Find design flaws and check the design against the selected policies.", needs: ["design"] },
-  threats: { title: "Threat model", desc: "STRIDE threat model of the design document.", needs: ["design"] },
-  review: { title: "Code review", desc: "Semgrep + Bandit, then AI triage, attack surface and missed logic flaws.", needs: ["source"] },
-  pr: { title: "Pull request review", desc: "Review the patched version as a PR against the source: comments by line, which findings it fixes.", needs: ["source", "patched"] },
-  test: { title: "Security tests", desc: "Generate tests for the code review findings that match the selected policies and run them in a Docker sandbox: either in-process (secai_harness.py) or over real HTTP against the app in an isolated, internet-less network (secai_target.yaml).", needs: ["source", "review"] },
-  scan: { title: "Dynamic scan", desc: "Probe the WHOLE attack surface (not just known findings) with plain, bounded HTTP requests sent by secai itself inside an isolated sandbox, then have AI judge the real responses into a findings report. Needs secai_target.yaml.", needs: ["source", "review"] },
+  recommend: { title: "Recommend policies", desc: "The AI picks the library policies that apply to this project.", needs: [], group: "Plan" },
+  design: { title: "Design review", desc: "Find design flaws and check the design against the selected policies.", needs: ["design"], group: "Plan" },
+  threats: { title: "Threat model", desc: "A STRIDE threat model of the design document.", needs: ["design"], group: "Plan" },
+  review: { title: "Code review", desc: "Semgrep and Bandit, then AI triage, attack surface and missed logic flaws.", needs: ["source"], group: "Code" },
+  pr: { title: "Pull request review", desc: "Review the patched version as a PR: comments by line, and which findings it fixes.", needs: ["source", "patched"], group: "Code" },
+  test: { title: "Security tests", desc: "Generate tests for the code review findings and run them in a Docker sandbox (in-process, or over real HTTP in an isolated network).", needs: ["source", "review"], group: "Test" },
+  scan: { title: "Dynamic scan", desc: "Probe the whole attack surface with bounded HTTP requests sent by secai inside an isolated sandbox; the AI judges the real responses. Needs secai_target.yaml.", needs: ["source", "review"], group: "Test" },
 };
 
 const state = { settings: null, health: {}, projects: [], project: null, policies: [], facets: {}, sets: [], selected: new Set(),
-                filters: {}, expanded: new Set(), runs: [], runId: null, tab: "policies", poll: null };
+                filters: {}, expanded: new Set(), openGroups: new Set(), groupsInit: false, runs: [], runId: null, tab: "policies", poll: null };
 
 // ---------------- helpers ----------------
 
@@ -118,13 +118,15 @@ function renderMarkdown(md) {
 
 // ---------------- load / project ----------------
 
+const chip = (text, kind = "") => h("span", { class: `chip ${kind}` }, h("i", { class: "dot" }), text);
+
 async function loadHealth() {
   state.health = await api("/api/health");
   const el = document.getElementById("health");
   el.replaceChildren(
-    badge(state.health.llm_configured ? "AI ready" : "AI not configured — see Settings", state.health.llm_configured ? "ok" : "draft"),
-    badge(state.health.docker ? "Docker ready" : "Docker missing", state.health.docker ? "ok" : "bad"),
-    badge(`${state.health.provider}: ${state.health.model || "no model"}`));
+    chip(state.health.llm_configured ? "AI ready" : "AI not configured", state.health.llm_configured ? "ok" : "warn"),
+    chip(state.health.docker ? "Docker ready" : "Docker missing", state.health.docker ? "ok" : "bad"),
+    chip(`${state.health.provider}: ${state.health.model || "no model"}`));
 }
 
 async function loadProjects(selectId) {
@@ -180,7 +182,10 @@ function renderAll() {
   ({ policies: renderPolicies, inputs: renderInputs, run: renderRun, results: renderResults, settings: renderSettings })[state.tab]();
 }
 
-const needProject = () => h("div", { class: "card muted" }, "Create or select a project first (top bar).");
+const needProject = () => h("div", { class: "empty" },
+  h("h2", {}, "Start with a project"),
+  h("p", { class: "muted" }, "A project holds the code or design document you want reviewed. Create one, upload a design document or a zip of the source, choose the policies, then run the modules."),
+  h("button", { class: "btn primary", onclick: () => document.getElementById("new-project").click() }, "New project"));
 
 // ---------------- policies tab ----------------
 
@@ -194,19 +199,21 @@ function persistSelection() {
 
 function policyRow(p) {
   const open = state.expanded.has(p.id);
-  return h("div", { class: "policy" },
+  const toggle = () => { open ? state.expanded.delete(p.id) : state.expanded.add(p.id); renderPolicies(); };
+  const approve = p.status === "draft" ? h("button", { class: "btn small", onclick: guard(async () => { await api(`/api/policies/${p.id}/status?status=active`, { method: "POST" }); await refreshPolicies(); }) }, "Approve") : null;
+  const remove = p.source !== "builtin" ? h("button", { class: "btn small ghost danger", onclick: guard(async () => { await api(`/api/policies/${p.id}`, { method: "DELETE" }); state.selected.delete(p.id); persistSelection(); await refreshPolicies(); }) }, "Delete") : null;
+  return h("div", { class: "prow" },
     h("input", { type: "checkbox", checked: state.selected.has(p.id), disabled: !state.project || p.status !== "active",
       "aria-label": `select ${p.id}`,
       onchange: (e) => { e.target.checked ? state.selected.add(p.id) : state.selected.delete(p.id); persistSelection(); renderPolicies(); } }),
-    h("div", {},
-      h("div", { class: "title", onclick: () => { open ? state.expanded.delete(p.id) : state.expanded.add(p.id); renderPolicies(); } }, `${p.id} · ${p.title}`),
-      h("div", { class: "meta" }, badge(p.severity, p.severity), badge(p.category), p.applies_to.map((a) => badge(a)),
-        p.status === "draft" ? badge("draft", "draft") : null, p.source !== "builtin" ? badge(p.source) : null,
-        p.tags.map((t) => h("span", { class: "stat" }, `#${t}`)))),
-    h("div", { class: "row" },
-      p.status === "draft" ? h("button", { class: "btn", onclick: guard(async () => { await api(`/api/policies/${p.id}/status?status=active`, { method: "POST" }); await refreshPolicies(); }) }, "Approve") : null,
-      p.source !== "builtin" ? h("button", { class: "btn ghost danger", onclick: guard(async () => { await api(`/api/policies/${p.id}`, { method: "DELETE" }); state.selected.delete(p.id); persistSelection(); await refreshPolicies(); }) }, "Delete") : null),
-    open ? h("div", { class: "detail" }, p.requirement, h("div", { class: "stat" }, `References: ${p.references.join(", ") || "—"} · CWE: ${p.cwe.join(", ") || "—"}`)) : null);
+    h("button", { class: "main", "aria-expanded": String(open), onclick: toggle }, h("span", { class: "pid" }, p.id), h("span", { class: "ptitle" }, p.title)),
+    h("div", { class: "row" }, p.status === "draft" ? badge("draft", "draft") : null, badge(p.severity, p.severity)),
+    open ? h("div", { class: "pdetail" },
+      h("div", {}, p.requirement),
+      h("div", { class: "chips" }, badge(p.category), p.applies_to.map((a) => badge(a)), p.source !== "builtin" ? badge(p.source) : null,
+        p.tags.map((t) => h("span", { class: "stat" }, `#${t}`))),
+      h("div", { class: "stat" }, `References: ${p.references.join(", ") || "—"} · CWE: ${p.cwe.join(", ") || "—"}`),
+      approve || remove ? h("div", { class: "actions" }, approve, remove) : null) : null);
 }
 
 async function refreshPolicies() { await loadPolicies(); renderPolicies(); }
@@ -219,19 +226,29 @@ function filterControls() {
   const search = h("input", { type: "search", placeholder: "Search policies…", value: state.filters.q || "",
     oninput: (e) => { clearTimeout(search._t); search._t = setTimeout(guard(async () => {
       state.filters.q = e.target.value; await refreshPolicies(); document.querySelector("#tab-policies input[type=search]")?.focus(); }), 250); } });
-  return h("div", { class: "row" }, search,
+  const extra = ["applies_to", "status", "source"].filter((k) => state.filters[k]).length;
+  return h("div", { class: "toolbar" }, search,
     sel("category", "Category", Object.keys(state.facets.categories || {})),
     sel("severity", "Severity", ["critical", "high", "medium", "low"]),
-    sel("applies_to", "Applies to", ["code", "design"]),
-    sel("status", "Status", ["active", "draft"]),
-    sel("source", "Source", ["builtin", "custom", "generated"]));
+    h("details", { class: "filters-more", open: extra > 0 }, h("summary", { class: "btn ghost" }, extra ? `More filters (${extra})` : "More filters"),
+      h("div", { class: "filters-body" },
+        sel("applies_to", "Applies to", ["code", "design"]),
+        sel("status", "Status", ["active", "draft"]),
+        sel("source", "Source", ["builtin", "custom", "generated"]))));
 }
+
+const CATEGORY_WORDS = { ai: "AI", api: "API", sca: "SCA" };
+// "access-control" -> "Access control", "ai" -> "AI": the stored ids stay as they are, only the label is changed.
+const categoryLabel = (cat) => { const w = cat.replace(/-/g, " "); return CATEGORY_WORDS[w] || w.charAt(0).toUpperCase() + w.slice(1); };
+
+const menuItem = (label, fn, disabled = false) => h("button", { disabled, onclick: (e) => { e.currentTarget.closest("details").open = false; fn(); } }, label);
 
 async function renderPolicies() {
   const root = document.getElementById("tab-policies");
   if (!state.policies.length && !state.total) await loadPolicies();
   const shown = state.policies.filter((p) => p.status === "active" || state.filters.status === "draft" || !state.filters.status);
   const drafts = state.policies.filter((p) => p.status === "draft").length;
+  const searching = Object.values(state.filters).some((v) => v);
   const presetSel = h("select", { id: "preset-select", "aria-label": "Preset" },
     state.sets.map((s) => h("option", { value: s.id }, `${s.name} (${s.policy_ids.length})`)));
   const applyPreset = (replace) => () => {
@@ -240,28 +257,49 @@ async function renderPolicies() {
     set.policy_ids.forEach((id) => state.selected.add(id));
     persistSelection(); renderPolicies();
   };
-  mount(root, 
+  const byCategory = new Map();
+  for (const p of shown) { if (!byCategory.has(p.category)) byCategory.set(p.category, []); byCategory.get(p.category).push(p); }
+  const categories = [...byCategory.keys()].sort();
+  if (!state.groupsInit && categories.length) { state.groupsInit = true; if (categories[0]) state.openGroups.add(categories[0]); }
+  const group = (cat) => {
+    const items = byCategory.get(cat), active = items.filter((p) => p.status === "active");
+    const chosen = items.filter((p) => state.selected.has(p.id)).length;
+    const box = h("input", { type: "checkbox", "aria-label": `select all in ${cat}`, disabled: !state.project || !active.length,
+      checked: active.length > 0 && chosen === active.length,
+      onclick: (e) => e.stopPropagation(),
+      onchange: (e) => { active.forEach((p) => e.target.checked ? state.selected.add(p.id) : state.selected.delete(p.id)); persistSelection(); renderPolicies(); } });
+    box.indeterminate = chosen > 0 && chosen < active.length;          // some, not all, of this category are selected
+    const el = h("details", { class: "group", open: searching || state.openGroups.has(cat) },
+      h("summary", {}, box, h("span", { class: "gname" }, categoryLabel(cat)), h("span", { class: "gcount" }, `${items.length}`),
+        chosen ? h("span", { class: "gsel" }, badge(`${chosen} selected`, "ok")) : null),
+      items.map(policyRow));
+    el.addEventListener("toggle", () => { el.open ? state.openGroups.add(cat) : state.openGroups.delete(cat); });
+    return el;
+  };
+  mount(root,
     h("div", { class: "card" },
       h("div", { class: "row spread" },
         h("div", {}, h("h2", {}, "Policy library"),
-          h("div", { class: "muted small" }, `${state.total || 0} templates · ${state.selected.size} selected for this project. Only selected policies are used when you run a module.`)),
+          h("div", { class: "muted small" }, `${state.total || 0} templates · only the ones you select are used when you run a module.`)),
         h("div", { class: "row" },
-          h("button", { class: "btn", onclick: guard(newPolicy) }, "New policy"),
-          h("button", { class: "btn", onclick: guard(generatePolicies) }, "Generate with AI"))),
-      h("div", { class: "row", style: "margin-top:10px" }, presetSel,
-        h("button", { class: "btn", disabled: !state.project, onclick: applyPreset(true) }, "Use preset"),
-        h("button", { class: "btn", disabled: !state.project, onclick: applyPreset(false) }, "Add preset"),
-        h("button", { class: "btn", disabled: !state.project, onclick: guard(saveSet) }, "Save selection as set"),
-        h("button", { class: "btn", disabled: !state.project, onclick: guard(recommend) }, "AI recommend"))),
+          h("button", { class: "btn primary", disabled: !state.project, onclick: guard(recommend) }, "AI recommend"),
+          h("details", { class: "menu" }, h("summary", { class: "btn" }, "More ▾"),
+            h("div", { class: "menu-pop" },
+              menuItem("Add preset to selection", applyPreset(false), !state.project),
+              menuItem("Save selection as set", guard(saveSet), !state.project),
+              menuItem("New policy…", guard(newPolicy)),
+              menuItem("Generate policies with AI…", guard(generatePolicies)))))),
+      h("div", { class: "row" , }, h("span", { class: "muted small" }, "Preset"), presetSel,
+        h("button", { class: "btn", disabled: !state.project, onclick: applyPreset(true) }, "Use preset"))),
     state.project ? null : needProject(),
     drafts ? h("div", { class: "banner info" }, `${drafts} AI-generated draft(s) waiting for approval. Approve a draft to make it selectable.`) : null,
     h("div", { class: "card" }, filterControls(),
-      h("div", { class: "row spread", style: "margin:10px 0 2px" },
-        h("span", { class: "stat" }, `${shown.length} shown`),
+      h("div", { class: "selbar" },
+        h("span", {}, h("strong", {}, `${state.selected.size} selected`), ` · ${shown.length} shown`),
         h("div", { class: "row" },
-          h("button", { class: "btn ghost", disabled: !state.project, onclick: () => { shown.filter((p) => p.status === "active").forEach((p) => state.selected.add(p.id)); persistSelection(); renderPolicies(); } }, "Select shown"),
-          h("button", { class: "btn ghost", disabled: !state.project, onclick: () => { state.selected.clear(); persistSelection(); renderPolicies(); } }, "Clear selection"))),
-      shown.length ? shown.map(policyRow) : h("p", { class: "muted" }, "No policies match these filters.")));
+          h("button", { class: "btn small ghost", disabled: !state.project, onclick: () => { shown.filter((p) => p.status === "active").forEach((p) => state.selected.add(p.id)); persistSelection(); renderPolicies(); } }, "Select shown"),
+          h("button", { class: "btn small ghost", disabled: !state.project || !state.selected.size, onclick: () => { state.selected.clear(); persistSelection(); renderPolicies(); } }, "Clear selection")))),
+    categories.length ? categories.map(group) : h("p", { class: "muted" }, "No policies match these filters."));
 }
 
 async function newPolicy() {
@@ -318,25 +356,26 @@ function uploadCard(kind, title, help, accept, textOption) {
     await api(kind === "design" ? `/api/projects/${state.project.id}/design` : `/api/projects/${state.project.id}/source?kind=${kind}`, { method: "POST", form });
     await loadProject(state.project.id); banner(`${title} uploaded.`, "info");
   });
-  const text = textOption && h("textarea", { placeholder: "…or paste the design document here", id: "design-text" });
+  const text = textOption && h("textarea", { placeholder: "Paste the design document here", id: "design-text" });
   return h("div", { class: "card" },
-    h("div", { class: "row spread" }, h("h2", {}, title), has ? badge(kind === "design" ? "uploaded" : `${f.source_files || "✓"} source files`, "ok") : badge("missing", "bad")),
+    h("div", { class: "drop-head" }, h("h2", {}, title), has ? badge(kind === "design" ? "uploaded" : (f.source_files === 1 ? "1 source file" : `${f.source_files || "✓"} source files`), "ok") : badge(kind === "patched" ? "optional" : "missing", kind === "patched" ? "" : "bad")),
     h("p", { class: "muted small" }, help),
     h("div", { class: "row" }, fileInput, h("button", { class: "btn primary", onclick: upload }, "Upload"),
       has ? h("button", { class: "btn ghost danger", onclick: guard(async () => { await api(`/api/projects/${state.project.id}/files/${kind}`, { method: "DELETE" }); await loadProject(state.project.id); }) }, "Remove") : null),
-    text, text && h("div", { class: "row", style: "margin-top:8px" }, h("button", { class: "btn", onclick: guard(async () => {
-      const form = new FormData(); form.append("text", text.value);
-      await api(`/api/projects/${state.project.id}/design`, { method: "POST", form }); await loadProject(state.project.id);
-    }) }, "Save pasted text")));
+    text ? h("details", { class: "inline" }, h("summary", {}, "…or paste the text instead"), text,
+      h("div", { class: "row" }, h("button", { class: "btn", onclick: guard(async () => {
+        const form = new FormData(); form.append("text", text.value);
+        await api(`/api/projects/${state.project.id}/design`, { method: "POST", form }); await loadProject(state.project.id);
+      }) }, "Save pasted text"))) : null);
 }
 
 function renderInputs() {
   const root = document.getElementById("tab-inputs");
   if (!state.project) return mount(root, needProject());
   mount(root, 
-    uploadCard("design", "Design document", "Architecture or design description (Markdown / text, up to 1 MB). Used by design review and threat model.", ".md,.txt,text/*", true),
-    uploadCard("source", "Source code", "A .zip of the code base (max 50 MB). For security tests, include a secai_harness.py at the root (see samples/vuln_shop).", ".zip"),
-    uploadCard("patched", "Patched version (optional)", "A .zip of the fixed code or pull-request version. Used by the PR review and to validate generated tests (they must fail on the source and pass here).", ".zip"));
+    uploadCard("design", "Design document", "Architecture or design description (Markdown or text, up to 1 MB). Used by the design review and the threat model.", ".md,.txt,text/*", true),
+    uploadCard("source", "Source code", "A .zip of the code base (up to 50 MB). For security tests, include a secai_harness.py at the root (see samples/vuln_shop).", ".zip"),
+    uploadCard("patched", "Patched version", "Optional. A .zip of the fixed code or pull-request version: used by the PR review, and to validate generated tests (they must fail on the source and pass here).", ".zip"));
 }
 
 // ---------------- run tab ----------------
@@ -354,21 +393,21 @@ function renderRun() {
   if (!state.project) return mount(root, needProject());
   const f = state.project.files, latest = state.project.latest || {};
   const ready = { design: f.design, source: f.source, patched: f.patched, review: !!latest.review };
-  const cards = Object.entries(MODULES).map(([key, m]) => {
+  const card = (key, m) => {
     const missing = m.needs.filter((n) => !ready[n]);
     const noAI = h("input", { type: "checkbox", id: `noai-${key}` });
     const httpMode = h("select", { id: `mode-${key}` },
       h("option", { value: "inprocess" }, "In-process (Flask test client, secai_harness.py)"),
       h("option", { value: "http" }, "Real HTTP, isolated network (secai_target.yaml)"));
-    const maxReq = h("input", { type: "number", min: 1, max: 2000, value: 200, style: "width:70px" });
-    const scanMaxReq = h("input", { type: "number", min: 1, max: 4000, value: 400, style: "width:80px" });
-    const scanMaxProbes = h("input", { type: "number", min: 1, max: 500, value: 60, style: "width:70px" });
-    const scanMaxPerEntry = h("input", { type: "number", min: 1, max: 20, value: 3, style: "width:60px" });
+    const maxReq = h("input", { type: "number", min: 1, max: 2000, value: 200 });
+    const scanMaxReq = h("input", { type: "number", min: 1, max: 4000, value: 400 });
+    const scanMaxProbes = h("input", { type: "number", min: 1, max: 500, value: 60 });
+    const scanMaxPerEntry = h("input", { type: "number", min: 1, max: 20, value: 3 });
     const scanRounds = h("select", { id: `rounds-${key}` },
-      h("option", { value: "2", selected: true }, "2 (round 1 + bounded follow-up, recommended)"),
-      h("option", { value: "1" }, "1 (single pass only)"));
+      h("option", { value: "2", selected: true }, "2 (default)"),
+      h("option", { value: "1" }, "1 (single pass)"));
     const agentBox = h("input", { type: "checkbox" });
-    const maxSteps = h("input", { type: "number", min: 1, max: 200, value: 30, style: "width:60px" });
+    const maxSteps = h("input", { type: "number", min: 1, max: 200, value: 30 });
     // The extra steps run on their own (service.AUTO_ADVANCED). The only choice offered is the opposite one: save tokens.
     const economy = h("input", { type: "checkbox" });
     const AUTO = {
@@ -385,34 +424,42 @@ function renderRun() {
       return o;
     };
     const busy = state.runs.some((r) => r.module === key && (r.status === "queued" || r.status === "running"));
-    return h("div", { class: "card" },
-      h("div", { class: "row spread" }, h("h2", {}, m.title), latest[key] ? badge("ran before", "ok") : null),
-      h("p", { class: "muted small" }, m.desc),
-      missing.length ? h("p", { class: "small" }, badge(`needs: ${missing.map((n) => n === "review" ? "a code review run" : n).join(", ")}`, "bad")) : null,
-      key === "review" ? h("div", {}, h("label", { class: "small" }, noAI, " SAST tools only (no AI, no API key needed)")) : null,
-      key === "test" ? h("div", { class: "small" },
-        h("label", { class: "field" }, "Mode", httpMode),
-        h("label", { class: "field" }, "Max requests (http mode)", maxReq)) : null,
-      key === "scan" ? h("div", { class: "row" },
-        h("label", { class: "field" }, "Rounds", scanRounds),
-        h("label", { class: "field" }, "Max requests", scanMaxReq),
-        h("label", { class: "field" }, "Max probes total", scanMaxProbes),
-        h("label", { class: "field" }, "Max probes / entry point", scanMaxPerEntry)) : null,
-      AUTO[key] ? h("div", { class: "small" },
-        h("p", { class: "muted" }, "Runs in advanced mode automatically: " + AUTO[key] + "."),
-        h("label", {}, economy, " Save tokens (turn the extra steps off; use on a small free quota)")) : null,
-      h("label", { class: "small" }, agentBox,
-        " Agent mode (the AI chooses what to read or request next, within step/token/request limits; uses more tokens)",
-        h("span", { class: "muted" }, "  max steps "), maxSteps),
-      h("div", { class: "row spread" },
+    const status = missing.length ? badge(`needs ${missing.map((n) => n === "review" ? "a code review run" : n).join(", ")}`, "bad") : latest[key] ? badge("ran before", "ok") : null;
+    return h("div", { class: "card run-card" },
+      h("div", { class: "head" }, h("h2", {}, m.title), status),
+      h("p", { class: "desc" }, m.desc),
+      h("details", { class: "opts" }, h("summary", {}, "Options"),
+        h("div", { class: "opts-body" },
+          key === "review" ? h("label", { class: "check" }, noAI, "SAST tools only (no AI, no API key needed)") : null,
+          key === "test" ? h("div", { class: "fields" },
+            h("label", { class: "field" }, "Mode", httpMode),
+            h("label", { class: "field" }, "Max requests (http mode)", maxReq)) : null,
+          key === "scan" ? h("div", { class: "fields" },
+            h("label", { class: "field" }, "Rounds", scanRounds),
+            h("label", { class: "field" }, "Max requests", scanMaxReq),
+            h("label", { class: "field" }, "Max probes total", scanMaxProbes),
+            h("label", { class: "field" }, "Probes / entry point", scanMaxPerEntry)) : null,
+          AUTO[key] ? h("div", {},
+            h("p", { class: "note" }, "Runs in advanced mode automatically: " + AUTO[key] + "."),
+            h("label", { class: "check" }, economy, "Save tokens (turn the extra steps off; for a small free quota)")) : null,
+          h("div", { class: "row" },
+            h("label", { class: "check" }, agentBox, "Agent mode"),
+            h("span", { class: "muted small" }, "max steps"), maxSteps))),
+      h("div", { class: "foot" },
         h("span", { class: "stat" }, ["design", "review", "pr", "test"].includes(key) ? `${state.selected.size} policies selected` : ""),
         h("button", { class: "btn primary", disabled: busy || missing.length > 0, onclick: guard(() => startRun(key, { ...(key === "review" ? (noAI.checked ? { no_llm: true } : {})
           : key === "test" ? { mode: httpMode.value, max_requests: Number(maxReq.value) || 200 }
           : key === "scan" ? { max_requests: Number(scanMaxReq.value) || 400, max_probes: Number(scanMaxProbes.value) || 60,
                                max_probes_per_entry: Number(scanMaxPerEntry.value) || 3,
                                rounds: Number(scanRounds.value) || 2 } : {}), ...collect() }, agentBox.checked)) }, busy ? "Running…" : "Run")));
-  });
-  mount(root, h("div", { class: "grid" }, cards));
+  };
+  const sections = ["Plan", "Code", "Test"].map((name) => [
+    h("div", { class: "section-title" }, h("h2", {}, name),
+      h("span", {}, { Plan: "design and policies", Code: "source code review", Test: "tests and live scanning" }[name])),
+    h("div", { class: "grid" }, Object.entries(MODULES).filter(([, m]) => m.group === name).map(([key, m]) => card(key, m)))]);
+  mount(root,
+    h("div", { class: "hint" }, "Agent mode lets the AI choose what to read or request next, within step, token and request limits; it uses more tokens. Open Options on a card to change a run."),
+    sections.flat());
 }
 
 // ---------------- results tab ----------------
@@ -432,7 +479,7 @@ function renderResults() {
       h("strong", {}, MODULES[r.module]?.title || r.module),
       h("span", { class: "muted small" }, new Date(r.created).toLocaleString() + (r.policy_ids.length ? ` · ${r.policy_ids.length} policies` : "")),
       badge(r.status, r.status === "done" ? "ok" : r.status === "error" ? "bad" : "draft"),
-      h("span", {}))) : h("p", { class: "muted" }, "No runs yet — start one on the Run tab."));
+      h("span", {}))) : h("div", { class: "row" }, h("span", { class: "muted" }, "No runs yet."), h("button", { class: "btn small", onclick: () => setTab("run") }, "Go to Run modules")));
   const d = state.runDetail && state.runDetail.project_id === state.project.id ? state.runDetail : null;
   const detail = !d ? null : h("div", { class: "card" },
     h("div", { class: "row spread" }, h("h2", {}, `${MODULES[d.module]?.title || d.module} — ${d.status}`),
