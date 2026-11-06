@@ -594,3 +594,18 @@ Module 5 và các test Docker cần Docker Desktop (Mac) đang chạy. Model: ke
   trên ứng dụng của chính người dùng trong sandbox không mạng, payload vô hại.
 - Web app: xem mục Web app ở trên.
 - Mã nguồn được gửi tới Claude API — chỉ quét mã bạn có quyền chia sẻ.
+
+### Thử "model chỉ được thêm, không được loại phát hiện của công cụ", phát lại báo cáo đã lưu, 2026-11-06 (không cần model)
+
+`eval/replay_dismissals.py` chấm lại 4 báo cáo agent đã lưu (dvpwa, DVNA, DSVW, Vulnerable-Flask-App, đều ngoài mẫu) theo chính sách: kết quả của công cụ giữ nguyên, model chỉ thêm phát hiện có trích dẫn kiểm chứng được.
+
+| Repo | SAST | như model để lại | SAST + model chỉ thêm | phát hiện công cụ bị model loại |
+|---|---|---|---|---|
+| dvpwa (5) | 4 | 4 | 4 | 15 |
+| DVNA (10) | 6 | 7 | 7 | 6 |
+| DSVW (13) | 9 | 8 | 9 | 9 |
+| Vulnerable-Flask-App (9) | 7 | 6 | 7 | 17 |
+
+Chính sách không mất lỗ nào ở cả 4 repo, và lấy lại 2 lỗ model đã loại nhầm (DS13, VF08, đều là B311 `random` bị gạt đi với lý do "không dùng cho mật mã"). DN06/DN09 mà model thêm vẫn giữ nguyên.
+
+Giới hạn, nói thẳng: các repo này không có decoy, nên **chỉ đo được recall, không đo được báo nhầm**. Cái giá là số phát hiện người đọc phải xem: dvpwa 19 thay vì khoảng 4, VFA 32 thay vì 15; phần lớn là `flask-xss` và `B311`, có thể có nhiễu thật. Vì vậy chưa nên bỏ hẳn quyền loại của model; hướng tiếp theo là cho code loại khi chứng minh được (đối số hằng, tệp test, hàm làm sạch) và đo trên tập có decoy. Mới thử trên 4 repo và một model (flash-lite).
