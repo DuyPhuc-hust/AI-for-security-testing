@@ -1,0 +1,7 @@
+From https://github.com/tuhh-softsec/microSecEnD (commit 63653e09177b6d757eada4521f8bace8a8c20766), copied unmodified: for each of the 17 microservice
+applications, `<app>.json` (the manually created, security-annotated dataflow diagram) and `<app>_rules_model_items.json` (25 architectural security rules, each with the
+authors' verdict true = adhered / false = violated), plus the repository's LICENSE.
+Licence: Apache-2.0 (the LICENSE file; its header line reads "Copyright 2021 Google LLC", which looks inherited from a template, so the rights holder is not stated by the file).
+Citation (the repository's README asks for it): Schneider, Ozen, Chen, Scandariato, "microSecEnD: A Dataset of Security-Enriched Dataflow Diagrams for Microservice
+Applications", MSR 2023, doi 10.1109/MSR59073.2023.00030. Some rules files have trailing commas and are not strict JSON; eval/microsecend.py reads them tolerantly and does not edit them.
+Used by eval/microsecend.py as an independent labelled test of module 2 (design review): the diagram is rendered as a design document, the rules are the requirements, the verdicts are the labels.

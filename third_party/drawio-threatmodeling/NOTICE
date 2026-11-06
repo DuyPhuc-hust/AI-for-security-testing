@@ -1,0 +1,2 @@
+From https://github.com/michenriksen/drawio-threatmodeling (MIT, Copyright (c) 2018 Michael Henriksen; LICENSE.txt copied), commit 0e94e3182757e693f3425e89884253e10b4663df, unmodified:
+examples/dfd.xml -> example_dfd.xml and examples/attacktree.xml -> example_attacktree.xml. Used as real draw.io files (one compressed, one not) to test secai/drawio.py.

@@ -84,7 +84,7 @@ def _kind(style: str) -> str:
 def drawio_text(raw: bytes, name: str = "diagram") -> tuple[str, list[str]]:
     """(text, notes). Raises DrawioError for a file that is refused or unreadable."""
     cells = _cells(raw)
-    by_id = {c.get("id"): c for c in cells}
+    by_id = {c.get("id"): c for c in cells if c.get("id")}                            # a cell without an id cannot be a parent (see zone())
     label = lambda c: _plain(c.get("value", ""))                                     # noqa: E731
     boundaries = {i: c for i, c in by_id.items() if c.get("vertex") == "1" and label(c)
                   and re.search(r"swimlane|container=1|group;|dashed=1;.*fillColor=none|rounded=1;.*dashed=1", c.get("style", ""), re.I)}
@@ -93,10 +93,11 @@ def drawio_text(raw: bytes, name: str = "diagram") -> tuple[str, list[str]]:
     notes = []
 
     def zone(cell) -> str:
-        p = cell.get("parent")
-        while p in by_id:
+        p, seen = cell.get("parent"), set()
+        while p in by_id and p not in seen:                                           # `seen`: a parent cycle in an untrusted file must end, not loop (found on a real file)
             if p in boundaries:
                 return label(boundaries[p])
+            seen.add(p)
             p = by_id[p].get("parent")
         return ""
     out = [f"# Architecture diagram ({name}, read from draw.io)", ""]

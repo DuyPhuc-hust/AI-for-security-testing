@@ -55,3 +55,16 @@ def test_the_design_loader_reads_a_drawio_file_and_reports_a_refusal_as_a_design
     assert "Data flows" in text
     with pytest.raises(DesignInputError, match="DOCTYPE"):
         read_design_file_checked(_file(tmp_path, "<!DOCTYPE a><mxfile/>", "bad.drawio"))
+
+
+def test_real_drawio_files_are_read_and_a_parent_cycle_cannot_hang_the_reader():
+    """third_party/drawio-threatmodeling (MIT): the compressed example used to loop forever, because cells without an id were all stored under the key None and made a parent cycle."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent / "third_party" / "drawio-threatmodeling"
+    text, _ = drawio_text((root / "example_dfd.xml").read_bytes(), "dfd")
+    assert "Internet" in text and "Data Center (Protected)" in text and "## Data flows" in text
+    tree, _ = drawio_text((root / "example_attacktree.xml").read_bytes(), "tree")
+    assert "Open Safe" in tree and "Open Safe -> Pick Lock" in tree
+    cyc = ('<mxGraphModel><root><mxCell id="a" parent="b"/><mxCell id="b" parent="a"/>'
+           '<mxCell id="n" value="Node" vertex="1" parent="a"/><mxCell id="m" value="Other" vertex="1" parent="a"/></root></mxGraphModel>')
+    assert "Node" in drawio_text(cyc.encode(), "cycle")[0]
