@@ -1,0 +1,86 @@
+"""The language-independent scan: languages without Semgrep rules still produce findings, and the report says how deeply each was analysed."""
+
+from pathlib import Path
+
+import pytest
+
+from secai.code_scan import scan_code
+from secai.polyglot import coverage_note, scan_polyglot
+
+CASES = {
+    "main.go": ('package main\nfunc a(q string) { db.Query(fmt.Sprintf("select * from t where id=%s", q)) }\n'
+                'func b(c string) { exec.Command("sh", "-c", c) }\nfunc c() { tls := &tls.Config{InsecureSkipVerify: true} }\n',
+                {"polyglot.sql-go": 2, "polyglot.cmd-go": 3, "polyglot.tls-off": 4}),
+    "a.php": ('<?php\n$q = "SELECT * FROM users WHERE id = $id";\nsystem($cmd);\necho $_GET["x"];\n$x = unserialize($data);\n',
+              {"polyglot.sql-php": 2, "polyglot.cmd-php": 3, "polyglot.xss": 4, "polyglot.deser": 5}),
+    "a.rb": ('class A\n  def x\n    User.where("id = #{params[:id]}")\n    Marshal.load(params[:u])\n    system("cp #{f} /tmp")\n  end\nend\n',
+             {"polyglot.sql-ruby": 3, "polyglot.deser": 4, "polyglot.cmd-ruby": 5}),
+    "A.cs": ('class A { void M(string n) {\n var c = new SqlCommand("select * from t where n=\'" + n + "\'");\n Process.Start(n);\n var f = new BinaryFormatter();\n } }\n',
+             {"polyglot.sql-csharp": 2, "polyglot.cmd-csharp": 3, "polyglot.deser": 4}),
+    "a.c": ('void f(char *s) {\n  char b[8];\n  strcpy(b, s);\n  system(s);\n}\n', {"polyglot.unsafe-c": 3, "polyglot.cmd-c": 4}),
+    "a.rs": ('fn f(q: &str) {\n  Command::new("sh");\n  sqlx::query(&format!("select {}", q));\n}\n', {"polyglot.cmd-rust": 2, "polyglot.sql-rust": 3}),
+}
+
+
+@pytest.mark.parametrize("name", sorted(CASES))
+def test_each_language_gets_findings_at_the_right_lines(tmp_path, name):
+    source, expected = CASES[name]
+    (tmp_path / name).write_text(source)
+    found, cov = scan_polyglot(tmp_path)
+    assert {f.rule_id: f.line for f in found} == expected
+    assert all(f.source == "pattern" and "not a proved flow" in f.message for f in found)
+
+
+def test_literals_comments_and_safe_calls_are_not_leads(tmp_path):
+    (tmp_path / "a.go").write_text('package main\n// exec.Command(cmd) in a comment\nfunc a() { exec.Command("ls") ; db.Query("select 1") }\n')
+    (tmp_path / "a.php").write_text('<?php\n// system($x);\nsystem("ls");\n$s = "no sql here $x";\n')
+    found, _ = scan_polyglot(tmp_path)
+    assert found == []
+
+
+def test_deep_languages_are_left_to_semgrep_unless_asked(tmp_path):
+    (tmp_path / "a.py").write_text("import hashlib\nhashlib.md5(b'x')\n")
+    assert scan_polyglot(tmp_path)[0] == []
+    assert scan_polyglot(tmp_path, include_deep=True)[0] != []
+
+
+def test_coverage_note_says_which_languages_got_which_depth(tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\n")
+    (tmp_path / "a.go").write_text("package main\n")
+    (tmp_path / "a.zig").write_text("const x = 1;\n")        # a language nothing here knows: not claimed
+    note = coverage_note(scan_polyglot(tmp_path)[1])
+    assert "deep rules: Python (1)" in note and "generic patterns only" in note and "Go (1)" in note and "zig" not in note.lower()
+
+
+def test_scan_code_reports_polyglot_findings_and_coverage(tmp_path):
+    (tmp_path / "a.go").write_text('package main\nfunc a(c string) { exec.Command("sh", "-c", c) }\n')
+    r = scan_code(tmp_path, use_semgrep=False, use_bandit=False, use_secrets=False)
+    assert [f.rule_id for f in r.findings] == ["polyglot.cmd-go"]
+    assert any(e.startswith("language coverage") and "Go (1)" in e for e in r.tool_errors)
+    off = scan_code(tmp_path, use_semgrep=False, use_bandit=False, use_secrets=False, polyglot=False)
+    assert off.findings == []
+
+
+def test_sink_inventory_and_file_ranking_see_other_languages(tmp_path):
+    from secai.file_rank import rank_files
+    from secai.sinks import sink_inventory
+    (tmp_path / "h.go").write_text('package main\nfunc h(w http.ResponseWriter, r *http.Request) {\n  http.HandleFunc("/x", h)\n  id := r.FormValue("id")\n'
+                                   '  db.Query("select * from t where id=" + id)\n  exec.Command("sh", "-c", id)\n}\n')
+    (tmp_path / "u.rb").write_text('class U\n  def x\n    User.where("id = #{params[:id]}")\n    system("cp #{f} /tmp")\n    Marshal.load(params[:u])\n  end\nend\n')
+    (tmp_path / "a.php").write_text('<?php\n$x = $_GET["x"];\nsetcookie("a", $x);\n$r = unserialize($x);\n')
+    kinds = {(s["file"], s["kind"]) for s in sink_inventory(tmp_path)}
+    assert {("h.go", "sql"), ("h.go", "command"), ("u.rb", "sql"), ("u.rb", "command"), ("u.rb", "deserialization"),
+            ("a.php", "cookie"), ("a.php", "deserialization")} <= kinds
+    rows = {r["file"]: r for r in rank_files(tmp_path)}
+    assert rows["h.go"]["reach"] == 5 and rows["h.go"]["surface"] >= 2        # a Go handler is an entry point
+
+
+def test_go_rules_from_the_gosec_rule_list(tmp_path):
+    src = ('package main\nimport (\n  "golang.org/x/crypto/md4"\n  _ "net/http/pprof"\n)\nfunc f() {\n'
+           '  os.MkdirAll(p, 0755)\n  os.MkdirAll(p, 0750)\n  os.WriteFile(p, d, 0644)\n  os.WriteFile(p, d, 0600)\n'
+           '  rsa.GenerateKey(rand.Reader, 1024)\n  rsa.GenerateKey(rand.Reader, 4096)\n'
+           '  http.ListenAndServe(":80", nil)\n  ssh.InsecureIgnoreHostKey()\n  c := &tls.Config{MinVersion: tls.VersionTLS10}\n}\n')
+    (tmp_path / "m.go").write_text(src)
+    found = {(f.rule_id.split(".")[-1], f.line) for f in scan_polyglot(tmp_path)[0]}
+    assert found == {("go-blocked-import", 3), ("go-pprof", 4), ("go-dir-perms", 7), ("go-file-perms", 9), ("go-weak-rsa", 11),
+                     ("go-http-no-timeouts", 13), ("go-ssh-no-hostkey", 14), ("go-tls-weak", 15)}

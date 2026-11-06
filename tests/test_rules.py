@@ -207,3 +207,37 @@ def test_candidate_taint_rules_for_express(tmp_path):
     got = {(r["check_id"].split(".")[-1], r["start"]["line"]) for r in json.loads(proc.stdout)["results"]}
     assert {("express-sql-injection", 2), ("express-command-injection", 3), ("express-open-redirect", 4), ("express-xss", 5)} <= got
     assert not any(ln in (6, 7) for _, ln in got)
+
+
+def _semgrep_java(config, source, tmp_path):
+    (tmp_path / "App.java").write_text(source)
+    proc = subprocess.run(["semgrep", "scan", "--config", str(config), "--no-git-ignore", "--json", "--quiet",
+                           "--metrics=off", str(tmp_path)], capture_output=True, text=True)
+    return sorted((r["check_id"].split(".")[-1], r["start"]["line"]) for r in json.loads(proc.stdout)["results"])
+
+
+@needs_semgrep
+def test_java_pattern_rules_flag_weak_algorithms_and_not_strong_ones(tmp_path):
+    src = ("class A {\n"
+           "  void a() throws Exception { javax.crypto.Cipher.getInstance(\"DES/ECB/PKCS5Padding\"); }\n"
+           "  void b() throws Exception { javax.crypto.Cipher.getInstance(\"AES/GCM/NoPadding\"); }\n"
+           "  void c() throws Exception { java.security.MessageDigest.getInstance(\"SHA-1\"); }\n"
+           "  void d() throws Exception { java.security.MessageDigest.getInstance(\"SHA-256\"); }\n"
+           "  void e() { new java.util.Random(); }\n"
+           "  void f(javax.servlet.http.Cookie k) { k.setSecure(false); k.setSecure(true); }\n}\n")
+    assert _semgrep_java(LOCAL_RULES, src, tmp_path) == [
+        ("java-cookie-without-secure", 7), ("java-insecure-random", 6), ("java-weak-cipher", 2), ("java-weak-hash", 4)]
+
+
+@needs_semgrep
+def test_java_taint_rules_need_request_data_to_reach_the_sink(tmp_path):
+    src = ("import javax.servlet.http.*;\nclass A {\n"
+           "  void bad(HttpServletRequest r, java.sql.Statement s) throws Exception {\n"
+           "    String id = r.getParameter(\"id\");\n"
+           "    s.executeQuery(\"select * from t where id=\" + id);\n  }\n"
+           "  void good(HttpServletRequest r, java.sql.Statement s) throws Exception {\n"
+           "    s.executeQuery(\"select * from t where id=1\");\n  }\n"
+           "  void numeric(HttpServletRequest r, java.sql.Statement s) throws Exception {\n"
+           "    int id = Integer.parseInt(r.getParameter(\"id\"));\n"
+           "    s.executeQuery(\"select * from t where id=\" + id);\n  }\n}\n")
+    assert _semgrep_java(CANDIDATE_RULES, src, tmp_path) == [("java-sql-injection", 5)]

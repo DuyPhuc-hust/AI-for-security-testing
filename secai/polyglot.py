@@ -1,0 +1,278 @@
+"""A scan that works on any language: dangerous-API patterns for the languages that have no Semgrep rules of their own.
+
+Semgrep rules (rules/, rules-candidates/) exist for Python, JavaScript/TypeScript and Java. A project in Go, PHP, Ruby, C#, C/C++, Rust
+or Kotlin used to produce NO static finding at all, and the report did not say so. This module closes that gap with line patterns written
+from public knowledge of each language's standard library, no rule text taken from any rule set. They are HIGH RECALL, LOW PRECISION:
+a call is reported when its first argument is not a plain string literal, never proved to carry request data, so the findings are leads for
+the model (or for a reader) to confirm, not verdicts. Each finding says so in its message.
+
+`coverage()` tells the user, per language found in the project, how deeply it was analysed, so "scanned" never means "scanned a few
+languages and silently skipped the rest".
+"""
+
+from __future__ import annotations
+
+import re
+from collections import Counter
+from pathlib import Path
+
+from .models import Finding
+
+# suffix -> language
+LANG_OF = {
+    ".py": "Python", ".js": "JavaScript", ".mjs": "JavaScript", ".cjs": "JavaScript", ".jsx": "JavaScript", ".ts": "TypeScript", ".tsx": "TypeScript",
+    ".java": "Java", ".kt": "Kotlin", ".kts": "Kotlin", ".scala": "Scala", ".groovy": "Groovy",
+    ".go": "Go", ".rs": "Rust", ".rb": "Ruby", ".php": "PHP", ".phtml": "PHP", ".cs": "C#", ".vb": "VB.NET",
+    ".c": "C", ".h": "C", ".cc": "C++", ".cpp": "C++", ".cxx": "C++", ".hpp": "C++", ".m": "Objective-C", ".swift": "Swift",
+    ".pl": "Perl", ".pm": "Perl", ".lua": "Lua", ".ex": "Elixir", ".exs": "Elixir", ".dart": "Dart", ".sh": "Shell", ".bash": "Shell", ".ps1": "PowerShell",
+}
+# languages that have Semgrep rules in rules/ (and, with a model, rules-candidates/): analysed deeply, so this module leaves them alone
+DEEP = {"Python", "JavaScript", "TypeScript", "Java"}
+
+_COMMENT = re.compile(r"^\s*(?://|#|/\*|\*|--|;|%)")
+# the first argument is not a plain string literal (a constant is not a lead)
+_VAR = r"\(\s*(?![\"'`][^\"'`]*[\"'`]\s*[,)])"
+SQL_BUILT = r"(?:\+|\.format\(|fmt\.Sprintf|String\.Format|sprintf|#\{|\$\{|\"\s*\.\s*\$|%s|\bf\")"
+
+# (id, cwe, severity, message, languages or None for all non-deep ones, regex)
+_R = []
+_CHECKS = {}
+
+
+def rule(rid: str, cwe: str, sev: str, msg: str, langs: set[str] | None, rx: str, flags: int = 0, check=None) -> None:
+    """`check(match)` may veto a regex match (used where a number must be compared, e.g. a file mode)."""
+    _R.append((rid, cwe, sev, msg, langs, re.compile(rx, flags)))
+    if check:
+        _CHECKS[rid] = check
+
+
+def _loose_mode(limit: int):
+    """A veto function for 'a file or directory mode more permissive than `limit`' (an octal literal like 0755 or 0o644)."""
+    def check(m: re.Match) -> bool:
+        mode = int(m.group("mode"), 8)
+        return bool(mode & ~limit & 0o777)
+    return check
+
+
+# --- OS command execution (CWE-78)
+rule("cmd-go", "CWE-78", "high", "os/exec call with a non-literal command or a shell (`sh -c`) - command injection if any part is request data.", {"Go"},
+     r"\bexec\.Command(?:Context)?\(\s*(?:\"(?:sh|bash|cmd(?:\.exe)?|powershell)\"|[A-Za-z_]\w*)")
+rule("cmd-php", "CWE-78", "high", "Shell function called with a non-literal - command injection if any part is request data.", {"PHP"},
+     r"\b(?:system|exec|shell_exec|passthru|popen|proc_open|pcntl_exec)" + _VAR)
+rule("cmd-ruby", "CWE-78", "high", "Shell call with interpolation or a variable - command injection if any part is request data.", {"Ruby"},
+     r"""(?:(?<![\w"'])(?:system|exec|spawn|popen|popen3|capture2|capture3)\s*\(\s*["'A-Za-z_@$]|^\s*(?:system|exec|spawn)\s+["'#A-Za-z@$]|%x[\[{(]|`[^`]*#\{)""")
+rule("cmd-csharp", "CWE-78", "high", "Process.Start / ProcessStartInfo with a non-literal - command injection if any part is request data.", {"C#", "VB.NET"},
+     r"\bProcess\.Start" + _VAR + r"|\bnew\s+ProcessStartInfo" + _VAR + r"|\.FileName\s*=\s*[A-Za-z_]")
+rule("cmd-c", "CWE-78", "high", "system()/popen()/exec*() with a non-literal - command injection if any part is user input.", {"C", "C++", "Objective-C"},
+     r"(?<![\w.>])(?:system|popen|execl|execlp|execv|execvp|execve)" + _VAR)
+rule("cmd-rust", "CWE-78", "high", "std::process::Command with a non-literal program or a shell - command injection if any part is request data.", {"Rust"},
+     r"\bCommand::new\(\s*(?:\"(?:sh|bash|cmd|powershell)\"|[A-Za-z_]\w*)")
+rule("cmd-jvm", "CWE-78", "high", "Runtime.exec / ProcessBuilder with a non-literal - command injection if any part is request data.", {"Kotlin", "Scala", "Groovy"},
+     r"\b(?:Runtime\.getRuntime\(\)\.exec|ProcessBuilder)" + _VAR)
+rule("cmd-script", "CWE-78", "high", "Command run through a shell with a variable (eval, backticks, `sh -c`) - command injection if any part is untrusted.", {"Shell", "Perl", "Lua", "PowerShell", "Elixir", "Dart", "Swift"},
+     r"\beval\s+[\"'$]|\bInvoke-Expression\b|\biex\b|\bos\.execute" + _VAR + r"|\bsystem\s*\(\s*[\$\"'][^)]*[\$@]|\bProcess\.run|\bNSTask\b|\bSystem\.cmd" + _VAR + r"|\bProcess\.run")
+
+# --- code evaluation / dynamic include (CWE-95, CWE-98)
+rule("eval-php", "CWE-95", "high", "eval()/assert()/create_function() or an include of a variable path - code execution / file inclusion if request data reaches it.", {"PHP"},
+     r"\b(?:eval|assert|create_function)\s*\(\s*[^\"')\s]|\b(?:include|include_once|require|require_once)\s*\(?\s*\$")
+rule("eval-ruby", "CWE-95", "high", "eval/instance_eval/class_eval/send/constantize on a non-literal - code execution if request data reaches it.", {"Ruby"},
+     r"\b(?:eval|instance_eval|class_eval|module_eval)\b\s*\(?\s*[^\"'\s)]|\.(?:constantize|safe_constantize)\b|\bpublic_send\s*\(\s*params|\bsend\s*\(\s*params")
+rule("eval-csharp", "CWE-95", "medium", "Dynamic compilation or script evaluation of a non-literal.", {"C#"},
+     r"\bCSharpScript\.Evaluate|\bCSharpCodeProvider\b|\bCompileAssemblyFromSource\b")
+rule("eval-script", "CWE-95", "medium", "Dynamic evaluation of a non-literal (eval/load/loadstring).", {"Lua", "Perl", "Elixir", "Dart"},
+     r"\b(?:loadstring|load|dofile|Code\.eval_string|Code\.eval_quoted)" + _VAR + r"|\beval\s*[\"'$(]")
+
+# --- SQL built from strings (CWE-89)
+rule("sql-go", "CWE-89", "high", "SQL built with fmt.Sprintf or `+` and passed to a query call - SQL injection if any part is request data.", {"Go"},
+     r"\.(?:Query|QueryRow|Exec|QueryContext|ExecContext|Raw|Where)\([^)]*(?:fmt\.Sprintf|\"\s*\+|\+\s*\")|\bfmt\.Sprintf\(\s*\"\s*(?i:select|insert|update|delete)\b")
+rule("sql-php", "CWE-89", "high", "SQL text built with a variable or request data - SQL injection if request data reaches it.", {"PHP"},
+     r"(?i:\"\s*(?:select|insert\s+into|update|delete\s+from)\b[^\"]*\$)|(?i:(?:select|insert\s+into|update|delete\s+from)\b[^\"']*[\"']\s*\.\s*\$)|->(?:query|exec|multi_query)\s*\(\s*(?:\$_(?:GET|POST|REQUEST|COOKIE)|\"[^\"]*\$_(?:GET|POST|REQUEST|COOKIE))")
+rule("sql-ruby", "CWE-89", "high", "ActiveRecord SQL fragment with interpolation - SQL injection if request data reaches it.", {"Ruby"},
+     r"\b(?:find_by_sql|where|order|group|having|joins|pluck|select|exists\?|execute|delete_all|update_all)\s*\(?\s*\"[^\"]*#\{")
+rule("sql-csharp", "CWE-89", "high", "SQL text built by concatenation or interpolation - SQL injection if request data reaches it.", {"C#", "VB.NET"},
+     r"\bnew\s+(?:Sql|MySql|Npgsql|Oracle|SQLite)Command\(\s*(?:\$\"|\"[^\"]*\"\s*\+|[A-Za-z_]\w*\s*[,)])|\b(?:ExecuteSqlRaw|FromSqlRaw|ExecuteSqlCommand|SqlQuery)\(\s*(?:\$\"|\"[^\"]*\"\s*\+)")
+rule("sql-jvm", "CWE-89", "high", "SQL built by concatenation or string templates - SQL injection if request data reaches it.", {"Kotlin", "Scala", "Groovy"},
+     r"\.(?:executeQuery|executeUpdate|execute|prepareStatement|createQuery|createNativeQuery|rawQuery|execSQL)\(\s*(?:\"[^\"]*(?:\$|\"\s*\+)|[A-Za-z_]\w*\s*\+|s\")")
+rule("sql-rust", "CWE-89", "high", "sqlx/rusqlite/diesel query from format! - SQL injection if request data reaches it.", {"Rust"},
+     r"\b(?:sqlx::query|query_as|query_scalar|execute|prepare|sql_query)\s*(?:::<[^>]*>)?\(\s*&?format!")
+rule("sql-c", "CWE-89", "high", "SQL text built with sprintf/strcat - SQL injection if user input reaches it.", {"C", "C++"},
+     r"\b(?:mysql_query|mysql_real_query|sqlite3_exec|PQexec)\s*\(|\bsprintf\([^;]*(?i:select|insert|update|delete)\b")
+rule("sql-script", "CWE-89", "high", "SQL built from a string with a variable - SQL injection if untrusted data reaches it.", {"Perl", "Lua", "Elixir", "Dart", "Swift", "Shell"},
+     r"(?i:\b(?:select|insert|update|delete)\b[^\"']*[\"']\s*(?:\.|\+|\|\|)\s*\$|->do\(\s*\"[^\"]*\$|->prepare\(\s*\"[^\"]*\$|Repo\.query!?\(\s*[A-Za-z_]\w*\s*[,)]|rawQuery\(\s*\"[^\"]*\$)")
+
+# --- unsafe deserialization (CWE-502)
+rule("deser", "CWE-502", "high", "Deserialisation of data that may be attacker-controlled executes code or builds arbitrary objects.", None,
+     r"\bunserialize\s*\(|\bMarshal\.load\b|\bYAML\.load\b|\bBinaryFormatter\b|\bNetDataContractSerializer\b|\bSoapFormatter\b|\bLosFormatter\b|\bObjectStateFormatter\b"
+     r"|TypeNameHandling\s*=\s*TypeNameHandling\.(?:All|Auto|Objects|Arrays)|\bObjectInputStream\b|\bXMLDecoder\b|\bXStream\b|\bgob\.NewDecoder\b|\bunsafe_load\b"
+     r"|\bCode\.eval_string\b|\bbinary_to_term\b|\bunpickle\b|\bNSKeyedUnarchiver\.unarchiveObject\b|\bYaml\.load\b")
+
+# --- path traversal / arbitrary file access (CWE-22)
+rule("path-php", "CWE-22", "high", "File function called with a variable path - path traversal if request data reaches it.", {"PHP"},
+     r"\b(?:file_get_contents|file_put_contents|fopen|readfile|file|unlink|move_uploaded_file|copy|rename|fread|highlight_file|show_source)\s*\(\s*\$")
+rule("path-go", "CWE-22", "high", "File opened or served from a non-literal path - path traversal if request data reaches it.", {"Go"},
+     r"\b(?:os\.(?:Open|OpenFile|ReadFile|Create|Remove|RemoveAll)|ioutil\.(?:ReadFile|WriteFile)|http\.ServeFile|filepath\.Join)\(\s*(?:[A-Za-z_]\w*\.?\w*\(?|r\.)")
+rule("path-ruby", "CWE-22", "high", "File access with a variable path (params) - path traversal if request data reaches it.", {"Ruby"},
+     r"\b(?:File\.(?:read|open|write|delete|readlines|new)|send_file|send_data|IO\.read|FileUtils\.\w+|render\s+file:)\s*\(?\s*(?:[^\"'\s)]*params|[A-Za-z_@]\w*)")
+rule("path-csharp", "CWE-22", "high", "File access with a non-literal path - path traversal if request data reaches it.", {"C#", "VB.NET"},
+     r"\b(?:File\.(?:ReadAllText|ReadAllBytes|ReadAllLines|OpenRead|WriteAllText|Delete|Open|Copy|Move)|Directory\.\w+|new\s+(?:FileStream|StreamReader|StreamWriter)|Path\.Combine|PhysicalFile|Server\.MapPath)" + _VAR)
+rule("path-c", "CWE-22", "medium", "fopen/open of a non-literal path - path traversal if user input reaches it.", {"C", "C++"},
+     r"(?<![\w.>])(?:fopen|open|freopen|unlink|remove|rename)" + _VAR)
+rule("path-rust", "CWE-22", "medium", "std::fs call with a non-literal path - path traversal if request data reaches it.", {"Rust"},
+     r"\b(?:fs::(?:read|read_to_string|write|remove_file|remove_dir_all|File::open|File::create)|File::(?:open|create))" + _VAR)
+
+# --- outbound request built from input (CWE-918)
+rule("ssrf", "CWE-918", "medium", "Outbound HTTP request to a non-literal URL - SSRF if request data chooses the host.", None,
+     r"\bhttp\.(?:Get|Post|NewRequest(?:WithContext)?|Head)\(\s*[A-Za-z_]|\bcurl_init\(\s*\$|\bcurl_setopt\([^,]+,\s*CURLOPT_URL\s*,\s*\$|\bfile_get_contents\(\s*\$\w*(?:url|uri|link)"
+     r"|\bNet::HTTP\.(?:get|post|start|get_response)\(\s*[A-Za-z_]|\bURI\.open\(|\bopen\(\s*params|\b(?:HttpClient|WebClient|HttpWebRequest)\b[^;\n]*\.(?:GetAsync|GetStringAsync|PostAsync|DownloadString|Create)\(\s*[A-Za-z_]"
+     r"|\breqwest::(?:get|Client)|\.get\(\s*[A-Za-z_]\w*\s*\)\.send\(|\bURL\(\s*[A-Za-z_]\w*\s*\)\.openStream|\bURLSession\.shared\.dataTask\(with:\s*[A-Za-z_]", re.I)
+
+# --- weak cryptography and randomness (CWE-327, CWE-328, CWE-330)
+rule("weak-hash", "CWE-328", "medium", "MD5 or SHA-1 - not collision resistant, and unfit for passwords at any strength.", None,
+     r"\bcrypto/(?:md5|sha1)\b|\bmd5\.(?:New|Sum)\b|\bsha1\.(?:New|Sum)\b|\bMD5\.Create\b|\bSHA1\.Create\b|\bSHA1CryptoServiceProvider\b|\bMD5CryptoServiceProvider\b|\bmd5\s*\(|\bsha1\s*\("
+     r"|\bDigest::(?:MD5|SHA1)\b|\bOpenSSL::Digest(?:::|\.new\(\s*[\"'])(?i:md5|sha1)|\bMessageDigest\.getInstance\(\s*\"(?:MD5|SHA-?1)\"|\bMD5_Init\b|\bSHA1_Init\b|\bMD5\(|\bSHA1\(|\bCC_MD5\b|\bCC_SHA1\b")
+rule("weak-cipher", "CWE-327", "medium", "DES/3DES/RC4/Blowfish or ECB mode - broken or risky cipher.", None,
+     r"\bcrypto/(?:des|rc4)\b|\bdes\.New(?:TripleDES)?Cipher\b|\brc4\.NewCipher\b|\bDESCryptoServiceProvider\b|\bTripleDESCryptoServiceProvider\b|\bRC2CryptoServiceProvider\b|\bCipherMode\.ECB\b"
+     r"|\bMCRYPT_(?:DES|3DES|RC4|BLOWFISH)\b|\bOpenSSL::Cipher(?:::|\.new\(\s*[\"'])(?i:des|rc4|bf|aes-\d+-ecb)|\bEVP_(?:des|rc4|bf)_|\bEVP_aes_\d+_ecb\b|\b(?:AES|DES)/ECB\b|\bECB\b[^\n]*\bmode\b")
+rule("weak-random", "CWE-330", "medium", "Non-cryptographic random generator; use the platform's secure generator for tokens, ids, salts and secrets.", None,
+     r"\bmath/rand\b|\brand\.(?:Seed|Intn|Int63|Int31|Float64)\b|\bmt_rand\s*\(|\brand\s*\(\s*\)|\bsrand\s*\(|\barray_rand\s*\(|\buniqid\s*\(|\bnew\s+Random\s*\(|\bRandom\.new\b|\brand\(\s*\d"
+     r"|\bKernel\.rand\b|\b(?:rand_r|drand48|lrand48)\b|\brand::thread_rng\b|\bkotlin\.random\.Random\b|\bkotlin\.random\b|\barc4random\b|\bmath\.random\b", re.I)
+
+# --- TLS / certificate verification switched off (CWE-295)
+rule("tls-off", "CWE-295", "high", "TLS certificate or host-name verification is switched off - the connection can be intercepted.", None,
+     r"InsecureSkipVerify\s*:\s*true|CURLOPT_SSL_VERIFY(?:PEER|HOST)\s*,\s*(?:false|0)|VERIFY_NONE|ServerCertificateValidationCallback\s*[+=]|ServicePointManager\.ServerCertificateValidationCallback"
+     r"|DangerousAcceptAnyServerCertificateValidator|danger_accept_invalid_certs\(\s*true\s*\)|danger_accept_invalid_hostnames\(\s*true\s*\)|SSL_VERIFY_NONE|CURLOPT_SSL_VERIFYPEER\s*=\s*0|verify_mode\s*=\s*OpenSSL::SSL::VERIFY_NONE"
+     r"|TrustAllCerts|trustAllCerts|NoopHostnameVerifier|ALLOW_ALL_HOSTNAME_VERIFIER|badCertificateCallback|--insecure|curl\s[^\n]*\s-k\s")
+
+# --- HTML output built from input (CWE-79)
+rule("xss", "CWE-79", "high", "Request data is written to the page raw, or escaping is bypassed - cross-site scripting.", None,
+     r"\becho\s+\$_(?:GET|POST|REQUEST|COOKIE)|\bprint\s+\$_(?:GET|POST|REQUEST)|template\.(?:HTML|JS|URL)\s*\(|\bhtml_safe\b|\braw\b\s*\(?\s*[@\w]|\bHtml\.Raw\s*\(|\bMvcHtmlString\.Create\s*\(|\bnew\s+HtmlString\s*\("
+     r"|\bResponse\.Write\s*\(\s*(?:Request|[A-Za-z_])|\bhtmlspecialchars_decode\b|\bv-html\b|\|\s*safe\b|\bSafeString\b|\bBypassSecurityTrust\w+")
+
+# --- XML external entities (CWE-611)
+rule("xxe", "CWE-611", "high", "XML parsing with external entities or DTD processing enabled - XXE.", None,
+     r"LIBXML_NOENT|libxml_disable_entity_loader\s*\(\s*false|DtdProcessing\s*=\s*DtdProcessing\.Parse|XmlResolver\s*=\s*new\s+XmlUrlResolver|ProhibitDtd\s*=\s*false|\bNokogiri::XML\([^)]*(?:noent|NOENT|dtdload)"
+     r"|\bXML_PARSE_NOENT\b|\bXML_PARSE_DTDLOAD\b")
+
+# --- memory-unsafe C/C++ functions (CWE-120 / 676 / 134)
+rule("unsafe-c", "CWE-676", "high", "Function that cannot bound its output (gets, strcpy, strcat, sprintf, scanf %s) - buffer overflow if the input is longer than the buffer.", {"C", "C++", "Objective-C"},
+     r"(?<![\w.>])(?:gets|strcpy|strcat|sprintf|vsprintf|stpcpy|wcscpy|wcscat|mktemp|tmpnam|getwd)\s*\(|\bscanf\s*\(\s*\"[^\"]*%s|(?<![\w.>])(?:printf|fprintf|syslog|snprintf)\s*\([^\"]*,?\s*[a-z_]\w*\s*\)\s*;")
+
+# --- rules added from the rule list of gosec (securego/gosec, Apache-2.0, (c) 2016 Hewlett Packard Enterprise Development LP and contributors): which Go
+# constructs it audits. The patterns are written here; gosec's code is AST/SSA based and is not copied.
+rule("go-dir-perms", "CWE-276", "medium", "Directory created with a mode wider than 0750.", {"Go"},
+     r"\b(?:os\.)?(?:Mkdir|MkdirAll)\([^;\n]*,\s*(?:os\.FileMode\()?(?P<mode>0o?[0-7]{3,4})\b", check=_loose_mode(0o750))
+rule("go-file-perms", "CWE-276", "medium", "File created or chmod'ed with a mode wider than 0600.", {"Go"},
+     r"\b(?:os\.(?:OpenFile|Chmod|WriteFile|Create)|ioutil\.WriteFile)\([^;\n]*,\s*(?:os\.FileMode\()?(?P<mode>0o?[0-7]{3,4})\b", check=_loose_mode(0o600))
+rule("go-tmp-predictable", "CWE-377", "medium", "Temporary file created at a predictable path under /tmp.", {"Go"},
+     r"\b(?:os\.(?:Create|OpenFile)|ioutil\.WriteFile|os\.WriteFile)\(\s*\"/tmp/")
+rule("go-bind-all", "CWE-605", "medium", "Listening on all network interfaces.", {"Go"},
+     r"\b(?:net\.Listen|tls\.Listen)\(\s*\"[a-z0-9]+\"\s*,\s*\"(?:0\.0\.0\.0)?:\d+\"|\bAddr\s*:\s*\"(?:0\.0\.0\.0)?:\d+\"")
+rule("go-http-no-timeouts", "CWE-400", "medium", "http.ListenAndServe/Serve has no way to set timeouts (slowloris); use an http.Server with ReadHeaderTimeout.", {"Go"},
+     r"\bhttp\.(?:ListenAndServe|ListenAndServeTLS|Serve|ServeTLS)\(")
+rule("go-pprof", "CWE-200", "medium", "net/http/pprof imported: the profiling endpoints are exposed on the default mux.", {"Go"},
+     r"[\"]net/http/pprof[\"]")
+rule("go-http-dir-root", "CWE-22", "high", "http.Dir(\"/\") serves the whole file system.", {"Go"},
+     r"\bhttp\.Dir\(\s*\"/\"\s*\)")
+rule("go-weak-rsa", "CWE-326", "high", "RSA key shorter than 2048 bits.", {"Go"},
+     r"\brsa\.GenerateKey\([^,]+,\s*(?P<bits>\d+)\s*\)", check=lambda m: int(m.group("bits")) < 2048)
+rule("go-tls-weak", "CWE-326", "high", "TLS configured with an old protocol version or a weak cipher suite.", {"Go"},
+     r"MinVersion\s*:\s*(?:tls\.VersionTLS1[01]|tls\.VersionSSL30)\b|\btls\.TLS_(?:RSA|ECDHE_RSA|ECDHE_ECDSA)_WITH_(?:RC4|3DES|DES)\w*|\btls\.TLS_RSA_WITH_AES_\w+")
+rule("go-ssh-no-hostkey", "CWE-322", "high", "SSH host key verification is switched off.", {"Go"},
+     r"\bssh\.InsecureIgnoreHostKey\(\)")
+rule("go-blocked-import", "CWE-327", "medium", "Import of a broken or deprecated primitive (crypto/md5, sha1, des, rc4, x/crypto/md4, ripemd160) or net/http/cgi.", {"Go"},
+     r"^\s*(?:import\s+)?(?:\w+\s+)?\"(?:crypto/(?:md5|sha1|des|rc4)|golang\.org/x/crypto/(?:md4|ripemd160)|net/http/cgi)\"")
+rule("hardcoded-cred", "CWE-798", "medium", "A credential-like name assigned a string literal.", {"Go"},
+     r"(?i)\b\w*(?:passwd|password|pwd|secret|token|apikey|api_key|bearer|credential)\w*\s*(?::=|=|:)\s*\"[^\"\s]{6,}\"")
+
+# --- debug / permissive configuration (CWE-489, CWE-942)
+rule("debug-on", "CWE-489", "medium", "Debug mode or detailed error output left on.", None,
+     r"display_errors\s*=\s*(?:On|1|true)|ini_set\(\s*['\"]display_errors['\"]\s*,\s*['\"]?(?:1|On|true)|APP_DEBUG\s*=\s*true|\bconfig\.consider_all_requests_local\s*=\s*true|\bapp\.UseDeveloperExceptionPage\b|\bgin\.SetMode\(\s*gin\.DebugMode|\bDEBUG\s*=\s*True\b|\bdebug:\s*true\b", re.I)
+rule("cors-any", "CWE-942", "medium", "CORS allows any origin (optionally with credentials).", None,
+     r"Access-Control-Allow-Origin['\"]?\s*[:,=]\s*['\"]?\*|AllowAnyOrigin\s*\(|AllowAllOrigins\s*[:=]\s*true|origins?\s*['\"]?\*['\"]|\.allowedOrigins\(\s*\"\*\"|cors\.AllowAll\(|allow_origin_any|Access-Control-Allow-Origin:\s*\*")
+
+# --- cookies without flags (CWE-614 / CWE-1004)
+rule("cookie-flags", "CWE-614", "low", "Cookie set without the Secure flag.", {"PHP", "Go", "Ruby", "C#"},
+     r"\bsetcookie\s*\(|\bhttp\.Cookie\{|\bcookies\[[^\]]+\]\s*=|\bnew\s+HttpCookie\(|\bResponse\.Cookies\.Append\(|\bSecure\s*=\s*false|\bsecure:\s*false|\bHttpOnly\s*=\s*false|\bhttponly:\s*false")
+
+
+# Strong constants are not leads; keep the worst noise out
+_SKIP_PATH = re.compile(r"(?:^|/)environments/(?:development|test)\.rb$|(?:^|/)(?:vendor|node_modules|third_party|\.git|dist|build|target|bin|obj|testdata|__pycache__)/|_test\.(?:go|rb|php|cs)$|\.min\.|(?:^|/)tests?/|Tests?\.cs$|Spec\.rb$|_spec\.rb$|Test\.java$", re.I)
+MAX_FILE_BYTES = 400_000
+MAX_PER_FILE = 25
+
+
+def language_of(path: Path) -> str | None:
+    return LANG_OF.get(path.suffix.lower())
+
+
+def iter_files(root: Path):
+    for p in sorted(root.rglob("*")):
+        if not p.is_file():
+            continue
+        lang = LANG_OF.get(p.suffix.lower())
+        if not lang:
+            continue
+        rel = p.relative_to(root).as_posix()
+        if _SKIP_PATH.search(rel) or any(part in {".git", ".venv", "venv", "node_modules"} for part in p.parts):
+            continue
+        yield p, rel, lang
+
+
+def scan_polyglot(root: Path, include_deep: bool = False) -> tuple[list[Finding], dict]:
+    """Findings from the line patterns, for every language without deep rules (or all with `include_deep`), and the coverage report."""
+    root = root.resolve()
+    findings: list[Finding] = []
+    files_by_lang: Counter = Counter()
+    hits_by_lang: Counter = Counter()
+    n = 0
+    for path, rel, lang in iter_files(root):
+        files_by_lang[lang] += 1
+        if lang in DEEP and not include_deep:
+            continue
+        try:
+            if path.stat().st_size > MAX_FILE_BYTES:
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        per_file = 0
+        for no, line in enumerate(text.split("\n"), 1):
+            if len(line) > 1500 or _COMMENT.match(line):
+                continue
+            for rid, cwe, sev, msg, langs, rx in _R:
+                if langs is not None and lang not in langs:
+                    continue
+                m = rx.search(line)
+                if m and (rid not in _CHECKS or _CHECKS[rid](m)):
+                    n += 1
+                    per_file += 1
+                    hits_by_lang[lang] += 1
+                    findings.append(Finding(id=f"PG{n:04d}", source="pattern", rule_id=f"polyglot.{rid}", file=rel, line=no, severity=sev,
+                                            message=msg + " (generic pattern, not a proved flow)", cwe=cwe, snippet=line.strip()[:240]))
+                    break      # one finding per line is enough
+            if per_file >= MAX_PER_FILE:
+                break
+    return findings, coverage(files_by_lang, hits_by_lang)
+
+
+def coverage(files_by_lang: Counter, hits_by_lang: Counter | None = None) -> dict:
+    """language -> {files, depth, findings}: how deeply each language found in the project was analysed."""
+    out = {}
+    for lang, count in sorted(files_by_lang.items(), key=lambda kv: -kv[1]):
+        depth = "deep" if lang in DEEP else "generic"
+        out[lang] = {"files": count, "depth": depth, "findings": (hits_by_lang or {}).get(lang, 0)}
+    return out
+
+
+def coverage_note(cov: dict) -> str:
+    """One line for the report: what was analysed how, so a language with no deep rules is never silently skipped."""
+    if not cov:
+        return ""
+    deep = [f"{k} ({v['files']})" for k, v in cov.items() if v["depth"] == "deep"]
+    generic = [f"{k} ({v['files']})" for k, v in cov.items() if v["depth"] == "generic"]
+    parts = []
+    if deep:
+        parts.append("deep rules: " + ", ".join(deep))
+    if generic:
+        parts.append("generic patterns only (leads, not proved flows): " + ", ".join(generic))
+    return "language coverage - " + "; ".join(parts)

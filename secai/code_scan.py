@@ -27,7 +27,7 @@ from .hunters import hunt_file
 from .llm import NOISE_RULES, UNTRUSTED_NOTE, LLMRefusal, LLMTruncated, StructuredLLM, wrap_artifact
 from .models import Finding, FilterBatch, NewIssue, PolicyResult, ThreatCheck, ThreatModel, TriageBatch
 
-SOURCE_SUFFIXES = {".py", ".js", ".ts", ".java", ".php", ".go", ".rb", ".cs"}
+SOURCE_SUFFIXES = {".py", ".js", ".ts", ".java", ".php", ".go", ".rb", ".cs", ".kt", ".rs", ".c", ".cc", ".cpp", ".h", ".hpp", ".swift", ".scala", ".groovy", ".pl", ".lua"}
 # third-party code is not the project's own: dependencies (vendor/, composer, bower) and installed packages
 SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", "dist", "build", "vendor", "third_party",
              "bower_components", "site-packages"}
@@ -405,6 +405,7 @@ def scan_code(
     checkpoint: Path | None = None,
     control_leads: bool = False,
     agent_files: bool = False,
+    polyglot: bool = True,
 ) -> ScanResult:
     root = root.resolve()
     files = iter_source_files(root)
@@ -424,6 +425,13 @@ def scan_code(
         found, notes = scan_secrets(root)
         raw += found
         errors += notes
+    if polyglot:
+        from .polyglot import coverage_note, scan_polyglot
+        found, lang_cov = scan_polyglot(root)
+        raw += found
+        note = coverage_note(lang_cov)
+        if note:
+            errors.append(note)
     if agent_files:
         from .agent_files import scan_agent_files
         found, info = scan_agent_files(root)

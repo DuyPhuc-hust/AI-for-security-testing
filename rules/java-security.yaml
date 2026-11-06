@@ -1,0 +1,42 @@
+# Local Semgrep rules for Java (servlets, Spring), written for secai from public knowledge of the JDK and servlet APIs; no rule text was copied from another rule set. Before these, a Java
+# project produced NO static finding at all (every other local rule and Bandit are Python- or JavaScript-only). Pattern rules for the cases that need no data flow: a weak algorithm named
+# in a literal, a generator that is not cryptographically secure, a cookie explicitly sent over plain HTTP. Request-to-sink flows are in rules-candidates/java-taint.yaml.
+rules:
+  - id: java-weak-cipher
+    languages: [java]
+    severity: ERROR
+    message: Cipher.getInstance names a broken or risky algorithm or mode (DES, 3DES, RC2, RC4, Blowfish, or AES/ECB, which is also what a bare "AES" means).
+    metadata: {cwe: ["CWE-327"]}
+    patterns:
+      - pattern: javax.crypto.Cipher.getInstance($ALG, ...)
+      - metavariable-regex:
+          metavariable: $ALG
+          regex: '^"(?i:(DES|DESede|TripleDES|3DES|RC2|RC4|ARCFOUR|Blowfish|AES|AES/ECB/[A-Za-z0-9]+|DES/[A-Z]+/[A-Za-z0-9]+|DESede/[A-Z]+/[A-Za-z0-9]+))"$'
+
+  - id: java-weak-hash
+    languages: [java]
+    severity: ERROR
+    message: MessageDigest.getInstance names a broken hash (MD2, MD4, MD5, SHA-1) - not collision resistant, and unfit for passwords at any strength.
+    metadata: {cwe: ["CWE-328"]}
+    patterns:
+      - pattern: java.security.MessageDigest.getInstance($ALG, ...)
+      - metavariable-regex:
+          metavariable: $ALG
+          regex: '^"(?i:(MD2|MD4|MD5|SHA-?1))"$'
+
+  - id: java-insecure-random
+    languages: [java]
+    severity: WARNING
+    message: java.util.Random, Math.random() or ThreadLocalRandom is predictable; use java.security.SecureRandom for tokens, ids, salts and anything an attacker must not guess.
+    metadata: {cwe: ["CWE-330"]}
+    pattern-either:
+      - pattern: new java.util.Random(...)
+      - pattern: java.lang.Math.random()
+      - pattern: java.util.concurrent.ThreadLocalRandom.current()
+
+  - id: java-cookie-without-secure
+    languages: [java]
+    severity: WARNING
+    message: A cookie is explicitly marked not Secure, so the browser also sends it over plain HTTP.
+    metadata: {cwe: ["CWE-614"]}
+    pattern: $C.setSecure(false)

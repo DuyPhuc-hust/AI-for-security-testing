@@ -183,7 +183,7 @@ def _review(args, llm, threats: ThreatModel | None = None) -> list[Finding]:
                          use_semgrep=not args.no_semgrep, use_bandit=not args.no_bandit,
                          use_secrets=not args.no_secrets, second_pass=args.second_pass, verify=args.verify, threats=threats,
                          exclusions=args.exclusions, hunt=_hunt(args), prior_ledger=_prior_ledger(args),
-                         candidate_rules={"on": True, "off": False}.get(args.candidate_rules), control_leads=args.control_leads == "on", agent_files=args.agent_files == "on",
+                         candidate_rules={"on": True, "off": False}.get(args.candidate_rules), control_leads=args.control_leads == "on", agent_files=args.agent_files == "on", polyglot=args.polyglot == "on",
                          checkpoint=args.out / ".checkpoint" / "code_review" if args.resume else None)
     policies = _policies(args)
     if llm is not None:
@@ -386,6 +386,9 @@ def main(argv: list[str] | None = None) -> int:
                        "security-audit-skill guidance). CLASSES is 'all' (default when the flag is bare) or a "
                        "comma-separated subset of: injection, access-control, resource-and-file, crypto-and-secrets, "
                        "business-logic, feature-abuse, chained. Cost: files x classes extra calls")
+        p.add_argument("--polyglot", choices=["on", "off"], default="on",
+                       help="generic line patterns for every language without Semgrep rules (Go, PHP, Ruby, C#, C/C++, Rust, Kotlin, ...): leads, not proved flows; "
+                            "the report states how deeply each language was analysed. Default: on")
         p.add_argument("--agent-files", choices=["on", "off"], default="off",
                        help="also scan the agent configuration and instruction files (mcp.json, SKILL.md, AGENTS.md, CLAUDE.md, .cursorrules) with Agent Threat "
                             "Rules (MIT, third_party/atr), no model; a security tool's own playbooks that describe attacks will trigger it")

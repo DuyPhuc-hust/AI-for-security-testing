@@ -211,3 +211,26 @@ def sink_inventory(root: Path, limit: int = MAX_SINKS) -> list[dict]:
     found = [f for i, f in enumerate(found) if not (f[3] == "logout" and i and found[i - 1][1] == f[1] and found[i - 1][3] == "logout"
                                                     and found[i - 1][2] == f[2] - 1)]
     return [{"id": f"S{i:03d}", "kind": k, "file": f, "line": n, "code": c} for i, (_, f, n, k, c) in enumerate(found[:limit], 1)]
+
+
+# The first patterns above grew out of Python, JavaScript and Java. These add the calls and sites of Go, PHP, Ruby, C#, Rust and Kotlin, so the
+# inventory (and the coverage gate built on it) is not empty for a project in any of them. A name that is only a call with a variable argument
+# is a lead, not a verdict, exactly as above; case-sensitive names (`Query`, `Exec`) sit in a (?-i:) group because the base patterns ignore case.
+_ARGX = r"(?:" + _ARG + r"|\(\s*[\"'][^\"']*[\"']\s*(?:\+|\.\s*\$))"      # a variable argument, or a literal with something concatenated to it
+_MORE = {
+    "sql": r"|\.(?-i:Query|QueryRow|Exec|QueryContext|ExecContext|Raw|ExecuteSqlRaw|FromSqlRaw|ExecuteNonQuery|ExecuteReader|ExecuteScalar|find_by_sql)" + _ARGX
+           + r"|\b(?:mysqli_query|mysql_query|pg_query|sqlite_query)\s*\(|\.(?:where|find_by_sql|order|joins|pluck|select|exists\?)\(\s*\"[^\"]*#\{",
+    "command": r"|\bexec\.Command(?:Context)?\(\s*\"(?:sh|bash|cmd(?:\.exe)?|powershell)\"|\b(?:exec\.Command(?:Context)?|Process\.Start|Command::new|shell_exec|passthru|proc_open|Kernel\.system|Open3\.\w+|ProcessBuilder)" + _ARGX
+               + r"|(?<![\w.])(?:system|popen)" + _ARGX + r"|(?<![\w\"'])(?:system|exec|spawn)\s*\(?\s*[\"'][^\"']*#\{",
+    "code-exec": r"|\b(?:instance_eval|class_eval|module_eval|create_function|CSharpScript\.Evaluate\w*|CompileAssemblyFromSource)\b",
+    "deserialization": r"|\b(?:Marshal\.load|YAML\.load|BinaryFormatter|NetDataContractSerializer|XMLDecoder|gob\.NewDecoder|TypeNameHandling\.(?:All|Auto|Objects))\b",
+    "file": r"|\b(?:File\.(?:read|open|write|delete|ReadAll\w+|OpenRead|WriteAll\w+)|os\.(?:Open|OpenFile|ReadFile|Create|RemoveAll)|ioutil\.ReadFile|"
+            r"http\.ServeFile|file_get_contents|fopen|readfile|move_uploaded_file|fs::(?:read|read_to_string|write|remove_file))" + _ARGX,
+    "outbound-request": r"|\b(?:http\.(?:Get|Post|NewRequest)|curl_init|Net::HTTP\.\w+|URI\.open|reqwest::get|HttpClient\.\w*Async|WebClient\.Download\w+)" + _ARGX,
+    "template": r"|\btemplate\.HTML\(|\.html_safe\b|\bHtml\.Raw\(|\bMvcHtmlString\.Create\(",
+    "redirect": r"|\b(?:http\.Redirect|redirect_to|Redirect|RedirectPermanent|header)\(\s*(?:[^'\"\s)]|['\"]Location)",
+    "weak-crypto": r"|\bcrypto/(?:md5|sha1|des|rc4)\b|\b(?:md5|sha1)\.(?:New|Sum)\b|\bMD5\.Create\b|\bDigest::(?:MD5|SHA1)\b|\bmt_rand\(|\bmath/rand\b|\brand\.Intn\b",
+    "cookie": r"|\bsetcookie\(|\bhttp\.Cookie\{|\bResponse\.Cookies\.Append\(|\bnew\s+HttpCookie\(|\bcookies\[",
+}
+for _kind, _extra in _MORE.items():
+    KINDS[_kind] = re.compile(KINDS[_kind].pattern + _extra, KINDS[_kind].flags)

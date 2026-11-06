@@ -1,0 +1,264 @@
+# Candidate rules: taint rules (servlet request -> sink) for Java, HIGH RECALL AND LOW PRECISION like python-taint.yaml: loaded when a model reviews the results, or with
+# `review --candidate-rules on`. Written by the secai authors from public knowledge of the servlet API and of each JDK sink; no rule text was taken from any rule set.
+# A sanitizer is a call whose name says it encodes or escapes; type conversion to a number is also one.
+rules:
+  - id: java-sql-injection
+    mode: taint
+    languages: [java]
+    severity: ERROR
+    message: Request data reaches an SQL statement - possible SQL injection.
+    metadata: {cwe: ["CWE-89"]}
+    pattern-sources:
+      - pattern-either:
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getParameter(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getParameterValues(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getParameterMap(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getHeader(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getHeaders(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getQueryString(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getCookies(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getParameterNames(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getHeaderNames(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getInputStream(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getReader(...)
+    pattern-propagators:
+      - pattern: $L.add($X)
+        from: $X
+        to: $L
+      - pattern: $L.add($I, $X)
+        from: $X
+        to: $L
+      - pattern: $M.put($K, $X)
+        from: $X
+        to: $M
+    pattern-sinks:
+      - pattern-either:
+          - pattern: $S.execute($Q, ...)
+          - pattern: $S.executeQuery($Q)
+          - pattern: $S.executeUpdate($Q, ...)
+          - pattern: $S.executeLargeUpdate($Q, ...)
+          - pattern: $S.addBatch($Q)
+          - pattern: $C.prepareStatement($Q, ...)
+          - pattern: $C.prepareCall($Q, ...)
+          - pattern: $J.query($Q, ...)
+          - pattern: $J.queryForObject($Q, ...)
+          - pattern: $J.queryForList($Q, ...)
+          - pattern: $J.update($Q, ...)
+          - pattern: $J.execute($Q)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Integer.parseInt(...)
+          - pattern: Long.parseLong(...)
+          - pattern: Double.parseDouble(...)
+
+  - id: java-command-injection
+    mode: taint
+    languages: [java]
+    severity: ERROR
+    message: Request data reaches an OS command - possible command injection.
+    metadata: {cwe: ["CWE-78"]}
+    pattern-sources:
+      - pattern-either:
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getParameter(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getParameterValues(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getParameterMap(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getHeader(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getHeaders(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getQueryString(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getCookies(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getParameterNames(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getHeaderNames(...)
+    pattern-propagators:
+      - pattern: $L.add($X)
+        from: $X
+        to: $L
+      - pattern: $L.add($I, $X)
+        from: $X
+        to: $L
+      - pattern: $M.put($K, $X)
+        from: $X
+        to: $M
+    pattern-sinks:
+      - pattern-either:
+          - pattern: $RT.exec(...)
+          - pattern: new ProcessBuilder(...)
+          - pattern: $PB.command(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Integer.parseInt(...)
+
+  - id: java-path-traversal
+    mode: taint
+    languages: [java]
+    severity: ERROR
+    message: Request data reaches a file path - possible path traversal.
+    metadata: {cwe: ["CWE-22"]}
+    pattern-sources:
+      - pattern-either:
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getParameter(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getParameterValues(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getParameterMap(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getHeader(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getHeaders(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getQueryString(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getCookies(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getParameterNames(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getHeaderNames(...)
+    pattern-propagators:
+      - pattern: $L.add($X)
+        from: $X
+        to: $L
+      - pattern: $L.add($I, $X)
+        from: $X
+        to: $L
+      - pattern: $M.put($K, $X)
+        from: $X
+        to: $M
+    pattern-sinks:
+      - pattern-either:
+          - pattern: new java.io.File(...)
+          - pattern: new java.io.FileInputStream(...)
+          - pattern: new java.io.FileOutputStream(...)
+          - pattern: new java.io.FileReader(...)
+          - pattern: new java.io.FileWriter(...)
+          - pattern: new java.io.RandomAccessFile(...)
+          - pattern: java.nio.file.Paths.get(...)
+          - pattern: java.nio.file.Path.of(...)
+          - pattern: java.nio.file.Files.$M(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: (java.io.File $F).getName()
+          - pattern: org.apache.commons.io.FilenameUtils.getName(...)
+
+  - id: java-xpath-injection
+    mode: taint
+    languages: [java]
+    severity: ERROR
+    message: Request data reaches an XPath expression - possible XPath injection.
+    metadata: {cwe: ["CWE-643"]}
+    pattern-sources:
+      - pattern-either:
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getParameter(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getParameterValues(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getHeader(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getQueryString(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getCookies(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getParameterNames(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getHeaderNames(...)
+    pattern-propagators:
+      - pattern: $L.add($X)
+        from: $X
+        to: $L
+      - pattern: $L.add($I, $X)
+        from: $X
+        to: $L
+      - pattern: $M.put($K, $X)
+        from: $X
+        to: $M
+    pattern-sinks:
+      - pattern-either:
+          - pattern: $X.evaluate($E, ...)
+          - pattern: $X.compile($E)
+
+  - id: java-ldap-injection
+    mode: taint
+    languages: [java]
+    severity: ERROR
+    message: Request data reaches an LDAP search filter - possible LDAP injection.
+    metadata: {cwe: ["CWE-90"]}
+    pattern-sources:
+      - pattern-either:
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getParameter(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getParameterValues(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getHeader(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getQueryString(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getCookies(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getParameterNames(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getHeaderNames(...)
+    pattern-propagators:
+      - pattern: $L.add($X)
+        from: $X
+        to: $L
+      - pattern: $L.add($I, $X)
+        from: $X
+        to: $L
+      - pattern: $M.put($K, $X)
+        from: $X
+        to: $M
+    pattern-sinks:
+      - pattern-either:
+          - pattern: $C.search($B, $F, ...)
+
+  - id: java-reflected-xss
+    mode: taint
+    languages: [java]
+    severity: ERROR
+    message: Request data is written into the HTTP response without encoding - possible cross-site scripting.
+    metadata: {cwe: ["CWE-79"]}
+    pattern-sources:
+      - pattern-either:
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getParameter(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getParameterValues(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getParameterMap(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getHeader(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getHeaders(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getQueryString(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getCookies(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getParameterNames(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getHeaderNames(...)
+    pattern-propagators:
+      - pattern: $L.add($X)
+        from: $X
+        to: $L
+      - pattern: $L.add($I, $X)
+        from: $X
+        to: $L
+      - pattern: $M.put($K, $X)
+        from: $X
+        to: $M
+    pattern-sinks:
+      - pattern-either:
+          - pattern: $W.println(...)
+          - pattern: $W.print(...)
+          - pattern: $W.write(...)
+          - pattern: $W.printf(...)
+          - pattern: $W.format(...)
+          - pattern: $W.append(...)
+          - pattern: (javax.servlet.http.HttpServletResponse $P).getWriter().$M(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: org.owasp.esapi.ESAPI.encoder().$M(...)
+          - pattern: org.springframework.web.util.HtmlUtils.htmlEscape(...)
+          - pattern: org.apache.commons.text.StringEscapeUtils.escapeHtml4(...)
+          - pattern: org.apache.commons.lang.StringEscapeUtils.escapeHtml(...)
+          - pattern: Integer.parseInt(...)
+
+  - id: java-trust-boundary
+    mode: taint
+    languages: [java]
+    severity: WARNING
+    message: Request data is stored in the session unvalidated - later code may trust it as if it had been checked.
+    metadata: {cwe: ["CWE-501"]}
+    pattern-sources:
+      - pattern-either:
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getParameter(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getParameterValues(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getHeader(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getQueryString(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getCookies(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getParameterNames(...)
+          - pattern: (javax.servlet.http.HttpServletRequest $R).getHeaderNames(...)
+    pattern-propagators:
+      - pattern: $L.add($X)
+        from: $X
+        to: $L
+      - pattern: $L.add($I, $X)
+        from: $X
+        to: $L
+      - pattern: $M.put($K, $X)
+        from: $X
+        to: $M
+    pattern-sinks:
+      - pattern-either:
+          - pattern: $S.setAttribute($K, $V)
+          - pattern: $S.putValue($K, $V)
