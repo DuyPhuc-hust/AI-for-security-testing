@@ -609,3 +609,18 @@ Module 5 và các test Docker cần Docker Desktop (Mac) đang chạy. Model: ke
 Chính sách không mất lỗ nào ở cả 4 repo, và lấy lại 2 lỗ model đã loại nhầm (DS13, VF08, đều là B311 `random` bị gạt đi với lý do "không dùng cho mật mã"). DN09 mà model thêm vẫn giữ nguyên (DN06 vẫn thiếu trong báo cáo đã lưu, vì lần đó bước kiểm tra trích dẫn còn lỗi).
 
 Giới hạn, nói thẳng: các repo này không có decoy, nên **chỉ đo được recall, không đo được báo nhầm**. Cái giá là số phát hiện người đọc phải xem: dvpwa 19 thay vì khoảng 4, VFA 32 thay vì 15; phần lớn là `flask-xss` và `B311`, có thể có nhiễu thật. Vì vậy chưa nên bỏ hẳn quyền loại của model; hướng tiếp theo là cho code loại khi chứng minh được (đối số hằng, tệp test, hàm làm sạch) và đo trên tập có decoy. Mới thử trên 4 repo và một model (flash-lite).
+
+#### Thử tiếp: chỉ code được loại (`refute_constant_sinks`), đo trên tập có decoy, 2026-11-06 (không cần model)
+
+Báo cáo agent đã lưu duy nhất có decoy là `vuln_shop` (10 lỗ, 3 decoy; **nằm trong mẫu đã dùng để chỉnh**, nên chỉ để tham khảo). Chấm 4 cách:
+
+| Cách | Phát hiện | Lỗ tìm được | Decoy bị báo | Báo nhầm |
+|---|---|---|---|---|
+| SAST | 15 | 7/10 | 2/3 | 4 |
+| Như model để lại | 13 | 9/10 | 0/3 | 0 |
+| SAST + model chỉ thêm | 17 | 9/10 | 2/3 | 4 |
+| SAST + model chỉ thêm + code loại (đối số hằng) | 16 | 9/10 | 1/3 | 3 |
+
+Code chỉ chứng minh được 1 trong 4 báo nhầm (`subprocess` với danh sách đối số hằng). 3 cái còn lại model loại đúng: hai cảnh báo chỉ vì `import pickle`/`import subprocess` (B403/B404) và MD5 làm khóa cache; code hiện chưa chứng minh được các loại này.
+
+Kết hợp với phép đo trên 4 repo ở trên: quyền loại của model vừa làm mất 2 lỗ thật (B311 `random`), vừa loại đúng 3 báo nhầm trên vuln_shop. Chưa cách nào thắng cả hai chiều. Kết luận tạm: **chưa đổi mặc định**. Việc nên làm tiếp là mở rộng phần code chứng minh được (dòng chỉ là câu lệnh `import`, hash dùng làm khóa cache), rồi giữ quyền loại của model cho phần còn lại với bộ chặn hiện có. Số liệu rất nhỏ (1 repo có decoy, 4 phát hiện bị loại), không đủ để kết luận mạnh.
