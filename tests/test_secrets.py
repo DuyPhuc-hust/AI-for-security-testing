@@ -66,3 +66,15 @@ def test_scan_code_includes_secret_findings_and_can_turn_them_off(tmp_path):
     on = scan_code(tmp_path, use_semgrep=False, use_bandit=False)
     off = scan_code(tmp_path, use_semgrep=False, use_bandit=False, use_secrets=False)
     assert [f.source for f in on.findings] == ["gitleaks-rules"] and off.findings == []
+
+
+def test_a_translated_label_is_not_a_credential_but_ascii_tokens_still_are():
+    """Found on a CMS with 36 interface languages: 'password' => 'パスワード' was reported as a Generic API Key. The decision is a Unicode property of the value, not a folder or language list."""
+    from secai.secrets import looks_like_text, scan_text
+    labels = "\n".join(["<?php return [", "'password' => 'パスワードを入力してください',", "'current_password' => 'Järjestelmänvalvojan salasanan',", "'secret_key' => 'Сервисный секретный ключ пользователя',", "];"])
+    assert scan_text("any/place/x.php", labels) == []                      # the path plays no part: the same text under another name gives the same answer
+    assert scan_text("any/place/x.php", labels, shape_gate=False), "the rule alone does match these, which is why the gate exists"
+    token = "AIza" + "SyB2u-DFpHoT48SrLpTueWrgJ-C1XDsGeDc"
+    assert any(h.rule_id == "gcp-api-key" for h in scan_text("notify.txt", f'apiKey: "{token}",'))
+    assert any(h.rule_id == "generic-api-key" for h in scan_text("core.json", '"marketplaceToken": "4213b8a25ff8450801de60824a281c13db631d20",'))
+    assert looks_like_text("パスワード") and looks_like_text("Löschen123456") and not looks_like_text("AIzaSyB2u-DFpHoT48SrLpTueWrgJ") and not looks_like_text("4213b8a25ff8450801de60824a281c13")

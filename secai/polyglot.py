@@ -46,6 +46,39 @@ def rule(rid: str, cwe: str, sev: str, msg: str, langs: set[str] | None, rx: str
         _CHECKS[rid] = check
 
 
+# Two structural vetoes, applied to the call-shaped rules (a call is something that is run: `system(...)`, `fopen(...)`, `md5(...)`). They read the shape of the line, not the language,
+# the folder or the file name. Found on a CMS scan (351 findings, 297 from these rules): the match sat inside a quoted message ('system() failed', a translated label holding
+# `<code>proc_open()</code>') or was a method of an object (`Form::file(...)`, `$request->file(...)`) that merely shares a name with a global function.
+CODE_ONLY = {"cmd-go", "cmd-php", "cmd-ruby", "cmd-csharp", "cmd-c", "cmd-rust", "cmd-jvm", "cmd-script", "eval-php", "eval-ruby", "eval-csharp", "eval-script",
+             "path-php", "path-go", "path-ruby", "path-csharp", "path-c", "path-rust", "weak-random"}      # not weak-hash: it also matches an import path, "crypto/md5", which is code inside quotes
+FUNCTION_NAMES = {"cmd-php", "path-php", "eval-php"}          # a bare function name: when an object's method carries the name, it is another function
+
+
+def inside_text(line: str, pos: int) -> bool:
+    """True when `pos` is inside a quoted string on this line, after its opening quote. An unterminated quote (a Rust lifetime, an apostrophe) makes the answer False: not knowing is not a reason to hide a finding."""
+    quote, start, i = "", -1, 0
+    inside_at_pos = False
+    while i < len(line):
+        c = line[i]
+        if quote:
+            if c == "\\":
+                i += 2
+                continue
+            if c == quote:
+                quote = ""
+        elif c in "\"'`":
+            quote, start = c, i
+        if i == pos - 1 and quote:
+            inside_at_pos = True
+        i += 1
+    return inside_at_pos and not quote
+
+
+def member_call(line: str, pos: int) -> bool:
+    """The match is written right after `->`, `?->` or `::`: a method or static call, not the global function of the same name."""
+    return line[max(0, pos - 2):pos] in ("->", "::")
+
+
 def _loose_mode(limit: int):
     """A veto function for 'a file or directory mode more permissive than `limit`' (an octal literal like 0755 or 0o644)."""
     def check(m: re.Match) -> bool:
@@ -243,6 +276,10 @@ def scan_polyglot(root: Path, include_deep: bool = False) -> tuple[list[Finding]
                 if langs is not None and lang not in langs:
                     continue
                 m = rx.search(line)
+                if m and rid in CODE_ONLY and inside_text(line, m.start()):
+                    continue
+                if m and rid in FUNCTION_NAMES and member_call(line, m.start()):
+                    continue
                 if m and (rid not in _CHECKS or _CHECKS[rid](m)):
                     n += 1
                     per_file += 1

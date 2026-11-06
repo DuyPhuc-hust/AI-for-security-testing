@@ -165,6 +165,16 @@ def shannon_entropy(s: str) -> float:
     return -sum(n / len(s) * math.log2(n / len(s)) for n in counts.values())
 
 
+def looks_like_text(secret: str) -> bool:
+    """True when the matched value is written in a script, not encoded: it holds a letter outside ASCII (a Japanese, German, Cyrillic... word).
+
+    Found on a CMS with 36 interface languages: the generic rule matched `'password' => 'パスワード'` and 30 more translated labels, because the key name says
+    password and a Unicode `\\w` accepts any letter. An entropy floor does not separate them (a short Japanese phrase scores 3.8, above gitleaks' 3.5). What does: every credential
+    format (provider token, base64 or hex key, UUID, JWT, PEM body) is ASCII by construction, so a value with a non-ASCII letter is prose. The test is a Unicode property, not a
+    list of languages, folders or file names. Known cost: a password a person chose in a non-Latin script is not reported by a rule that has only the key name to go on."""
+    return any(ord(c) > 127 and c.isalpha() for c in secret)
+
+
 def redact(secret: str) -> str:
     """Never put a live credential into a report: keep a short prefix so a human can recognise which one."""
     return secret[:4] + "***" if len(secret) > 8 else "***"
@@ -180,7 +190,7 @@ class SecretHit:
     entropy: float
 
 
-def scan_text(rel: str, text: str, rs: RuleSet | None = None) -> list[SecretHit]:
+def scan_text(rel: str, text: str, rs: RuleSet | None = None, shape_gate: bool = True) -> list[SecretHit]:
     rs = rs or load_rules()
     if rs.global_allow.paths and any(p.search(rel) for p in rs.global_allow.paths):
         return []
@@ -199,6 +209,8 @@ def scan_text(rel: str, text: str, rs: RuleSet | None = None) -> list[SecretHit]
             else:
                 secret = next((g for g in m.groups() if g), m.group(0))
             if not secret or (rule.entropy and shannon_entropy(secret) < rule.entropy):
+                continue
+            if shape_gate and looks_like_text(secret):
                 continue
             start = text.rfind("\n", 0, m.start()) + 1
             end = text.find("\n", m.end())

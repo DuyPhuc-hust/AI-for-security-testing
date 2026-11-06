@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import Counter
+
 import json
 import re
 from pathlib import Path
@@ -276,6 +278,12 @@ def code_markdown(scan: ScanResult, policies: list[Policy] | None = None) -> str
            f"- Files reviewed: {len(scan.files_scanned)}",
            f"- Raw tool findings: {sum(1 for f in fs if f.source != 'llm')}",
            f"- Reported issues (after triage): {len(_active(fs))}"]
+    nested = Counter(f.package for f in _active(fs) if f.package)
+    if nested:
+        own = sum(1 for f in _active(fs) if not f.package)
+        top = ", ".join(f"`{p}` {n}" for p, n in nested.most_common(5))
+        out.append(f"- Where they are: {own} in the project's own files, {sum(nested.values())} in {len(nested)} nested packages that declare their own manifest (most: {top}). "
+                   "A label only: a flaw in a bundled package is still a flaw.")
     if triaged:
         out += [f"- False positives filtered by LLM: {len(fp)}",
                 f"- Issues found only by LLM: {sum(1 for f in fs if f.source == 'llm')}"]

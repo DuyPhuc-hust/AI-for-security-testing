@@ -669,3 +669,23 @@ Phép đo không cần model: **luôn đáp "vi phạm" đã khớp 67,8% (288/4
 Sửa giao diện web (2026-11-06): bảng kết quả bị méo khi đường dẫn file dài. `td code { white-space: nowrap }` (`secai/static/app.css`) không cho đường dẫn xuống dòng, nên cột Location chiếm hết chỗ và cột Issue bị bóp còn một sợi hẹp, tràn khỏi mép phải (thấy trên kết quả quét ntq-news, 3000 file). Nay đường dẫn được phép ngắt dòng và cột cuối có độ rộng tối thiểu 24 ký tự. Chưa chụp ảnh sau sửa để so sánh (Firefox headless treo vì dùng chung hồ sơ với trình duyệt đang mở); cần tải lại trang để thấy.
 
 Nâng giới hạn upload của web app (2026-11-06): zip tối đa 50 MB, 5000 file và 200 MB sau giải nén (`secai/uploads.py`) từ chối một dự án Laravel bình thường (zip 59,7 MB, hơn 7800 file không tính ảnh). Web chỉ nghe ở 127.0.0.1 và không có đăng nhập, nên giới hạn chỉ để chống zip bomb và đầy đĩa. Mặc định mới: **300 MB, 30.000 file, 1000 MB sau giải nén**, chỉnh bằng `SECAI_MAX_ZIP_MB`, `SECAI_MAX_FILES`, `SECAI_MAX_UNPACKED_MB` (giá trị sai hoặc không dương thì dùng mặc định). Kiểm chứng: upload đúng file `ntq-news.zip` gốc (14.324 file giải nén, 5562 file mã) qua web, chạy review SAST thuần: xong không lỗi, 351 phát hiện trên 5562 file, khớp với lần chạy dòng lệnh. Cơ chế chống zip bomb, đường dẫn thoát thư mục và liên kết giữ nguyên.
+
+## Giảm nhiễu khi quét một dự án PHP thật, không hardcode, 2026-11-06 (không cần model)
+
+Quét `ntq-news` (CMS Laravel, 5562 file mã, 36 ngôn ngữ giao diện) bằng SAST thuần cho 351 phát hiện, gần như toàn nhiễu. Yêu cầu của chủ dự án: **không được hardcode** tên thư mục, ngôn ngữ hay framework. Nên mỗi sửa dưới đây quyết định bằng **nội dung hoặc cấu trúc**, và có test chứng minh đường dẫn không đóng vai trò gì. Nghiên cứu trước khi làm (gitleaks, detect-secrets, Linguist, Semgrep, TruffleHog, nhiều bài báo) ghi trong báo cáo của agent; chỉ dùng ý tưởng, không chép mã.
+
+| Bước | Quyết định dựa vào | Kết quả trên ntq-news |
+|---|---|---|
+| 1. Quét bí mật (`secai/secrets.py`, `looks_like_text`) | giá trị khớp có chứa chữ cái ngoài ASCII không (mọi định dạng khóa thật là ASCII) | 38 → 3 phát hiện bí mật. 35 cái bị loại đều là chuỗi dịch (Nhật, Hungary, Phần Lan, cả một thư viện CKEditor). Còn lại 3: một khóa Google API (`notify.txt:11`), một token hex (`core.json`) |
+| 2. Gắn nhãn gói (`secai/ownership.py`) | thư mục gần nhất khai báo mình là gói: file manifest có `name`, hoặc bất kỳ file JSON nào khai báo cả `name` và `version` | 344/351 phát hiện nằm trong 22 gói con, 7 trong file của dự án. **Chỉ gắn nhãn và gom nhóm trong báo cáo, không xóa gì** |
+| 3. Luật khớp mẫu cho lời gọi (`secai/polyglot.py`: `inside_text`, `member_call`) | khớp có nằm giữa một chuỗi chữ không; có đứng sau `->` hoặc `::` (phương thức, không phải hàm toàn cục) không | 297 → 190 phát hiện của lớp mẫu; `cmd-php` 96 → 4 |
+
+**Tổng: 351 → 220 phát hiện, 6 trong file của dự án** (seeder, `notify.txt`, `public/index.php`). Lần quét lại chạy bằng code mới, 880 test qua.
+
+**Cái giá, nói thẳng:**
+- Bước 1 bỏ sót một mật khẩu con người tự đặt bằng chữ không phải Latinh, nếu luật chỉ có tên khóa để dựa vào.
+- Bước 3 loại oan `Schedule::exec('bash ...')` của Laravel, vốn chạy lệnh shell thật (ở đây đối số là đường dẫn cố định nên vô hại, nhưng nói chung phương thức tên `exec` có thể là lớp bọc shell). Một chuỗi bắt đầu bằng `system()` vẫn là câu chữ, nên bị loại (có test).
+- Bước 2 phụ thuộc danh sách tên file manifest của từng hệ sinh thái (`composer.json`, `go.mod`...), là một sổ đăng ký chứ không phải tên thư mục; hệ sinh thái không có trong sổ thì không có nhãn (không bao giờ nhãn sai), và tiêu chí `name`+`version` bắt thêm những gói tự khai báo bằng tên file lạ (ví dụ `plugin.json`).
+- Mẫu đo là **một dự án**; chưa đo mất bao nhiêu khóa thật trên một bộ có nhãn riêng (SecretBench chưa rõ giấy phép). Chưa đọc từng phát hiện còn lại để biết bao nhiêu cái thật sự là lỗi.
+- Bước 3 mới áp cho nhóm luật `cmd`, `path`, `eval`, `weak-random`; chưa áp cho `xss` (71 phát hiện chưa đổi) và `weak-hash`.
+- Chưa làm: kiểm tra đối số hằng cho luật PHP.

@@ -446,6 +446,8 @@ def scan_code(
     if bundled:
         errors.append(f"left out of the findings, minified or bundled: {', '.join(sorted(bundled)[:5])}{'...' if len(bundled) > 5 else ''}")
     from .const_flow import refute_constant_sinks, refute_import_only
+    from .ownership import label_packages
+    label_packages(findings, root)                           # which findings sit in a nested package (a label for the report, not a filter)
     const_flow = refute_constant_sinks(findings, root)      # code disproves what it can prove constant, before any model reads the findings
     inert = refute_import_only(findings, root)
     const_flow = {**const_flow, "inert_checked": inert["checked"], "inert_refuted": inert["refuted"]}

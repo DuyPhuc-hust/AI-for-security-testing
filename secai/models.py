@@ -148,6 +148,8 @@ class Finding(BaseModel):
     missing_fact: str = ""
     # Set by secai/exclusions.py: the deterministic rule that dropped this finding as a known noise class.
     excluded_by: str = ""
+    # Set by secai/ownership.py: the nearest enclosing directory that declares itself a package (its own manifest), '' for the project's own files. A label, never a filter.
+    package: str = ""
 
     @property
     def reported(self) -> bool:

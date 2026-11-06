@@ -1,0 +1,54 @@
+import json
+
+from secai.models import Finding
+from secai.ownership import label_packages, package_of
+
+
+def _f(path):
+    return Finding(id="F1", source="x", rule_id="r", file=path, line=1, severity="low", message="m", cwe=None, snippet="s")
+
+
+def test_a_file_belongs_to_the_nearest_directory_that_declares_a_package(tmp_path):
+    (tmp_path / "composer.json").write_text(json.dumps({"name": "acme/site"}))
+    for d in ("mods/core/src", "mods/plugin/src", "app/Http"):
+        (tmp_path / d).mkdir(parents=True)
+    (tmp_path / "mods/core/composer.json").write_text(json.dumps({"name": "vendor/core"}))
+    (tmp_path / "mods/plugin/package.json").write_text(json.dumps({"name": "vendor-plugin"}))
+    assert package_of("mods/core/src/A.php", tmp_path) == "mods/core"
+    assert package_of("mods/plugin/src/b.js", tmp_path) == "mods/plugin"
+    assert package_of("app/Http/C.php", tmp_path) == "" and package_of("index.php", tmp_path) == ""      # the project's own files
+
+
+def test_the_names_of_folders_decide_nothing_and_a_nameless_manifest_is_not_a_package(tmp_path):
+    for d in ("vendor/x", "lang/ja", "platform/z", "src/esm"):
+        (tmp_path / d).mkdir(parents=True)
+    (tmp_path / "src/esm/package.json").write_text('{"type": "module"}')            # configuration, not a package
+    assert [package_of(p, tmp_path) for p in ("vendor/x/a.php", "lang/ja/auth.php", "platform/z/b.php", "src/esm/c.js")] == ["", "", "", ""]
+    (tmp_path / "platform/z/go.mod").write_text("module example.com/z\n")
+    assert package_of("platform/z/b.php", tmp_path) == "platform/z"
+
+
+def test_labelling_changes_nothing_but_the_label(tmp_path):
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg/Cargo.toml").write_text("[package]\nname='p'\n")
+    fs = [_f("pkg/a.rs"), _f("top.rs")]
+    assert label_packages(fs, tmp_path) == {"pkg": 1}
+    assert [f.package for f in fs] == ["pkg", ""] and all(f.reported for f in fs)
+
+
+def test_the_report_says_where_the_findings_are(tmp_path):
+    from secai.code_scan import ScanResult
+    from secai.report import code_markdown
+    a, b = _f("pkg/a.rs"), _f("top.rs")
+    a.package = "pkg"
+    md = code_markdown(ScanResult(str(tmp_path), [a, b], ["pkg/a.rs", "top.rs"]))
+    assert "1 in the project's own files, 1 in 1 nested packages" in md and "`pkg` 1" in md
+
+
+def test_a_package_that_declares_itself_in_an_unlisted_file_is_still_found_by_what_the_file_says(tmp_path):
+    (tmp_path / "ext/backup/src").mkdir(parents=True)
+    (tmp_path / "ext/backup/plugin.json").write_text(json.dumps({"id": "acme/backup", "name": "Backup", "version": "2.0.9"}))
+    (tmp_path / "ext/data").mkdir(parents=True)
+    (tmp_path / "ext/data/settings.json").write_text(json.dumps({"name": "only a name"}))           # no version: not an identity
+    assert package_of("ext/backup/src/X.php", tmp_path) == "ext/backup"
+    assert package_of("ext/data/y.php", tmp_path) == ""

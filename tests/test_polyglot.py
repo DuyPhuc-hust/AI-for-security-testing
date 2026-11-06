@@ -84,3 +84,21 @@ def test_go_rules_from_the_gosec_rule_list(tmp_path):
     found = {(f.rule_id.split(".")[-1], f.line) for f in scan_polyglot(tmp_path)[0]}
     assert found == {("go-blocked-import", 3), ("go-pprof", 4), ("go-dir-perms", 7), ("go-file-perms", 9), ("go-weak-rsa", 11),
                      ("go-http-no-timeouts", 13), ("go-ssh-no-hostkey", 14), ("go-tls-weak", 15)}
+
+
+def test_a_match_inside_a_quoted_message_or_on_an_object_method_is_not_a_call(tmp_path):
+    """Found on a CMS scan: translated labels holding `proc_open()` and `Form::file(...)` were reported as command execution and path traversal. The vetoes read the shape of the line only."""
+    from secai.polyglot import inside_text, member_call, scan_polyglot
+    (tmp_path / "a.php").write_text("<?php\n"
+                                    "'msg' => 'PHP <code>proc_open()</code> is disabled',\n"                  # inside a message
+                                    "throw new Exception('system() failed: ' . $e);\n"                         # inside a message
+                                    "$x = Form::file($name);\n"                                                 # static method
+                                    "$y = $request->file($field);\n"                                            # method
+                                    "$ok = system($command);\n"                                                 # a real call
+                                    "$h = fopen($path, 'r');\n")                                                # a real call
+    got = {f.line: f.rule_id for f in scan_polyglot(tmp_path)[0]}
+    assert got == {6: "polyglot.cmd-php", 7: "polyglot.path-php"}
+    assert inside_text("throw new Exception('Process and system() are not available');", 33) and not inside_text("$r = system($c);", 5)
+    assert inside_text("echo 'system() failed';", 7), "a message that starts with a function name is still a message"
+    assert not inside_text("fn f<'a>(x: &'a str) { exec(x) }", 25), "an unterminated quote (a Rust lifetime) is not a reason to hide a finding"
+    assert member_call("Form::file($n)", 6) and member_call("$a->copy($b)", 4) and not member_call("$r = system($c);", 5)
