@@ -119,3 +119,13 @@ def f():
 def test_xxe_configuration_is_refuted_only_when_the_parsed_text_is_constant():
     assert argument_is_constant(XXE_SRC.format(value="'<a/>'"), 6, "CWE-611")[0] is True
     assert argument_is_constant(XXE_SRC.format(value="request.form.get('x')"), 6, "CWE-611")[0] is False
+
+
+def test_a_bandit_import_finding_is_excluded_only_when_the_line_is_an_import(tmp_path):
+    from secai.const_flow import refute_import_only
+    (tmp_path / "a.py").write_text("import pickle\nfrom subprocess import run  # c\nx = pickle.loads(data)\nimport os, sys\n")
+    imp, frm, call, other = (_finding("a.py", 1, "CWE-502", "B403:blacklist"), _finding("a.py", 2, "CWE-78", "B404:blacklist"),
+                             _finding("a.py", 3, "CWE-502", "B403:blacklist"), _finding("a.py", 4, "CWE-78", "B301:pickle"))
+    got = refute_import_only([imp, frm, call, other], tmp_path)
+    assert got == {"checked": 3, "refuted": 2}
+    assert imp.excluded_by.startswith("inert-line:") and frm.excluded_by and not call.excluded_by and not other.excluded_by

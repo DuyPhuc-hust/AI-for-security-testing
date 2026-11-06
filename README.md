@@ -624,3 +624,11 @@ Báo cáo agent đã lưu duy nhất có decoy là `vuln_shop` (10 lỗ, 3 decoy
 Code chỉ chứng minh được 1 trong 4 báo nhầm (`subprocess` với danh sách đối số hằng). 3 cái còn lại model loại đúng: hai cảnh báo chỉ vì `import pickle`/`import subprocess` (B403/B404) và MD5 làm khóa cache; code hiện chưa chứng minh được các loại này.
 
 Kết hợp với phép đo trên 4 repo ở trên: quyền loại của model vừa làm mất 2 lỗ thật (B311 `random`), vừa loại đúng 3 báo nhầm trên vuln_shop. Chưa cách nào thắng cả hai chiều. Kết luận tạm: **chưa đổi mặc định**. Việc nên làm tiếp là mở rộng phần code chứng minh được (dòng chỉ là câu lệnh `import`, hash dùng làm khóa cache), rồi giữ quyền loại của model cho phần còn lại với bộ chặn hiện có. Số liệu rất nhỏ (1 repo có decoy, 4 phát hiện bị loại), không đủ để kết luận mạnh.
+
+#### Code chứng minh được dòng chỉ là `import` (`refute_import_only`), 2026-11-06 (không cần model)
+
+`secai/const_flow.py`: các phát hiện B401–B415 của bandit ("module X có thể nguy hiểm") bị loại trước khi model đọc, khi dòng bị báo chỉ là câu lệnh `import`/`from … import` (không gọi gì). Việc dùng module một cách nguy hiểm vẫn có phát hiện riêng (ví dụ B301 cho `pickle.loads`). Ghi `excluded_by = "inert-line: …"`, hiện trong mục "false positive" của báo cáo; `eval/evaluate.py` tính vào view "SAST + code refutation". Chạy mặc định, không cần model. Test thêm trong `tests/test_const_flow.py` (dòng import bị loại, dòng gọi `pickle.loads` và luật khác thì không).
+
+Đo lại trên `vuln_shop` (nằm trong mẫu đã dùng để chỉnh; chỉ tham khảo): SAST + model chỉ thêm + code loại: 16 → **14 phát hiện**, 9/10 lỗ, báo nhầm 3 → **1** (chỉ còn MD5 làm khóa cache, dòng 92; code chưa chứng minh được "hash này không bảo vệ gì", nên không làm). Hai phát hiện bị loại đều là B403/B404 mà model trước đó cũng loại đúng. Con số rất nhỏ (2 phát hiện), chưa kiểm trên repo nào khác; chưa chạy lại nó trên dvpwa/DVNA/DSVW/VFA vì chúng không có decoy.
+
+Sửa kèm: `preload_notes` (`secai/skill_lib.py`) lặp qua một `set` các loại sink, nên thứ tự phụ thuộc hash seed và giới hạn 7000 ký tự cắt các playbook khác nhau giữa các lần chạy (test `test_playbook_notes_are_preloaded_…` lúc qua lúc lỗi: 2/6 seed lỗi). Nay sắp xếp trước, 8/8 seed qua. Bộ test đầy đủ: 865 qua, 1 lỗi chính là test này (đã sửa), 2 bỏ qua.

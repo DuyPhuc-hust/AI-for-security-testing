@@ -21,6 +21,7 @@ from __future__ import annotations
 import ast
 import copy
 import operator
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -451,5 +452,34 @@ def refute_constant_sinks(findings: list, root: Path) -> dict[str, int]:
         ok, why = argument_is_constant(src, f.line, f.cwe or "")
         if ok:
             f.excluded_by = f"constant-flow: {why}"
+            refuted += 1
+    return {"checked": checked, "refuted": refuted}
+
+
+# Bandit's B401-B415 report that a dangerous MODULE is imported ("Consider possible security implications associated with pickle module"). The
+# line is an import statement and nothing is called there, so the finding says nothing about how the module is used; the use, if unsafe, is
+# a finding of its own (B301 for pickle.loads). Measured on vuln_shop: the model dismissed `import pickle` and `import subprocess` correctly,
+# and code can prove the same without a model: the flagged line is only an import.
+_IMPORT_RULE = re.compile(r"^B4(?:0[1-9]|1[0-5])\b")
+_IMPORT_LINE = re.compile(r"^\s*(?:import\s+[\w.]+(?:\s+as\s+\w+)?(?:\s*,\s*[\w.]+(?:\s+as\s+\w+)?)*|from\s+[\w.]+\s+import\s+[\w*,\s()]+)\s*(?:#.*)?$")
+
+
+def refute_import_only(findings: list, root: Path) -> dict[str, int]:
+    """Mark (in place, `excluded_by`) bandit module-import findings whose flagged line is just an import statement. Returns {"checked": n, "refuted": n}."""
+    root = root.resolve()
+    cache: dict[str, list[str] | None] = {}
+    checked = refuted = 0
+    for f in findings:
+        if f.excluded_by or f.verdict == "false_positive" or not f.file.endswith(".py") or not _IMPORT_RULE.match(f.rule_id or ""):
+            continue
+        if f.file not in cache:
+            p = (root / f.file).resolve()
+            cache[f.file] = p.read_text(encoding="utf-8", errors="replace").splitlines() if p.is_file() and p.is_relative_to(root) else None
+        lines = cache[f.file]
+        if not lines or not 1 <= f.line <= len(lines):
+            continue
+        checked += 1
+        if _IMPORT_LINE.match(lines[f.line - 1]):
+            f.excluded_by = "inert-line: the flagged line is only an import, nothing is called there"
             refuted += 1
     return {"checked": checked, "refuted": refuted}

@@ -445,8 +445,10 @@ def scan_code(
     findings = dedupe([f for f in raw if Path(f.file).name not in INFRA_FILES and f.file not in bundled])
     if bundled:
         errors.append(f"left out of the findings, minified or bundled: {', '.join(sorted(bundled)[:5])}{'...' if len(bundled) > 5 else ''}")
-    from .const_flow import refute_constant_sinks
+    from .const_flow import refute_constant_sinks, refute_import_only
     const_flow = refute_constant_sinks(findings, root)      # code disproves what it can prove constant, before any model reads the findings
+    inert = refute_import_only(findings, root)
+    const_flow = {**const_flow, "inert_checked": inert["checked"], "inert_refuted": inert["refuted"]}
     result = ScanResult(str(root), findings, [str(p.relative_to(root)) for p in files], tool_errors=errors)
     result.const_flow = const_flow
     if llm is None:

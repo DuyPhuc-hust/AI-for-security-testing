@@ -309,6 +309,8 @@ def code_markdown(scan: ScanResult, policies: list[Policy] | None = None) -> str
     if scan.const_flow and scan.const_flow.get("refuted"):
         out += ["", f"_Code proved a constant argument on every path for {scan.const_flow['refuted']} of {scan.const_flow['checked']} injection-type "
                     "finding(s) and excluded them (listed with their reason among the false positives)._"]
+    if scan.const_flow and scan.const_flow.get("inert_refuted"):
+        out += ["", f"_{scan.const_flow['inert_refuted']} module-import finding(s) were excluded because the flagged line is only an import statement._"]
     if scan.retriage and scan.retriage.get("hedged"):
         out += ["", f"_{scan.retriage['hedged']} finding(s) the per-file triage wanted to demote were kept as uncertain because its reason was hedged._"]
     if scan.retriage and scan.retriage.get("demoted"):

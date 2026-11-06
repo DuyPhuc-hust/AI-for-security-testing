@@ -163,7 +163,7 @@ def skill_sections(name: str) -> dict[str, str]:
 
 def preload_notes(kinds, hints, per_skill: int = 1100, total: int = 7000) -> str:
     """The decisive sections of the skills that match `kinds` (sink kinds from sinks.py) and `hints` (stack_hints), under SKILL_FRAMING; '' when none match."""
-    names = list(dict.fromkeys([*(n for k in kinds for n in KIND_SKILLS.get(k, [])), *hints, "counterevidence"]))
+    names = list(dict.fromkeys([*(n for k in sorted(kinds) for n in KIND_SKILLS.get(k, [])), *hints, "counterevidence"]))   # sorted: a set iterates in hash order, so the 7000-character cap cut different skills from run to run
     parts, used = [], 0
     for name in names:
         body = skill_sections(name)
