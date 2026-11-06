@@ -441,6 +441,7 @@ def test_playbook_tool_serves_one_category_and_rejects_others():
 
 
 @needs_docker
+@pytest.mark.slow
 def test_agent_scan_against_sandboxed_target_drops_invented_evidence(tmp_path):
     from secai.agents import agent_scan
     finding = {"id": "D01", "title": "IDOR on /orders/<id>", "cwe": "CWE-639", "severity": "high",
@@ -462,6 +463,7 @@ def test_agent_scan_against_sandboxed_target_drops_invented_evidence(tmp_path):
 
 
 @needs_docker
+@pytest.mark.slow
 def test_agent_tests_repairs_a_rejected_test_then_runs_it(tmp_path):
     from secai.agents import agent_tests
     from secai.models import Finding

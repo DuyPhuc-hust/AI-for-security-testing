@@ -258,6 +258,7 @@ def test_scan_report_without_coverage_still_renders(tmp_path):
 # ---------------- end-to-end: real Docker, real HTTP, judged from real responses ----------------
 
 @pytest.mark.skipif(not docker_ready(), reason="docker not available")
+@pytest.mark.slow
 def test_dynamic_scan_end_to_end_real_probes_against_vuln_shop(tmp_path):
     """Plan is scripted (deterministic for the test), but execution and the responses are 100% real."""
     plan = ProbePlan(probes=[
@@ -319,6 +320,7 @@ def test_dynamic_scan_end_to_end_real_probes_against_vuln_shop(tmp_path):
 
 
 @pytest.mark.skipif(not docker_ready(), reason="docker not available")
+@pytest.mark.slow
 def test_dynamic_scan_round_two_deepens_only_suspicious_entry_points_real_docker(tmp_path):
     """rounds=2 (the default): round 1 finds IDOR + missing auth with a cheap probe set; round 2 must target
     ONLY those two entry points (never the already-cleared /products), stay within the budget, and the final
@@ -414,6 +416,7 @@ def _bruteforce_plan(n=6):
 
 
 @pytest.mark.skipif(not docker_ready(), reason="docker not available")
+@pytest.mark.slow
 def test_dynamic_scan_rounds_three_keeps_deepening_then_stops_itself_real_docker(tmp_path):
     """rounds=3: the scan may go two levels deeper than round 1, but it must stop on its own (never spend a
     round it has nothing left to try) the moment a follow-up pass proposes an empty probe list - here that
@@ -453,6 +456,7 @@ def test_dynamic_scan_rounds_three_keeps_deepening_then_stops_itself_real_docker
 
 
 @pytest.mark.skipif(not docker_ready(), reason="docker not available")
+@pytest.mark.slow
 def test_dynamic_scan_detects_missing_bruteforce_protection_real_docker(tmp_path):
     """A probe body aimed at the login endpoint must be form-encoded (matching the manifest's login spec),
     not JSON, or the app would 400 on every attempt and the test would be meaningless. vuln_shop never
@@ -506,6 +510,7 @@ def _idor_scenario():
 
 
 @pytest.mark.skipif(not docker_ready(), reason="docker not available")
+@pytest.mark.slow
 def test_scenario_engine_demonstrates_idor_with_extracted_values_real_docker(tmp_path):
     """Exercises the gap a single-step Probe cannot cover: read a value out of one real response
     (the order's owner id) and use it in an assertion about a LATER real response - on vuln_shop's
@@ -563,6 +568,7 @@ def _idor_to_admin_chain():
 
 
 @pytest.mark.skipif(not docker_ready(), reason="docker not available")
+@pytest.mark.slow
 def test_scenario_chains_idor_leak_into_a_different_route_real_docker(tmp_path):
     """Deeper PoC than a single-weakness probe: shows the end-to-end impact of chaining two real
     vulnerabilities (IDOR leak + missing authorisation) across two different routes, grounded entirely in
@@ -607,6 +613,7 @@ def test_scenario_chains_idor_leak_into_a_different_route_real_docker(tmp_path):
 
 
 @pytest.mark.skipif(not docker_ready(), reason="docker not available")
+@pytest.mark.slow
 def test_scenario_with_invented_evidence_id_is_dropped_real_docker():
     """A judge call hallucinating a step id that never ran must not survive into the final report -
     the exact same grounding guarantee probes already have."""

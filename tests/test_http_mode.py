@@ -166,6 +166,7 @@ def test_decoy_products_param_query(client, env):
 
 
 @pytest.mark.skipif(not docker_ready(), reason="docker not available")
+@pytest.mark.slow
 def test_http_mode_end_to_end_real_requests_isolated_network(tmp_path):
     from secai.models import SecurityTest as ST
     from secai.security_test import execute
@@ -187,6 +188,7 @@ def test_http_mode_end_to_end_real_requests_isolated_network(tmp_path):
 
 
 @pytest.mark.skipif(not docker_ready(), reason="docker not available")
+@pytest.mark.slow
 def test_security_test_http_mode_wires_validity_and_request_log(tmp_path):
     from secai.llm import LLMRefusal
 

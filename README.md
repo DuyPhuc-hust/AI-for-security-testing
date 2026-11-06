@@ -776,3 +776,19 @@ Ba thay đổi, đều theo nội dung hoặc cấu trúc, không theo tên thư
 **Kết quả trên ntq-news:** mức cao của lớp quét mẫu 8 → 2 (còn `RvMedia.php:966` và `ShortcodeCompiler.php:304`, cả hai mình đã đọc và nghiêng về báo nhầm), thêm 1 điểm dẫn SSRF thật. Mình **không** sửa: 98 dòng mức thấp (nhiễu nhưng nằm cuối bảng), gộp dòng trùng giữa các file (chỉ 17 phát hiện), và `core.json` (vẫn cần xem tay).
 
 **Giới hạn:** mình đọc bảy điểm dẫn và một điểm dẫn thật; chưa có nhãn cho toàn bộ dự án nên chưa tính được precision/recall. Khoảng cách 40 dòng là một ngưỡng chọn bằng tay, chưa đo trên bộ có nhãn.
+
+### Bộ test chạy lâu: đo và rút từ 6 phút 37 giây xuống 47 giây, 2026-11-06
+
+Bộ test (894 test) mất 6 phút 37 giây mỗi lần chạy, chạy tuần tự trên một lõi dù máy có 8 lõi. Mình đo bằng `--durations` thay vì đoán:
+
+- **Chỗ nặng là 12 test chạy Docker thật** (13 đến 69 giây mỗi test, tổng khoảng 6 phút CPU): `test_dynamic_scan.py` (7), `test_http_mode.py` (2), `test_agent.py` (2), `test_pipeline.py` (1). Khoảng 880 test còn lại chạy xong trong chưa đầy một phút.
+- Một test của mình (`exec`) tốn 21 giây vì gọi Semgrep 5 lần; gom thành một lần chạy, còn 2 giây.
+
+| Cách chạy | Lệnh | Thời gian |
+|---|---|---|
+| Tuần tự, đầy đủ (trước đây) | `pytest tests -q` | 6 phút 37 giây |
+| **Hằng ngày, bỏ test Docker** | `pytest tests -q -n 6 --dist loadfile -m "not slow"` | **47 giây** (882 test) |
+| Đầy đủ, song song | `pytest tests -q -n 6 --dist loadfile` | 3 phút 43 giây (894 test) |
+| Đầy đủ, chia đều từng test | `-n 6 --dist load` | 4 phút 28 giây, *chậm hơn* vì nhiều test Docker tranh một daemon |
+
+Test Docker đánh dấu `@pytest.mark.slow` (khai báo trong `pytest.ini`); `pytest-xdist` thêm vào nhóm `dev` trong `pyproject.toml`. **Nên chạy đầy đủ trước khi commit lớn hoặc đẩy lên**; chạy nhanh trong lúc sửa. Mặc định `pytest` vẫn tuần tự và đầy đủ, không đổi hành vi của ai chưa cài xdist. Mình đã kiểm tra các test không dùng chung cổng hay file trong thư mục dự án; chạy song song 3 lần liên tiếp đều ra đúng 894 qua, nhưng chưa thử trên máy khác.

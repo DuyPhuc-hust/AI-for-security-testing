@@ -339,6 +339,7 @@ def test_validate_accepts_reference_tests():
 
 
 @pytest.mark.skipif(not docker_ready(), reason="docker not available")
+@pytest.mark.slow
 def test_security_test_end_to_end_in_sandbox(tmp_path):
     unsafe = SecurityTest(name="test_bad", targets=["F999"], cwe="CWE-0", title="bad", secure_behaviour="-",
                           code="def test_bad(client):\n    import socket\n")

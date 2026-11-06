@@ -25,7 +25,7 @@ dependencies = [
 
 [project.optional-dependencies]
 # what the test suite and the sample apps need on top of the runtime
-dev = ["pytest>=8.0", "flask>=3.0", "flake8>=7.0"]
+dev = ["pytest>=8.0", "pytest-xdist>=3.5", "flask>=3.0", "flake8>=7.0"]
 
 [project.scripts]
 secai = "secai.cli:main"
