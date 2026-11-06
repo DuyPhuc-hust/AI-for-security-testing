@@ -3,3 +3,7 @@ https://github.com/usnistgov/oscal-content (commit f0de6d8d8c059d374f15e0ae07508
 nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_MODERATE-baseline-resolved-profile_catalog-min.json.
 Licence: public domain (a work of the United States government) with a worldwide CC0 1.0 waiver; LICENSE.md is that project's own file.
 Used by scripts/import_nist80053.py to generate policies/nist_800_53_moderate.yaml.
+
+Added 2026-11-06, copied unmodified from the same commit (f0de6d8) and directory: NIST_SP-800-53_rev5_LOW-baseline-resolved-profile_catalog-min.json and
+NIST_SP-800-53_rev5_HIGH-baseline-resolved-profile_catalog-min.json (same licence). Used by scripts/import_nist80053.py to give each control the lowest
+impact baseline that contains it (`level` 1 LOW, 2 MODERATE, 3 HIGH).

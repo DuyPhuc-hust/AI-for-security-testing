@@ -43,3 +43,15 @@ def test_the_review_carries_the_completeness_and_the_report_names_what_is_not_sh
     assert [r["id"] for r in review.completeness] == ["OSPS-SA-01.01", "OSPS-SA-02.01", "boundaries", "OSPS-SA-03.01"]
     md = design_markdown(review, "d.md", [])
     assert "## Design completeness" in md and "Not shown:" in md and "security assessment or threat model" in md
+
+
+def test_urls_disclaimers_and_plans_are_not_answers():
+    """Found on real CNCF self-assessments: a GitHub URL is not an interface, 'cloud' in a tagline is not a trust boundary, a disclaimer or a planned audit is not an assessment."""
+    doc = ("Author: Jane. Software | https://github.com/example/project\n"
+           "It is not intended to provide a security audit of Example, or function as an independent assessment.\n"
+           "Example seeks graduation and is preparing for a security audit.\n"
+           "A cloud native tool for storage.\n")
+    rows = {r["id"]: r for r in design_completeness(doc)}
+    assert not rows["OSPS-SA-02.01"]["shown"] and not rows["boundaries"]["shown"] and not rows["OSPS-SA-03.01"]["shown"]
+    real = {r["id"]: r for r in design_completeness("Keycloak received an external penetration test from Cure53 in 2019. Clients reach the API over HTTPS behind a load balancer.")}
+    assert real["OSPS-SA-03.01"]["shown"] and real["OSPS-SA-02.01"]["shown"] and real["boundaries"]["shown"]

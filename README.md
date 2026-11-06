@@ -632,3 +632,22 @@ Kết hợp với phép đo trên 4 repo ở trên: quyền loại của model v
 Đo lại trên `vuln_shop` (nằm trong mẫu đã dùng để chỉnh; chỉ tham khảo): SAST + model chỉ thêm + code loại: 16 → **14 phát hiện**, 9/10 lỗ, báo nhầm 3 → **1** (chỉ còn MD5 làm khóa cache, dòng 92; code chưa chứng minh được "hash này không bảo vệ gì", nên không làm). Hai phát hiện bị loại đều là B403/B404 mà model trước đó cũng loại đúng. Con số rất nhỏ (2 phát hiện), chưa kiểm trên repo nào khác; chưa chạy lại nó trên dvpwa/DVNA/DSVW/VFA vì chúng không có decoy.
 
 Sửa kèm: `preload_notes` (`secai/skill_lib.py`) lặp qua một `set` các loại sink, nên thứ tự phụ thuộc hash seed và giới hạn 7000 ký tự cắt các playbook khác nhau giữa các lần chạy (test `test_playbook_notes_are_preloaded_…` lúc qua lúc lỗi: 2/6 seed lỗi). Nay sắp xếp trước, 8/8 seed qua. Bộ test đầy đủ: 865 qua, 1 lỗi chính là test này (đã sửa), 2 bỏ qua.
+
+## Module 1, 2, 3: vòng nghiên cứu thứ tám và hai cải tiến đo được không cần model, 2026-11-06
+
+Ba agent nghiên cứu (mỗi module một agent, đọc `docs/related_work.md` trước để không lặp). Kết quả chung: **không có bộ dữ liệu mở nào gán nhãn** "tài liệu thiết kế so với yêu cầu: đạt hay không", "dự án nào áp dụng yêu cầu nào", hay "hệ thống thật có những mối đe dọa STRIDE nào". Chỉ có nguồn gián tiếp.
+
+| Module | Nguồn tìm được | Giấy phép (đã đọc file) | Việc đã làm | Chưa làm |
+|---|---|---|---|---|
+| 1 | NIST 800-53 baseline LOW và HIGH (usnistgov/oscal-content) | CC0 | Chép nguyên văn, gắn mức vào từng control | OpenCRE (ý tưởng, chưa rõ giấy phép dữ liệu), ComplianceAsCode (BSD-3, cần xem schema) |
+| 2, 3 | 49 bản tự đánh giá của CNCF TAG-Security | CC BY 4.0 (LICENSE.md mâu thuẫn, có thêm văn bản Apache-2.0) | Chép nguyên văn vào `third_party/cncf-tag-security/`, chạy cổng tất định | Không có nhãn, nên không đo được recall |
+| 3 | Kiểm toán Kubernetes 2019 (Trail of Bits) | repo Apache-2.0, PDF chưa rõ | Chưa | Chỉ dẫn bằng URL, dùng làm tham chiếu recall khi có quota |
+| 2 | microSecEnD (17 ứng dụng, DFD có nhãn quy tắc), EVerest | Apache-2.0 / CC BY 4.0, nhãn chưa xác nhận | Chưa | Cần đọc schema trước |
+
+**Module 1: mức tác động NIST (`scripts/import_nist80053.py`, `policies/nist_800_53_moderate.yaml`).** Mỗi control mang `level` = baseline thấp nhất chứa nó (1 LOW, 2 MODERATE, 3 HIGH), lấy từ chính ba catalog của NIST. Preset mới `nist-low` (64 control), `nist-moderate` (156, giữ nguyên bộ cũ), `nist-high` (201); các mức lồng nhau. Test mới đối chiếu với file OSCAL của NIST: không control nào được chọn mà baseline tương ứng không có. Khi viết test này mình gặp đúng một lỗi chuẩn hóa tên (`IA-2(08)` so với `ia-2.8`), không phải lỗi dữ liệu.
+
+**Module 2: cổng độ đầy đủ (`secai/design_completeness.py`) chạy trên 49 tài liệu thật.** Phát hiện: bản cũ trả lời "đã có" cho **46/49 tài liệu ở mọi câu hỏi**, vì khớp chữ ở sai chỗ: URL GitHub được tính là giao diện, câu miễn trừ "không nhằm cung cấp bản kiểm toán bảo mật" được tính là có đánh giá, chữ "cloud" trong khẩu hiệu được tính là ranh giới tin cậy, kế hoạch "đang chuẩn bị kiểm toán" được tính là đã kiểm toán. Sửa tất định: bỏ URL và thẻ HTML trước khi khớp, câu phủ định đứng ngay trước chữ khớp thì không tính, đánh giá "dự định, sắp, nếu" không tính, bỏ chữ "cloud", "gateway", "behind" trơn. Sau sửa trên cùng 49 tài liệu: **ranh giới 49 → 29, đánh giá bảo mật 47 → 35**, giao diện vẫn 49 và hành vi 47. Bằng chứng trích dẫn nay có nghĩa hơn (ví dụ Keycloak "nhận bài kiểm thử xâm nhập của Cure53 năm 2019"). Test hồi quy lấy đúng các mẫu câu thật.
+
+Giới hạn, nói thẳng: **không có nhãn**, nên đây là kiểm tra chất lượng bằng chứng (đọc bằng mắt một mẫu), không phải độ chính xác. Còn nhiễu: "for a security audit." (mảnh câu), "Tag security Assessment Issue" (tiêu đề), và giao diện 49/49 gần như chắc là quá rộng. Cổng chỉ nói "tài liệu có nhắc tới", không nói "đủ".
+
+**Module 3:** chưa cải tiến được gì đo được, vì mọi phép đo recall cần model hoặc nhãn mới. Việc nên làm khi có quota: viết bản tóm tắt kiến trúc Kubernetes từ tài liệu công khai và so các lớp mối đe dọa với bản kiểm toán 2019 (nguồn recall do chuyên gia ngoài viết duy nhất tìm được).

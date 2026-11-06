@@ -1,0 +1,7 @@
+49 `self-assessment.md` files from https://github.com/cncf/tag-security (path community/assessments/projects/<project>/self-assessment.md, commit
+5fb87f474808e02e7786d7c5548e65ffc1a6e29e), copied unmodified, one file per project (a path with a subdirectory is joined with an underscore).
+Each was written by the project's community, as stated in the file's own header, and is the work of the author named there.
+Licence: the repository's LICENSE.md (copied here) says documentation is licensed under Creative Commons Attribution 4.0 International; the file also holds an
+Apache-2.0 text, so GitHub reports no single licence. These documents are treated as CC BY 4.0: attribution to the CNCF TAG Security community and the named authors,
+a link to https://creativecommons.org/licenses/by/4.0/, and no change to the text.
+Used only as real design documents to test the deterministic design-input and completeness checks (secai/design_completeness.py); no labels come with them.
