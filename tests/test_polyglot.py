@@ -188,8 +188,8 @@ def test_a_finding_names_the_call_it_matched_and_says_how_to_fix_it(tmp_path):
     from secai.polyglot import call_text, fix_for, scan_polyglot
     (tmp_path / "a.php").write_text("<?php\n$p = $_GET['p'];\n$c = @file_get_contents($this->getRealPath($p), false);\n$h = md5($password);\n")
     got = {f.line: f for f in scan_polyglot(tmp_path)[0]}
-    assert got[3].message.startswith("`file_get_contents($this->getRealPath($p), false)`: ") and "path traversal" in got[3].message
-    assert "realpath" in got[3].fix and "password_hash" in got[4].fix and got[4].message.startswith("`md5($password)`")
+    assert got[3].detail.startswith("`file_get_contents($this->getRealPath($p), false)`") and "path traversal" in got[3].message
+    assert "realpath" in got[3].fix and "password_hash" in got[4].fix and got[4].detail.startswith("`md5($password)`")
     assert call_text("x = system($cmd . ' -l'); y();", 4) == "system($cmd . ' -l')" and call_text("echo $_GET['a'];", 0) == "echo $_GET['a']"
     assert fix_for("cmd-go") and fix_for("path-rust") and fix_for("sql-ruby") and fix_for("tls-off") is None
 

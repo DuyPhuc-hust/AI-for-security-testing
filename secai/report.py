@@ -286,6 +286,34 @@ def _active(findings: list[Finding]) -> list[Finding]:
     return [f for f in findings if f.reported]
 
 
+def _issues_by_kind(active: list[Finding]) -> list[str]:
+    """The Issues section, one block per KIND of issue: what it is said once, then every place it was found. A scan that finds the same kind of weakness in forty places used to print forty rows
+    that differed only in the file; a reader had to compare them to see that. Kinds are ordered by their worst severity, then by how many places they have. An issue a model wrote
+    (source `llm`) is its own kind: no two of them are the same weakness just because they share a tool."""
+    groups: dict[str, list[Finding]] = {}
+    for f in active:
+        groups.setdefault(f"llm:{f.id}" if f.source == "llm" else f.rule_id, []).append(f)
+    ordered = sorted(groups.values(), key=lambda g: (min(SEVERITY_ORDER[f.severity] for f in g), -len(g)))
+    out = ["", "## Issues", f"{len(active)} finding(s) in {len(ordered)} kind(s) of issue, most serious first. Each kind is described once; the places where it was found are listed under it."]
+    if any(f.source == "pattern" for f in active):
+        out.append("A finding from a `pattern` rule is a lead: one line matched a risky shape; the flow of data to it was not proved. The note after a call says why it was ranked as it was.")
+    for g in ordered:
+        same = len({f.message for f in g}) == 1
+        sev = Counter(f.severity for f in g)
+        spread = ", ".join(f"{n} {name}" for name, n in sorted(sev.items(), key=lambda kv: SEVERITY_ORDER[kv[0]]))
+        from .polyglot import LEAD_SUFFIX
+        title = _md(_clip(g[0].message.removesuffix(LEAD_SUFFIX), 170)) if same else f"`{_md(g[0].rule_id)}`"       # the introduction says once that pattern findings are leads
+        cwes = ", ".join(sorted({f.cwe for f in g if f.cwe})) or "no CWE"
+        out += ["", f"### {title}", f"{len(g)} place(s): {spread} · {cwes} · found by {_md(g[0].source)}", "",
+                "| ID | Severity | Location | Detail |", "|---|---|---|---|"]
+        for f in sorted(g, key=lambda f: (SEVERITY_ORDER[f.severity], f.file, f.line)):
+            text = f.detail or ("" if same else f.message)
+            mark = ((" ⚠ quoted code not found in file" if f.evidence_verified is False else "") + (" ◐ needs validation" if f.verification == "needs_validation" else "")
+                    + (" ✔ verified" if f.verification == "confirmed" else ""))
+            out.append(f"| {f.id} | {f.severity} | `{f.file}:{f.line}` | {_cell(_clip(text, 300)) or '-'}{mark} |")
+    return out
+
+
 def code_markdown(scan: ScanResult, policies: list[Policy] | None = None) -> str:
     fs = sorted(scan.findings, key=lambda f: (SEVERITY_ORDER[f.severity], f.file, f.line))
     triaged = any(f.verdict for f in fs)
@@ -370,16 +398,11 @@ def code_markdown(scan: ScanResult, policies: list[Policy] | None = None) -> str
                 "| Threat | STRIDE | Severity | Status | Where / evidence |", "|---|---|---|---|---|"]
         out += [f"| {r['threat_id']} {_cell(_clip(r['title'], 70))} | {r['stride']} | {r['severity']} | **{r['status']}** | "
                 f"{_cell(_clip('; '.join(r['evidence']), 200)) or '-'} |" for r in tc]
-    out += ["", "## Issues", "| ID | Severity | Location | CWE | Source | Issue |", "|---|---|---|---|---|---|"]
-    out += [f"| {f.id} | {f.severity} | `{f.file}:{f.line}` | {f.cwe or '-'} | {f.source} | {_cell(_clip(f.message, 400))}"
-            + (" ⚠ quoted code not found in file" if f.evidence_verified is False else "")
-            + (" ◐ needs validation" if f.verification == "needs_validation" else "")
-            + (" ✔ verified" if f.verification == "confirmed" else "") + " |"
-            for f in _active(fs)]
+    out += _issues_by_kind(_active(fs))
     out += checklist_markdown(policies or [], scan.checklist)
     out += ["", "## Issue details"]
     for f in _active(fs):
-        out += ["", f"### {f.id} - {_clip(f.message, 100)}",
+        out += ["", f"### {f.id} - {_md(_clip((f.detail + ': ' if f.detail else '') + f.message, 110))}",
                 f"`{f.file}:{f.line}` · {f.severity} · {f.cwe or 'no CWE'} · rule `{f.rule_id}`"]
         if f.snippet:
             out += ["```", f.snippet, "```"]
@@ -409,7 +432,7 @@ def code_sarif(scan: ScanResult) -> dict:
         results.append({
             "ruleId": f.rule_id,
             "level": _SARIF_LEVEL[f.severity],
-            "message": {"text": f.message + (f"\n\nFix: {f.fix}" if f.fix else "")},
+            "message": {"text": (f.detail + ": " if f.detail else "") + f.message + (f"\n\nFix: {f.fix}" if f.fix else "")},
             "locations": [{"physicalLocation": {"artifactLocation": {"uri": f.file},
                                                 "region": {"startLine": max(1, f.line)}}}],
             "properties": {"source": f.source, "verdict": f.verdict, "confidence": f.confidence,

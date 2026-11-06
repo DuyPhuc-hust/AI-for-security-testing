@@ -76,3 +76,23 @@ def test_code_spans_keep_their_characters_and_the_text_around_them_is_still_esca
     assert _md("<img src=x onerror=alert(1)>") == "&lt;img src=x onerror=alert(1)&gt;"
     assert _md("a ` b <i> ` c") == "a ` b <i> ` c" or "&lt;i&gt;" in _md("a ` b <i> ` c")
     assert _md("unbalanced ` <i>") == "unbalanced ` &lt;i&gt;"
+
+
+def test_issues_are_listed_by_kind_with_the_places_under_each(tmp_path):
+    """Forty rows that differ only in the file hide that it is one kind of weakness. One block per kind, most serious first; a model-written issue is never merged with another."""
+    from secai.code_scan import ScanResult
+    from secai.report import code_markdown
+    def mk(i, rule, path, sev, msg, detail="", source="pattern"):
+        f = _f(path)
+        f.id, f.rule_id, f.severity, f.message, f.detail, f.source = i, rule, sev, msg, detail, source
+        return f
+    fs = [mk("F1", "p.path", "a.php", "low", "File function with a variable path.", "`fopen($a)`"), mk("F2", "p.path", "b.php", "high", "File function with a variable path.", "`fopen($b)`"),
+          mk("F3", "p.path", "c.php", "low", "File function with a variable path.", "`unlink($c)`"), mk("F4", "p.hash", "d.php", "medium", "Weak hash.", "`md5($x)`"),
+          mk("F5", "llm", "e.php", "low", "Missing ownership check", source="llm"), mk("F6", "llm", "f.php", "low", "Missing ownership check", source="llm")]
+    md = code_markdown(ScanResult(str(tmp_path), fs, ["a.php"]))
+    assert "6 finding(s) in 4 kind(s) of issue" in md                           # 2 pattern kinds + 2 separate model issues
+    assert md.count("### File function with a variable path.") == 1 and "3 place(s): 1 high, 2 low" in md
+    assert md.index("### File function") < md.index("### Weak hash.")           # high before medium
+    block = md[md.index("### File function"):md.index("### Weak hash.")]
+    assert block.index("`b.php:1`") < block.index("`a.php:1`") and "`fopen($b)`" in block and block.count("File function with a variable path.") == 1
+    assert md.count("### Missing ownership check") == 2

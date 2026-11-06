@@ -90,10 +90,11 @@ INPUT_SOURCES = re.compile(r"\$_(?:GET|POST|REQUEST|COOKIE|FILES|SERVER)\b|\$req
 SOURCE_GATED = ("cmd-", "path-", "eval-", "sql-", "ssrf")
 CREDENTIAL_WORDS = re.compile(r"pass(?:word|wd)?|pwd|secret|token|credential|api[_-]?key|private|signature|hmac|otp|nonce|\bsalt\b", re.I)
 CONTEXT_GATED = {"weak-hash": CREDENTIAL_WORDS, "weak-random": CREDENTIAL_WORDS}
+LEAD_SUFFIX = " (pattern lead, not a proved flow)"      # every finding says it: a JSON or SARIF consumer has no report introduction to read it in
 NEAR_LINES = 40
-NOT_NEAR_NOTE = " The request input in this file is not read near this call, so the value probably does not come from it directly."
-NO_INPUT_NOTE = " No request input is read in this file, so this is a lead only if another file passes attacker data here."
-NO_SECRET_NOTE = " Nothing on this line says it protects a secret (password, token, key, session), so it is probably a cache key, id or seed."
+NOT_NEAR_NOTE = " · request input not read near this call"
+NO_INPUT_NOTE = " · no request input in this file"
+NO_SECRET_NOTE = " · nothing here says it protects a secret"
 
 
 def numeric_only(lines: list[str], no: int, line: str, window: int = 40) -> bool:
@@ -423,7 +424,7 @@ def scan_polyglot(root: Path, include_deep: bool = False) -> tuple[list[Finding]
                     elif rid in CONTEXT_GATED and not CONTEXT_GATED[rid].search(line):
                         shown_sev, note = "low", NO_SECRET_NOTE
                     findings.append(Finding(id=f"PG{n:04d}", source="pattern", rule_id=f"polyglot.{rid}", file=rel, line=no, severity=shown_sev,
-                                            message=f"`{call_text(line, m.start())}`: " + msg + " (pattern lead, not a proved flow)" + note, cwe=cwe, snippet=line.strip()[:240], fix=fix_for(rid)))
+                                            message=msg + LEAD_SUFFIX, detail=f"`{call_text(line, m.start())}`" + note, cwe=cwe, snippet=line.strip()[:240], fix=fix_for(rid)))
                     break      # one finding per line is enough
             if per_file >= MAX_PER_FILE:
                 break

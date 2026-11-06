@@ -150,6 +150,9 @@ class Finding(BaseModel):
     excluded_by: str = ""
     # Set by secai/ownership.py: the nearest enclosing directory that declares itself a package (its own manifest), '' for the project's own files. A label, never a filter.
     package: str = ""
+    # What is specific to THIS place (for a line-pattern finding: the call that matched, and why it was ranked as it was); `message` stays the description of the kind of issue, the same for every
+    # place of that kind, so the report can describe a kind once and list its places.
+    detail: str = ""
 
     @property
     def reported(self) -> bool:

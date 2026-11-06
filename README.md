@@ -792,3 +792,13 @@ Bộ test (894 test) mất 6 phút 37 giây mỗi lần chạy, chạy tuần t�
 | Đầy đủ, chia đều từng test | `-n 6 --dist load` | 4 phút 28 giây, *chậm hơn* vì nhiều test Docker tranh một daemon |
 
 Test Docker đánh dấu `@pytest.mark.slow` (khai báo trong `pytest.ini`); `pytest-xdist` thêm vào nhóm `dev` trong `pyproject.toml`. **Nên chạy đầy đủ trước khi commit lớn hoặc đẩy lên**; chạy nhanh trong lúc sửa. Mặc định `pytest` vẫn tuần tự và đầy đủ, không đổi hành vi của ai chưa cài xdist. Mình đã kiểm tra các test không dùng chung cổng hay file trong thư mục dự án; chạy song song đầy đủ 2 lần (nhóm theo file và chia đều) đều ra 894 qua, chế độ nhanh ra 882 qua; chưa thử trên máy khác và chưa lặp nhiều lần để loại trừ lỗi ngẫu nhiên do chạy song song.
+
+### Mục Issues nhóm theo loại lỗi, 2026-11-06
+
+Bảng Issues cũ liệt kê mỗi phát hiện một dòng, nên một loại lỗi nằm ở 26 chỗ in 26 dòng giống nhau chỉ khác tên file; người đọc phải so sánh mới thấy đó là một loại. (Mình từng hiểu nhầm là phải gộp theo cặp luật và file; bạn chỉ ra đúng là các dòng trùng ở **nhiều file khác nhau**, cùng một loại lỗi.)
+
+Nay mục Issues (`secai/report.py`, `_issues_by_kind`) có **một khối cho mỗi loại lỗi**: tiêu đề là mô tả loại lỗi (nói một lần), dòng dưới cho biết số chỗ, phân bố mức nghiêm trọng, CWE và công cụ tìm ra, rồi bảng các vị trí (mức cao đứng đầu). Các loại sắp theo mức cao nhất của chúng, rồi theo số chỗ. Một lỗi do model viết (`source: llm`) là một loại riêng, không gộp với lỗi khác. Không phát hiện nào bị xóa: JSON và SARIF vẫn một mục một phát hiện, và mỗi phát hiện vẫn tự nói nó là điểm dẫn.
+
+Để làm được điều đó mình tách `Finding.message` (mô tả loại lỗi, giống nhau ở mọi chỗ) khỏi `Finding.detail` (cái riêng của chỗ này: lời gọi bị khớp và lý do xếp mức, viết gọn như "· request input not read near this call"). Đo trên ntq-news qua web: **144 phát hiện thành 18 loại**; loại đường dẫn file có 26 chỗ (1 cao, 5 trung bình, 20 thấp). Có test cho thứ tự, cho việc không gộp lỗi của model, và cho việc mỗi mô tả chỉ xuất hiện một lần.
+
+Giới hạn: mình chưa nhìn bản render trên trình duyệt của bạn; 18 tiêu đề dài làm trang cuộn nhiều, chưa thu gọn được từng nhóm trong giao diện web (trình hiển thị markdown tự viết chưa hỗ trợ khối gập).
