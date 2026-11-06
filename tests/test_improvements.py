@@ -217,3 +217,10 @@ def test_benchmark_sample_is_reproducible_stratified_and_facts_only(tmp_path):
     assert truth["mode"] == "file" and truth["source"]["commit"] == "abc123" and "GPL-3.0" in truth["source"]["license"]
     assert set(truth["vulnerabilities"][0]) == {"id", "file", "cwe", "title"}      # only facts, no code
     assert all(v["file"].startswith("testcode/") for v in truth["vulnerabilities"] + truth["decoys"])
+
+
+def test_evidence_accepts_double_escaped_line_breaks():
+    src = ["function f() {", "\tdb.User.find({", "\t\twhere: {", "\t\t\t'id': req.body.id", "\t\t}", "\t})"]
+    quoted = "db.User.find({\\n\\t\\twhere: {\\n\\t\\t\\t'id': req.body.id\\n\\t\\t}"   # backslash + n, not a line break
+    assert verify_evidence(src, 2, quoted) == (True, 2)
+    assert verify_evidence(src, 2, "db.User.find({\\n\\t\\twhere: {\\n\\t\\t\\t'id': req.session.id")[0] is False   # invented code still fails

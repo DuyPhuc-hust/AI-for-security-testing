@@ -488,6 +488,10 @@ Chưa làm vì cần key hoặc hạn mức: đo agent với mô hình mạnh h�
 
 `secai --agent --provider openai --model gemini-3.5-flash-lite review targets/dvpwa` (key free của Gemini, 27 lần gọi, 305k token vào / 18k ra). Kết quả so với `eval/ground_truth_dvpwa.yaml`: 4/5 (recall 0,80, precision 1,00, không FP); chỉ sót DV05 (CSRF middleware bị comment). Agent không tìm thêm gì so với SAST (view "SAST only" và "SAST + LLM" giống nhau); 1 phát hiện chỉ do LLM nêu nhưng đoạn trích không nằm trong file nên bị loại. Một lần chạy, một repo nhỏ, nên chỉ là một điểm đo, chưa kết luận được về agent.
 
+### Agent trên DVNA (ngoài mẫu) và sửa bước kiểm tra trích dẫn, 2026-11-06
+
+Agent (`gemini-3.5-flash-lite`, 27 lần gọi) trên `targets/dvna`: SAST 6/10, SAST + model 8/10, sau bước kiểm tra trích dẫn 7/10; 0 kết quả sai. Model thêm DN06 (đổi mật khẩu người khác) và DN09 (`/admin` thiếu kiểm tra quyền); sót DN07, DN10. DN06 bị bước kiểm tra trích dẫn loại dù code có thật: model gửi `\n\t` dạng hai ký tự thay vì xuống dòng, nên cả đoạn bị coi là một dòng. `secai/evidence.py` nay đổi các chuỗi đó thành xuống dòng khi trích dẫn không có xuống dòng thật (test `test_evidence_accepts_double_escaped_line_breaks`, code bịa vẫn bị loại). Đây là lỗi chung của bước so khớp, nhưng được phát hiện từ DVNA, nên số liệu DVNA sau sửa (10/10 đoạn trích đều khớp khi kiểm lại offline) là trong mẫu, không dùng làm bằng chứng.
+
 ## Tiếp tục trên máy khác (ví dụ Mac), cập nhật 2026-11-04
 
 ```bash

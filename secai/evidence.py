@@ -55,6 +55,9 @@ def verify_evidence(source_lines: list[str], line: int, evidence: str, prefer: s
     only in a comment; `line` is then the place of the quote if it occurs once, else the closest one to the claim within
     MAX_MOVE lines (a slightly wrong number is corrected), preferring `prefer` (the lines a pull request changed). Otherwise the claimed line comes
     back unchanged with verified False."""
+    if "\n" not in evidence and ("\\n" in evidence or "\\r" in evidence):
+        # a model that double-escapes its JSON sends the two characters backslash + n instead of a line break
+        evidence = evidence.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\t", " ")
     quoted = [_norm(part) for part in split_lines(evidence) if _norm(part)]
     if not quoted:
         return False, line
