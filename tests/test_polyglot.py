@@ -157,3 +157,38 @@ def test_a_variable_made_a_number_cannot_carry_sql(tmp_path):
     (tmp_path / "b.php").write_text("<?php\n" + "\n".join(unsafe) + "\n")
     got = {(f.file, f.line, f.rule_id.removeprefix("polyglot.")) for f in scan_polyglot(tmp_path)[0]}
     assert got == {("b.php", 3, "sql-php-builder")}
+
+
+def test_a_variable_assigned_from_a_constant_expression_is_not_attacker_data(tmp_path):
+    """Read in a CMS file: `$bootstrapCachePath = base_path('bootstrap/cache'); @unlink($bootstrapCachePath . '/packages.php');` and `$maintenance = __DIR__ . '/x.php'; require $maintenance;`."""
+    from secai.polyglot import constant_assigned, scan_polyglot
+    (tmp_path / "a.php").write_text("<?php\n"
+                                    "$dir = base_path('bootstrap/cache');\n"
+                                    "@unlink($dir . '/packages.php');\n"                    # 3 constant-derived: no finding
+                                    "$m = __DIR__ . '/m.php';\n"
+                                    "require $m;\n"                                         # 5 constant-derived: no finding
+                                    "$p = $_GET['p'];\n"
+                                    "@unlink($p);\n"                                        # 7 request data: finding
+                                    "$q = $dir . $other;\n"
+                                    "@unlink($q);\n")                                       # 9 assigned from another variable: not proved constant, finding
+    got = {f.line: f.rule_id.removeprefix("polyglot.") for f in scan_polyglot(tmp_path)[0]}
+    assert got == {7: "path-php", 9: "path-php"}
+    assert constant_assigned(["$d = base_path('x');", "unlink($d);"], 2, "unlink($d);") and not constant_assigned(["$d = $x;", "unlink($d);"], 2, "unlink($d);")
+
+
+def test_cache_and_lock_keys_are_not_ranked_as_password_hashes(tmp_path):
+    from secai.polyglot import scan_polyglot
+    (tmp_path / "a.php").write_text("<?php\n$k = 'widget_' . md5($widgetClass . $auth);\n$l = md5(auth()->id());\n$h = md5($password);\n$t = sha1($resetToken);\n")
+    got = {f.line: f.severity for f in scan_polyglot(tmp_path)[0]}
+    assert got == {2: "low", 3: "low", 4: "medium", 5: "medium"}
+
+
+def test_a_finding_names_the_call_it_matched_and_says_how_to_fix_it(tmp_path):
+    """The Issue column used to be one sentence per rule, identical on every row. Now it names the matched call and the report carries a fix for the family."""
+    from secai.polyglot import call_text, fix_for, scan_polyglot
+    (tmp_path / "a.php").write_text("<?php\n$p = $_GET['p'];\n$c = @file_get_contents($this->getRealPath($p), false);\n$h = md5($password);\n")
+    got = {f.line: f for f in scan_polyglot(tmp_path)[0]}
+    assert got[3].message.startswith("`file_get_contents($this->getRealPath($p), false)`: ") and "path traversal" in got[3].message
+    assert "realpath" in got[3].fix and "password_hash" in got[4].fix and got[4].message.startswith("`md5($password)`")
+    assert call_text("x = system($cmd . ' -l'); y();", 4) == "system($cmd . ' -l')" and call_text("echo $_GET['a'];", 0) == "echo $_GET['a']"
+    assert fix_for("cmd-go") and fix_for("path-rust") and fix_for("sql-ruby") and fix_for("tls-off") is None

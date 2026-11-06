@@ -22,7 +22,10 @@ def _md(text: str | None) -> str:
     name or title cannot start a heading or a link on its own line; HTML and link brackets are escaped; a leading marker
     (`#`, `>`, `-`, a list number) cannot turn the line into a block."""
     t = re.sub(r"\s*[\r\n\x0b\x0c\x85\u2028\u2029]+\s*", " ", text or "").strip()
-    t = t.replace("<", "&lt;").replace(">", "&gt;").replace("[", "\\[").replace("]", "\\]")
+    # Inside a balanced `code span` markdown shows the characters literally (no HTML, no links), so they are left alone there: escaping them printed `$this-&gt;getRealPath()` in the web view,
+    # whose renderer escapes once more. Everything outside a code span is escaped as before.
+    escape = lambda x: x.replace("<", "&lt;").replace(">", "&gt;").replace("[", "\\[").replace("]", "\\]")      # noqa: E731
+    t = "".join(part if part.startswith("`") and part.endswith("`") and len(part) > 1 else escape(part) for part in re.split(r"(`[^`]+`)", t))
     return "\\" + t if re.match(r"(?:[#>|*+-]|\d+[.)])", t) else t
 
 

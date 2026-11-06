@@ -67,3 +67,12 @@ def test_a_finding_message_is_never_cut_in_the_middle_of_a_word(tmp_path):
     long = " ".join(["word"] * 200)
     out = _clip(long, 100)
     assert out.endswith("…") and len(out) <= 101 and not out[:-1].endswith("wor") and _clip("short text", 100) == "short text"
+
+
+def test_code_spans_keep_their_characters_and_the_text_around_them_is_still_escaped():
+    """`$this->getRealPath()` printed as `$this-&gt;getRealPath()` because the text was escaped twice (server and web renderer). A code span is literal in markdown; text outside it stays escaped."""
+    from secai.report import _md
+    assert _md("`file_get_contents($this->path)`: reads <b>x</b> [link](u)") == "`file_get_contents($this->path)`: reads &lt;b&gt;x&lt;/b&gt; \\[link\\](u)"
+    assert _md("<img src=x onerror=alert(1)>") == "&lt;img src=x onerror=alert(1)&gt;"
+    assert _md("a ` b <i> ` c") == "a ` b <i> ` c" or "&lt;i&gt;" in _md("a ` b <i> ` c")
+    assert _md("unbalanced ` <i>") == "unbalanced ` &lt;i&gt;"

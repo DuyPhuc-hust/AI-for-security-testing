@@ -88,7 +88,7 @@ def member_call(line: str, pos: int) -> bool:
 INPUT_SOURCES = re.compile(r"\$_(?:GET|POST|REQUEST|COOKIE|FILES|SERVER)\b|\$request\b|\bRequest::|\brequest\s*\(|\binput\s*\(|php://input|\bgetParameter\b|\bparams\b|\bFormValue\b|\br\.(?:URL|Form|Body|Header)\b|\bHttpContext\b"
                            r"|\bRequest\.(?:Query|Form|Params|QueryString|Headers)\b|\bARGV\b|\bargv\b|\bstdin\b|\bgetenv\b|\bos\.Args\b|\bReadLine\s*\(|\bcgi\b|\bformData\b|\bGET\[|\bPOST\[", re.I)
 SOURCE_GATED = ("cmd-", "path-", "eval-", "sql-", "ssrf")
-CREDENTIAL_WORDS = re.compile(r"pass(?:word|wd)?|pwd|secret|token|credential|api[_-]?key|private|signature|hmac|otp|nonce|csrf|session|\bsalt\b|\bauth|reset|verif|remember", re.I)
+CREDENTIAL_WORDS = re.compile(r"pass(?:word|wd)?|pwd|secret|token|credential|api[_-]?key|private|signature|hmac|otp|nonce|\bsalt\b", re.I)
 CONTEXT_GATED = {"weak-hash": CREDENTIAL_WORDS, "weak-random": CREDENTIAL_WORDS}
 NO_INPUT_NOTE = " No request input is read in this file, so this is a lead only if another file passes attacker data here."
 NO_SECRET_NOTE = " Nothing on this line says it protects a secret (password, token, key, session), so it is probably a cache key, id or seed."
@@ -105,6 +105,68 @@ def numeric_only(lines: list[str], no: int, line: str, window: int = 40) -> bool
         q = re.escape(v)
         return bool(re.search(r"\$" + q + r"\s*=\s*(?:\((?:int|integer|float|double)\)|(?:intval|floatval|absint)\s*\(|(?:min|max)\s*\(\s*\$" + q + r"\b)|\b(?:int|float)\s+\$" + q + r"\b", above))
     return all(is_number(v) for v in names)
+
+
+def constant_assigned(lines: list[str], no: int, call: str, window: int = 40) -> bool:
+    """True when every variable in a PHP call was last assigned, in the lines just above, from an expression that holds no variable at all (`$p = base_path('x')`, `$m = __DIR__ . '/a.php'`).
+    Such a value cannot carry request data, so `unlink($p . '/f')` is not a path traversal. Found by reading a CMS scan: six hits were `$bootstrapCachePath = base_path('bootstrap/cache')`."""
+    names = [v for v in re.findall(r"\$(\w+)", call) if v != "this"]
+    if not names:
+        return False
+    above = lines[max(0, no - 1 - window):no - 1]
+
+    def constant(v: str) -> bool:
+        for line in reversed(above):
+            m = re.search(r"\$" + re.escape(v) + r"\s*=(?!=)\s*([^;]*);", line)
+            if m:
+                return "$" not in m.group(1)
+        return False
+    return all(constant(v) for v in names)
+
+
+def call_text(line: str, start: int, limit: int = 70) -> str:
+    """The call or expression the rule matched, from `start` to its closing parenthesis (or the end of the statement), on one line: what a reader needs to see which function and which variable."""
+    seg, depth = line[start:], 0
+    for i, c in enumerate(seg):
+        if c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if depth <= 0:
+                seg = seg[:i + 1]
+                break
+        elif c == ";" and depth == 0:
+            seg = seg[:i]
+            break
+    seg = re.sub(r"\s+", " ", seg).strip()
+    return seg if len(seg) <= limit else seg[:limit - 1].rstrip() + "…"
+
+
+# What to do about it, by family (an exact rule id wins over a prefix). Written for secai; shown in the report's "Issue details" under Fix.
+FIXES = {
+    "cmd-": "Do not build a shell command from a variable. Call the process API with an argument list and no shell, check each argument against an allowlist, and never let request data choose the program.",
+    "path-": "Resolve the path against one fixed base directory, reject absolute paths and '..' after normalising (realpath, then check the prefix), or map a user-supplied id to a stored file name instead of using the name itself. If the value is a URL, also see SSRF.",
+    "eval-": "Do not run or include a name held in a variable: use a fixed allowlist of files or functions, or a data format such as JSON instead of code.",
+    "sql-": "Bind values as parameters (placeholders, prepared statements, the framework's binding) instead of building SQL text; allowlist any column or table name, which cannot be bound.",
+    "ssrf": "Fetch only URLs whose scheme and host match an allowlist, and refuse private, loopback and link-local addresses, including after redirects.",
+    "html-marked-safe": "Escape output for its context. If HTML must be shown, run it through an allowlist sanitiser first and mark it safe only after that.",
+    "xss": "Escape the value for the context it is printed in (HTML body, attribute, script) with the framework's escaping; never print request data raw.",
+    "weak-hash": "Passwords: use password_hash / bcrypt / argon2. Integrity or signatures: SHA-256 or stronger. MD5 and SHA-1 are acceptable only for non-security identifiers such as cache keys.",
+    "weak-random": "For tokens, ids, salts and secrets use the cryptographically secure generator (random_bytes, secrets, SecureRandom, crypto/rand); a plain rand() is fine only for non-security choices.",
+    "redirect-php": "Redirect only to a named route, or to a URL whose host is checked against an allowlist.",
+    "mass-assignment-php": "Pass only validated, named fields ($request->validated(), ->only([...])) and set $fillable explicitly instead of an empty $guarded.",
+    "unserialize-request": "Do not unserialize request data: exchange JSON. If objects are unavoidable pass ['allowed_classes' => false] or a strict class allowlist.",
+    "deser": "Do not deserialise data from outside: use a data format (JSON) and rebuild objects yourself; if a native format is required, restrict the allowed classes.",
+    "variable-injection-php": "Read the request fields you need by name; never turn the whole request into variables (extract, $$name).",
+    "dynamic-call-php": "Map the request value to a fixed allowlist of callable names; never call a name taken from the request.",
+    "session-fixation-php": "Never accept a session id from the request; let the session handler issue it and regenerate it after login.",
+}
+
+
+def fix_for(rid: str) -> str | None:
+    if rid in FIXES:
+        return FIXES[rid]
+    return next((v for k, v in FIXES.items() if k.endswith("-") and rid.startswith(k)), None)
 
 
 def _loose_mode(limit: int):
@@ -343,7 +405,8 @@ def scan_polyglot(root: Path, include_deep: bool = False) -> tuple[list[Finding]
                     per_file += 1
                     hits_by_lang[lang] += 1
                     shown_sev, note = sev, ""
-                    if rid in ("sql-php", "sql-php-builder") and numeric_only(lines, no, line[m.start():]):
+                    if (rid in ("sql-php", "sql-php-builder") and numeric_only(lines, no, line[m.start():])) or (
+                            rid in ("path-php", "cmd-php", "eval-php") and constant_assigned(lines, no, line[m.start():])):
                         n -= 1
                         per_file -= 1
                         hits_by_lang[lang] -= 1
@@ -353,7 +416,7 @@ def scan_polyglot(root: Path, include_deep: bool = False) -> tuple[list[Finding]
                     elif rid in CONTEXT_GATED and not CONTEXT_GATED[rid].search(line):
                         shown_sev, note = "low", NO_SECRET_NOTE
                     findings.append(Finding(id=f"PG{n:04d}", source="pattern", rule_id=f"polyglot.{rid}", file=rel, line=no, severity=shown_sev,
-                                            message=msg + " (generic pattern, not a proved flow)" + note, cwe=cwe, snippet=line.strip()[:240]))
+                                            message=f"`{call_text(line, m.start())}`: " + msg + " (pattern lead, not a proved flow)" + note, cwe=cwe, snippet=line.strip()[:240], fix=fix_for(rid)))
                     break      # one finding per line is enough
             if per_file >= MAX_PER_FILE:
                 break

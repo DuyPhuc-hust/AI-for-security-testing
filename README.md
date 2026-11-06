@@ -740,3 +740,17 @@ Hai luật chia riêng: `html-marked-safe` (mức trung bình: `new HtmlString`,
 **Lỗi hiển thị cắt chữ** (`... not a proved fl`): `secai/report.py` cắt cứng thông báo ở 120 ký tự. Lần đầu thấy mình chỉ ghi chú rồi sửa nhầm sang lỗi CSS; nay thay bằng `_clip` cắt ở ranh giới từ (và 8 chỗ cắt cứng khác). Test hồi quy dùng đúng câu bị cắt. Đo trên báo cáo thật: 0 dòng còn cắt.
 
 **Số cuối trên ntq-news (qua web, zip gốc):** 351 → 153 phát hiện: 17 cao, 41 trung bình, 95 thấp. Phát hiện lớp mẫu 297 → 141. Giới hạn: chưa đọc hết các phát hiện mức cao còn lại để chắc chúng đúng. Trong 14 cái cao của lớp mẫu, mình đọc 14: `unlink($bootstrapCachePath . '/packages.php')` (6 cái, đường dẫn nội bộ của framework) và `require $maintenance` ở `index.php` gần chắc là báo nhầm; `@file_get_contents($imageUrl)` trong export và `@file_get_contents($fileUpload)` trong RvMedia là điểm dẫn SSRF đáng xem; `htmlspecialchars_decode` ở `ShortcodeCompiler.php` là điểm dẫn XSS. Còn 7 nhóm trùng giữa các file (17 phát hiện), chưa gộp trong báo cáo.
+
+### Kiểm tra lại cả nội dung cột Issue, không chỉ hình thức, 2026-11-06
+
+Bạn chỉ ra đúng: sửa hình dạng bảng chưa đủ, nội dung cột Issue cũng phải có ích. Đọc lại bản báo cáo thật (ntq-news, qua web) thấy ba vấn đề và đã sửa:
+
+1. **Câu chung chung lặp trên mọi dòng** ("File function called with a variable path ..."): không nói hàm nào, biến nào, sửa ra sao. Nay mỗi phát hiện của lớp quét mẫu mở đầu bằng **lời gọi cụ thể bị khớp** (`` `file_get_contents($imageUrl)`: ... ``), và mục "Issue details" có **Fix** theo từng họ lỗi (đường dẫn, lệnh, eval/include, SQL, SSRF, XSS, hash yếu, random yếu, redirect, gán hàng loạt, deserialise...). Số câu Issue khác nhau: 105 trên 143 (trước đó gần như một câu cho mỗi luật); 131/143 dòng nêu lời gọi.
+2. **Thực thể HTML hiện nguyên**: `$this-&gt;getRealPath()`. Nguyên nhân là `_md` ở server escape `<>` rồi trình hiển thị web escape thêm lần nữa. Trong cặp backtick markdown hiểu chữ nguyên văn, nên nay chỉ escape phần ngoài đoạn mã (văn bản không tin cậy vẫn bị escape; có test cho `<img onerror>`).
+3. **Xếp mức nghiêm trọng sai cho khóa cache**: `$cacheKey = 'widget_' . md5(...$auth)` và `md5(auth()->id())` bị xếp trung bình vì từ "auth" quá rộng. Danh sách từ khóa chỉ còn các từ gọi tên thứ bị hash là bí mật (password, secret, token, credential, api key, private, signature, hmac, otp, nonce, salt).
+
+Thêm: biến được gán từ biểu thức không chứa biến nào (`$dir = base_path('bootstrap/cache'); unlink($dir . '/x')`) không còn bị báo là path traversal (6 cái trên ntq-news, đã đọc code xác nhận).
+
+**Số hiện tại trên ntq-news (zip gốc, qua web): 143 phát hiện, 11 cao, 34 trung bình, 98 thấp.** Đọc 11 cái cao: khóa Google API ở `notify.txt:11` và token hex ở `core.json:8` (cần xem tay), `eval(params['ratio'])` ở `validations.js:542` (eval thật trên một tham số, giữ), 5 điểm file ở `RvMedia.php` và 1 ở `TableExportHandler.php` (điểm dẫn đáng xem, nhất là `file_get_contents($imageUrl)` có thể là SSRF), `htmlspecialchars_decode` ở `ShortcodeCompiler.php`, `require $maintenance` ở `index.php` (khả năng cao là báo nhầm, front controller của framework).
+
+**Còn lại, nói thẳng:** 98 dòng mức thấp vẫn là nhiễu (khóa cache, hạt giống dữ liệu mẫu) nằm cuối bảng; chưa gộp các dòng giống nhau giữa nhiều file; mọi thứ vẫn là luật khớp mẫu một dòng nên chưa biết bao nhiêu cái là lỗi thật (chưa có nhãn cho dự án này).
