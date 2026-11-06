@@ -52,3 +52,18 @@ def test_a_package_that_declares_itself_in_an_unlisted_file_is_still_found_by_wh
     (tmp_path / "ext/data/settings.json").write_text(json.dumps({"name": "only a name"}))           # no version: not an identity
     assert package_of("ext/backup/src/X.php", tmp_path) == "ext/backup"
     assert package_of("ext/data/y.php", tmp_path) == ""
+
+
+def test_a_finding_message_is_never_cut_in_the_middle_of_a_word(tmp_path):
+    """The Issue column used to hard-cut at 120 characters: '... (generic pattern, not a proved fl'. Short enough text is shown whole; long text is clipped at a word with an ellipsis."""
+    from secai.code_scan import ScanResult
+    from secai.report import _clip, code_markdown
+    msg = "File function called with a variable path - path traversal if request data reaches it. (generic pattern, not a proved flow)"
+    assert len(msg) > 120
+    f = _f("a.php")
+    f.message = msg
+    md = code_markdown(ScanResult(str(tmp_path), [f], ["a.php"]))
+    assert "not a proved flow)" in md and "proved fl " not in md and "proved fl|" not in md
+    long = " ".join(["word"] * 200)
+    out = _clip(long, 100)
+    assert out.endswith("…") and len(out) <= 101 and not out[:-1].endswith("wor") and _clip("short text", 100) == "short text"

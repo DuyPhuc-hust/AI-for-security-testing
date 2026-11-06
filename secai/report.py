@@ -30,6 +30,19 @@ def _cell(text: str | None) -> str:
     return _md(text).replace("|", "\\|")
 
 
+def _clip(text: str | None, limit: int) -> str:
+    """Shorten for display at a word boundary, with an ellipsis. A hard `[:n]` cut a finding's message in the middle of a word ("... not a proved fl") and, applied after escaping,
+    could leave a dangling backslash; clip the raw text first, then escape it."""
+    t = str(text or "")
+    if len(t) <= limit:
+        return t
+    cut = t[:limit]
+    space = cut.rfind(" ")
+    if space > limit * 0.6:
+        cut = cut[:space]
+    return cut.rstrip(" ,;:-(") + "…"
+
+
 def checklist_markdown(policies: list[Policy], results: list[PolicyResult]) -> list[str]:
     if not results:
         return []
@@ -41,7 +54,7 @@ def checklist_markdown(policies: list[Policy], results: list[PolicyResult]) -> l
     for r in results:
         p = by_id[r.policy_id]
         ev = "; ".join(f"`{e.location}` {e.detail}" for e in r.evidence) or r.rationale
-        out.append(f"| {p.id} | {_cell(p.title)} | {p.severity} | **{r.status}** | {_cell(ev)[:200]} |")
+        out.append(f"| {p.id} | {_cell(p.title)} | {p.severity} | **{r.status}** | {_cell(_clip(ev, 200))} |")
     fails = [r for r in results if r.status == "fail" and r.remediation]
     if fails:
         out += ["", "**Remediation for failed policies:**"]
@@ -65,7 +78,7 @@ def design_markdown(dr: DesignReview, source: str, policies: list[Policy]) -> st
                 "of a document that omits these can only answer 'insufficient evidence' for the requirements that depend on them." + (
                     f" **Not shown: {', '.join(gaps)}.**" if gaps else " All four are shown."), "",
                 "| Question | Shown | First sentence that answers it |", "|---|---|---|"]
-        out += [f"| {_cell(r['what'])} | {'yes' if r['shown'] else '**no**'} | {_cell(r['evidence'])[:200] or '-'} |" for r in dr.completeness]
+        out += [f"| {_cell(r['what'])} | {'yes' if r['shown'] else '**no**'} | {_cell(_clip(r['evidence'], 200)) or '-'} |" for r in dr.completeness]
     out += ["", "## Flaw details"]
     for f in dr.flaws:
         out += ["", f"### {_md(f.id)} - {_md(f.title)}", f"**Severity:** {f.severity}", "", _md(f.description), "",
@@ -257,7 +270,7 @@ def pr_markdown(review: PRReview, change, known_by_id: dict) -> str:
                          "needs_validation": "**Needs validation:** "}.get(c.verification, "") + _pr_text(c.verification_reason[:300])]
     if review.dropped_comments:
         out += ["", f"<details><summary>{len(review.dropped_comments)} comment(s) dropped after a second look</summary>", ""]
-        out += [f"- `{c.file}:{c.line}` {c.comment[:120]} — {c.verification_reason[:160]}" for c in review.dropped_comments]
+        out += [f"- `{c.file}:{c.line}` {_clip(c.comment, 120)} — {_clip(c.verification_reason, 160)}" for c in review.dropped_comments]
         out += ["", "</details>"]
     return "\n".join(out) + "\n"
 
@@ -352,10 +365,10 @@ def code_markdown(scan: ScanResult, policies: list[Policy] | None = None) -> str
                 "(a gap to look at - the design names the threat but the review found no code for or against it, "
                 "which is not proof of safety).", "",
                 "| Threat | STRIDE | Severity | Status | Where / evidence |", "|---|---|---|---|---|"]
-        out += [f"| {r['threat_id']} {_cell(r['title'])[:70]} | {r['stride']} | {r['severity']} | **{r['status']}** | "
-                f"{_cell('; '.join(r['evidence'])[:200]) or '-'} |" for r in tc]
+        out += [f"| {r['threat_id']} {_cell(_clip(r['title'], 70))} | {r['stride']} | {r['severity']} | **{r['status']}** | "
+                f"{_cell(_clip('; '.join(r['evidence']), 200)) or '-'} |" for r in tc]
     out += ["", "## Issues", "| ID | Severity | Location | CWE | Source | Issue |", "|---|---|---|---|---|---|"]
-    out += [f"| {f.id} | {f.severity} | `{f.file}:{f.line}` | {f.cwe or '-'} | {f.source} | {_cell(f.message)[:120]}"
+    out += [f"| {f.id} | {f.severity} | `{f.file}:{f.line}` | {f.cwe or '-'} | {f.source} | {_cell(_clip(f.message, 400))}"
             + (" ⚠ quoted code not found in file" if f.evidence_verified is False else "")
             + (" ◐ needs validation" if f.verification == "needs_validation" else "")
             + (" ✔ verified" if f.verification == "confirmed" else "") + " |"
@@ -363,7 +376,7 @@ def code_markdown(scan: ScanResult, policies: list[Policy] | None = None) -> str
     out += checklist_markdown(policies or [], scan.checklist)
     out += ["", "## Issue details"]
     for f in _active(fs):
-        out += ["", f"### {f.id} - {f.message[:100]}",
+        out += ["", f"### {f.id} - {_clip(f.message, 100)}",
                 f"`{f.file}:{f.line}` · {f.severity} · {f.cwe or 'no CWE'} · rule `{f.rule_id}`"]
         if f.snippet:
             out += ["```", f.snippet, "```"]
@@ -441,7 +454,7 @@ def tests_markdown(results: list[SecurityTestResult], not_testable: list[NotTest
     details = [r for r in results if r.detail and r.status != "secure"]
     if details:
         out += ["", "## Details"]
-        out += [f"- `{r.name}` — {_cell(r.detail)[:300]}" for r in details]
+        out += [f"- `{r.name}` — {_cell(_clip(r.detail, 300))}" for r in details]
     if not_testable:
         out += ["", "## Not testable at runtime", "| Target | Reason |", "|---|---|"]
         out += [f"| {n.target} | {_cell(n.reason)} |" for n in not_testable]

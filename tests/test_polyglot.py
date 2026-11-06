@@ -123,3 +123,37 @@ def test_php_constructs_added_in_the_research_round(tmp_path):
         "session_id($_GET['sid']);\n")                                                  # 13 session-fixation-php
     got = {f.line: f.rule_id.removeprefix("polyglot.") for f in scan_polyglot(tmp_path)[0]}
     assert got == {2: "unserialize-request", 4: "sql-php-builder", 7: "mass-assignment-php", 9: "variable-injection-php", 10: "dynamic-call-php", 11: "redirect-php", 13: "session-fixation-php"}
+
+
+def test_prose_is_not_code_and_context_ranks_a_lead_instead_of_dropping_it(tmp_path):
+    """Found by reading a CMS scan: a translated label holding the words 'raw HTML' was cross-site scripting, a sentence holding 'update' plus a concatenation was SQL, fread() takes a handle, and an md5 cache key is not a password hash."""
+    from secai.polyglot import scan_polyglot
+    (tmp_path / "lang.php").write_text("<?php\nreturn [\n"
+                                       "  'full_iframe_code' => 'Full Iframe Code (raw HTML)',\n"                       # 3 prose: no finding
+                                       "  'failed' => 'Failed to update user: ' . $e->getMessage(),\n"                    # 4 prose + concatenation: no finding
+                                       "];\n")
+    assert scan_polyglot(tmp_path)[0] == []
+    (tmp_path / "svc.php").write_text("<?php\n"
+                                      "$data = fread($handle, 4096);\n"                                                   # 2 a handle, not a path: no finding
+                                      "$key = md5($url);\n"                                                               # 3 weak-hash, nothing says secret: low
+                                      "$hash = md5($password);\n"                                                         # 4 weak-hash on a password: stays medium
+                                      "$f = fopen($path, 'rb');\n")                                                       # 5 no request input in the file: low
+    got = {f.line: (f.rule_id.removeprefix("polyglot."), f.severity) for f in scan_polyglot(tmp_path)[0]}
+    assert got == {3: ("weak-hash", "low"), 4: ("weak-hash", "medium"), 5: ("path-php", "low")}
+    (tmp_path / "ctl.php").write_text("<?php\n$f = fopen($_GET['p'], 'rb');\n$s = \"SELECT * FROM t WHERE id = $id\";\n$h = new HtmlString($x);\n$r = raw($x);\n")
+    (tmp_path / "svc.php").unlink()
+    (tmp_path / "lang.php").unlink()
+    got = {f.line: (f.rule_id.removeprefix("polyglot."), f.severity) for f in scan_polyglot(tmp_path)[0]}
+    assert got == {2: ("path-php", "high"), 3: ("sql-php", "high"), 4: ("html-marked-safe", "medium"), 5: ("html-marked-safe", "medium")}      # input is read in this file: severity kept
+
+
+def test_a_variable_made_a_number_cannot_carry_sql(tmp_path):
+    """Read in a CMS controller: `$duration = (int) $request->input('duration'); $duration = min($duration, 300); DB::raw('duration + ' . $duration)` is safe; the same with the raw input is not."""
+    from secai.polyglot import numeric_only, scan_polyglot
+    safe = ["$duration = (int) $request->input('duration');", "$duration = min($duration, 300);", "$q->update(['d' => DB::raw('duration + ' . $duration)]);"]
+    unsafe = ["$d = $request->input('d');", "$q->update(['d' => DB::raw('duration + ' . $d)]);"]
+    assert numeric_only(safe, 3, safe[2][safe[2].index('DB::raw'):]) and not numeric_only(unsafe, 2, unsafe[1][unsafe[1].index('DB::raw'):])
+    (tmp_path / "a.php").write_text("<?php\n" + "\n".join(safe) + "\n")
+    (tmp_path / "b.php").write_text("<?php\n" + "\n".join(unsafe) + "\n")
+    got = {(f.file, f.line, f.rule_id.removeprefix("polyglot.")) for f in scan_polyglot(tmp_path)[0]}
+    assert got == {("b.php", 3, "sql-php-builder")}

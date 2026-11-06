@@ -31,16 +31,64 @@ rules:
       exclude: ["Gruntfile.js", "gulpfile.js", "*.config.js"]
     message: A shell command built from a value that is not a literal - command injection if any part comes from the request.
     metadata: {cwe: ["CWE-78"]}
+    # `exec` is also RegExp.prototype.exec (`/re/.exec(text)`), which runs nothing. Found on a bundled editor library: 10 of 10 hits were regex matches. The call counts only when the file
+    # imports child_process, and `$CP.exec` only when `$CP` is what was imported (a regex, or any other object, is not).
     patterns:
       - pattern-either:
-          - pattern: $CP.exec($X, ...)
-          - pattern: $CP.execSync($X, ...)
-          - pattern: exec($X, ...)
-          - pattern: execSync($X, ...)
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      $CP = require("child_process");
+                      ...
+                  - pattern-inside: |
+                      $CP = require("node:child_process");
+                      ...
+                  - pattern-inside: |
+                      import $CP from "child_process";
+                      ...
+                  - pattern-inside: |
+                      import * as $CP from "child_process";
+                      ...
+                  - pattern-inside: |
+                      import $CP from "node:child_process";
+                      ...
+              - pattern-either:
+                  - pattern: $CP.exec($X, ...)
+                  - pattern: $CP.execSync($X, ...)
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      const {..., exec, ...} = require("child_process");
+                      ...
+                  - pattern-inside: |
+                      const {..., execSync, ...} = require("child_process");
+                      ...
+                  - pattern-inside: |
+                      import {..., exec, ...} from "child_process";
+                      ...
+                  - pattern-inside: |
+                      import {..., execSync, ...} from "child_process";
+                      ...
+              - pattern-either:
+                  - pattern: exec($X, ...)
+                  - pattern: execSync($X, ...)
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      $E = require("child_process").exec;
+                      ...
+                  - pattern-inside: |
+                      $E = require("child_process").execSync;
+                      ...
+                  - pattern-inside: |
+                      $E = require("node:child_process").exec;
+                      ...
+              - pattern: $E($X, ...)
       - pattern-not: $CP.exec("...", ...)
       - pattern-not: $CP.execSync("...", ...)
       - pattern-not: exec("...", ...)
       - pattern-not: execSync("...", ...)
+      - pattern-not: $E("...", ...)
       - metavariable-regex:
           metavariable: $X
           regex: (?s)^(?!\s*["'`][^"'`$+]*["'`]\s*$).*

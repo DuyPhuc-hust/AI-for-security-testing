@@ -79,6 +79,34 @@ def member_call(line: str, pos: int) -> bool:
     return line[max(0, pos - 2):pos] in ("->", "::")
 
 
+# Ranking, not dropping. A line-pattern rule sees a dangerous call with a variable; whether the variable is attacker data is a question of data flow it cannot answer. Two cheap structural signals
+# lower the severity to `low` (the finding stays, with the reason in its message) when they are absent:
+#  * the call families (command, file path, eval/include, SQL, SSRF) need data that comes from outside: a file that reads no request input at all can only be reached through another file;
+#  * a weak hash or weak random generator matters when it protects a secret: the line has to say password, token, key, session... A cache key or a seed row does not.
+# Measured on a CMS scan (200 line-pattern findings): about half were file handles, cache keys, seed data and internal paths. The word lists are API and vocabulary names of request input and of credentials,
+# not names of folders, files or projects.
+INPUT_SOURCES = re.compile(r"\$_(?:GET|POST|REQUEST|COOKIE|FILES|SERVER)\b|\$request\b|\bRequest::|\brequest\s*\(|\binput\s*\(|php://input|\bgetParameter\b|\bparams\b|\bFormValue\b|\br\.(?:URL|Form|Body|Header)\b|\bHttpContext\b"
+                           r"|\bRequest\.(?:Query|Form|Params|QueryString|Headers)\b|\bARGV\b|\bargv\b|\bstdin\b|\bgetenv\b|\bos\.Args\b|\bReadLine\s*\(|\bcgi\b|\bformData\b|\bGET\[|\bPOST\[", re.I)
+SOURCE_GATED = ("cmd-", "path-", "eval-", "sql-", "ssrf")
+CREDENTIAL_WORDS = re.compile(r"pass(?:word|wd)?|pwd|secret|token|credential|api[_-]?key|private|signature|hmac|otp|nonce|csrf|session|\bsalt\b|\bauth|reset|verif|remember", re.I)
+CONTEXT_GATED = {"weak-hash": CREDENTIAL_WORDS, "weak-random": CREDENTIAL_WORDS}
+NO_INPUT_NOTE = " No request input is read in this file, so this is a lead only if another file passes attacker data here."
+NO_SECRET_NOTE = " Nothing on this line says it protects a secret (password, token, key, session), so it is probably a cache key, id or seed."
+
+
+def numeric_only(lines: list[str], no: int, line: str, window: int = 40) -> bool:
+    """True when every variable on a PHP line was made a number (an int/float cast, intval, absint, a clamp of itself, or an `int $x` parameter) in the lines just above.
+    A number cannot carry SQL: `$d = (int) $request->input('d'); ... DB::raw('duration + ' . $d)` is not an injection. Found by reading a CMS scan."""
+    names = [v for v in re.findall(r"\$(\w+)", line) if v not in ("this", "wpdb", "request", "query", "table", "db", "conn", "pdo")]
+    if not names:
+        return False
+    above = "\n".join(lines[max(0, no - 1 - window):no - 1])
+    def is_number(v: str) -> bool:
+        q = re.escape(v)
+        return bool(re.search(r"\$" + q + r"\s*=\s*(?:\((?:int|integer|float|double)\)|(?:intval|floatval|absint)\s*\(|(?:min|max)\s*\(\s*\$" + q + r"\b)|\b(?:int|float)\s+\$" + q + r"\b", above))
+    return all(is_number(v) for v in names)
+
+
 def _loose_mode(limit: int):
     """A veto function for 'a file or directory mode more permissive than `limit`' (an octal literal like 0755 or 0o644)."""
     def check(m: re.Match) -> bool:
@@ -118,8 +146,9 @@ rule("eval-script", "CWE-95", "medium", "Dynamic evaluation of a non-literal (ev
 # --- SQL built from strings (CWE-89)
 rule("sql-go", "CWE-89", "high", "SQL built with fmt.Sprintf or `+` and passed to a query call - SQL injection if any part is request data.", {"Go"},
      r"\.(?:Query|QueryRow|Exec|QueryContext|ExecContext|Raw|Where)\([^)]*(?:fmt\.Sprintf|\"\s*\+|\+\s*\")|\bfmt\.Sprintf\(\s*\"\s*(?i:select|insert|update|delete)\b")
+_SQL_STMT = r"(?:select\b[^\"']*?\bfrom\b|insert\s+into\b|update\s+\S+\s+set\b|delete\s+from\b)"      # a statement, not a sentence that holds the word "update"
 rule("sql-php", "CWE-89", "high", "SQL text built with a variable or request data - SQL injection if request data reaches it.", {"PHP"},
-     r"(?i:\"\s*(?:select|insert\s+into|update|delete\s+from)\b[^\"]*\$)|(?i:(?:select|insert\s+into|update|delete\s+from)\b[^\"']*[\"']\s*\.\s*\$)|->(?:query|exec|multi_query)\s*\(\s*(?:\$_(?:GET|POST|REQUEST|COOKIE)|\"[^\"]*\$_(?:GET|POST|REQUEST|COOKIE))")
+     r"(?i:\"\s*" + _SQL_STMT + r"[^\"]*\$)|(?i:[\"']\s*" + _SQL_STMT + r"[^\"']*[\"']\s*\.\s*\$)|->(?:query|exec|multi_query)\s*\(\s*(?:\$_(?:GET|POST|REQUEST|COOKIE)|\"[^\"]*\$_(?:GET|POST|REQUEST|COOKIE))")
 rule("sql-ruby", "CWE-89", "high", "ActiveRecord SQL fragment with interpolation - SQL injection if request data reaches it.", {"Ruby"},
      r"\b(?:find_by_sql|where|order|group|having|joins|pluck|select|exists\?|execute|delete_all|update_all)\s*\(?\s*\"[^\"]*#\{")
 rule("sql-csharp", "CWE-89", "high", "SQL text built by concatenation or interpolation - SQL injection if request data reaches it.", {"C#", "VB.NET"},
@@ -163,7 +192,7 @@ rule("deser", "CWE-502", "high", "Deserialisation of data that may be attacker-c
 
 # --- path traversal / arbitrary file access (CWE-22)
 rule("path-php", "CWE-22", "high", "File function called with a variable path - path traversal if request data reaches it.", {"PHP"},
-     r"\b(?:file_get_contents|file_put_contents|fopen|readfile|file|unlink|move_uploaded_file|copy|rename|fread|highlight_file|show_source)\s*\(\s*\$")
+     r"\b(?:file_get_contents|file_put_contents|fopen|readfile|file|unlink|move_uploaded_file|copy|rename|highlight_file|show_source)\s*\(\s*\$")
 rule("path-go", "CWE-22", "high", "File opened or served from a non-literal path - path traversal if request data reaches it.", {"Go"},
      r"\b(?:os\.(?:Open|OpenFile|ReadFile|Create|Remove|RemoveAll)|ioutil\.(?:ReadFile|WriteFile)|http\.ServeFile|filepath\.Join)\(\s*(?:[A-Za-z_]\w*\.?\w*\(?|r\.)")
 rule("path-ruby", "CWE-22", "high", "File access with a variable path (params) - path traversal if request data reaches it.", {"Ruby"},
@@ -199,9 +228,14 @@ rule("tls-off", "CWE-295", "high", "TLS certificate or host-name verification is
      r"|TrustAllCerts|trustAllCerts|NoopHostnameVerifier|ALLOW_ALL_HOSTNAME_VERIFIER|badCertificateCallback|--insecure|curl\s[^\n]*\s-k\s")
 
 # --- HTML output built from input (CWE-79)
+# Output marked as already-safe HTML (Laravel HtmlString, Razor Html.Raw, Rails raw/html_safe, Angular bypassSecurityTrust, Django SafeString): the escaping is skipped on purpose, and whether it is a flaw depends on where
+# the content came from, which a line cannot tell. A lead of medium severity, kept apart from the request-data-straight-to-page rule below. The word `raw` counts only as a call (`raw(x)`, `<%= raw x %>`):
+# measured on a CMS scan, the earlier `raw` + any word matched prose in 48 translated labels ('Full Iframe Code (raw HTML)').
+rule("html-marked-safe", "CWE-79", "medium", "Output is marked as already-safe HTML, so escaping is skipped - cross-site scripting if any part of it is attacker data.", None,
+     r"\bnew\s+HtmlString\s*\(|\bHtml\.Raw\s*\(|\bMvcHtmlString\.Create\s*\(|\bhtml_safe\b|\bSafeString\b|\bBypassSecurityTrust\w+|(?<![\w$>.:'\"])raw\s*\(|<%=\s*raw\s+[@\w]")
 rule("xss", "CWE-79", "high", "Request data is written to the page raw, or escaping is bypassed - cross-site scripting.", None,
-     r"\becho\s+\$_(?:GET|POST|REQUEST|COOKIE)|\bprint\s+\$_(?:GET|POST|REQUEST)|template\.(?:HTML|JS|URL)\s*\(|\bhtml_safe\b|\braw\b\s*\(?\s*[@\w]|\bHtml\.Raw\s*\(|\bMvcHtmlString\.Create\s*\(|\bnew\s+HtmlString\s*\("
-     r"|\bResponse\.Write\s*\(\s*(?:Request|[A-Za-z_])|\bhtmlspecialchars_decode\b|\bv-html\b|\|\s*safe\b|\bSafeString\b|\bBypassSecurityTrust\w+")
+     r"\becho\s+\$_(?:GET|POST|REQUEST|COOKIE)|\bprint\s+\$_(?:GET|POST|REQUEST)|template\.(?:HTML|JS|URL)\s*\(|"
+     r"\bResponse\.Write\s*\(\s*(?:Request|[A-Za-z_])|\bhtmlspecialchars_decode\b|\bv-html\b|\|\s*safe\b")
 
 # --- XML external entities (CWE-611)
 rule("xxe", "CWE-611", "high", "XML parsing with external entities or DTD processing enabled - XXE.", None,
@@ -291,7 +325,9 @@ def scan_polyglot(root: Path, include_deep: bool = False) -> tuple[list[Finding]
         except OSError:
             continue
         per_file = 0
-        for no, line in enumerate(text.split("\n"), 1):
+        has_input = bool(INPUT_SOURCES.search(text))
+        lines = text.split("\n")
+        for no, line in enumerate(lines, 1):
             if len(line) > 1500 or _COMMENT.match(line):
                 continue
             for rid, cwe, sev, msg, langs, rx in _R:
@@ -306,8 +342,18 @@ def scan_polyglot(root: Path, include_deep: bool = False) -> tuple[list[Finding]
                     n += 1
                     per_file += 1
                     hits_by_lang[lang] += 1
-                    findings.append(Finding(id=f"PG{n:04d}", source="pattern", rule_id=f"polyglot.{rid}", file=rel, line=no, severity=sev,
-                                            message=msg + " (generic pattern, not a proved flow)", cwe=cwe, snippet=line.strip()[:240]))
+                    shown_sev, note = sev, ""
+                    if rid in ("sql-php", "sql-php-builder") and numeric_only(lines, no, line[m.start():]):
+                        n -= 1
+                        per_file -= 1
+                        hits_by_lang[lang] -= 1
+                        continue
+                    if rid.startswith(SOURCE_GATED) and not has_input:
+                        shown_sev, note = "low", NO_INPUT_NOTE
+                    elif rid in CONTEXT_GATED and not CONTEXT_GATED[rid].search(line):
+                        shown_sev, note = "low", NO_SECRET_NOTE
+                    findings.append(Finding(id=f"PG{n:04d}", source="pattern", rule_id=f"polyglot.{rid}", file=rel, line=no, severity=shown_sev,
+                                            message=msg + " (generic pattern, not a proved flow)" + note, cwe=cwe, snippet=line.strip()[:240]))
                     break      # one finding per line is enough
             if per_file >= MAX_PER_FILE:
                 break

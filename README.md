@@ -713,3 +713,30 @@ Bốn agent nghiên cứu theo bốn mảng (PHP; Python, JavaScript, Java; lỗ
 5. SSRF, SSTI, tracing taint cho Python và Java; Android, Rust, C/C++ (đo trên Juliet).
 
 **Giới hạn nói thẳng:** luật khớp mẫu một dòng cho PHP vẫn không biết dữ liệu có đến từ người dùng hay không; `redirect-php` và `sql-php-builder` là *điểm dẫn* chưa chứng minh. Chưa có bộ có nhãn nào cho các lớp lỗi mới này nên chưa có số precision/recall cho chúng.
+
+### Luật `js-command-injection` bắt nhầm `RegExp.exec`, 2026-11-06
+
+Một thư viện soạn thảo đã đóng gói (CodeMirror, trong ntq-news) cho 10 phát hiện CWE-78 mức cao; cả 10 là `re.exec(text)` hoặc `/regex/.exec(userAgent)`, tức hàm so khớp biểu thức chính quy của JavaScript, không chạy lệnh nào. Luật cũ khớp mọi `.exec(x)` có đối số không hằng, không phân biệt `child_process.exec` với `RegExp.exec` (chỉ riêng ntq-news có 19 phát hiện kiểu này).
+
+Sửa theo cấu trúc, không theo tên thư mục hay thư viện: lời gọi chỉ tính khi **file nhập `child_process`**, và `$CP.exec` chỉ tính khi `$CP` đúng là thứ vừa nhập. Nhận các dạng `const cp = require(...)`, `const { exec } = require(...)`, `const exec = require(...).exec`, `import cp from ...`, `import * as cp`, `import { exec } from ...`, kể cả tiền tố `node:`. Đo: ntq-news `js-command-injection` 19 → 0 (tổng 351 → 212 phát hiện kể từ đầu phiên); DVNA SAST vẫn 6/10 với đúng các lỗi bỏ sót cũ (DN06, DN07, DN09, DN10); NodeGoat vẫn 6/6.
+
+**Bài học cho quy trình:** lần sửa đầu làm DVNA tụt 6 → 5, vì DVNA dùng dạng `require('child_process').exec` mà bản sửa chưa có. Lần này mình đo lại trên bộ có nhãn ngay sau khi sửa luật nên bắt được trước khi commit. **Giới hạn:** các dạng nhập hiếm khác (`require` rồi gán lại qua biến trung gian, `spawn` với `shell: true`) chưa nhận, nên có thể bỏ sót; luật candidate `express-command-injection` (taint) chưa kiểm tra theo cách này.
+
+### Đọc từng phát hiện của ntq-news và sửa các báo nhầm tìm được, 2026-11-06
+
+Bạn chỉ ra có nhiều phát hiện trùng nhau; mình đọc từng nhóm thay vì tin con số. Kết quả đọc (212 phát hiện lúc đó):
+
+| Nhóm | Số | Kết luận sau khi đọc | Sửa |
+|---|---|---|---|
+| `xss` trên nhãn dịch `'full_iframe_code' => '... (raw HTML)'`, trùng trong 24 file `theme.php` | 48 | **Báo nhầm**: nhánh `raw` khớp chữ "raw" trong câu văn | `raw` chỉ tính khi là lời gọi `raw(x)` / `<%= raw x %>` |
+| `path-php`, `fread($handle, N)` | khoảng nửa của 46 | **Báo nhầm**: `fread` nhận handle đã mở, không phải đường dẫn | bỏ `fread` khỏi luật đường dẫn |
+| `sql-php`, `Log::error('Failed to update ...' . $e)` | 3/5 | **Báo nhầm**: câu văn chứa chữ "update" | khớp phải có hình dạng câu lệnh SQL (`SELECT ... FROM`, `UPDATE x SET`...) |
+| `DB::raw('duration + ' . $duration)` ở `NtqNewsController.php:641` (mã riêng của dự án) | 1 | **Báo nhầm, đã đọc code**: `$duration = (int) $request->input(...)` rồi `min($duration, 300)` | biến đã ép kiểu số thì không mang được SQL |
+| `weak-hash`, `weak-random` | 58 | phần lớn là khóa cache, id, hạt giống dữ liệu mẫu | hạ xuống `low` trừ khi dòng nói đến mật khẩu, token, session... |
+| Gọi file/lệnh/eval/SQL với biến, file không đọc dữ liệu request nào | nhiều | điểm dẫn, không biết dữ liệu từ đâu | hạ xuống `low` kèm lý do trong thông báo |
+
+Hai luật chia riêng: `html-marked-safe` (mức trung bình: `new HtmlString`, `Html.Raw`, `html_safe`...) tách khỏi `xss` (mức cao: dữ liệu request ra trang). Một lỗi do chính bản sửa gây ra, bắt được ngay khi đọc kết quả: nhánh `raw(` khớp nhầm `DB::raw('COUNT(*)')` của Laravel (37 cái), đã loại bằng điều kiện đứng trước.
+
+**Lỗi hiển thị cắt chữ** (`... not a proved fl`): `secai/report.py` cắt cứng thông báo ở 120 ký tự. Lần đầu thấy mình chỉ ghi chú rồi sửa nhầm sang lỗi CSS; nay thay bằng `_clip` cắt ở ranh giới từ (và 8 chỗ cắt cứng khác). Test hồi quy dùng đúng câu bị cắt. Đo trên báo cáo thật: 0 dòng còn cắt.
+
+**Số cuối trên ntq-news (qua web, zip gốc):** 351 → 153 phát hiện: 17 cao, 41 trung bình, 95 thấp. Phát hiện lớp mẫu 297 → 141. Giới hạn: chưa đọc hết các phát hiện mức cao còn lại để chắc chúng đúng. Trong 14 cái cao của lớp mẫu, mình đọc 14: `unlink($bootstrapCachePath . '/packages.php')` (6 cái, đường dẫn nội bộ của framework) và `require $maintenance` ở `index.php` gần chắc là báo nhầm; `@file_get_contents($imageUrl)` trong export và `@file_get_contents($fileUpload)` trong RvMedia là điểm dẫn SSRF đáng xem; `htmlspecialchars_decode` ở `ShortcodeCompiler.php` là điểm dẫn XSS. Còn 7 nhóm trùng giữa các file (17 phát hiện), chưa gộp trong báo cáo.

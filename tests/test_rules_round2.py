@@ -104,3 +104,34 @@ def test_java_rules(tmp_path):
     assert ("java-object-deserialisation", 3) in got and ("java-csrf-protection-disabled", 4) in got and ("java-csrf-protection-disabled", 5) in got
     assert ("java-cors-any-origin", 7) in got and ("java-tls-validation-off", 10) in got
     assert not any(n in (6, 8, 12) for _, n in got)
+
+
+@needs_semgrep
+
+
+def _own(tmp_path, n):
+    """A fresh directory per fixture, so one fixture's file is not scanned with the next."""
+    d = tmp_path / f"case{n}"
+    d.mkdir()
+    return d
+
+
+@needs_semgrep
+def test_exec_is_command_injection_only_when_it_is_the_one_from_child_process(tmp_path):
+    """Found on a bundled editor library: every `.exec(x)` it reported was RegExp.prototype.exec. The call counts only if the file imports child_process, and only on what was imported."""
+    cp = ("const cp = require('child_process');\n"                                                  # 1
+          "function a(cmd) { cp.exec(cmd); }\n"                                                      # 2  flagged
+          "function b(re, text) { return re.exec(text); }\n"                                         # 3  a regex: not flagged
+          "function c(text) { return /a(b)/.exec(text); }\n"                                         # 4  a regex literal: not flagged
+          "function d() { cp.exec('ls -l'); }\n")                                                    # 5  constant: not flagged
+    assert [(i, n) for i, n in _run(cp, "a.js", _own(tmp_path, 1)) if i == "js-command-injection"] == [("js-command-injection", 2)]
+    destructured = ("const { exec } = require('child_process');\n"                                   # 1
+                    "function a(cmd) { exec(cmd); }\n"                                               # 2  flagged
+                    "function b(re, text) { return re.exec(text); }\n")                              # 3  not flagged
+    assert [n for i, n in _run(destructured, "b.js", _own(tmp_path, 2)) if i == "js-command-injection"] == [2]
+    es = ("import { exec } from 'child_process';\nexec(userCommand);\n")
+    assert [n for i, n in _run(es, "c.mjs", _own(tmp_path, 3)) if i == "js-command-injection"] == [2]
+    prop = "const exec = require('child_process').exec;\nfunction a(addr) { exec('ping -c 2 ' + addr, cb); }\nfunction b(re, t) { return re.exec(t); }\n"      # the form DVNA uses
+    assert [n for i, n in _run(prop, "e.js", _own(tmp_path, 5)) if i == "js-command-injection"] == [2]
+    browser = ("var m = re.exec(text);\nwhile (m = re.exec(text)) { f(m); }\nvar u = /Trident\\/(\\d+)/.exec(userAgent);\n")      # no child_process in the file
+    assert [i for i, _ in _run(browser, "d.js", _own(tmp_path, 4)) if i == "js-command-injection"] == []
