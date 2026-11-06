@@ -846,3 +846,20 @@ So với "model loại tự do": +2 lỗi (DS13, VF08, đều là `random` CWE-3
 - CSS và vài định dạng cấu hình (INI, XSLT) được xếp vào "mã" vì có nhiều token từ khóa; vô hại nhưng làm báo cáo độ phủ dài hơn.
 - Một file YAML rất nhỏ (dưới 30 token) được cho hưởng lợi ích của nghi ngờ nên có thể bị coi là mã; file cỡ thực thì không.
 - Chỉ có luật chuyên biệt (độ chính xác cao hơn) cho PHP, Go, Ruby, C#, Rust, Kotlin, C/C++, Shell và vài ngôn ngữ khác; mọi ngôn ngữ còn lại chỉ có tầng dự phòng, nghĩa là chỉ là điểm dẫn mức thấp, chưa phải phân tích.
+
+## Luật cho CI và hạ tầng dưới dạng mã, 2026-11-06 (không cần model)
+
+`secai/iac.py`, bật mặc định (`scan_code(..., iac=True)`), báo cáo ghi dòng "infrastructure files read: ...". Đây là mảng mà `polyglot.py` trước đó **không có luật nào**, và độc lập ngôn ngữ. Đúng nguyên tắc không hardcode: loại file được nhận **bằng nội dung**, không theo thư mục hay tên: workflow là file có `on:`, `jobs:` và bước `run:` hoặc `uses:`; Dockerfile có `FROM` rồi các lệnh build; manifest Kubernetes có `apiVersion:`, `kind:` và `spec:`/`metadata:`; Terraform khai báo `resource "loại" "tên" {`. Nên workflow đặt trong `ci/`, Dockerfile tên `prod.dockerfile` hay manifest trong `deploy/` đều được nhận như nhau, còn một YAML thường thì không (có test).
+
+| Loại | Luật (CWE) |
+|---|---|
+| GitHub Actions | chèn lệnh qua `${{ github.event... }}` trong `run:`, dạng an toàn qua `env:` không bị báo (78); `pull_request_target` hoặc `workflow_run` kèm checkout mã của PR (829); bí mật bị in trong script (532); action không ghim commit SHA (829); `permissions: write-all`, không có `permissions` (250); `secrets: inherit` (200) |
+| Dockerfile | tải rồi pipe vào shell (494); `ADD` URL (494); base image không có tag hoặc `latest` (829); bí mật trong `ENV`/`ARG` (798, giá trị được che trong báo cáo); `chmod 777` (732); tắt kiểm tra TLS (295); chạy bằng root ở **giai đoạn cuối** của build nhiều giai đoạn (250) |
+| Kubernetes | `privileged`, `allowPrivilegeEscalation`, `hostNetwork/hostPID/hostIPC`, `hostPath`, `runAsUser: 0`, capability nguy hiểm, mount `docker.sock`, bí mật là giá trị cố định trong `env` |
+| Terraform | `0.0.0.0/0`, ACL công khai, tắt chặn truy cập công khai, tắt mã hóa lưu trữ, `publicly_accessible = true`, IAM cho mọi hành động, mật khẩu cố định (che giá trị); dòng chú thích không tính |
+
+Mọi phát hiện có Fix. Mỗi luật là hình dạng của một thiết lập rủi ro, **tự viết** từ tài liệu công khai của công cụ được cấu hình, không chép chữ của bộ luật nào (xem `THIRD_PARTY_NOTICES.md`: các dự án nghiên cứu như Checkov, KICS, actionlint, zizmor chỉ dùng để biết *cần nhìn gì*; mình chưa tự mở LICENSE của chúng nên không chép gì).
+
+**Đo:** có 6 test với mẫu đúng và sai (dạng `env:` an toàn, action đã ghim SHA, `USER` ở giai đoạn cuối, dòng chú thích). Trên ntq-news: 7 phát hiện (4 Terraform `0.0.0.0/0`, 2 base image không ghim, 1 chạy root). **Chưa đo precision và recall trên bộ có nhãn** (TerraGoat, KubernetesGoat, các repo "goat" cho GitHub Actions chưa tải); không có số nào ngoài việc test mẫu qua.
+
+**Giới hạn:** chỉ GitHub Actions (chưa GitLab CI, dù ntq-news có `.gitlab-ci.yml`), chưa docker-compose, Helm template hay CloudFormation; luật theo từng dòng nên bỏ sót cấu hình rải nhiều dòng (ví dụ cổng mở ở một khối khác); "base image không ghim" và "chạy root" rất nhiều trên repo thật nên mức thấp hoặc trung bình.

@@ -405,6 +405,7 @@ def scan_code(
     control_leads: bool = False,
     agent_files: bool = False,
     polyglot: bool = True,
+    iac: bool = True,
 ) -> ScanResult:
     root = root.resolve()
     files = iter_source_files(root)
@@ -431,6 +432,12 @@ def scan_code(
         note = coverage_note(lang_cov)
         if note:
             errors.append(note)
+    if iac:
+        from .iac import scan_iac
+        found, kinds = scan_iac(root)           # pipelines, Dockerfiles, Kubernetes manifests and Terraform, found by their content
+        raw += found
+        if kinds:
+            errors.append("infrastructure files read: " + ", ".join(f"{n} {k}" for k, n in sorted(kinds.items())))
     if agent_files:
         from .agent_files import scan_agent_files
         found, info = scan_agent_files(root)
