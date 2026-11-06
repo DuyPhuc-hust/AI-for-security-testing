@@ -492,6 +492,15 @@ Chưa làm vì cần key hoặc hạn mức: đo agent với mô hình mạnh h�
 
 Agent (`gemini-3.5-flash-lite`, 27 lần gọi) trên `targets/dvna`: SAST 6/10, SAST + model 8/10, sau bước kiểm tra trích dẫn 7/10; 0 kết quả sai. Model thêm DN06 (đổi mật khẩu người khác) và DN09 (`/admin` thiếu kiểm tra quyền); sót DN07, DN10. DN06 bị bước kiểm tra trích dẫn loại dù code có thật: model gửi `\n\t` dạng hai ký tự thay vì xuống dòng, nên cả đoạn bị coi là một dòng. `secai/evidence.py` nay đổi các chuỗi đó thành xuống dòng khi trích dẫn không có xuống dòng thật (test `test_evidence_accepts_double_escaped_line_breaks`, code bịa vẫn bị loại). Đây là lỗi chung của bước so khớp, nhưng được phát hiện từ DVNA, nên số liệu DVNA sau sửa (10/10 đoạn trích đều khớp khi kiểm lại offline) là trong mẫu, không dùng làm bằng chứng.
 
+### Agent với `gemini-3.5-flash-lite` trên DSVW và Vulnerable-Flask-App, 2026-11-06
+
+| Repo | Gọi model | SAST | SAST + model | Kết quả sai |
+|---|---|---|---|---|
+| DSVW | 21 | 9/13 | 8/13 | 0 |
+| Vulnerable-Flask-App | 16 | 7/9 | 6/9 | 0 |
+
+Mỗi repo mất đúng một lỗi vì model loại nhầm một phát hiện CWE-330 (`random`): DS13 (session id, model nói "không phù hợp cho crypto" nhưng vẫn loại) và VF08 (dòng 295, 319, model nói "đặt tên file"; nhãn VF08 do tác giả gán sau khi thấy kết quả quét nên mơ hồ). Không chỉnh guard theo hai ví dụ này vì hai repo đã dùng để chỉnh một lần. Tổng hợp bốn repo ngoài mẫu (dvpwa 4/5 bằng SAST, DVNA 8/10 so với SAST 6/10, DSVW và VFA thấp hơn SAST 1 lỗi): model chỉ có ích ở DVNA, nơi có lỗi kiểm soát truy cập mà SAST không thấy. `gemini-3.5-flash` hết quota sau 4 bước agent nên chưa biết model mạnh hơn có loại nhầm ít hơn không (cần key có quota).
+
 ## Tiếp tục trên máy khác (ví dụ Mac), cập nhật 2026-11-04
 
 ```bash
