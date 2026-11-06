@@ -158,7 +158,8 @@ table { border-collapse: collapse; width: 100%; font-size: 14px; }
 .table-wrap { overflow-x: auto; margin: 10px 0; border: 1px solid var(--rule); border-radius: var(--r-ctl); }
 th, td { border-bottom: 1px solid var(--rule); border-right: 1px solid var(--rule); padding: 6px 10px; text-align: left; vertical-align: top; }
 tr:last-child td { border-bottom: 0; } th:last-child, td:last-child { border-right: 0; }
-td code { white-space: nowrap; } td:first-child, th:first-child { white-space: nowrap; }
+/* A long path in a code cell must be allowed to break: with `nowrap` the Location column of a findings table took the whole width and squeezed the Issue column to a sliver (seen on a 3000-file scan). */
+td code { overflow-wrap: anywhere; } td:first-child, th:first-child { white-space: nowrap; } td:last-child { min-width: 24ch; }
 th { background: var(--surface-2); font-weight: 600; }
 code { font-family: var(--mono); background: var(--code-bg); padding: 1px 5px; border-radius: var(--r-tag); font-size: 13px; }
 pre { background: var(--code-bg); padding: 12px 14px; border-radius: var(--r-ctl); overflow-x: auto; }
