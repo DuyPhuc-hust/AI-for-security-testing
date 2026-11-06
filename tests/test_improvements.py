@@ -224,3 +224,17 @@ def test_evidence_accepts_double_escaped_line_breaks():
     quoted = "db.User.find({\\n\\t\\twhere: {\\n\\t\\t\\t'id': req.body.id\\n\\t\\t}"   # backslash + n, not a line break
     assert verify_evidence(src, 2, quoted) == (True, 2)
     assert verify_evidence(src, 2, "db.User.find({\\n\\t\\twhere: {\\n\\t\\t\\t'id': req.session.id")[0] is False   # invented code still fails
+
+
+def test_a_model_may_dismiss_only_findings_that_claim_input_reaches_a_sink():
+    """Replayed on 5 repositories' saved reports: free dismissal lost 2 of 47 labelled vulnerabilities (CWE-330), dismissal of data-flow classes only lost none and kept the report short."""
+    from secai.demotion_guard import DATAFLOW_CWES, checked_verdict, dismissal_check
+    assert {"CWE-89", "CWE-78", "CWE-79", "CWE-22", "CWE-502", "CWE-601", "CWE-918"} <= DATAFLOW_CWES
+    assert not DATAFLOW_CWES & {"CWE-327", "CWE-328", "CWE-330", "CWE-614", "CWE-798", "CWE-489"}
+    why = "the value is a constant string, so no input reaches the query"
+    assert checked_verdict("semgrep", "false_positive", why, "CWE-89") == ("false_positive", why)           # a flow claim: the dismissal can stand
+    verdict, rationale = checked_verdict("bandit", "false_positive", "it is only used as a cache key", "CWE-327")
+    assert verdict == "uncertain" and "not accepted by code" in rationale and "no flow to refute" in rationale
+    assert checked_verdict("bandit", "false_positive", "anything", None) == ("false_positive", "anything")  # no CWE: not classified, the older rules apply
+    assert dismissal_check(why, "CWE-79") == "" and dismissal_check(why, "CWE-330") == "class"
+    assert checked_verdict("llm", "false_positive", "its own finding, retracted", "CWE-327") == ("false_positive", "its own finding, retracted")   # the model's own issues are not tool findings

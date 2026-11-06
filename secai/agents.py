@@ -371,8 +371,8 @@ def retriage_tool_findings(scan: ScanResult, root: Path, llm) -> dict:
             f = by_id.get(v.finding_id)
             if f is not None and v.verdict == "false_positive" and f.verdict != "false_positive":
                 why = dismissal_check(v.rationale, f.cwe)
-                if why in ("self", "context", "crypto"):
-                    continue          # the code's own description of itself, an assumption about where it runs, or a wrong crypto excuse is not evidence it is safe
+                if why in ("class", "self", "context", "crypto"):
+                    continue          # not a data-flow claim (nothing to refute), the code's own description of itself, an assumption about where it runs, or a wrong crypto excuse is not evidence it is safe
                 if why == "hedge":
                     f.verdict, f.rationale = "uncertain", f"{v.rationale} [the per-file triage wanted to demote it but hedged: kept as uncertain]"
                     hedged += 1

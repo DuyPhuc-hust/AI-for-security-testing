@@ -219,7 +219,11 @@ def test_review_triage_attack_surface_and_harness_excluded():
     assert scan.files_scanned == ["app.py"]  # secai_harness.py is not reviewed
     assert all(f.file == "app.py" for f in scan.findings)
     assert len(llm.calls) == 1 and "untrusted" in llm.calls[0][0]
-    assert {86, 92} <= {f.line for f in scan.findings if f.verdict == "false_positive"}
+    # line 86: a subprocess call with constant arguments (CWE-78, a data-flow claim): the model's dismissal stands.
+    # line 92: MD5 as a cache key (CWE-327): the finding is about what the code does, not a flow, so a model may not drop it; it stays `uncertain` with the refusal named (see demotion_guard.DATAFLOW_CWES).
+    assert 86 in {f.line for f in scan.findings if f.verdict == "false_positive"}
+    md5 = next(f for f in scan.findings if f.line == 92 and f.source != "llm")
+    assert md5.verdict == "uncertain" and "not accepted by code" in md5.rationale
     llm_issue = next(f for f in scan.findings if f.source == "llm")
     assert llm_issue.id == "L001" and llm_issue.evidence_verified is True and llm_issue.line == 58
     assert scan.entry_points[0]["file"] == "app.py"

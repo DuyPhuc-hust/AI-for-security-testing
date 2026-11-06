@@ -802,3 +802,28 @@ Nay mục Issues (`secai/report.py`, `_issues_by_kind`) có **một khối cho m
 Để làm được điều đó mình tách `Finding.message` (mô tả loại lỗi, giống nhau ở mọi chỗ) khỏi `Finding.detail` (cái riêng của chỗ này: lời gọi bị khớp và lý do xếp mức, viết gọn như "· request input not read near this call"). Đo trên ntq-news qua web: **144 phát hiện thành 18 loại**; loại đường dẫn file có 26 chỗ (1 cao, 5 trung bình, 20 thấp). Có test cho thứ tự, cho việc không gộp lỗi của model, và cho việc mỗi mô tả chỉ xuất hiện một lần.
 
 Giới hạn: mình chưa nhìn bản render trên trình duyệt của bạn; 18 tiêu đề dài làm trang cuộn nhiều, chưa thu gọn được từng nhóm trong giao diện web (trình hiển thị markdown tự viết chưa hỗ trợ khối gập).
+
+## Vòng nghiên cứu cải tiến và hai việc đầu tiên, 2026-11-06 (không cần model)
+
+Năm agent nghiên cứu (module 1–2, module 3, module 4, module 5, và phần dùng chung: agent, workflow đánh giá, workflow sản phẩm), lần này bắt buộc chỉ dẫn URL đã mở. Kết quả đầy đủ nằm trong các báo cáo của agent; các ý được chọn làm ngay và lý do:
+
+**1. Tầng thống kê `eval/stats.py`** (bài Miller, arXiv 2411.00640): so sánh hai cấu hình **theo cặp** trên từng mục có nhãn, sai số chuẩn **theo cụm** (repo hoặc thiết kế, vì các lỗi trong cùng một repo không độc lập), bootstrap theo cụm cho khoảng tin cậy 95%, trung bình K lần chạy lặp *trước khi* tính sai số, và `minimum_detectable_effect` / `required_items` cho biết mẫu đó có thể phát hiện chênh lệch nhỏ nhất bao nhiêu. Test đối chiếu với ví dụ trong bài (n = 198: 13,3% khi K = 1 và 7,6% khi K = 10, bài ghi 13,2% và 7,5%). Ý nghĩa thực tế: với 40–200 mục chỉ phát hiện được chênh lệch khoảng 8–13 điểm.
+
+**2. Chỉ cho model loại phát hiện thuộc lớp lỗi "đầu vào đi tới điểm nguy hiểm"** (`secai/demotion_guard.py`, `DATAFLOW_CWES`). Một phát hiện CWE-89/78/79/22/502/601/918... là một *khẳng định về luồng dữ liệu*, nên đọc code rồi chỉ ra luồng không tới là một bác bỏ hợp lệ. Phát hiện về mật mã yếu, random yếu, cookie, debug, mật khẩu cứng, thiếu kiểm soát nói về *code làm gì*; không có luồng để bác bỏ, nên "ở đây thì ổn" của model là một nhận định về môi trường triển khai, và đó chính là chỗ nó sai. Các phát hiện này giữ ở `uncertain` kèm lý do bị từ chối. Phát hiện không có CWE không phân loại được nên dùng luật cũ. Áp cho cả đường một lượt lẫn agent.
+
+Đo bằng cách phát lại báo cáo agent đã lưu của 5 repo (`eval/replay_dismissals.py`, 47 lỗi có nhãn, mỗi lỗi là một mục, cụm theo repo):
+
+| Chính sách | Lỗi tìm được | Số phát hiện phải đọc | Decoy bị báo |
+|---|---|---|---|
+| chỉ SAST | 33/47 | 103 | 2 |
+| model loại tự do (trước đây) | 34/47 | 67 | 0 |
+| không cho model loại gì | 36/47 | 118 | 2 |
+| **chỉ loại lớp luồng dữ liệu (mới)** | **36/47** | **84** | **1** |
+
+So với "model loại tự do": +2 lỗi (DS13, VF08, đều là `random` CWE-330), +17 phát hiện phải đọc, +1 decoy (MD5 làm khóa cache của vuln_shop, vốn model loại đúng). Chênh lệch +0,043, khoảng tin cậy 95% [0,000; +0,082], sai số chuẩn theo cụm 0,021; 2 mục tốt hơn và 0 mục tệ hơn. **Hướng thuận lợi nhưng mẫu quá nhỏ để khẳng định** (2 mục là một kiểm định dấu cho p = 0,5). Chiều ngược lại cũng đáng ghi: cho model loại tự do so với chỉ SAST không khác biệt đo được về lỗi tìm thấy (−0,021, khoảng [−0,133; +0,082]). Nguồn độc lập cùng hướng: bài "Sifting the Noise" (arXiv 2601.22952, do agent nghiên cứu mở và trích; mình chưa tự đọc) báo model lọc cảnh báo OWASP Java loại oan 77% CWE-327 và 84% CWE-328 nhưng chỉ khoảng 1% CWE-89.
+
+**Lỗi do chính bản sửa gây ra, bắt được nhờ test:** lần đầu mình chỉ thêm lý do `class` vào hàm chung `dismissal_check`; đường agent (`retriage_tool_findings`) chỉ từ chối bốn lý do `self`, `context`, `crypto`, `hedge` nên vẫn hạ phát hiện. Test nhanh không bắt được vì chỉ kiểm hàm chung; test mới dùng đúng đường agent. Hai test cũ cũng phải đổi: một dùng mã CWE giả `CWE-1`, một kiểm đúng trường hợp MD5 khóa cache mà chính sách này chủ ý đổi.
+
+**Giới hạn:** phát lại chỉ đúng khi cổng chặn là bước sau cùng; chưa chạy lại với model thật. Chỉ 5 repo, 47 lỗi, 1 decoy nên cái giá (decoy quay lại) và lợi ích (2 lỗi) đều quá ít để khẳng định. Danh sách `DATAFLOW_CWES` là một phân loại bằng tay theo bản chất của lỗi, chưa đo cho từng CWE.
+
+**Chưa làm, theo thứ tự nên làm tiếp:** bộ đo oracle module 5 trên VAmPI (có công tắc bật tắt lỗ hổng nên có cặp đối chứng) và bộ trang giả thử xác nhận nhầm; lưu và phát lại mọi lần gọi model (`--replay`); bộ thử chèn lệnh qua mã bị quét; bộ nhãn độc lập cho module 3 từ bản kiểm toán Linkerd và Kubernetes; phân tích luồng dữ liệu bằng tree-sitter cho PHP và Go.

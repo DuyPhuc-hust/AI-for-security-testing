@@ -38,9 +38,22 @@ _WEAK_RANDOM_CWES = {"CWE-330", "CWE-338", "CWE-331", "CWE-335"}
 _LENGTH_OR_HASH = re.compile(r"\b(?:hash(?:ed|es|ing)?|sha-?\d*|md5|digest|\d{3,}[- ]?bits?|high[- ]entropy|entropy|long enough)\b", re.I)
 
 
+# Which findings a model may dismiss at all. A finding of these classes CLAIMS THAT INPUT REACHES A SINK (injection, path, deserialisation, redirect, request forgery, XXE, prototype pollution):
+# reading the code and showing that it does not is a refutation, so a model's dismissal can stand if its reason is evidence. A finding of any other class (weak crypto or random, cookie
+# flags, debug settings, hard-coded credentials, missing controls) claims something about WHAT THE CODE DOES: there is no flow to refute, so a model's "this is fine here" is a judgement
+# about the deployment, and it is the judgement that went wrong. Replayed on the saved agent reports of 5 repositories (eval/replay_dismissals.py): free dismissal lost 2 of 47 labelled
+# vulnerabilities (both CWE-330 random), this rule lost none and still kept the report at 84 findings against 118 with no dismissal at all, at the price of 1 decoy (an MD5 cache key,
+# CWE-327) coming back. The published figure for the same loss: a model that filters OWASP Java alerts dropped 77% of the true CWE-327 and 84% of the true CWE-328 findings but about 1% of
+# CWE-89 (arXiv 2601.22952). A finding with no CWE is not classified and keeps the old rules.
+DATAFLOW_CWES = frozenset({"CWE-22", "CWE-23", "CWE-36", "CWE-73", "CWE-77", "CWE-78", "CWE-79", "CWE-80", "CWE-88", "CWE-89", "CWE-90", "CWE-91", "CWE-94", "CWE-95", "CWE-96", "CWE-98",
+                           "CWE-113", "CWE-116", "CWE-117", "CWE-134", "CWE-470", "CWE-502", "CWE-601", "CWE-611", "CWE-643", "CWE-917", "CWE-918", "CWE-943", "CWE-1321"})
+
+
 def dismissal_check(rationale: str, cwe: str | None = None) -> str:
-    """'' when a false_positive reason may stand; otherwise 'self' (the code's own description), 'context' (an assumption about deployment),
-    'hedge' (a maybe) or 'crypto' (a weak generator excused by the length or hashing of its output)."""
+    """'' when a false_positive reason may stand; otherwise 'class' (the finding is not a data-flow claim, so a model may not dismiss it), 'self' (the code's own description), 'context'
+    (an assumption about deployment), 'hedge' (a maybe) or 'crypto' (a weak generator excused by the length or hashing of its output)."""
+    if cwe and cwe.upper() not in DATAFLOW_CWES:
+        return "class"
     if cwe in _WEAK_RANDOM_CWES and _LENGTH_OR_HASH.search(rationale):
         return "crypto"
     if SELF_DESCRIPTION.search(rationale):
@@ -52,7 +65,7 @@ def dismissal_check(rationale: str, cwe: str | None = None) -> str:
     return ""
 
 
-_KINDS = {"crypto": "the length or hashing of a predictable generator's output, which does not make it unpredictable", "self": "what the code says about itself", "context": "an assumption about where it runs", "hedge": "a hedge, not evidence"}
+_KINDS = {"class": "a finding that is not a claim about data reaching a sink: there is no flow to refute, so only code evidence (not a model's reading) may drop it", "crypto": "the length or hashing of a predictable generator's output, which does not make it unpredictable", "self": "what the code says about itself", "context": "an assumption about where it runs", "hedge": "a hedge, not evidence"}
 
 
 def checked_verdict(source: str, verdict: str, rationale: str, cwe: str | None = None) -> tuple[str, str]:

@@ -858,10 +858,31 @@ def test_a_hedged_demotion_is_kept_as_uncertain(tmp_path):
 
     class LLM:
         def structured(self, *a, **k): return Batch()
-    mk = lambda i: Finding(id=i, source="semgrep", rule_id="r", file="a.py", line=1, severity="high", message="m", cwe="CWE-1", snippet="x", verdict="true_positive")
+    mk = lambda i: Finding(id=i, source="semgrep", rule_id="r", file="a.py", line=1, severity="high", message="m", cwe="CWE-89", snippet="x", verdict="true_positive")   # a data-flow class: a model may dismiss it
     scan = ScanResult("t", [mk("F1"), mk("F2")], ["a.py"])
     got = retriage_tool_findings(scan, tmp_path, LLM())
     assert {f.id: f.verdict for f in scan.findings} == {"F1": "uncertain", "F2": "false_positive"} and got["hedged"] == 1 and got["demoted"] == 1
+
+
+def test_the_per_file_triage_cannot_demote_a_finding_that_is_not_a_data_flow_claim(tmp_path):
+    """The agent's own demotion path used to accept any reason that was not hedged; a CWE-327 finding with a plausible 'only a cache key' reason must stay, a CWE-89 one may go."""
+    from secai.agents import retriage_tool_findings
+    from secai.code_scan import ScanResult
+    from secai.models import Finding
+    (tmp_path / "a.py").write_text("x = 1\n" * 3)
+
+    class V:
+        def __init__(s, i, why): s.finding_id, s.verdict, s.rationale = i, "false_positive", why
+
+    class Batch:
+        verdicts = [V("F1", "it is only used as a cache key"), V("F2", "the value is a constant")]
+
+    class LLM:
+        def structured(self, *a, **k): return Batch()
+    mk = lambda i, cwe: Finding(id=i, source="bandit", rule_id="r", file="a.py", line=1, severity="high", message="m", cwe=cwe, snippet="x", verdict="true_positive")
+    scan = ScanResult("t", [mk("F1", "CWE-327"), mk("F2", "CWE-89")], ["a.py"])
+    got = retriage_tool_findings(scan, tmp_path, LLM())
+    assert {f.id: f.verdict for f in scan.findings} == {"F1": "true_positive", "F2": "false_positive"} and got["demoted"] == 1
 
 
 def test_replay_resends_only_safe_requests_and_a_quote_that_does_not_come_back_is_no_proof(server, tmp_path):
