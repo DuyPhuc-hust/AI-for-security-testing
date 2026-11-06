@@ -606,6 +606,6 @@ Module 5 và các test Docker cần Docker Desktop (Mac) đang chạy. Model: ke
 | DSVW (13) | 9 | 8 | 9 | 9 |
 | Vulnerable-Flask-App (9) | 7 | 6 | 7 | 17 |
 
-Chính sách không mất lỗ nào ở cả 4 repo, và lấy lại 2 lỗ model đã loại nhầm (DS13, VF08, đều là B311 `random` bị gạt đi với lý do "không dùng cho mật mã"). DN06/DN09 mà model thêm vẫn giữ nguyên.
+Chính sách không mất lỗ nào ở cả 4 repo, và lấy lại 2 lỗ model đã loại nhầm (DS13, VF08, đều là B311 `random` bị gạt đi với lý do "không dùng cho mật mã"). DN09 mà model thêm vẫn giữ nguyên (DN06 vẫn thiếu trong báo cáo đã lưu, vì lần đó bước kiểm tra trích dẫn còn lỗi).
 
 Giới hạn, nói thẳng: các repo này không có decoy, nên **chỉ đo được recall, không đo được báo nhầm**. Cái giá là số phát hiện người đọc phải xem: dvpwa 19 thay vì khoảng 4, VFA 32 thay vì 15; phần lớn là `flask-xss` và `B311`, có thể có nhiễu thật. Vì vậy chưa nên bỏ hẳn quyền loại của model; hướng tiếp theo là cho code loại khi chứng minh được (đối số hằng, tệp test, hàm làm sạch) và đo trên tập có decoy. Mới thử trên 4 repo và một model (flash-lite).
