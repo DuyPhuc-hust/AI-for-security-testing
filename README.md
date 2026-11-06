@@ -484,6 +484,10 @@ Trạng thái cuối ngày: nhánh `feat/agent-sandbox-tools`, 850 test qua, 2 b
 
 Chưa làm vì cần key hoặc hạn mức: đo agent với mô hình mạnh hơn (hạn mức `gemini-3.5-flash` hết ngay trong một lần chạy), đo module 5 trên đích thật (CVE-Bench, XBOW), A/B `design --knowledge` và `threats --runs 3`, và đo `--control-leads` ngoài mẫu.
 
+## Cập nhật 2026-11-06: chế độ agent trên dvpwa (ngoài mẫu)
+
+`secai --agent --provider openai --model gemini-3.5-flash-lite review targets/dvpwa` (key free của Gemini, 27 lần gọi, 305k token vào / 18k ra). Kết quả so với `eval/ground_truth_dvpwa.yaml`: 4/5 (recall 0,80, precision 1,00, không FP); chỉ sót DV05 (CSRF middleware bị comment). Agent không tìm thêm gì so với SAST (view "SAST only" và "SAST + LLM" giống nhau); 1 phát hiện chỉ do LLM nêu nhưng đoạn trích không nằm trong file nên bị loại. Một lần chạy, một repo nhỏ, nên chỉ là một điểm đo, chưa kết luận được về agent.
+
 ## Tiếp tục trên máy khác (ví dụ Mac), cập nhật 2026-11-04
 
 ```bash
