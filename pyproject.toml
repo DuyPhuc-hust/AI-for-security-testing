@@ -20,6 +20,7 @@ dependencies = [
     "python-multipart>=0.0.9",
     "httpx>=0.27",
     "unidiff>=0.7.5",
+    "pygments>=2.15",         # secai/languages.py: 600 language recognisers (BSD-2-Clause)
     "tomli>=2.0; python_version < '3.11'",
 ]
 

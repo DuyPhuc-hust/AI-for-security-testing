@@ -13,7 +13,9 @@ from pathlib import Path
 from unidiff import PatchSet
 from unidiff.errors import UnidiffParseError
 
-from .code_scan import MAX_FILE_CHARS, SKIP_DIRS, SOURCE_SUFFIXES
+from .code_scan import MAX_FILE_CHARS, SKIP_DIRS
+from .languages import detect
+from .polyglot import is_code
 from .diff_view import deleted_files, numbered_hunks
 from .evidence import split_lines, verify_evidence
 from .hidden_chars import find_hidden, has_bidi_control, show_hidden
@@ -173,13 +175,23 @@ def load_change(repo: Path, base: str, head: str) -> Change:
     diff = _git(repo, "diff", "--unified=3", f"{base}...{head}")
     # A, C, M and R: a file renamed and edited in the same PR is a changed file too
     touched = [f for f in _git(repo, "diff", "--name-only", "-z", "--diff-filter=ACMR", f"{base}...{head}").split("\0") if f]
-    changed = [f for f in touched if Path(f).suffix in SOURCE_SUFFIXES and not (IGNORED_DIRS & set(Path(f).parts))
-               and not f.endswith((".min.js", ".bundle.js"))]
+    changed, texts = [], {}
+    for f in touched:
+        if IGNORED_DIRS & set(Path(f).parts) or f.endswith((".min.js", ".bundle.js")):
+            continue
+        try:
+            text = _git(repo, "show", f"{head}:{f}")
+        except Exception:                          # a file that cannot be read at `head` (a submodule, a deletion race) is not reviewed
+            continue
+        det = detect(f, text)                      # the language and "is it code" come from the file (secai/languages.py), not from a list of suffixes
+        if det is not None and is_code(det):
+            changed.append(f)
+            texts[f] = text
     change = Change(base, head, diff, {}, parse_added_lines(diff))
     change.not_reviewed = [f for f in touched if f not in changed]
     change.head_sha = _git(repo, "rev-parse", head).strip()
     for f in changed:
-        text = _git(repo, "show", f"{head}:{f}")
+        text = texts[f]
         change.files[f] = text                     # always kept: comment lines are verified against it locally
         if len(text) > MAX_FILE_CHARS:
             change.large.add(f)                    # ...but not sent whole; the model reads this file's hunks instead

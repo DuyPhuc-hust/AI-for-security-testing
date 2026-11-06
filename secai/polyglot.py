@@ -16,18 +16,35 @@ import re
 from collections import Counter
 from pathlib import Path
 
+from .languages import Detected, classify_files, detect_file
 from .models import Finding
 
-# suffix -> language
-LANG_OF = {
-    ".py": "Python", ".js": "JavaScript", ".mjs": "JavaScript", ".cjs": "JavaScript", ".jsx": "JavaScript", ".ts": "TypeScript", ".tsx": "TypeScript",
-    ".java": "Java", ".kt": "Kotlin", ".kts": "Kotlin", ".scala": "Scala", ".groovy": "Groovy",
-    ".go": "Go", ".rs": "Rust", ".rb": "Ruby", ".php": "PHP", ".phtml": "PHP", ".cs": "C#", ".vb": "VB.NET",
-    ".c": "C", ".h": "C", ".cc": "C++", ".cpp": "C++", ".cxx": "C++", ".hpp": "C++", ".m": "Objective-C", ".swift": "Swift",
-    ".pl": "Perl", ".pm": "Perl", ".lua": "Lua", ".ex": "Elixir", ".exs": "Elixir", ".dart": "Dart", ".sh": "Shell", ".bash": "Shell", ".ps1": "PowerShell",
-}
-# languages that have Semgrep rules in rules/ (and, with a model, rules-candidates/): analysed deeply, so this module leaves them alone
-DEEP = {"Python", "JavaScript", "TypeScript", "Java"}
+# The language of a file is read from the file (secai/languages.py, Pygments: 600 languages by name and by content), not from a table of suffixes. A language is "deep" when a Semgrep rule file
+# in rules/ or rules-candidates/ names it, so adding a rule file for a new language changes the coverage report with no edit here.
+_DEEP_CACHE: frozenset[str] | None = None
+
+
+def deep_languages() -> frozenset[str]:
+    """The lower-case names Semgrep rule files give in their `languages:` lists (python, javascript, typescript, java, ...)."""
+    global _DEEP_CACHE
+    if _DEEP_CACHE is None:
+        import yaml
+        from .paths import DATA_ROOT
+        names: set[str] = set()
+        for folder in ("rules", "rules-candidates"):
+            for f in (DATA_ROOT / folder).glob("*.yaml"):
+                try:
+                    for r in yaml.safe_load(f.read_text(encoding="utf-8")).get("rules", []):
+                        names |= {str(x).lower() for x in r.get("languages", [])}
+                except (OSError, yaml.YAMLError, AttributeError):
+                    continue
+        _DEEP_CACHE = frozenset(names)
+    return _DEEP_CACHE
+
+
+def is_deep(det: Detected) -> bool:
+    return det.is_in(deep_languages())
+
 
 _COMMENT = re.compile(r"^\s*(?://|#|/\*|\*|--|;|%)")
 # the first argument is not a plain string literal (a constant is not a lead)
@@ -39,11 +56,17 @@ _R = []
 _CHECKS = {}
 
 
-def rule(rid: str, cwe: str, sev: str, msg: str, langs: set[str] | None, rx: str, flags: int = 0, check=None) -> None:
-    """`check(match)` may veto a regex match (used where a number must be compared, e.g. a file mode)."""
+_FALLBACK: set[str] = set()
+
+
+def rule(rid: str, cwe: str, sev: str, msg: str, langs: set[str] | None, rx: str, flags: int = 0, check=None, fallback: bool = False) -> None:
+    """`check(match)` may veto a regex match (used where a number must be compared, e.g. a file mode). `fallback`: a rule on the NAMES of well-known risky APIs, used only for a language that no rule
+    names, so that a language nobody wrote rules for is still read (see the fallback block below)."""
     _R.append((rid, cwe, sev, msg, langs, re.compile(rx, flags)))
     if check:
         _CHECKS[rid] = check
+    if fallback:
+        _FALLBACK.add(rid)
 
 
 # Two structural vetoes, applied to the call-shaped rules (a call is something that is run: `system(...)`, `fopen(...)`, `md5(...)`). They read the shape of the line, not the language,
@@ -170,6 +193,8 @@ FIXES = {
 def fix_for(rid: str) -> str | None:
     if rid in FIXES:
         return FIXES[rid]
+    if rid.endswith("-name") and rid[:-5] in FIXES:                  # the fallback rule of a family says the same thing about it
+        return FIXES[rid[:-5]]
     return next((v for k, v in FIXES.items() if k.endswith("-") and rid.startswith(k)), None)
 
 
@@ -352,6 +377,26 @@ rule("cookie-flags", "CWE-614", "low", "Cookie set without the Secure flag.", {"
      r"\bsetcookie\s*\(|\bhttp\.Cookie\{|\bcookies\[[^\]]+\]\s*=|\bnew\s+HttpCookie\(|\bResponse\.Cookies\.Append\(|\bSecure\s*=\s*false|\bsecure:\s*false|\bHttpOnly\s*=\s*false|\bhttponly:\s*false")
 
 
+# --- Language-independent fallback (names, not syntax). A language that no rule above names (Zig, Haskell, Erlang, Julia, OCaml, Nim, Lisp, COBOL, ... anything Pygments recognises) used to be skipped; it
+# is now read, and these rules look for the NAME of a well-known risky API as an identifier, whatever the call syntax (`Md5.init`, `md5 "x"`, `crypto:hash(md5, X)`, `Sys.command`, `os:cmd`).
+# They are leads of low severity: a name is not a call, and nothing here knows the language. They never run for a language that has rules of its own, where the precise ones apply.
+_ID_BEFORE = r"(?<![A-Za-z0-9_-])"            # a hyphen joins words in CSS and Lisp (`-apple-system`, `system-ui`): not an identifier boundary
+_ID_AFTER = r"(?![A-Za-z0-9_-])"
+rule("weak-hash-name", "CWE-328", "low", "A weak hash function (MD5, SHA-1) is named - not collision resistant; check what it protects.", None,
+     r"(?:(?<![A-Za-z])|(?<=[a-z]))(?:MD5|Md5|md5|MD4|Md4|md4|SHA1|Sha1|sha1|SHA-1|sha-1)(?![A-Za-z0-9])", fallback=True)
+rule("weak-cipher-name", "CWE-327", "low", "A broken cipher or mode (DES, 3DES, RC4, Blowfish, ECB) is named - check what it protects.", None,
+     _ID_BEFORE + r"(?:DES|3DES|TripleDES|DESede|RC2|RC4|ARCFOUR|Blowfish|ECB)" + _ID_AFTER, fallback=True)
+rule("tls-off-name", "CWE-295", "low", "Certificate or host-name verification looks switched off - the connection can be intercepted.", None,
+     r"(?i)insecure[_-]?skip[_-]?verify|verify[_-]?(?:peer|host|ssl|tls|cert\w*)[\"']?\s*[:=,(]\s*(?:false|0|no|off|none)\b|accept[_-]?invalid[_-]?(?:cert|hostname)\w*|\bCERT_NONE\b|trust[_-]?all[_-]?(?:cert|hosts)\w*|disable[_-]?(?:ssl|tls|cert)[_-]?verif\w*", fallback=True)
+rule("deser-name", "CWE-502", "low", "A deserialiser for native objects is named - code execution if the data is untrusted.", None,
+     _ID_BEFORE + r"(?:unserialize|deserialize|deserialise|unpickle|binary_to_term|readObject|ObjectInputStream|BinaryFormatter|Marshal\.load|YAML\.load|yaml\.load|from_binary|undump)" + _ID_AFTER, fallback=True)
+rule("cmd-name", "CWE-78", "low", "A function that runs an operating-system command is named - command injection if any part of the command is attacker data.", None,
+     _ID_BEFORE + r"(?:system|popen|shell_exec|passthru|callCommand|readProcess|readCreateProcess|createProcess|spawnCommand|execCmd|execShell|exec_command|execute_command_line|Sys\.command|os:cmd|os\.execute|io\.popen"
+     r"|run_command|ShellExecute|WinExec|posix_spawn|executeShell|execute_shell|System\.cmd|ExecuteProcess|Process\.(?:run|start|launch|spawn)|launchPath|Runtime\.getRuntime|ProcessBuilder|execve?|execvp|execlp?)" + _ID_AFTER, fallback=True)
+rule("eval-name", "CWE-95", "low", "A function that evaluates text as code is named - code injection if any part of it is attacker data.", None,
+     _ID_BEFORE + r"(?:eval|evalString|eval_string|loadstring|dostring|instance_eval|class_eval|execfile)" + _ID_AFTER + r"\s*[(\"' ]", fallback=True)
+CODE_ONLY |= {"weak-hash-name", "weak-cipher-name", "tls-off-name", "deser-name", "cmd-name", "eval-name"}      # a name inside a quoted message is not a use of it
+
 # Strong constants are not leads; keep the worst noise out
 _SKIP_PATH = re.compile(r"(?:^|/)environments/(?:development|test)\.rb$|(?:^|/)(?:vendor|node_modules|third_party|\.git|dist|build|target|bin|obj|testdata|__pycache__)/|_test\.(?:go|rb|php|cs)$|\.min\.|(?:^|/)tests?/|Tests?\.cs$|Spec\.rb$|_spec\.rb$|Test\.java$", re.I)
 MAX_FILE_BYTES = 400_000
@@ -359,20 +404,33 @@ MAX_PER_FILE = 25
 
 
 def language_of(path: Path) -> str | None:
-    return LANG_OF.get(path.suffix.lower())
+    det = detect_file(path)
+    return det.name if det else None
 
 
-def iter_files(root: Path):
+def is_code(det: Detected) -> bool:
+    """Code that runs: judged from the language's files (secai/languages.py), or a language some rule file already names (a settings module or a table of constants has no keyword, and is still Python)."""
+    return det.executable or is_deep(det) or has_own_rules(det)
+
+
+def candidate_files(root: Path) -> list[Path]:
+    out = []
     for p in sorted(root.rglob("*")):
         if not p.is_file():
-            continue
-        lang = LANG_OF.get(p.suffix.lower())
-        if not lang:
             continue
         rel = p.relative_to(root).as_posix()
         if _SKIP_PATH.search(rel) or any(part in {".git", ".venv", "venv", "node_modules"} for part in p.parts):
             continue
-        yield p, rel, lang
+        out.append(p)
+    return out
+
+
+def iter_files(root: Path):
+    """(path, relative path, Detected) for every file that is code in some language; data, markup, prose and binary files are not claimed."""
+    detected = classify_files(candidate_files(root))
+    for p, det in detected.items():
+        if is_code(det):
+            yield p, p.relative_to(root).as_posix(), det
 
 
 def scan_polyglot(root: Path, include_deep: bool = False) -> tuple[list[Finding], dict]:
@@ -381,10 +439,14 @@ def scan_polyglot(root: Path, include_deep: bool = False) -> tuple[list[Finding]
     findings: list[Finding] = []
     files_by_lang: Counter = Counter()
     hits_by_lang: Counter = Counter()
+    own_langs: dict[str, bool] = {}
     n = 0
-    for path, rel, lang in iter_files(root):
+    for path, rel, det in iter_files(root):
+        lang = det.name
         files_by_lang[lang] += 1
-        if lang in DEEP and not include_deep:
+        own = has_own_rules(det)
+        own_langs.setdefault(lang, own)
+        if is_deep(det) and not include_deep:
             continue
         try:
             if path.stat().st_size > MAX_FILE_BYTES:
@@ -399,7 +461,9 @@ def scan_polyglot(root: Path, include_deep: bool = False) -> tuple[list[Finding]
             if len(line) > 1500 or _COMMENT.match(line):
                 continue
             for rid, cwe, sev, msg, langs, rx in _R:
-                if langs is not None and lang not in langs:
+                if rid in _FALLBACK and own:
+                    continue
+                if langs is not None and not det.is_in(langs):
                     continue
                 m = rx.search(line)
                 if m and rid in CODE_ONLY and inside_text(line, m.start()):
@@ -428,14 +492,21 @@ def scan_polyglot(root: Path, include_deep: bool = False) -> tuple[list[Finding]
                     break      # one finding per line is enough
             if per_file >= MAX_PER_FILE:
                 break
-    return findings, coverage(files_by_lang, hits_by_lang)
+    deep_found = {l for l in files_by_lang if is_deep(Detected(l, frozenset({l.lower()}), True))}
+    return findings, coverage(files_by_lang, hits_by_lang, deep_found, {l for l, o in own_langs.items() if o})
 
 
-def coverage(files_by_lang: Counter, hits_by_lang: Counter | None = None) -> dict:
-    """language -> {files, depth, findings}: how deeply each language found in the project was analysed."""
+def has_own_rules(det: Detected) -> bool:
+    """True when some line-pattern rule names this language (by name or alias); the others get only the fallback rules."""
+    return any(langs is not None and det.is_in(langs) for _, _, _, _, langs, _ in _R)
+
+
+def coverage(files_by_lang: Counter, hits_by_lang: Counter | None = None, deep: set[str] | None = None, specific: set[str] | None = None) -> dict:
+    """language -> {files, depth, findings}: how deeply each language found in the project was analysed. Depth is `deep` (Semgrep rules), `specific` (line patterns written for the language) or `generic`
+    (only the fallback patterns that name risky APIs of any language). Every code language the project has appears here; none is skipped without a word."""
     out = {}
     for lang, count in sorted(files_by_lang.items(), key=lambda kv: -kv[1]):
-        depth = "deep" if lang in DEEP else "generic"
+        depth = "deep" if deep and lang in deep else "specific" if specific and lang in specific else "generic"
         out[lang] = {"files": count, "depth": depth, "findings": (hits_by_lang or {}).get(lang, 0)}
     return out
 
@@ -444,11 +515,12 @@ def coverage_note(cov: dict) -> str:
     """One line for the report: what was analysed how, so a language with no deep rules is never silently skipped."""
     if not cov:
         return ""
-    deep = [f"{k} ({v['files']})" for k, v in cov.items() if v["depth"] == "deep"]
-    generic = [f"{k} ({v['files']})" for k, v in cov.items() if v["depth"] == "generic"]
+    group = lambda depth: [f"{k} ({v['files']})" for k, v in cov.items() if v["depth"] == depth]      # noqa: E731
     parts = []
-    if deep:
-        parts.append("deep rules: " + ", ".join(deep))
-    if generic:
-        parts.append("generic patterns only (leads, not proved flows): " + ", ".join(generic))
+    if group("deep"):
+        parts.append("deep rules: " + ", ".join(group("deep")))
+    if group("specific"):
+        parts.append("line patterns written for the language (leads, not proved flows): " + ", ".join(group("specific")))
+    if group("generic"):
+        parts.append("only the language-independent patterns (leads, not proved flows): " + ", ".join(group("generic")))
     return "language coverage - " + "; ".join(parts)

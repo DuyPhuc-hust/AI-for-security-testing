@@ -28,9 +28,6 @@ from .models import Finding
 
 RULES_FILE = DATA_ROOT / "third_party" / "gitleaks" / "gitleaks.toml"
 MAX_FILE_BYTES = 512_000
-SCAN_SUFFIXES = {".py", ".js", ".ts", ".jsx", ".tsx", ".java", ".php", ".go", ".rb", ".cs", ".kt", ".scala", ".rs",
-                 ".sh", ".bash", ".env", ".yaml", ".yml", ".json", ".toml", ".ini", ".cfg", ".conf", ".properties",
-                 ".xml", ".tf", ".txt", ".pem", ".key"}
 SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", "dist", "build", "vendor", "site-packages"}
 CWE_HARDCODED_CREDENTIAL = "CWE-798"
 
@@ -231,6 +228,19 @@ def scan_text(rel: str, text: str, rs: RuleSet | None = None, shape_gate: bool =
     return hits
 
 
+def _is_text(path: Path) -> bool:
+    """Text, judged from the bytes: no NUL in the first 2 KB and not mostly undecodable (a PNG or a compiled object fails both). A source file in another encoding still passes."""
+    try:
+        with open(path, "rb") as fh:
+            chunk = fh.read(2048)
+    except OSError:
+        return False
+    if b"\0" in chunk:
+        return False
+    decoded = chunk.decode("utf-8", errors="replace")
+    return decoded.count("\ufffd") <= 0.1 * max(1, len(decoded))
+
+
 def iter_scannable(root: Path, too_large: list[str] | None = None) -> list[Path]:
     """Files worth scanning. A file over MAX_FILE_BYTES is not scanned; when `too_large` is given its path is added there,
     so the caller can say so instead of reporting a clean result for it."""
@@ -239,11 +249,12 @@ def iter_scannable(root: Path, too_large: list[str] | None = None) -> list[Path]
     for p in sorted(root.rglob("*")):
         if not p.is_file() or SKIP_DIRS & set(p.relative_to(root).parts):
             continue
-        if p.suffix.lower() in SCAN_SUFFIXES or p.name.startswith(".env"):
-            if p.stat().st_size <= MAX_FILE_BYTES:
-                out.append(p)
-            elif too_large is not None:
-                too_large.append(str(p.relative_to(root)))
+        if not _is_text(p):                        # a credential can sit in any text file, in any language or format: only binaries are left out
+            continue
+        if p.stat().st_size <= MAX_FILE_BYTES:
+            out.append(p)
+        elif too_large is not None:
+            too_large.append(str(p.relative_to(root)))
     return out
 
 

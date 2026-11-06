@@ -25,9 +25,10 @@ from .hints import hints_block
 from . import ledger as cov
 from .hunters import hunt_file
 from .llm import NOISE_RULES, UNTRUSTED_NOTE, LLMRefusal, LLMTruncated, StructuredLLM, wrap_artifact
+from .languages import classify_files
 from .models import Finding, FilterBatch, NewIssue, PolicyResult, ThreatCheck, ThreatModel, TriageBatch
 
-SOURCE_SUFFIXES = {".py", ".js", ".ts", ".java", ".php", ".go", ".rb", ".cs", ".kt", ".rs", ".c", ".cc", ".cpp", ".h", ".hpp", ".swift", ".scala", ".groovy", ".pl", ".lua"}
+# (no list of suffixes: whether a file is source code, and in which language, is read from the file by secai/languages.py)
 # third-party code is not the project's own: dependencies (vendor/, composer, bower) and installed packages
 SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", "dist", "build", "vendor", "third_party",
              "bower_components", "site-packages"}
@@ -88,12 +89,10 @@ def is_bundled(path: Path) -> bool:
 
 
 def iter_source_files(root: Path) -> list[Path]:
-    files = []
-    for p in sorted(root.rglob("*")):
-        if (p.is_file() and p.suffix in SOURCE_SUFFIXES and p.name not in INFRA_FILES
-                and not (SKIP_DIRS & set(p.parts)) and not is_bundled(p)):
-            files.append(p)
-    return files
+    from .polyglot import is_code
+    candidates = [p for p in sorted(root.rglob("*")) if p.is_file() and p.name not in INFRA_FILES and not (SKIP_DIRS & set(p.parts))]
+    detected = classify_files(candidates)
+    return [p for p in candidates if p in detected and is_code(detected[p]) and not is_bundled(p)]
 
 
 def _snippet(root: Path, rel: str, line: int, context: int = 1) -> str:

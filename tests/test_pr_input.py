@@ -54,11 +54,11 @@ def test_a_file_that_is_not_utf8_does_not_stop_the_review(tmp_path):
 
 def test_changed_files_that_are_not_reviewed_are_listed(tmp_path):
     d = _repo(tmp_path, {"a.py": "a = 1\n"})
-    (d / "main.zig").write_text("int main(){return 0;}\n")
+    (d / "table.csv").write_text("a,b\n1,2\n")
     (d / "README.md").write_text("hi\n")
     _commit(d)
     change = load_change(d, "main", "pr")
-    assert sorted(change.not_reviewed) == ["README.md", "main.zig"]
+    assert sorted(change.not_reviewed) == ["README.md", "table.csv"]
     assert any("no changed file of a reviewed type" in s for s in change.skipped)      # nothing was reviewed: said so
 
 
@@ -159,10 +159,10 @@ class _NoModel:
 def test_a_pr_with_nothing_reviewable_is_not_approved_and_the_model_is_not_asked(tmp_path):
     from secai.pr_review import review_pr
     d = _repo(tmp_path, {"a.py": "a = 1\n"})
-    (d / "main.zig").write_text("int main(){return 0;}\n")
+    (d / "table.csv").write_text("a,b\n1,2\n")
     _commit(d)
     review, change = review_pr(d, "main", "pr", _NoModel(), [])
-    assert review.verdict == "comment" and "main.zig" in review.summary and change.not_reviewed == ["main.zig"]
+    assert review.verdict == "comment" and "table.csv" in review.summary and change.not_reviewed == ["table.csv"]
 
 
 def test_the_model_is_told_which_changed_files_it_does_not_see(tmp_path):
@@ -177,17 +177,17 @@ def test_the_model_is_told_which_changed_files_it_does_not_see(tmp_path):
             return PRReview(summary="s", verdict="approve", comments=[], fixed_finding_ids=[], remaining_finding_ids=[])
     d = _repo(tmp_path, {"a.py": "a = 1\n"})
     (d / "a.py").write_text("a = 2\n")
-    (d / "main.zig").write_text("int main(){return 0;}\n")
+    (d / "table.csv").write_text("a,b\n1,2\n")
     _commit(d)
     llm = Seen()
     review_pr(d, "main", "pr", llm, [])
-    assert "NOT shown here" in llm.prompts[0] and "main.zig" in llm.prompts[0]
+    assert "NOT shown here" in llm.prompts[0] and "table.csv" in llm.prompts[0]
 
 
 def test_agent_review_with_nothing_reviewable_does_not_start_the_agent(tmp_path):
     from secai.agents import agent_pr
     d = _repo(tmp_path, {"a.py": "a = 1\n"})
-    (d / "main.zig").write_text("int main(){return 0;}\n")
+    (d / "table.csv").write_text("a,b\n1,2\n")
     _commit(d)
 
     class Never:
