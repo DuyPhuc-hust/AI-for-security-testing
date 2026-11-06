@@ -102,3 +102,24 @@ def test_a_match_inside_a_quoted_message_or_on_an_object_method_is_not_a_call(tm
     assert inside_text("echo 'system() failed';", 7), "a message that starts with a function name is still a message"
     assert not inside_text("fn f<'a>(x: &'a str) { exec(x) }", 25), "an unterminated quote (a Rust lifetime) is not a reason to hide a finding"
     assert member_call("Form::file($n)", 6) and member_call("$a->copy($b)", 4) and not member_call("$r = system($c);", 5)
+
+
+def test_php_constructs_added_in_the_research_round(tmp_path):
+    """Each construct has a vulnerable and a safe look-alike; the answer is by line only."""
+    from secai.polyglot import scan_polyglot
+    (tmp_path / "a.php").write_text(
+        "<?php\n"
+        "$a = unserialize($_POST['d']);\n"                                              # 2 unserialize-request
+        "$b = unserialize($s, ['allowed_classes' => false]);\n"                         # 3 safe form
+        "$c = $m->orderByRaw($request->sort);\n"                                        # 4 sql-php-builder
+        "$d = $m->whereRaw('a = ?', [$x]);\n"                                           # 5 safe
+        "$e = $wpdb->get_results($wpdb->prepare('SELECT 1 WHERE id=%d', $id));\n"       # 6 safe
+        "User::create($request->all());\n"                                              # 7 mass-assignment-php
+        "User::create($request->validated());\n"                                        # 8 safe
+        "extract($_POST);\n"                                                            # 9 variable-injection-php
+        "$_GET['fn']($x);\n"                                                            # 10 dynamic-call-php
+        "header('Location: ' . $_GET['u']);\n"                                          # 11 redirect-php
+        "return redirect()->route('home');\n"                                           # 12 safe
+        "session_id($_GET['sid']);\n")                                                  # 13 session-fixation-php
+    got = {f.line: f.rule_id.removeprefix("polyglot.") for f in scan_polyglot(tmp_path)[0]}
+    assert got == {2: "unserialize-request", 4: "sql-php-builder", 7: "mass-assignment-php", 9: "variable-injection-php", 10: "dynamic-call-php", 11: "redirect-php", 13: "session-fixation-php"}

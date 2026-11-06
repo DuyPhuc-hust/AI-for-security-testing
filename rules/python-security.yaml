@@ -142,3 +142,101 @@ rules:
     patterns:
       - pattern: render_template_string($T, ...)
       - pattern-not: render_template_string("...", ...)
+
+  # --- added 2026-11-06 (module 4 research round). Each describes an unsafe API or setting, not a project; written for secai, no rule text copied from another rule set.
+  - id: yaml-load-without-safe-loader
+    languages: [python]
+    severity: ERROR
+    message: yaml.load without a safe loader can build arbitrary Python objects - code execution if the document is untrusted. Use yaml.safe_load.
+    metadata: {cwe: ["CWE-502"]}
+    patterns:
+      - pattern-either:
+          - pattern: yaml.load(...)
+          - pattern: yaml.load_all(...)
+      - pattern-not: yaml.load(..., Loader=yaml.SafeLoader, ...)
+      - pattern-not: yaml.load(..., Loader=yaml.CSafeLoader, ...)
+      - pattern-not: yaml.load(..., Loader=yaml.BaseLoader, ...)
+      - pattern-not: yaml.load($X, yaml.SafeLoader)
+      - pattern-not: yaml.load($X, yaml.CSafeLoader)
+      - pattern-not: yaml.load_all(..., Loader=yaml.SafeLoader, ...)
+      - pattern-not: yaml.load_all(..., Loader=yaml.CSafeLoader, ...)
+
+  - id: object-deserialisers-other-than-pickle
+    languages: [python]
+    severity: ERROR
+    message: marshal, jsonpickle, dill or cloudpickle rebuilds objects from the data - code execution if the data is untrusted.
+    metadata: {cwe: ["CWE-502"]}
+    pattern-either:
+      - pattern: marshal.loads(...)
+      - pattern: marshal.load(...)
+      - pattern: jsonpickle.decode(...)
+      - pattern: dill.loads(...)
+      - pattern: dill.load(...)
+      - pattern: cloudpickle.loads(...)
+
+  - id: tls-verification-disabled
+    languages: [python]
+    severity: WARNING
+    message: TLS certificate verification is turned off - the connection can be intercepted and the server impersonated.
+    metadata: {cwe: ["CWE-295"]}
+    pattern-either:
+      - pattern: requests.$M(..., verify=False, ...)
+      - pattern: httpx.$M(..., verify=False, ...)
+      - pattern: ssl._create_unverified_context(...)
+      - pattern: $CTX.verify_mode = ssl.CERT_NONE
+      - pattern: $CTX.check_hostname = False
+
+  - id: django-csrf-exempt
+    languages: [python]
+    severity: WARNING
+    message: View exempted from CSRF protection - if it changes state for a browser session, a third-party page can trigger it.
+    metadata: {cwe: ["CWE-352"]}
+    pattern-either:
+      - pattern: |
+          @csrf_exempt
+          def $F(...):
+              ...
+      - pattern: |
+          @csrf_exempt
+          class $C(...):
+              ...
+
+  - id: marked-safe-non-literal
+    languages: [python]
+    severity: WARNING
+    message: A non-literal value is marked as safe HTML (mark_safe, Markup) - it skips escaping, so request data in it is cross-site scripting.
+    metadata: {cwe: ["CWE-79"]}
+    patterns:
+      - pattern-either:
+          - pattern: mark_safe($X)
+          - pattern: django.utils.safestring.mark_safe($X)
+          - pattern: Markup($X)
+          - pattern: markupsafe.Markup($X)
+      - pattern-not: mark_safe("...")
+      - pattern-not: Markup("...")
+      - pattern-not: markupsafe.Markup("...")
+      - pattern-not: django.utils.safestring.mark_safe("...")
+
+  - id: model-form-exposes-every-field
+    languages: [python]
+    severity: WARNING
+    message: A form or serializer exposes every model field (fields = "__all__") - a client can set fields it was never meant to, such as roles or ownership (mass assignment).
+    metadata: {cwe: ["CWE-915"]}
+    pattern: |
+      class Meta:
+          ...
+          fields = "__all__"
+
+  - id: tar-extractall-without-filter
+    languages: [python]
+    severity: WARNING
+    message: tarfile extractall without a filter writes entries wherever their names say, including outside the target directory (path traversal) - pass filter="data" or check each member.
+    metadata: {cwe: ["CWE-22"]}
+    patterns:
+      - pattern-either:
+          - pattern: tarfile.open(...).extractall(...)
+          - pattern: |
+              $TF = tarfile.open(...)
+              ...
+              $TF.extractall(...)
+      - pattern-not-regex: 'filter\s*='

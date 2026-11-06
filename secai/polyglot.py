@@ -133,11 +133,33 @@ rule("sql-c", "CWE-89", "high", "SQL text built with sprintf/strcat - SQL inject
 rule("sql-script", "CWE-89", "high", "SQL built from a string with a variable - SQL injection if untrusted data reaches it.", {"Perl", "Lua", "Elixir", "Dart", "Swift", "Shell"},
      r"(?i:\b(?:select|insert|update|delete)\b[^\"']*[\"']\s*(?:\.|\+|\|\|)\s*\$|->do\(\s*\"[^\"]*\$|->prepare\(\s*\"[^\"]*\$|Repo\.query!?\(\s*[A-Za-z_]\w*\s*[,)]|rawQuery\(\s*\"[^\"]*\$)")
 
+# --- PHP constructs added 2026-11-06 (module 4 research round): written for secai from the public behaviour of PHP and of the Laravel / WordPress APIs; no rule text copied.
+# `unserialize` on request data goes before the general `deser` rule, which would claim the same line first (one finding per line, first rule wins).
+rule("unserialize-request", "CWE-502", "high", "unserialize() on request data - arbitrary object injection, and code execution through any gadget class.", {"PHP"},
+     r"\bunserialize\s*\(\s*(?:\$_(?:GET|POST|COOKIE|REQUEST)\b|base64_decode\(\s*\$_|[^;]*->(?:input|get|cookie|query)\s*\()",
+     check=lambda m: "allowed_classes" not in m.string)
+rule("sql-php-builder", "CWE-89", "high", "Raw SQL built from a variable in a query-builder or $wpdb call - SQL injection if request data reaches it; bind the value instead (?, prepare()).", {"PHP"},
+     r"(?:\bDB::(?:select|statement|unprepared|raw)|->(?:whereRaw|selectRaw|orderByRaw|groupByRaw|havingRaw|fromRaw|joinRaw)|\$wpdb->(?:query|get_results|get_row|get_var|get_col))"
+     r"\s*\(\s*(?:[\"'][^\"']*(?:\$|[\"']\s*\.)|\$\w)",
+     check=lambda m: "prepare(" not in m.string and not re.search(r"\{?\$(?:wpdb->prefix|table\w*)\b", m.group(0)))
+rule("mass-assignment-php", "CWE-915", "medium", "The whole request is passed to a model create/update/fill (or $guarded is empty) - a client can set fields it was never meant to, such as roles or ownership.", {"PHP"},
+     r"\b(?:create|update|fill|forceFill|firstOrCreate|updateOrCreate)\(\s*\$(?:request|req|input)\w*->(?:all|input)\(\s*\)|\$guarded\s*=\s*\[\s*\]")
+rule("variable-injection-php", "CWE-473", "high", "Request data is turned into variables (extract, $$name) - a client can overwrite any variable in scope, including ones that guard access.", {"PHP"},
+     r"\bextract\s*\(\s*\$_(?:GET|POST|REQUEST|COOKIE|FILES)\b|\bforeach\s*\(\s*\$_(?:GET|POST|REQUEST|COOKIE)\s+as\s+\$\w+\s*=>\s*\$\w+\s*\)\s*\{?\s*\$\$\w+")
+rule("dynamic-call-php", "CWE-470", "high", "A function or class name taken from the request is called - arbitrary function execution.", {"PHP"},
+     r"\$_(?:GET|POST|REQUEST|COOKIE)\s*\[[^\]]+\]\s*\(|\b(?:call_user_func(?:_array)?|array_map|usort|array_filter)\s*\(\s*\$_(?:GET|POST|REQUEST|COOKIE)\b|\bnew\s+\$_(?:GET|POST|REQUEST)\b")
+rule("redirect-php", "CWE-601", "medium", "Redirect to an address taken from the request - open redirect (phishing, token leakage); check it against an allowlist or use a named route.", {"PHP"},
+     r"\bheader\s*\(\s*[\"']Location:[^)]*\$_(?:GET|POST|REQUEST|COOKIE)|\bredirect\s*\(\s*\$request->(?:input|get|query)\s*\(|\bredirect\(\)->(?:to|away)\(\s*\$request->|\bwp_redirect\s*\(\s*\$_(?:GET|POST|REQUEST)",
+     check=lambda m: "wp_safe_redirect" not in m.string)
+rule("session-fixation-php", "CWE-384", "high", "The session id is taken from the request - session fixation.", {"PHP"},
+     r"\bsession_id\s*\(\s*\$_(?:GET|POST|REQUEST|COOKIE)\b")
+
 # --- unsafe deserialization (CWE-502)
 rule("deser", "CWE-502", "high", "Deserialisation of data that may be attacker-controlled executes code or builds arbitrary objects.", None,
      r"\bunserialize\s*\(|\bMarshal\.load\b|\bYAML\.load\b|\bBinaryFormatter\b|\bNetDataContractSerializer\b|\bSoapFormatter\b|\bLosFormatter\b|\bObjectStateFormatter\b"
      r"|TypeNameHandling\s*=\s*TypeNameHandling\.(?:All|Auto|Objects|Arrays)|\bObjectInputStream\b|\bXMLDecoder\b|\bXStream\b|\bgob\.NewDecoder\b|\bunsafe_load\b"
-     r"|\bCode\.eval_string\b|\bbinary_to_term\b|\bunpickle\b|\bNSKeyedUnarchiver\.unarchiveObject\b|\bYaml\.load\b")
+     r"|\bCode\.eval_string\b|\bbinary_to_term\b|\bunpickle\b|\bNSKeyedUnarchiver\.unarchiveObject\b|\bYaml\.load\b",
+     check=lambda m: not (m.group(0).startswith("unserialize") and "allowed_classes" in m.string))      # unserialize($s, ['allowed_classes' => false]) builds no objects
 
 # --- path traversal / arbitrary file access (CWE-22)
 rule("path-php", "CWE-22", "high", "File function called with a variable path - path traversal if request data reaches it.", {"PHP"},

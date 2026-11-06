@@ -689,3 +689,27 @@ Quét `ntq-news` (CMS Laravel, 5562 file mã, 36 ngôn ngữ giao diện) bằng
 - Mẫu đo là **một dự án**; chưa đo mất bao nhiêu khóa thật trên một bộ có nhãn riêng (SecretBench chưa rõ giấy phép). Chưa đọc từng phát hiện còn lại để biết bao nhiêu cái thật sự là lỗi.
 - Bước 3 mới áp cho nhóm luật `cmd`, `path`, `eval`, `weak-random`; chưa áp cho `xss` (71 phát hiện chưa đổi) và `weak-hash`.
 - Chưa làm: kiểm tra đối số hằng cho luật PHP.
+
+## Module 4: vòng nghiên cứu lỗ hổng và đợt luật đầu tiên, 2026-11-06
+
+Bốn agent nghiên cứu theo bốn mảng (PHP; Python, JavaScript, Java; lỗi kiểm soát bị thiếu và lỗi logic; Ruby, C#, Rust, C, Android, hạ tầng dưới dạng mã, CI). **Lưu ý về nguồn:** hai agent (logic, và Ruby/C#/hạ tầng) tự ghi là *không tra cứu trực tuyến* và viết giấy phép từ trí nhớ; hai agent còn lại đã mở LICENSE. Mình chưa tự kiểm lại giấy phép nào, nên **không chép chữ của bộ luật nào**: mọi luật dưới đây tự viết, chỉ mô tả cấu trúc của lỗi (API nguy hiểm, cấu hình không an toàn), không đọc ra từ một dự án.
+
+**Đợt 1, đã làm (17 luật Semgrep + 7 luật PHP, có test mẫu đúng và mẫu an toàn tương tự):**
+
+| Ngôn ngữ | Lớp lỗi (CWE) |
+|---|---|
+| Python | `yaml.load` không loader an toàn, `marshal`/`jsonpickle`/`dill` (502); TLS tắt xác minh (295); `csrf_exempt` (352); `mark_safe`/`Markup` giá trị không hằng (79); `fields = "__all__"` (915); `tarfile.extractall` không `filter` (22) |
+| JavaScript/TS | TLS tắt (295); JWT chấp nhận `none` (347); body request vào model (915); merge dữ liệu request bằng lodash (1321); ghi HTML không hằng vào DOM (79); CORS phản chiếu origin kèm credentials (942) |
+| Java | `ObjectInputStream`/`XMLDecoder`/Jackson default typing/SnakeYAML (502); tắt CSRF (352); tắt xác minh TLS (295); CORS `*` (942) |
+| PHP | `unserialize` dữ liệu request (502, ưu tiên hơn luật chung); SQL thô trong query builder/`$wpdb` (89); gán hàng loạt (915); `extract`/`$$` (473); gọi hàm từ tên trong request (470); open redirect (601); cố định phiên (384). `unserialize($s, ['allowed_classes' => false])` không còn bị báo |
+
+**Đo (không cần model, trên 4 bộ có nhãn):** các luật mới **gần như không khớp gì trên OWASP Benchmark** vì Benchmark không chứa các lớp lỗi này, nên *chưa đo được lợi ích*, chỉ đo được là có làm xấu đi không. Python mẫu giữ lại: Youden 0,372 → 0,394 (thêm 2 lỗi thật, 0 báo nhầm, từ `yaml.load`); mẫu phát triển 0,452 → 0,443 (thêm 2 báo nhầm cũng từ `yaml.load`); Java cả hai mẫu không đổi (0 khớp). Trên ntq-news luật PHP mới cho 10 phát hiện, đọc qua đều là điểm dẫn hợp lý.
+
+**Chưa làm, theo thứ tự nên làm tiếp:**
+1. **CI và hạ tầng dưới dạng mã** (hiện `polyglot.py` không có luật nào): chèn lệnh qua `${{ github.event... }}` trong GitHub Actions, `pull_request_target` kèm checkout mã PR, action không ghim commit, Dockerfile (`curl | sh`, chạy bằng root, bí mật trong `ENV`), Kubernetes (`privileged`, `hostPath`), Terraform (`0.0.0.0/0`, bucket công khai). Giá trị cao, độc lập ngôn ngữ, báo nhầm thấp.
+2. **C#:** các bộ tuần tự hóa nguy hiểm, tắt xác minh TLS/JWT, `Html.Raw` (báo nhầm gần như bằng 0).
+3. **Lỗi kiểm soát bị thiếu:** route thiếu lớp bảo vệ mà các route anh em có (cấu trúc, không cần tên decorator), IDOR (id từ request vào truy vấn không có điều kiện chủ sở hữu), kiểm tra rồi ghi không có khóa. Đo bằng cách xóa một lớp bảo vệ khỏi mã sạch (mutation) hoặc trên crAPI/VAmPI/Juice Shop (giấy phép chưa xác minh).
+4. Luật PHP cần quét theo hàm (thiếu `check_ajax_referer`/`current_user_can` trong handler WordPress, tải file không kiểm loại).
+5. SSRF, SSTI, tracing taint cho Python và Java; Android, Rust, C/C++ (đo trên Juliet).
+
+**Giới hạn nói thẳng:** luật khớp mẫu một dòng cho PHP vẫn không biết dữ liệu có đến từ người dùng hay không; `redirect-php` và `sql-php-builder` là *điểm dẫn* chưa chứng minh. Chưa có bộ có nhãn nào cho các lớp lỗi mới này nên chưa có số precision/recall cho chúng.

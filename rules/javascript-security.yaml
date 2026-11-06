@@ -227,3 +227,75 @@ rules:
     pattern-either:
       - pattern: 'session({..., secret: "...", ...})'
       - pattern: '$S.session({..., secret: "...", ...})'
+
+  # --- added 2026-11-06 (module 4 research round): unsafe APIs and settings, written for secai, no rule text copied from another rule set.
+  - id: js-tls-verification-disabled
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: TLS certificate verification is turned off - the connection can be intercepted and the server impersonated.
+    metadata: {cwe: ["CWE-295"]}
+    pattern-either:
+      - pattern: '{..., rejectUnauthorized: false, ...}'
+      - pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"
+      - pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = 0
+
+  - id: js-jwt-none-algorithm
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: JWT verification accepts the "none" algorithm - a token with no signature is then valid.
+    metadata: {cwe: ["CWE-347"]}
+    pattern: '{..., algorithms: [..., "none", ...], ...}'
+
+  - id: js-request-body-into-model
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: The whole request body is passed to a model create or update - a client can set fields it was never meant to, such as roles or ownership (mass assignment).
+    metadata: {cwe: ["CWE-915"]}
+    pattern-either:
+      - pattern: $M.create(req.body)
+      - pattern: $M.findByIdAndUpdate($ID, req.body, ...)
+      - pattern: $M.findOneAndUpdate($Q, req.body, ...)
+      - pattern: $M.updateOne($Q, req.body, ...)
+      - pattern: '$M.updateOne($Q, {$set: req.body}, ...)'
+      - pattern: '$M.findByIdAndUpdate($ID, {$set: req.body}, ...)'
+      - pattern: Object.assign($T, req.body)
+
+  - id: js-merge-request-data-into-object
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Request data is merged recursively into an object - a key named __proto__ or constructor can pollute the prototype of every object (prototype pollution).
+    metadata: {cwe: ["CWE-1321"]}
+    patterns:
+      - pattern: $L.$F(..., req.$P, ...)
+      - metavariable-regex: {metavariable: $L, regex: '^(_|lodash|\$|jQuery)$'}
+      - metavariable-regex: {metavariable: $F, regex: '^(merge|mergeWith|defaultsDeep|extend|set|setWith)$'}
+
+  - id: js-dom-html-sink-non-literal
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: A non-literal value is written into the page as HTML (innerHTML, outerHTML, insertAdjacentHTML, document.write, dangerouslySetInnerHTML) - cross-site scripting if any part is attacker data.
+    metadata: {cwe: ["CWE-79"]}
+    patterns:
+      - pattern-either:
+          - pattern: $EL.innerHTML = $X
+          - pattern: $EL.outerHTML = $X
+          - pattern: $EL.insertAdjacentHTML($POS, $X)
+          - pattern: document.write($X)
+          - pattern: '{..., dangerouslySetInnerHTML: {__html: $X}, ...}'
+      - pattern-not: $EL.innerHTML = "..."
+      - pattern-not: $EL.outerHTML = "..."
+      - pattern-not: $EL.insertAdjacentHTML($POS, "...")
+      - pattern-not: document.write("...")
+      - pattern-not: $EL.innerHTML = DOMPurify.sanitize(...)
+      - pattern-not: $EL.insertAdjacentHTML($POS, DOMPurify.sanitize(...))
+      - pattern-not: '{..., dangerouslySetInnerHTML: {__html: "..."}, ...}'
+      - pattern-not: '{..., dangerouslySetInnerHTML: {__html: DOMPurify.sanitize(...)}, ...}'
+
+  - id: js-cors-any-origin-with-credentials
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: CORS reflects any origin while allowing credentials - any website can read the logged-in user's responses.
+    metadata: {cwe: ["CWE-942"]}
+    pattern-either:
+      - pattern: 'cors({..., origin: true, ..., credentials: true, ...})'
+      - pattern: 'cors({..., credentials: true, ..., origin: true, ...})'
