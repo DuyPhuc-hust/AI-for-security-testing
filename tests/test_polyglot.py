@@ -192,3 +192,20 @@ def test_a_finding_names_the_call_it_matched_and_says_how_to_fix_it(tmp_path):
     assert "realpath" in got[3].fix and "password_hash" in got[4].fix and got[4].message.startswith("`md5($password)`")
     assert call_text("x = system($cmd . ' -l'); y();", 4) == "system($cmd . ' -l')" and call_text("echo $_GET['a'];", 0) == "echo $_GET['a']"
     assert fix_for("cmd-go") and fix_for("path-rust") and fix_for("sql-ruby") and fix_for("tls-off") is None
+
+
+def test_outbound_requests_and_the_locality_of_request_input(tmp_path):
+    """Read in a CMS: `Http::get($url)` after a scheme and IP check was not matched by any rule; and a file call far from any request read is not the same lead as one right under it."""
+    from secai.polyglot import scan_polyglot
+    (tmp_path / "a.php").write_text("<?php\n"
+                                    "function fetch($url) { return Http::get($url); }\n"                              # 2 SSRF through the HTTP client
+                                    "function ok() { return Http::get('https://example.com/x'); }\n"                  # 3 literal: no finding
+                                    "$wp = wp_remote_get($target);\n"                                                 # 4 WordPress client
+                                    "function far() {\n" + "    $a = 1;\n" * 45 + "    return fopen($path, 'rb');\n}\n"   # file call far below any request read
+                                    "$in = $_GET['q'];\n"
+                                    "$near = file_get_contents($in);\n")                                              # right under the request read
+    got = {f.line: (f.rule_id.removeprefix("polyglot."), f.severity) for f in scan_polyglot(tmp_path)[0]}
+    assert got[2][0] == "ssrf-php-client" and 3 not in got and got[4][0] == "ssrf-php-client"
+    far = [v for k, v in got.items() if v[0] == "path-php" and v[1] == "medium"]
+    near = [v for k, v in got.items() if v[0] == "path-php" and v[1] == "high"]
+    assert len(far) == 1 and len(near) == 1

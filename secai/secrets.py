@@ -175,6 +175,14 @@ def looks_like_text(secret: str) -> bool:
     return any(ord(c) > 127 and c.isalpha() for c in secret)
 
 
+def is_firebase_web_config(text: str, line_no: int, window: int = 12) -> bool:
+    """True when a Google API key sits in a Firebase web-app configuration object (an `authDomain` on firebaseapp.com or a `firebaseConfig` beside it). Firebase documents that key as a public
+    client identifier, protected by key restrictions and security rules, so it is not a leaked secret. Read from the content around the key, not from a file name."""
+    lines = text.split("\n")
+    near = "\n".join(lines[max(0, line_no - 1 - window):line_no + window])
+    return bool(re.search(r"authDomain\s*[:=]\s*[\"'][^\"']*firebaseapp\.com|\bfirebaseConfig\b|\bmessagingSenderId\b", near))
+
+
 def redact(secret: str) -> str:
     """Never put a live credential into a report: keep a short prefix so a human can recognise which one."""
     return secret[:4] + "***" if len(secret) > 8 else "***"
@@ -252,9 +260,12 @@ def scan_secrets(root: Path, rs: RuleSet | None = None) -> tuple[list[Finding], 
         except OSError:
             continue
         for h in scan_text(rel, text, rs):
+            firebase = "api-key" in h.rule_id and is_firebase_web_config(text, h.line)
             findings.append(Finding(
-                id="", source="gitleaks-rules", rule_id=h.rule_id, file=h.file, line=h.line, severity="high",
-                message=f"{h.description} ({h.redacted})", cwe=CWE_HARDCODED_CREDENTIAL))
+                id="", source="gitleaks-rules", rule_id=h.rule_id, file=h.file, line=h.line, severity="low" if firebase else "high",
+                message=f"{h.description} ({h.redacted})" + (" This sits in a Firebase web-app configuration: Firebase documents that key as a public client identifier, not a secret. "
+                                                             "Check that it is restricted (allowed domains/apps) and that the database and storage are protected by security rules." if firebase else ""),
+                cwe=CWE_HARDCODED_CREDENTIAL))
     notes = [f"secret rules not usable in Python regex and skipped: {', '.join(rs.skipped)}"] if rs.skipped else []
     if too_large:
         notes.append(f"not scanned for secrets (over {MAX_FILE_BYTES // 1024} KB): " + ", ".join(too_large[:20])

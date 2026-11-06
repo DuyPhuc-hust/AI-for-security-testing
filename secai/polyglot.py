@@ -90,6 +90,8 @@ INPUT_SOURCES = re.compile(r"\$_(?:GET|POST|REQUEST|COOKIE|FILES|SERVER)\b|\$req
 SOURCE_GATED = ("cmd-", "path-", "eval-", "sql-", "ssrf")
 CREDENTIAL_WORDS = re.compile(r"pass(?:word|wd)?|pwd|secret|token|credential|api[_-]?key|private|signature|hmac|otp|nonce|\bsalt\b", re.I)
 CONTEXT_GATED = {"weak-hash": CREDENTIAL_WORDS, "weak-random": CREDENTIAL_WORDS}
+NEAR_LINES = 40
+NOT_NEAR_NOTE = " The request input in this file is not read near this call, so the value probably does not come from it directly."
 NO_INPUT_NOTE = " No request input is read in this file, so this is a lead only if another file passes attacker data here."
 NO_SECRET_NOTE = " Nothing on this line says it protects a secret (password, token, key, session), so it is probably a cache key, id or seed."
 
@@ -148,6 +150,7 @@ FIXES = {
     "path-": "Resolve the path against one fixed base directory, reject absolute paths and '..' after normalising (realpath, then check the prefix), or map a user-supplied id to a stored file name instead of using the name itself. If the value is a URL, also see SSRF.",
     "eval-": "Do not run or include a name held in a variable: use a fixed allowlist of files or functions, or a data format such as JSON instead of code.",
     "sql-": "Bind values as parameters (placeholders, prepared statements, the framework's binding) instead of building SQL text; allowlist any column or table name, which cannot be bound.",
+    "ssrf-": "Fetch only URLs whose scheme and host match an allowlist, resolve the host once and connect to that address, refuse private, loopback and link-local addresses, and do not follow redirects (or check each hop).",
     "ssrf": "Fetch only URLs whose scheme and host match an allowlist, and refuse private, loopback and link-local addresses, including after redirects.",
     "html-marked-safe": "Escape output for its context. If HTML must be shown, run it through an allowlist sanitiser first and mark it safe only after that.",
     "xss": "Escape the value for the context it is printed in (HTML body, attribute, script) with the framework's escaping; never print request data raw.",
@@ -242,6 +245,8 @@ rule("dynamic-call-php", "CWE-470", "high", "A function or class name taken from
 rule("redirect-php", "CWE-601", "medium", "Redirect to an address taken from the request - open redirect (phishing, token leakage); check it against an allowlist or use a named route.", {"PHP"},
      r"\bheader\s*\(\s*[\"']Location:[^)]*\$_(?:GET|POST|REQUEST|COOKIE)|\bredirect\s*\(\s*\$request->(?:input|get|query)\s*\(|\bredirect\(\)->(?:to|away)\(\s*\$request->|\bwp_redirect\s*\(\s*\$_(?:GET|POST|REQUEST)",
      check=lambda m: "wp_safe_redirect" not in m.string)
+rule("ssrf-php-client", "CWE-918", "medium", "An outbound HTTP request to a URL held in a variable - server-side request forgery if the URL comes from the request. A check made before the call (scheme, IP) does not cover a redirect or a DNS answer that changes.", {"PHP"},
+     r"\bHttp::(?:get|post|put|patch|delete|head|send)\s*\(\s*\$\w|\bwp_remote_(?:get|post|request|head)\s*\(\s*\$\w|->request\s*\(\s*[\"'][A-Za-z]+[\"']\s*,\s*\$\w")
 rule("session-fixation-php", "CWE-384", "high", "The session id is taken from the request - session fixation.", {"PHP"},
      r"\bsession_id\s*\(\s*\$_(?:GET|POST|REQUEST|COOKIE)\b")
 
@@ -413,6 +418,8 @@ def scan_polyglot(root: Path, include_deep: bool = False) -> tuple[list[Finding]
                         continue
                     if rid.startswith(SOURCE_GATED) and not has_input:
                         shown_sev, note = "low", NO_INPUT_NOTE
+                    elif rid.startswith(SOURCE_GATED) and sev == "high" and not INPUT_SOURCES.search("\n".join(lines[max(0, no - 1 - NEAR_LINES):no])):
+                        shown_sev, note = "medium", NOT_NEAR_NOTE
                     elif rid in CONTEXT_GATED and not CONTEXT_GATED[rid].search(line):
                         shown_sev, note = "low", NO_SECRET_NOTE
                     findings.append(Finding(id=f"PG{n:04d}", source="pattern", rule_id=f"polyglot.{rid}", file=rel, line=no, severity=shown_sev,

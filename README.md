@@ -754,3 +754,25 @@ Thêm: biến được gán từ biểu thức không chứa biến nào (`$dir 
 **Số hiện tại trên ntq-news (zip gốc, qua web): 143 phát hiện, 11 cao, 34 trung bình, 98 thấp.** Đọc 11 cái cao: khóa Google API ở `notify.txt:11` và token hex ở `core.json:8` (cần xem tay), `eval(params['ratio'])` ở `validations.js:542` (eval thật trên một tham số, giữ), 5 điểm file ở `RvMedia.php` và 1 ở `TableExportHandler.php` (điểm dẫn đáng xem, nhất là `file_get_contents($imageUrl)` có thể là SSRF), `htmlspecialchars_decode` ở `ShortcodeCompiler.php`, `require $maintenance` ở `index.php` (khả năng cao là báo nhầm, front controller của framework).
 
 **Còn lại, nói thẳng:** 98 dòng mức thấp vẫn là nhiễu (khóa cache, hạt giống dữ liệu mẫu) nằm cuối bảng; chưa gộp các dòng giống nhau giữa nhiều file; mọi thứ vẫn là luật khớp mẫu một dòng nên chưa biết bao nhiêu cái là lỗi thật (chưa có nhãn cho dự án này).
+
+### Đọc code thật của các điểm dẫn mức cao và chỉ sửa những gì đáng sửa, 2026-11-06
+
+Thay vì sửa từng phát hiện, mình đọc code của 7 điểm dẫn mức cao còn lại trên ntq-news rồi phân loại theo giá trị của việc sửa luật:
+
+| Điểm dẫn | Đọc code thấy | Quyết định |
+|---|---|---|
+| `RvMedia.php:783, 835, 836`, `TableExportHandler.php:119` | đường dẫn lấy từ bản ghi trong CSDL hoặc `url()` cùng máy chủ, không phải request | không sửa từng cái; hạ mức theo **độ gần của dữ liệu request** |
+| `RvMedia.php:966` | `isAvifFile($path)` sau `is_file($path)`, kiểm tra cục bộ | như trên |
+| `ShortcodeCompiler.php:304` | `htmlspecialchars_decode` trong hàm phân tích thuộc tính, không phải chỗ in ra | báo nhầm, không đáng sửa luật riêng |
+| `notify.txt:11` | `apiKey: "AIza..."` trong cấu hình Firebase web; Firebase ghi rõ đây là mã định danh công khai | **sửa**: báo nhầm kiểu này rất phổ biến |
+| `core.json:8` | token của nhà cung cấp CMS đi kèm file cấu hình CMS | giữ ở mức cao để xem tay |
+| `RvMedia.php` tải file từ URL | có kiểm scheme và IP riêng tư bằng `gethostbyname`, nhưng `Http::get($url)` **không kiểm lại sau redirect**, có khe DNS rebinding | **sửa: luật của mình bỏ sót `Http::get($url)`** |
+
+Ba thay đổi, đều theo nội dung hoặc cấu trúc, không theo tên thư mục hay dự án:
+1. **Luật mới `ssrf-php-client`** (PHP): `Http::get($url)` của Laravel, `wp_remote_*($url)` của WordPress, `->request('GET', $url)` của Guzzle/Symfony; mức trung bình, kèm Fix (allowlist, phân giải một lần, không theo redirect hoặc kiểm từng chặng). Trên ntq-news nó bắt đúng `RvMedia.php:1029`, chỗ mình tìm ra bằng cách đọc code.
+2. **Khóa Firebase web** (`secai/secrets.py`, `is_firebase_web_config`): khóa Google API nằm trong đối tượng cấu hình Firebase (có `authDomain` trên firebaseapp.com, hoặc `firebaseConfig`, `messagingSenderId` bên cạnh) bị hạ xuống mức thấp kèm giải thích cần giới hạn khóa và đặt quy tắc bảo mật cho CSDL. Cùng khóa đặt trong ngữ cảnh khác (`GOOGLE_MAPS_SERVER_KEY = "AIza..."`) vẫn mức cao (có test).
+3. **Độ gần của dữ liệu request**: lời gọi file, lệnh, eval, SQL chỉ ở mức cao khi dữ liệu request được đọc trong 40 dòng ngay trên; xa hơn (nhưng cùng file) là mức trung bình kèm lý do; file không đọc request nào là mức thấp.
+
+**Kết quả trên ntq-news:** mức cao của lớp quét mẫu 8 → 2 (còn `RvMedia.php:966` và `ShortcodeCompiler.php:304`, cả hai mình đã đọc và nghiêng về báo nhầm), thêm 1 điểm dẫn SSRF thật. Mình **không** sửa: 98 dòng mức thấp (nhiễu nhưng nằm cuối bảng), gộp dòng trùng giữa các file (chỉ 17 phát hiện), và `core.json` (vẫn cần xem tay).
+
+**Giới hạn:** mình đọc bảy điểm dẫn và một điểm dẫn thật; chưa có nhãn cho toàn bộ dự án nên chưa tính được precision/recall. Khoảng cách 40 dòng là một ngưỡng chọn bằng tay, chưa đo trên bộ có nhãn.

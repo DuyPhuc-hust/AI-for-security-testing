@@ -78,3 +78,14 @@ def test_a_translated_label_is_not_a_credential_but_ascii_tokens_still_are():
     assert any(h.rule_id == "gcp-api-key" for h in scan_text("notify.txt", f'apiKey: "{token}",'))
     assert any(h.rule_id == "generic-api-key" for h in scan_text("core.json", '"marketplaceToken": "4213b8a25ff8450801de60824a281c13db631d20",'))
     assert looks_like_text("パスワード") and looks_like_text("Löschen123456") and not looks_like_text("AIzaSyB2u-DFpHoT48SrLpTueWrgJ") and not looks_like_text("4213b8a25ff8450801de60824a281c13")
+
+
+def test_a_firebase_web_key_is_a_public_identifier_not_a_leaked_secret(tmp_path):
+    """Found on a real project: `apiKey: "AIza..."` in a Firebase web config was reported as a leaked GCP key. The decision reads the configuration object around the key."""
+    from secai.secrets import is_firebase_web_config, scan_secrets
+    key = "AIza" + "SyB2u-DFpHoT48SrLpTueWrgJ-C1XDsGeDc"
+    (tmp_path / "web.txt").write_text("const firebaseConfig = {\n  apiKey: \"" + key + "\",\n  authDomain: \"demo-app.firebaseapp.com\",\n  projectId: \"demo-app\",\n};\n")
+    (tmp_path / "server.txt").write_text("GOOGLE_MAPS_SERVER_KEY = \"" + key + "\"\n")
+    got = {f.file: f.severity for f in scan_secrets(tmp_path)[0]}
+    assert got == {"web.txt": "low", "server.txt": "high"}
+    assert is_firebase_web_config("x\nauthDomain: 'a.firebaseapp.com'\n", 1) and not is_firebase_web_config("x = 'AIza'\n", 1)
