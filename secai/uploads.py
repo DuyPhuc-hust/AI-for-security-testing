@@ -6,9 +6,23 @@ import shutil
 import zipfile
 from pathlib import Path, PurePosixPath
 
-MAX_ZIP_BYTES = 50 * 1024 * 1024
-MAX_UNPACKED_BYTES = 200 * 1024 * 1024
-MAX_FILES = 5000
+import os
+
+
+def _limit(name: str, default: int) -> int:
+    """A limit from the environment (a positive whole number), else the default."""
+    try:
+        value = int(os.environ.get(name, ""))
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+# The web app listens on 127.0.0.1 only and has no login, so these limits guard against a zip bomb and a full disk, not against a stranger. The first values (50 MB, 200 MB, 5000 files)
+# refused an ordinary Laravel CMS (60 MB zip, 7800 files without images). Change them with SECAI_MAX_ZIP_MB, SECAI_MAX_UNPACKED_MB and SECAI_MAX_FILES.
+MAX_ZIP_BYTES = _limit("SECAI_MAX_ZIP_MB", 300) * 1024 * 1024
+MAX_UNPACKED_BYTES = _limit("SECAI_MAX_UNPACKED_MB", 1000) * 1024 * 1024
+MAX_FILES = _limit("SECAI_MAX_FILES", 30000)
 
 
 class UploadError(ValueError):

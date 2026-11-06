@@ -66,3 +66,13 @@ def test_extract_zip_allows_a_small_honest_archive(tmp_path):
     dest = tmp_path / "out"
     assert extract_zip(buf_path, dest) == 1
     assert (dest / "app.py").read_text() == "x = 1\n"
+
+
+def test_the_limits_can_be_set_from_the_environment_and_a_bad_value_falls_back(monkeypatch):
+    from secai import uploads
+    monkeypatch.setenv("SECAI_MAX_FILES", "12")
+    assert uploads._limit("SECAI_MAX_FILES", 30000) == 12
+    for bad in ("", "abc", "0", "-5"):
+        monkeypatch.setenv("SECAI_MAX_FILES", bad)
+        assert uploads._limit("SECAI_MAX_FILES", 30000) == 30000
+    assert uploads.MAX_ZIP_BYTES >= 300 * 2**20 or "SECAI_MAX_ZIP_MB" in __import__("os").environ
