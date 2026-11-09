@@ -903,3 +903,25 @@ Chạy `secai --agent review` với `gemini-3.5-flash-lite` (gói miễn phí) t
 4. **Model không ổn định giữa các lần chạy.** Tổng 26/37 trùng với lần chạy ngày 2026-11-06, nhưng cấu thành khác: lần đó 2 lỗ (DN06, DN09) do model tình cờ thêm ở DVNA và 2 lỗ (DS13, VF08) bị model loại oan; lần này không có lỗ nào do model thêm và bộ chặn ngăn loại oan. Một lần chạy mỗi cấu hình không đủ để nói gì về agent.
 
 **Chưa làm:** model mạnh hơn, nhiều lần chạy lặp (K ≥ 3, tầng thống kê đã sẵn sàng), kiểm tay 4 phát hiện thêm.
+
+## Module 2 trên bộ nhãn độc lập microSecEnD, với model thật, 2026-11-09 (kết quả đầu tiên)
+
+`python eval/microsecend.py run --out run.json --resume --provider openai --model gemini-3.5-flash-lite --base-url https://generativelanguage.googleapis.com/v1beta/openai/` rồi `python eval/microsecend.py score run.json`. Mỗi quy tắc dùng 3 dòng tiêu chí sinh từ chính câu chữ của quy tắc (không nhãn, không kiến thức về ứng dụng nào). Kết quả thô ở `eval/results/2026-11-09/microsecend_flash_lite/run.json`. **Chỉ xong 11/17 ứng dụng (275/425 ô)**: model `gemini-3.5-flash-lite` hết hạn mức ngày ở ứng dụng thứ 12, nên mình dừng; chạy tiếp 6 ứng dụng còn lại bằng cùng lệnh (đã có `--resume`) khi hạn mức đặt lại. Chi phí: 219 lần gọi, 351 nghìn token vào.
+
+| Đo | Kết quả | Wilson 95% |
+|---|---|---|
+| Ô model **chốt** (pass hoặc fail) | 56/275 = **20%** | |
+| Trong các ô đã chốt, đúng nhãn | **47/56 = 0,84** | 0,72–0,91 |
+| **Đạt sai** (nói pass, quy tắc bị vi phạm) | **5/192 = 2,6%** | 1,1%–6,0% |
+| Gửi về `needs_review` | 219/275 = **80%** (169/192 ô vi phạm, 50/83 ô tuân thủ) | |
+| Độ khớp nếu coi `needs_review` là sai | 0,171 (mốc "luôn đáp vi phạm": 0,698) | |
+
+**Cách đọc đúng:** module 2 **an toàn nhưng rất ít khi dám chốt**: ít đạt sai (2,6%), đúng 84% khi chốt, nhưng bỏ cuộc ở 88% số ô vi phạm. Hai chỉ số "độ khớp" và "chốt đúng" cho hai câu chuyện khác nhau nên báo cả hai, cùng độ phủ.
+
+**Vì sao nhiều `needs_review` (đã kiểm):** không phải lỗi cắt chữ hay giới hạn tốc độ. Tương quan giữa độ dài thiết kế và tỉ lệ `needs_review` là **−0,93** trên 11 ứng dụng: thiết kế càng ngắn (ít dịch vụ, ít luồng, ít chú thích), model càng ít chốt (ứng dụng 872 ký tự: 100% review; ứng dụng 5579 ký tự: 56%). Nguyên nhân là **khác nhau về giả định thế giới**: tác giả bộ dữ liệu coi sơ đồ là *đầy đủ*, nên "sơ đồ không có biện pháp X" là *vi phạm*; module 2 theo nguyên tắc "im lặng không phải bằng chứng", nên báo thiếu thông tin. Với một tài liệu thiết kế viết tay (có thể bỏ sót) cách của module 2 là đúng, nhưng bộ nhãn này phạt nó. **Chưa làm (cần hạn mức):** thử thêm câu "danh sách dưới đây là đầy đủ, thứ không được liệt kê thì không tồn tại" vào thiết kế để xem độ phủ và độ chính xác đổi thế nào; đó là hai chế độ khác nhau cần báo riêng.
+
+**Giới hạn:** 11/17 ứng dụng, các ứng dụng là Java Spring cùng kiểu, một model nhỏ, một lần chạy (không có chạy lặp để đo độ ổn định; `flip_rate` 0 chỉ vì mỗi ô chỉ chạy một lần), tiêu chí sinh tự động nên có thể không công bằng với từng quy tắc, và 5 quy tắc bị vi phạm ở cả 17 ứng dụng không phân biệt được gì.
+
+## Model mạnh hơn trên DVNA, 2026-11-09: chưa có kết quả
+
+`gemini-3.5-flash` chạy được **19 bước agent** (lần thử ngày 2026-11-05 chỉ được 4 bước) rồi hết hạn mức ngày và chưa kịp nộp báo cáo, nên **không có kết quả để chấm**; không kết luận gì về việc model mạnh hơn có thêm lỗi thật hay không.
