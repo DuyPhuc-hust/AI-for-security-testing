@@ -863,3 +863,23 @@ Mọi phát hiện có Fix. Mỗi luật là hình dạng của một thiết l�
 **Đo:** có 6 test với mẫu đúng và sai (dạng `env:` an toàn, action đã ghim SHA, `USER` ở giai đoạn cuối, dòng chú thích). Trên ntq-news: 7 phát hiện (4 Terraform `0.0.0.0/0`, 2 base image không ghim, 1 chạy root). **Chưa đo precision và recall trên bộ có nhãn** (TerraGoat, KubernetesGoat, các repo "goat" cho GitHub Actions chưa tải); không có số nào ngoài việc test mẫu qua.
 
 **Giới hạn:** chỉ GitHub Actions (chưa GitLab CI, dù ntq-news có `.gitlab-ci.yml`), chưa docker-compose, Helm template hay CloudFormation; luật theo từng dòng nên bỏ sót cấu hình rải nhiều dòng (ví dụ cổng mở ở một khối khác); "base image không ghim" và "chạy root" rất nhiều trên repo thật nên mức thấp hoặc trung bình.
+
+## Module 5: số đo đầu tiên của các oracle, và hai điểm yếu tìm ra khi thử đánh lừa chúng, 2026-11-09 (không cần model, không cần Docker)
+
+Module 5 trước đó **không có phép đo nào**. `eval/oracle_eval.py` đo nửa mà *code, không phải model, kết luận*: chạy `samples/vuln_shop` (có lỗi, nhãn trong `eval/ground_truth.yaml`) và `samples/vuln_shop_fixed` (cùng ứng dụng, mỗi lỗi đã sửa) như hai tiến trình cục bộ trên cổng ngẫu nhiên ở thư mục tạm (không đụng Docker). Một probe viết sẵn đóng vai giả thuyết mà model sẽ lập ("tên đăng nhập bị chèn SQL", "khách đọc được đơn của người khác", "tên file hóa đơn thoát khỏi thư mục"), đưa cho oracle trong `secai/oracles.py`, và oracle quyết định từ phản hồi.
+
+| Đo | Kết quả | Wilson 95% |
+|---|---|---|
+| Lỗi được xác nhận trên bản có lỗi (SQL injection `/login`, IDOR `/orders/<id>`, path traversal `/invoice`) | **3/3** | 0,44–1,00 |
+| Xác nhận nhầm: cùng probe trên **bản đã sửa**, và các endpoint an toàn ở cả hai bản (truy vấn có tham số, JSON không phản chiếu gì, người lạ chưa đăng nhập) | **0/11** | 0,00–0,26 |
+| Lỗi của ứng dụng mà **không oracle nào** xác nhận được | 3 | lệnh hệ thống ở `/tools/ping`, pickle ở `/cart/restore`, thiếu kiểm tra quyền admin ở `/admin/users/<id>/delete` |
+
+Chạy: `python eval/oracle_eval.py [--json out.json]`; test `tests/test_oracles_adversarial.py` chạy lại cả phép đo này.
+
+**Giới hạn, nói thẳng:** bản có lỗi chính là bản các oracle được viết theo, nên recall ở đây **nằm trong mẫu**; chỉ 3 lỗi (khoảng tin cậy rất rộng) và 11 probe để đếm xác nhận nhầm; và phép đo này **không cho biết agent có tự nghĩ ra đúng giả thuyết hay không**, chỉ cho biết khi giả thuyết đúng thì oracle kết luận có đáng tin không. Chưa chạy trên VAmPI (có công tắc bật tắt lỗ hổng, 9 lỗi, ngoài mẫu) vì cần tải và dựng image.
+
+**Hai điểm yếu tìm ra khi thử đánh lừa oracle bằng trang giả (không thấy được qua bộ đo ở trên):**
+1. **`sql_boolean` xác nhận nhầm 3,5% đến 11,6%** trên trang có độ dài thay đổi ngẫu nhiên từ 20% trở lên (quảng cáo luân phiên, dấu thời gian, token ngẫu nhiên), dù không có lỗ hổng. Nguyên nhân: so với **một** mẫu baseline, nhiễu tự nhiên bị đọc thành "TRUE giống baseline, FALSE khác". Sửa: gửi baseline thêm 4 lần để ước lượng độ nhiễu của chính trang, từ chối nếu trang dao động quá 25%, và đòi chênh lệch TRUE/FALSE vượt gấp đôi độ nhiễu (trang ổn định thì ngưỡng vẫn 10%). Tỉ lệ nhầm còn **khoảng 0,3% đến 0,7%** ở mọi mức dao động (mô phỏng 4000 lần mỗi mức), SQL injection thật trên trang nhiễu nhẹ vẫn được xác nhận. Cùng sửa cho `xpath_injection`. Chi phí: 4 yêu cầu thêm mỗi lần gọi.
+2. **`reflection` xác nhận trên phản hồi `application/json` và `text/plain`**, nơi trình duyệt không hiển thị thẻ HTML thô. Nay nếu header `Content-Type` có mặt và không phải HTML thì không xác nhận, kèm lý do (một trang chèn giá trị đó vào DOM sau này là một phát hiện khác). Không có header thì vẫn xét theo thân phản hồi như trước.
+
+Còn lại cũng đã có test: trang SPA trả cùng một nội dung cho mọi thứ, tường lửa chặn mọi payload, trang lỗi 500 cho mọi yêu cầu, phản chiếu có escape HTML, và mọi mã đối chứng dương (phản chiếu HTML thật vẫn được xác nhận).

@@ -80,9 +80,38 @@ def reflection(send: Callable[[str], Resp], repeats: int = REPEATS) -> OracleRes
         if tag not in a.text:
             how = "HTML-escaped" if f"&lt;{c}" in a.text else "removed or altered"
             return OracleResult("not_confirmed", "unescaped_reflection", f"the value is reflected but the tag comes back {how}")
+        media = a.headers.get("content-type", "").split(";")[0].strip().lower()
+        if media and media not in ("text/html", "application/xhtml+xml"):
+            return OracleResult("not_confirmed", "unescaped_reflection",
+                                f"the tag comes back raw but the response is `{media}`, which a browser does not render as HTML (a page that inserts it later is a different finding)")
     return OracleResult("confirmed", "unescaped_reflection",
                         f"a raw tag around a fresh canary came back unescaped {repeats}/{repeats} times and the control without angle brackets was "
                         "reflected too; this shows the output is not encoded, not that script runs in a browser")
+
+
+MAX_NOISE = 0.25               # a page whose length moves by more than this on its own cannot carry a length differential
+NOISE_SAMPLES = 4
+
+
+def _relative_length_gap(a: Resp, b: Resp) -> float:
+    return abs(len(a.text) - len(b.text)) / max(len(a.text), len(b.text), 1)
+
+
+def _noise(send: Callable[[str], Resp], base: str, first: Resp, extra: int = NOISE_SAMPLES) -> float:
+    """How much the baseline answers differ from each other: the largest relative length gap to the first answer, 1.0 if a status ever changes. A page whose length moves by itself (a timestamp, a rotating
+    advert, a random token) makes "the TRUE answer matches the baseline and the FALSE one differs" happen by chance: on pages whose length varies at random, the one-sample check confirmed 3.5% to 11.6% of the
+    time with no vulnerability at all."""
+    worst = 0.0
+    for _ in range(extra):
+        again = send(base)
+        if again.status != first.status:
+            return 1.0
+        worst = max(worst, _relative_length_gap(first, again))
+    return worst
+
+
+def _differs_by(a: Resp, b: Resp, margin: float) -> bool:
+    return a.status != b.status or _relative_length_gap(a, b) >= margin
 
 
 def sql_boolean(send: Callable[[str], Resp], base: str, repeats: int = REPEATS) -> OracleResult:
@@ -92,6 +121,10 @@ def sql_boolean(send: Callable[[str], Resp], base: str, repeats: int = REPEATS) 
     base_resp = send(base)
     if ERROR_SIGNATURES.search(base_resp.text):
         return OracleResult("not_confirmed", "boolean_differential", "the baseline itself already shows a database error; no clean comparison")
+    noise = _noise(send, base, base_resp)
+    if noise > MAX_NOISE:
+        return OracleResult("not_confirmed", "boolean_differential", f"the baseline answers differently from one request to the next (length moves by {noise:.0%}), so a difference between the TRUE and FALSE answers would prove nothing")
+    margin = max(LENGTH_RATIO, 2 * noise)                      # a difference must clearly exceed the page's own movement
     for true_v, false_v in ((f"{base}' AND '1'='1", f"{base}' AND '1'='2"), (f"{base} AND 1=1", f"{base} AND 1=2")):
         separated = True
         for _ in range(repeats):
@@ -101,7 +134,7 @@ def sql_boolean(send: Callable[[str], Resp], base: str, repeats: int = REPEATS) 
                 if m:
                     return OracleResult("confirmed", "sql_error_signature",
                                         f"a database error ({m.group(0)[:60]!r}) appears under the attack value and not in the baseline")
-            if differs(base_resp, t) or not differs(t, f):
+            if _differs_by(base_resp, t, margin) or not _differs_by(t, f, margin):
                 separated = False
                 break
         if separated:
@@ -223,6 +256,10 @@ def xpath_injection(send: Callable[[str], Resp], base: str, repeats: int = REPEA
     base_resp = send(base)
     if XPATH_ERRORS.search(base_resp.text):
         return OracleResult("not_confirmed", "xpath_boolean_differential", "the baseline itself already shows an XPath error; no clean comparison")
+    noise = _noise(send, base, base_resp)
+    if noise > MAX_NOISE:
+        return OracleResult("not_confirmed", "xpath_boolean_differential", f"the baseline answers differently from one request to the next (length moves by {noise:.0%}), so a difference between the TRUE and FALSE answers would prove nothing")
+    margin = max(LENGTH_RATIO, 2 * noise)
     for true_v, false_v in ((f"{base}' or '1'='1", f"{base}' and '1'='2"), (f"{base} or 1=1", f"{base} and 1=2")):
         separated = True
         for _ in range(repeats):
@@ -231,7 +268,7 @@ def xpath_injection(send: Callable[[str], Resp], base: str, repeats: int = REPEA
                 m = XPATH_ERRORS.search(r.text)
                 if m:
                     return OracleResult("confirmed", "xpath_error_signature", f"an XPath error ({m.group(0)[:60]!r}) appears under the attack value and not in the baseline")
-            if not differs(t, f) or differs(base_resp, f):
+            if not _differs_by(t, f, margin) or _differs_by(base_resp, f, margin):
                 separated = False
                 break
         if separated:

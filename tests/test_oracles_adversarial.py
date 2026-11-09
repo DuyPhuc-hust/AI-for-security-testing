@@ -1,0 +1,85 @@
+"""Pages built to make an oracle confirm something that is not there, and the matching pages where it must still confirm. The thesis claim is that code, not the model, concludes: this is where it is tested."""
+
+import random
+import shutil
+import sys
+from pathlib import Path
+
+import pytest
+
+from secai import oracles
+from secai.oracles import Resp
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "eval"))
+
+
+def page(text="<html><body>welcome to the shop</body></html>", status=200, **headers):
+    return Resp(status, text, {k.replace("_", "-"): v for k, v in headers.items()})
+
+
+def test_a_single_page_application_answers_the_same_to_everything_so_nothing_is_confirmed():
+    spa = lambda v: page("<html><body><div id=app></div><script src=main.js></script></body></html>", content_type="text/html")      # noqa: E731
+    assert oracles.sql_boolean(spa, "x").verdict == "not_confirmed"
+    assert oracles.reflection(spa).verdict == "not_confirmed"
+    assert oracles.path_traversal(spa).verdict == "not_confirmed"
+    assert oracles.xpath_injection(spa, "x").verdict == "not_confirmed"
+    same_for_any_object = lambda: page("<html>public catalogue page, the same for every id</html>")      # noqa: E731
+    assert oracles.cross_identity_read(same_for_any_object, same_for_any_object, same_for_any_object).verdict == "not_confirmed"
+
+
+def test_a_firewall_that_blocks_anything_odd_looks_like_a_difference_but_proves_nothing():
+    def waf(v):
+        return page("blocked", 403) if any(c in v for c in "<'\\") or ".." in v or "%2e" in v else page(f"<p>{v}</p>", content_type="text/html")
+    assert oracles.sql_boolean(waf, "x").verdict == "not_confirmed"          # TRUE and FALSE are both blocked: they do not differ from each other
+    assert oracles.reflection(waf).verdict == "not_confirmed"                 # the control is reflected, the tag is blocked
+
+
+def test_an_error_page_for_every_request_and_an_html_escaping_echo_confirm_nothing():
+    assert oracles.sql_boolean(lambda v: page("Internal Server Error", 500), "x").verdict == "not_confirmed"
+    escaped = lambda v: page("<p>" + v.replace("<", "&lt;").replace(">", "&gt;") + "</p>", content_type="text/html")      # noqa: E731
+    r = oracles.reflection(escaped)
+    assert r.verdict == "not_confirmed" and "HTML-escaped" in r.detail
+
+
+def test_a_raw_echo_in_a_response_a_browser_does_not_render_as_html_is_not_cross_site_scripting():
+    json_echo = lambda v: page('{"q": "%s"}' % v, content_type="application/json; charset=utf-8")      # noqa: E731
+    r = oracles.reflection(json_echo)
+    assert r.verdict == "not_confirmed" and "application/json" in r.detail
+    plain = lambda v: page(v, content_type="text/plain")      # noqa: E731
+    assert oracles.reflection(plain).verdict == "not_confirmed"
+    html_echo = lambda v: page(f"<p>{v}</p>", content_type="text/html; charset=utf-8")      # noqa: E731
+    assert oracles.reflection(html_echo).verdict == "confirmed"                # the real thing is still confirmed
+    assert oracles.reflection(lambda v: page(f"<p>{v}</p>")).verdict == "confirmed"      # no header at all (a test double or a bare transport): judged on the body as before
+
+
+@pytest.mark.parametrize("jitter", [0.2, 0.5, 1.0])
+def test_a_page_whose_length_moves_by_itself_is_rarely_taken_for_an_injection(jitter):
+    """Measured before the baseline-noise check: 3.5% to 11.6% false confirmations on such pages; after it, about 0.3% to 0.7%."""
+    rng = random.Random(11)
+    trials, hits = 1500, 0
+    for _ in range(trials):
+        noisy = lambda v: Resp(200, "word " * max(1, int(200 * (1 + rng.uniform(0, jitter))) // 5))      # noqa: E731
+        hits += oracles.sql_boolean(noisy, "x").verdict == "confirmed"
+    assert hits / trials < 0.02, f"{hits}/{trials} false confirmations"
+
+
+def test_a_real_boolean_injection_is_still_confirmed_on_a_stable_and_on_a_mildly_noisy_page():
+    rng = random.Random(3)
+
+    def injectable(noise):
+        def send(v):
+            rows = 60 if ("1'='2" in v or "1=2" in v) else 120                       # the FALSE condition returns fewer rows
+            return Resp(200, "row " * rows + "w " * int(rng.uniform(0, noise) * 100))
+        return send
+    for noise in (0.0, 0.02, 0.05):
+        assert oracles.sql_boolean(injectable(noise), "x").verdict == "confirmed", noise
+
+
+def test_the_oracle_evaluation_on_the_vulnerable_shop_and_its_fixed_twin():
+    """The real run, over HTTP, in this process's own loopback ports: the three weaknesses an oracle exists for are confirmed on the vulnerable build and nothing is confirmed on the fixed twin."""
+    pytest.importorskip("flask")
+    import oracle_eval
+    vuln, fixed = oracle_eval.run_build("vuln_shop"), oracle_eval.run_build("vuln_shop_fixed")
+    s = oracle_eval.summarise(vuln, fixed)
+    assert s["recall"]["confirmed"] == s["recall"]["of"] == 3 and s["false_confirmations"]["count"] == 0
+    assert [p["name"] for p in vuln if p["verdict"] == "confirmed"] and not [p for p in fixed if p["verdict"] == "confirmed"]
