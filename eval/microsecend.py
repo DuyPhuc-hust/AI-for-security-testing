@@ -76,9 +76,18 @@ def render(app: str) -> str:
     return "\n".join(out) + "\n"
 
 
+def criteria(rule_text: str) -> str:
+    """The judge works from criteria written as `Compliant if ...` / `Non-compliant if ...` / `Insufficient evidence if ...`. They are made from the rule's own wording and nothing else: no label and no
+    knowledge of any application goes in, so the same three lines serve every rule."""
+    core = rule_text.rstrip(". ")
+    return (f"Compliant if the design shows that this holds: {core}.\n"
+            "Non-compliant if the design shows the opposite, or shows a service, entry point or connection to which it does not apply.\n"
+            "Insufficient evidence if the design says too little to tell.")
+
+
 def requirement_policies() -> list[dict]:
     return [{"id": f"MSE-{rid}", "title": text.rstrip("."), "requirement": text, "applies_to": ["design"], "severity": "medium", "category": "architecture",
-             "references": ["microSecEnD architectural security rule " + rid], "cwe": [], "tags": ["microsecend"]} for rid, text in rules().items()]
+             "references": ["microSecEnD architectural security rule " + rid], "cwe": [], "tags": ["microsecend"], "compliance_criteria": criteria(text)} for rid, text in rules().items()]
 
 
 def constant_baseline() -> dict:
@@ -100,6 +109,7 @@ def cmd_export(args) -> None:
 
 def cmd_run(args) -> None:
     from secai.design_review import review_design
+    from secai.llm import LLMError
     from secai.models import Policy
     from secai.settings import Settings
     policies = [Policy(**p) for p in requirement_policies()]
@@ -108,16 +118,28 @@ def cmd_run(args) -> None:
     llm = s.make_llm()
     tmp = args.out.parent / (args.out.stem + "_designs")
     tmp.mkdir(parents=True, exist_ok=True)
-    results: dict = defaultdict(lambda: defaultdict(list))
+    results: dict = json.loads(args.out.read_text(encoding="utf-8")) if args.out.exists() and args.resume else {}
+    stopped = ""
     for a in apps()[: args.limit]:
+        done = results.get(a, {})
+        if done and all(len(v) >= args.repeat for v in done.values()) and len(done) == len(policies):
+            continue                                                      # resumable: an application finished in an earlier run is not asked again
         path = tmp / f"{a}.md"
         path.write_text(render(a), encoding="utf-8")
-        for _ in range(args.repeat):
-            got = {r.policy_id: r.status for r in review_design(path, llm, policies).checklist}
-            for p in policies:
-                results[a][p.id.removeprefix("MSE-")].append(got.get(p.id, "needs_review"))
+        got_all: dict[str, list[str]] = {p.id.removeprefix("MSE-"): [] for p in policies}
+        try:
+            for _ in range(args.repeat):
+                got = {r.policy_id: r.status for r in review_design(path, llm, policies).checklist}
+                for p in policies:
+                    got_all[p.id.removeprefix("MSE-")].append(got.get(p.id, "needs_review"))
+        except LLMError as e:
+            stopped = f"stopped at {a}: {str(e)[:200]}"
+            break
+        results[a] = got_all
+        args.out.write_text(json.dumps(results, indent=2), encoding="utf-8")      # after every application, so a quota error loses at most one
+        print(f"[run] {a}: done, usage so far {llm.usage}", flush=True)
     args.out.write_text(json.dumps(results, indent=2), encoding="utf-8")
-    print(f"[run] {args.out}: usage {llm.usage}")
+    print(f"[run] {args.out}: {len(results)} application(s), usage {llm.usage}" + (f"; {stopped}" if stopped else ""))
 
 
 def cmd_score(args) -> None:
@@ -141,6 +163,7 @@ def main() -> None:
     r.add_argument("--out", type=Path, required=True)
     r.add_argument("--repeat", type=int, default=1)
     r.add_argument("--limit", type=int, default=100, help="only the first N applications")
+    r.add_argument("--resume", action="store_true", help="keep the applications already in --out and ask only for the rest")
     r.add_argument("--provider", default="anthropic")
     r.add_argument("--model", default=None)
     r.add_argument("--base-url", default=None)
