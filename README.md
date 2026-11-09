@@ -883,3 +883,23 @@ Chạy: `python eval/oracle_eval.py [--json out.json]`; test `tests/test_oracles
 2. **`reflection` xác nhận trên phản hồi `application/json` và `text/plain`**, nơi trình duyệt không hiển thị thẻ HTML thô. Nay nếu header `Content-Type` có mặt và không phải HTML thì không xác nhận, kèm lý do (một trang chèn giá trị đó vào DOM sau này là một phát hiện khác). Không có header thì vẫn xét theo thân phản hồi như trước.
 
 Còn lại cũng đã có test: trang SPA trả cùng một nội dung cho mọi thứ, tường lửa chặn mọi payload, trang lỗi 500 cho mọi yêu cầu, phản chiếu có escape HTML, và mọi mã đối chứng dương (phản chiếu HTML thật vẫn được xác nhận).
+
+## Agent trên bốn repo ngoài mẫu, với code hiện tại và khóa Gemini mới, 2026-11-09
+
+Chạy `secai --agent review` với `gemini-3.5-flash-lite` (gói miễn phí) trên dvpwa, DVNA, DSVW, Vulnerable-Flask-App, tuần tự, mỗi repo một lần, bằng code hiện tại (luật mới, chính sách chỉ cho model loại lớp lỗi luồng dữ liệu, đọc ngôn ngữ theo nội dung). Kết quả thô lưu ở `eval/results/2026-11-09/agent_flash_lite/<repo>/code_review.json` (chấm lại được bằng `eval/replay_dismissals.py`, không cần model). Chi phí: 110 lần gọi, 1,58 triệu token vào, 2 đến 2,5 phút mỗi repo.
+
+| Repo (số lỗi có nhãn) | SAST thuần | SAST + agent | model thêm | model loại phát hiện của công cụ |
+|---|---|---|---|---|
+| dvpwa (5) | 4 | 4 | 0 | 10/26 |
+| DVNA (10) | 6 | 6 | 2 | 6/16 |
+| DSVW (13) | 9 | 9 | 0 | 4/28 (cả 4 bị bộ chặn giữ ở `uncertain`) |
+| Vulnerable-Flask-App (9) | 7 | 7 | 2 | 9/43 |
+| **Tổng (37)** | **26** | **26** | **4** | **29/113** |
+
+**Kết luận, nói thẳng:**
+1. **Agent không thêm lỗi thật nào có nhãn:** 26/37 (recall 0,70) cho cả SAST thuần lẫn SAST + agent; chênh lệch 0,000, 0 mục tốt hơn và 0 mục tệ hơn (4 cụm, nên khoảng tin cậy chỉ là 0). **Đây không phải bằng chứng agent kém**; chỉ là với một model nhỏ, một lần chạy, 37 mục, chưa thấy agent hơn SAST. Câu hỏi "model mạnh hơn có khác không" **vẫn chưa trả lời được** (chưa thử).
+2. **4 phát hiện model thêm đều không khớp nhãn nào.** Ba cái qua kiểm tra bằng chứng (DVNA: thiếu giới hạn số lần đăng nhập CWE-307, đăng xuất không hủy phiên CWE-613; Flask-App: đăng ký không cần xác thực CWE-306), một cái không tìm thấy trích dẫn trong file. Có thể là lỗi thật chưa có nhãn hoặc báo nhầm; mình **chưa kiểm tay**, nên không gọi là đúng hay sai.
+3. **Điểm tốt thấy được duy nhất: bộ loại phát hiện.** Model loại 29/113 phát hiện của công cụ (CWE-79 19 cái, CWE-943 6, CWE-78 3, CWE-90 1), **không che lỗi có nhãn nào**, và chính sách mới chặn 4 lần loại ở DSVW (lớp không phải luồng dữ liệu). Nghĩa là báo cáo ngắn hơn khoảng 26% mà không mất recall, trên mẫu 37 mục không có decoy (nên không đo được số báo nhầm bị bỏ sót hay còn lại).
+4. **Model không ổn định giữa các lần chạy.** Tổng 26/37 trùng với lần chạy ngày 2026-11-06, nhưng cấu thành khác: lần đó 2 lỗ (DN06, DN09) do model tình cờ thêm ở DVNA và 2 lỗ (DS13, VF08) bị model loại oan; lần này không có lỗ nào do model thêm và bộ chặn ngăn loại oan. Một lần chạy mỗi cấu hình không đủ để nói gì về agent.
+
+**Chưa làm:** model mạnh hơn, nhiều lần chạy lặp (K ≥ 3, tầng thống kê đã sẵn sàng), kiểm tay 4 phát hiện thêm.
