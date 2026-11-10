@@ -1008,3 +1008,12 @@ Cả ba bộ đo oracle trước đó (cửa hàng mẫu, DVWA, VulnerableApp) �
 - Thêm vào công cụ `run_oracle` (tham số `claims`, ví dụ `{"sub": "admin"}`). Thêm 4 test (xác nhận đúng với khoá mặc định, không xác nhận với khoá không nằm trong danh sách, không xác nhận khi giả mạo chính danh tính mình, và test riêng cho lỗi `differs()`).
 - Nguồn: ghi trong `THIRD_PARTY_NOTICES.md`. Kết quả thô: `eval/results/2026-11-10-oracle_vampi.json`.
 - Test nhanh: 937 qua, 4 bỏ qua; test Docker chậm: 12 qua.
+
+## Module 5: báo cáo tách rõ "đã xác nhận" và "chưa xác nhận", agent được nhắc gọi oracle đúng lúc, 2026-11-10
+
+Lỗi XBOW hôm qua (model đoán đúng BOLA nhưng dừng ở `hypothesis`) lộ ra hai việc đáng sửa:
+
+- **Báo cáo trộn lẫn finding đã xác nhận (`exploited`) với nghi ngờ chưa xác nhận (`hypothesis`) trong cùng một bảng "Findings"**, chỉ khác nhau ở một cột trạng thái — đọc như một bản pentest xong, dù một phần chỉ là suy đoán của model. Sửa (`secai/report.py scan_markdown`): hai mục riêng — **"Findings"** chỉ chứa finding đã được code xác nhận thật (trích dẫn khớp phản hồi thật, hoặc một oracle xác nhận), và **"Unconfirmed leads"** cho phần còn lại, ghi rõ "không phải lỗ hổng đã chứng minh, coi như gợi ý cần tự kiểm tra tay". Số đầu báo cáo cũng tách: "Confirmed findings: N" / "Unconfirmed leads: M" thay vì gộp một con số "Findings". Không xoá gì (XBOW/Shannon: không bỏ một nghi ngờ chỉ vì chưa chứng minh được), chỉ không còn đứng ngang hàng với finding thật.
+- **Agent được nhắc rõ hơn khi nào phải tự xác nhận, thay vì dừng ở đọc mã nguồn.** Đọc lại log XBOW: model đọc đúng mã nguồn, chỉ ra đúng chỗ lỗi (`is_admin=1` không bị chặn), nhưng chưa từng tự gửi request khai thác thật rồi đọc lại kết quả — nên không có trích dẫn thật để thành `exploited`. Thêm vào prompt hệ thống (`AGENT_SCAN_SYSTEM`): đọc mã nguồn chỉ để biết gửi gì, không phải bằng chứng; với lỗi kiểu "ghi rồi kiểm" (leo thang quyền, gán hàng loạt), phải gửi cả request ghi và request đọc lại, trích đúng đoạn chứng minh thay đổi có hiệu lực. Danh sách gợi ý dùng `run_oracle` trong prompt cũng đang thiếu 5 loại mới thêm (command injection, JWT chữ ký không kiểm, JWT khoá yếu, XPath injection, SSRF) — đã bổ sung đủ.
+- Thêm 2 test cho cách tách báo cáo mới; các test cũ dùng bảng "Findings" cũ đã sửa theo cấu trúc mới. Test nhanh: 937 qua, 4 bỏ qua.
+- **Lưu ý:** đây là thay đổi về lời nhắc (prompt) và cách trình bày, chưa đo lại bằng một lần chạy thật (hết hạn mức flash-lite đủ dùng, nhưng chưa có thời gian đo lại XBEN-005-24); sẽ đo khi chạy tiếp.

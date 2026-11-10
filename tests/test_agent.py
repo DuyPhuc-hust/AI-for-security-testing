@@ -601,7 +601,8 @@ def test_agent_scan_quote_is_checked_against_what_the_agent_was_shown(server, tm
     keep_cited(report, http.texts)
     assert [(f.id, f.quote_verified) for f in report.findings] == [("D01", True), ("D02", False), ("D03", None)]
     assert [f.status for f in report.findings] == ["exploited", "hypothesis", "hypothesis"]      # only a proven quote is `exploited`
-    assert "| D01 | exploited |" in __import__("secai.report", fromlist=["x"]).scan_markdown(report, tmp_path)
+    md = __import__("secai.report", fromlist=["x"]).scan_markdown(report, tmp_path)
+    assert "| D01 |" in md and "## Findings" in md and md.index("D01") < md.index("## Unconfirmed leads")  # confirmed first, unconfirmed D02/D03 after
 
 
 def test_run_bounded_kills_the_whole_process_group_on_timeout():

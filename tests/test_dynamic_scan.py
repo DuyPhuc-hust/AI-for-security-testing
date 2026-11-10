@@ -638,3 +638,29 @@ def test_scenario_with_invented_evidence_id_is_dropped_real_docker():
         report, _ = dynamic_scan(SAMPLE, FakeLLMScenario(), ENTRY_POINTS, Path(tmp) / "work",
                                  run_id="scenario2", rounds=1, use_scenarios=True)
     assert report.findings == []  # SC01.S99 never ran - the finding has no real evidence left, so it's dropped
+
+
+def test_scan_markdown_separates_confirmed_findings_from_unconfirmed_leads(tmp_path):
+    """A pentest report states what was proven; a lead the model could not back with a real response or an oracle must never inflate
+    the headline 'Findings' count, so it is shown in its own clearly-labelled section instead."""
+    from secai import report as reportmod
+
+    confirmed = ScanFinding(id="D1", title="SQL injection", cwe="CWE-89", severity="critical", entry_point="/p",
+                           evidence_probe_ids=["R1"], reproduction="r", remediation="m", confidence=0.9, status="exploited")
+    lead = ScanFinding(id="D2", title="Possible privilege escalation", cwe="CWE-269", severity="high", entry_point="/q",
+                       evidence_probe_ids=["R2"], reproduction="r", remediation="m", confidence=0.6, status="hypothesis")
+    md = reportmod.scan_markdown(ScanReport(findings=[confirmed, lead], secure_entry_points=[]), tmp_path)
+    assert "- Confirmed findings: 1" in md and "Unconfirmed leads (a hypothesis" in md and "1" in md.split("Unconfirmed leads (a hypothesis")[0][-5:]
+    assert "## Findings" in md and "## Unconfirmed leads" in md
+    findings_section, leads_section = md.split("## Unconfirmed leads", 1)
+    assert "SQL injection" in findings_section and "Possible privilege escalation" not in findings_section
+    assert "Possible privilege escalation" in leads_section
+
+
+def test_scan_markdown_findings_section_says_none_when_only_unconfirmed_leads_exist():
+    from secai import report as reportmod
+
+    lead = ScanFinding(id="D1", title="x", cwe="CWE-1", severity="low", entry_point="/p", evidence_probe_ids=["R1"],
+                       reproduction="r", remediation="m", confidence=0.5)   # default status: hypothesis
+    md = reportmod.scan_markdown(ScanReport(findings=[lead], secure_entry_points=[]), Path("work"))
+    assert "- Confirmed findings: 0" in md and "(none - see Unconfirmed leads below" in md

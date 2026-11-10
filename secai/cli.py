@@ -299,8 +299,8 @@ def _scan(args, llm):
 
     paths = report.write(args.out, "dynamic_scan", report.scan_markdown(scan_report, work_dir), scan_report.model_dump())
     proven = sum(1 for f in scan_report.findings if f.status == "exploited")
-    print(f"[scan] {len(scan_report.findings)} findings ({proven} exploited: quote found in a real response; "
-          f"{len(scan_report.findings) - proven} hypothesis), {len(scan_report.secure_entry_points)} entry points clean -> {paths[0]}")
+    print(f"[scan] {proven} confirmed findings (quote verified in a real response, or an oracle), "
+          f"{len(scan_report.findings) - proven} unconfirmed leads (not proven), {len(scan_report.secure_entry_points)} entry points clean -> {paths[0]}")
 
 
 def main(argv: list[str] | None = None) -> int:

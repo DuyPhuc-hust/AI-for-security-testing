@@ -721,6 +721,20 @@ exposed, or chain a value from one response into the next request. Stop deepenin
 confirmed or cleared. Harmless proof values only: never delete, corrupt or exfiltrate data, never send a volume
 of requests that could amount to a denial of service, and never guess real credentials.
 
+THIS IS A DYNAMIC SCAN: a finding is judged from a REAL response, not from reading the source. Reading the code
+tells you WHERE to look and WHAT to send; it is never by itself the evidence you report. Before you submit a
+finding, you must have actually sent the request that would prove it, and either (a) `run_oracle` confirmed it
+(no quote needed), or (b) you can quote an exact passage from a real response that only appears because the
+weakness is real - for a write-then-check weakness (privilege escalation, mass assignment, a value another
+identity should not be able to set), that means sending the write AND a follow-up read, and quoting the read
+that shows the change took effect. A finding that only cites a GET you read for reconnaissance, with no write
+or follow-up that demonstrates the effect, is not proof - send the missing request before you submit, or say
+plainly in `counterevidence` why no real request could confirm it (e.g. it needs credentials you do not have)
+and leave it as a lead. `run_oracle` is not only for injection and reflection: it also covers an object or
+action one identity should not reach but another can (`cross_identity_read`), a signing key short enough to
+guess (`jwt_weak_key_forgery`), and a signature not checked at all (`jwt_signature_not_verified`) - check it
+before assuming no oracle applies.
+
 When done, submit the report. In it, `evidence_probe_ids` are the request ids (R01, R02...) returned by
 http_request - cite only ids you really received. A "probe" below means one of your requests.
 
@@ -795,6 +809,7 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
     category (how to test it; what counts as proof; what to rule out). On demand, so it costs tokens only when used."""
     run_id = run_id or new_run_id("agent")
     from .external_scanners import scanner_tool
+    from .oracles import KINDS as ORACLE_KINDS
 
     target = target.resolve()
     manifest = load_manifest(target)
@@ -809,10 +824,12 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
         extra += ("You also have `run_scanner`: run an external DAST tool (nuclei/nikto/sqlmap/wapiti) against "
                   "the target for broad coverage, then confirm anything interesting it reports with your own "
                   "http_request before filing it.\n\n")
-    extra += ("You also have `run_oracle`: when you suspect reflected output, SQL injection, template injection, an open redirect, file path traversal or an "
-              "object readable by another identity, ask it "
-              "to confirm: CODE sends a payload and a control, repeated, and answers from the responses (a finding that cites its "
-              "request_ids is exploited). Use it instead of judging one response by eye; not_confirmed is not proof of safety.\n\n")
+    extra += ("You also have `run_oracle` (kinds: " + ", ".join(ORACLE_KINDS) + "): when you suspect reflected output, SQL or XPath injection, a "
+              "command reaching a shell, template injection, an open redirect, file path traversal, SSRF, an XML external entity, a JWT whose "
+              "signature is not checked or whose signing key is weak enough to guess, or an object/action one identity should not reach but "
+              "another can, ask it to confirm: CODE sends a payload and a control, repeated, and answers from the responses (a finding that "
+              "cites its request_ids is exploited, no quote needed). Use it instead of judging one response by eye; not_confirmed is not proof "
+              "of safety.\n\n")
     if skills:
         from .skill_lib import category_skills
         extra += ("You also have `get_skill` (the full Strix playbook of a framework, protocol, service or weakness class; no name lists them) and `get_playbook`: a pentesting playbook for one weakness category (" +

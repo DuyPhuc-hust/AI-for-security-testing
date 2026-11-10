@@ -517,33 +517,52 @@ def write(out_dir: Path, name: str, markdown: str, data, sarif: dict | None = No
 # Module 5b - dynamic security scan (data-only probes, judged from real responses)
 # --------------------------------------------------------------------------
 
+def _finding_table(findings: list) -> list[str]:
+    return ["| ID | Severity | CWE | Entry point | Title | Scale | Confidence |", "|---|---|---|---|---|---|---|"] + \
+           [f"| {f.id}{' (reproduced)' if f.reproduced else ''}{' (' + f.oracle + ')' if f.oracle else ''} | {f.severity} | {f.cwe} | `{f.entry_point}` | "
+            f"{_cell(f.title)} | {_cell(f.scale) or '-'} | {f.confidence:.2f} |" for f in findings]
+
+
+def _finding_detail(f) -> list[str]:
+    out = [f"### {f.id} - {f.title}", f"`{f.entry_point}` · {f.severity} · {f.cwe} · confidence {f.confidence:.2f} · evidence: {', '.join(f.evidence_probe_ids)}"]
+    if f.scale:
+        out.append(f"**Scale:** {f.scale}")
+    out += ["", f"**Reproduction:** {f.reproduction}", "", f"**Remediation:** {f.remediation}"]
+    if f.evidence_quote:
+        out += ["", f"**Quoted evidence:** `{f.evidence_quote[:200]}`" + ("" if f.quote_verified else " *(not found in the recorded response)*")]
+    if f.counterevidence:
+        out += ["", f"**Counterevidence considered:** {f.counterevidence}"]
+    return out
+
+
 def scan_markdown(report, tests_dir: Path) -> str:
-    findings = sorted(report.findings, key=lambda f: SEVERITY_ORDER[f.severity])
+    """Confirmed findings (`status == exploited`: a quote verified in a real response, or an oracle that confirmed it) are the report -
+    a pentest deliverable states what was proven, not what was guessed. A lead the model raised but could not confirm with a real
+    request is never deleted (XBOW/Shannon: don't drop a claim for lack of proof, mark it), but it is kept out of "Findings" and shown
+    separately, clearly labelled as unproven, so the headline count is never inflated by a guess."""
+    all_findings = sorted(report.findings, key=lambda f: SEVERITY_ORDER[f.severity])
+    findings = [f for f in all_findings if f.status == "exploited"]
+    leads = [f for f in all_findings if f.status != "exploited"]
     out = ["# Dynamic security scan report", "",
           "Probes are plain HTTP requests sent by secai itself inside an isolated, internet-less sandbox "
           "(not AI-authored code); findings below are judged from the REAL responses, with evidence.", "",
-          f"- Findings: {len(findings)}",
+          f"- Confirmed findings: {len(findings)}",
+          f"- Unconfirmed leads (a hypothesis the model could not back with a real request or oracle; not a proven vulnerability): {len(leads)}",
           f"- Entry points probed with no finding: {len(report.secure_entry_points)}"]
     if report.not_probed:
         out.append(f"- Entry points not probed: {len(report.not_probed)}")
-    out += ["", "## Findings", "| ID | Status | Severity | CWE | Entry point | Title | Scale | Confidence |",
-           "|---|---|---|---|---|---|---|---|"]
     if report.replay:
-        out.insert(len(out) - 4, f"- Re-sent by the tool: {report.replay.get('reproduced', 0)} reproduced, {report.replay.get('not_reproduced', 0)} not reproduced "
-                                 f"(now hypothesis), {report.replay.get('not_replayable', 0)} not re-sendable (a request that writes is never sent twice)")
-    out += [f"| {f.id} | {f.status}{' (reproduced)' if f.reproduced else ''}{' (' + f.oracle + ')' if f.oracle else ''} | {f.severity} | {f.cwe} | `{f.entry_point}` | {_cell(f.title)} | {_cell(f.scale) or '-'} | {f.confidence:.2f} |"
-            for f in findings]
+        out.append(f"- Re-sent by the tool: {report.replay.get('reproduced', 0)} reproduced, {report.replay.get('not_reproduced', 0)} not reproduced "
+                   f"(moved to unconfirmed leads), {report.replay.get('not_replayable', 0)} not re-sendable (a request that writes is never sent twice)")
+    out += ["", "## Findings", "Proven: each cites a quote verified in a real response, or a deterministic oracle that confirmed it from requests code sent itself."]
+    out += _finding_table(findings) if findings else ["", "(none - see Unconfirmed leads below if the model raised any)"]
     for f in findings:
-        out += ["", f"### {f.id} - {f.title}",
-               f"`{f.entry_point}` · {f.severity} · {f.cwe} · confidence {f.confidence:.2f} · "
-               f"evidence: {', '.join(f.evidence_probe_ids)}"]
-        if f.scale:
-            out.append(f"**Scale:** {f.scale}")
-        out += ["", f"**Reproduction:** {f.reproduction}", "", f"**Remediation:** {f.remediation}"]
-        if f.evidence_quote:
-            out += ["", f"**Quoted evidence:** `{f.evidence_quote[:200]}`" + ("" if f.quote_verified else " *(not found in the recorded response)*")]
-        if f.counterevidence:
-            out += ["", f"**Counterevidence considered:** {f.counterevidence}"]
+        out += [""] + _finding_detail(f)
+    if leads:
+        out += ["", "## Unconfirmed leads", "Raised by the model, NOT proven by a real request or oracle: read as a tip to check by hand, not as a vulnerability.",
+               ""] + _finding_table(leads)
+        for f in leads:
+            out += [""] + _finding_detail(f)
     if report.secure_entry_points:
         out += ["", "## Probed, no finding", ", ".join(f"`{e}`" for e in report.secure_entry_points)]
     if report.not_probed:
