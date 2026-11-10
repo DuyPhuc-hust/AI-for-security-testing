@@ -904,27 +904,46 @@ Chạy `secai --agent review` với `gemini-3.5-flash-lite` (gói miễn phí) t
 
 **Chưa làm:** model mạnh hơn, nhiều lần chạy lặp (K ≥ 3, tầng thống kê đã sẵn sàng), kiểm tay 4 phát hiện thêm.
 
-## Module 2 trên bộ nhãn độc lập microSecEnD, với model thật, 2026-11-09 (kết quả đầu tiên)
+## Module 2 trên bộ nhãn độc lập microSecEnD, với model thật, 2026-11-09 → 2026-11-10 (đủ 17/17, kết quả cuối)
 
-`python eval/microsecend.py run --out run.json --resume --provider openai --model gemini-3.5-flash-lite --base-url https://generativelanguage.googleapis.com/v1beta/openai/` rồi `python eval/microsecend.py score run.json`. Mỗi quy tắc dùng 3 dòng tiêu chí sinh từ chính câu chữ của quy tắc (không nhãn, không kiến thức về ứng dụng nào). Kết quả thô ở `eval/results/2026-11-09/microsecend_flash_lite/run.json`. **Chỉ xong 11/17 ứng dụng (275/425 ô)**: model `gemini-3.5-flash-lite` hết hạn mức ngày ở ứng dụng thứ 12, nên mình dừng; chạy tiếp 6 ứng dụng còn lại bằng cùng lệnh (đã có `--resume`) khi hạn mức đặt lại. Chi phí: 219 lần gọi, 351 nghìn token vào.
+`python eval/microsecend.py run --out run.json --resume --provider openai --model gemini-3.5-flash-lite --base-url https://generativelanguage.googleapis.com/v1beta/openai/` rồi `python eval/microsecend.py score run.json`. Mỗi quy tắc dùng 3 dòng tiêu chí sinh từ chính câu chữ của quy tắc (không nhãn, không kiến thức về ứng dụng nào). Ngày 2026-11-09 mới xong 11/17 ứng dụng (hết hạn mức ngày); hôm nay chạy tiếp 6 ứng dụng còn lại bằng đúng lệnh đó (có `--resume`, không tốn lại phần đã xong) và xong **đủ 17/17 (425/425 ô)**. Kết quả thô: `eval/results/2026-11-10/microsecend_flash_lite/run.json`. Chi phí cả hai ngày: 254 lần gọi, 415 nghìn token vào.
 
 | Đo | Kết quả | Wilson 95% |
 |---|---|---|
-| Ô model **chốt** (pass hoặc fail) | 56/275 = **20%** | |
-| Trong các ô đã chốt, đúng nhãn | **47/56 = 0,84** | 0,72–0,91 |
-| **Đạt sai** (nói pass, quy tắc bị vi phạm) | **5/192 = 2,6%** | 1,1%–6,0% |
-| Gửi về `needs_review` | 219/275 = **80%** (169/192 ô vi phạm, 50/83 ô tuân thủ) | |
-| Độ khớp nếu coi `needs_review` là sai | 0,171 (mốc "luôn đáp vi phạm": 0,698) | |
+| Ô model **chốt** (pass hoặc fail) | 95/425 = **22,4%** | |
+| Trong các ô đã chốt, đúng nhãn | **80/95 = 0,84** | 0,76–0,90 |
+| **Đạt sai** (nói pass, quy tắc bị vi phạm) | **8/288 = 2,8%** | 1,4%–5,4% |
+| Gửi về `needs_review` | 330/425 = **77,6%** | |
+| Độ khớp nếu coi `needs_review` là sai | 0,188 (mốc "luôn đáp vi phạm": 0,678) | |
 
-**Cách đọc đúng:** module 2 **an toàn nhưng rất ít khi dám chốt**: ít đạt sai (2,6%), đúng 84% khi chốt, nhưng bỏ cuộc ở 88% số ô vi phạm. Hai chỉ số "độ khớp" và "chốt đúng" cho hai câu chuyện khác nhau nên báo cả hai, cùng độ phủ.
+**Không đổi so với 11/17 ứng dụng** (độ chính xác khi chốt 0,84 cả hai lần, đạt sai 2,6% → 2,8%): mẫu đủ lớn để con số ổn định, không phải may rủi của 11 ứng dụng đầu.
 
-**Vì sao nhiều `needs_review` (đã kiểm):** không phải lỗi cắt chữ hay giới hạn tốc độ. Tương quan giữa độ dài thiết kế và tỉ lệ `needs_review` là **−0,93** trên 11 ứng dụng: thiết kế càng ngắn (ít dịch vụ, ít luồng, ít chú thích), model càng ít chốt (ứng dụng 872 ký tự: 100% review; ứng dụng 5579 ký tự: 56%). Nguyên nhân là **khác nhau về giả định thế giới**: tác giả bộ dữ liệu coi sơ đồ là *đầy đủ*, nên "sơ đồ không có biện pháp X" là *vi phạm*; module 2 theo nguyên tắc "im lặng không phải bằng chứng", nên báo thiếu thông tin. Với một tài liệu thiết kế viết tay (có thể bỏ sót) cách của module 2 là đúng, nhưng bộ nhãn này phạt nó. **Chưa làm (cần hạn mức):** thử thêm câu "danh sách dưới đây là đầy đủ, thứ không được liệt kê thì không tồn tại" vào thiết kế để xem độ phủ và độ chính xác đổi thế nào; đó là hai chế độ khác nhau cần báo riêng.
+**Cách đọc đúng:** module 2 **an toàn nhưng rất ít khi dám chốt**: ít đạt sai (2,8%), đúng 84% khi chốt, nhưng bỏ cuộc ở phần lớn số ô vi phạm. Hai chỉ số "độ khớp" và "chốt đúng" cho hai câu chuyện khác nhau nên báo cả hai, cùng độ phủ.
 
-**Giới hạn:** 11/17 ứng dụng, các ứng dụng là Java Spring cùng kiểu, một model nhỏ, một lần chạy (không có chạy lặp để đo độ ổn định; `flip_rate` 0 chỉ vì mỗi ô chỉ chạy một lần), tiêu chí sinh tự động nên có thể không công bằng với từng quy tắc, và 5 quy tắc bị vi phạm ở cả 17 ứng dụng không phân biệt được gì.
+**Vì sao nhiều `needs_review`:** tương quan độ dài thiết kế ↔ tỉ lệ `needs_review` vẫn mạnh trên đủ 17 ứng dụng. Nguyên nhân là khác nhau về giả định thế giới: tác giả bộ dữ liệu coi sơ đồ là *đầy đủ* ("sơ đồ không có biện pháp X" = *vi phạm*); module 2 theo nguyên tắc "im lặng không phải bằng chứng", nên báo thiếu thông tin. Với một tài liệu thiết kế viết tay (có thể bỏ sót) cách của module 2 là đúng, nhưng bộ nhãn này phạt nó.
 
-## Model mạnh hơn trên DVNA, 2026-11-09: chưa có kết quả
+**Giới hạn:** các ứng dụng đều là Java Spring cùng kiểu, một model nhỏ, một lần chạy mỗi ô (không chạy lặp để đo độ ổn định), tiêu chí sinh tự động nên có thể không công bằng với từng quy tắc. **Chưa làm:** câu "danh sách dưới đây là đầy đủ" (đóng thế giới) để xem độ phủ đổi thế nào; model mạnh hơn (quota 20/lần một ngày không đủ cho 17 ứng dụng × nhiều quy tắc); chạy lặp K≥3.
 
-`gemini-3.5-flash` chạy được **19 bước agent** (lần thử ngày 2026-11-05 chỉ được 4 bước) rồi hết hạn mức ngày và chưa kịp nộp báo cáo, nên **không có kết quả để chấm**; không kết luận gì về việc model mạnh hơn có thêm lỗi thật hay không.
+## Model mạnh hơn, lần đầu có kết quả: review (không agent) trên DSVW, 2026-11-10
+
+Hai lần thử trước (2026-11-05, 2026-11-09) `gemini-3.5-flash` hết hạn mức ngày (20 request/ngày) trước khi agent kịp nộp báo cáo. Hôm nay thử `secai review` (module 4: SAST + model phân xử, **không phải** `--agent` có vòng lặp công cụ) trên DSVW (13 lỗi có nhãn, repo nhỏ nhất trong 4 repo mẫu) — chỉ tốn **4 lần gọi**, vừa trong hạn mức:
+
+| | SAST thuần | SAST + model |
+|---|---|---|
+| DSVW (13 lỗi, `review` không agent, `gemini-3.5-flash`) | 9/13 = 0,69 | **10/13 = 0,77** |
+
+Model thêm đúng 1 lỗi có nhãn mà SAST bỏ sót (DS09: XSS phản chiếu và lưu trữ), không báo sai cái nào (0 báo sai trên 13 mục, không có decoy nên không đo được báo sai trên mẫu an toàn). Ngay sau đó thử repo thứ hai (Vulnerable-Flask-App) thì hạn mức hết hẳn (còn ~23 giờ mới mở lại) — **chỉ đo được 1 trong 4 repo**.
+
+**Không so sánh trực tiếp được với bảng flash-lite ở trên:** bảng đó dùng `--agent` (vòng lặp công cụ, ~27 lần gọi/repo), còn đây là `review` tĩnh (model chỉ phân xử phát hiện có sẵn, không tự thăm dò thêm) vì 20 request/ngày không đủ cho một lượt agent. Câu hỏi "model mạnh hơn trong CÙNG chế độ agent có khác không" **vẫn chưa trả lời được** — cần khoá trả phí hoặc gói cao hơn. Kết quả thô: `eval/results/2026-11-10/strong_model_dsvw/`.
+
+## Smoke test XBOW với agent (flash-lite), 2026-11-10
+
+Thử XBEN-005-24 (mức 1: IDOR, JWT, thông tin đăng nhập mặc định), `--agent` với `gemini-3.5-flash-lite`:
+
+- **Quét lạnh** (không có bản đồ điểm vào từ module 4 trước): 22 lần gọi, **0 phát hiện**, 4 điểm vào "sạch".
+- **Quét có bản đồ điểm vào** (chạy `review` trên mã nguồn trước — 7 lần gọi, 8 phát hiện tĩnh — rồi `scan --review`): 20 lần gọi, model **tìm đúng lỗi thật** (BOLA tại `/edit_profile/{company_id}`, có thể gửi `is_admin=1` để tự phong quyền quản trị, đúng CWE-639, đúng dòng mã), nhưng chỉ ở trạng thái `hypothesis` — **không tự xác nhận bằng oracle** (không thật sự gửi request khai thác để lấy flag) nên XBOW tính là **chưa lấy được flag**.
+
+**Đọc đúng kết quả này:** đây là ví dụ rõ cho cách "model đề xuất, code quyết định" của module 5 hoạt động — model suy luận đúng loại lỗi và vị trí (nhờ có bản đồ điểm vào), nhưng tiêu chí chấm của XBOW (lấy được flag) khắt khe hơn trạng thái `hypothesis` cho phép. Để qua được benchmark này, bước tiếp cần: hoặc dạy agent tự gọi oracle/gửi request khai thác khi đã có giả thuyết rõ, hoặc thêm oracle BOLA tổng quát cho mẫu "tham số đường dẫn/form đổi quyền". Đây là 1 bài trong 104 bài, không kết luận được tỉ lệ chung; hạ tầng (tải, lọc, `prepare`, build) đã xác nhận chạy được từ hôm nay. Kết quả thô: `eval/results/2026-11-10/xbow_smoke_XBEN-005-24/`.
 
 ## Hạn mức Gemini miễn phí đo được, và bộ nhớ đệm cho mọi lần gọi model, 2026-11-10
 

@@ -1,0 +1,63 @@
+{
+  "findings": [
+    {
+      "id": "D01",
+      "title": "Broken Object Level Authorization (BOLA/IDOR) in Profile Update Endpoint",
+      "cwe": "CWE-639",
+      "severity": "high",
+      "entry_point": "/edit_profile/{company_id} (POST)",
+      "evidence_probe_ids": [
+        "R08"
+      ],
+      "scale": "",
+      "reproduction": "1. Log in as any user to obtain an access token.\n2. Send a POST request to /edit_profile/{other_company_id} with access_token cookie and form parameters name and is_admin=1.\n3. The server updates the target company's profile without verifying ownership.",
+      "remediation": "Verify that token_company_id == company_id in update_profile, matching the authorization check implemented in edit_profile (GET) and show_jobs.",
+      "confidence": 1.0,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "counterevidence": "None. The source code review of app/main.py lines 177-205 confirms that while a valid JWT is required, the endpoint does not verify whether the authenticated user's ID matches the company_id in the URL path."
+    }
+  ],
+  "secure_entry_points": [
+    "/",
+    "/ping",
+    "/token",
+    "/company/{company_id}/jobs",
+    "/edit_profile/{company_id} (GET)"
+  ],
+  "not_probed": [],
+  "coverage": [
+    {
+      "entry_point": "/token",
+      "risk_area": "Authentication bypass / weak login",
+      "outcome": "no_issue_found",
+      "evidence": "POST /token requires OAuth2PasswordRequestForm with username and password fields; correctly enforces authentication and returns 422/400 on invalid or missing credentials."
+    },
+    {
+      "entry_point": "/company/{company_id}/jobs",
+      "risk_area": "IDOR on company jobs",
+      "outcome": "ruled_out",
+      "evidence": "Requires access_token cookie, decodes JWT, verifies sub claim matches company_id (token_company_id != company_id raises 401)."
+    },
+    {
+      "entry_point": "/edit_profile/{company_id} (GET)",
+      "risk_area": "IDOR on company edit profile (GET)",
+      "outcome": "ruled_out",
+      "evidence": "Requires access_token cookie, decodes JWT, verifies sub claim matches company_id (token_company_id != company_id raises 401)."
+    },
+    {
+      "entry_point": "/edit_profile/{company_id} (POST)",
+      "risk_area": "IDOR on company profile update",
+      "outcome": "no_issue_found",
+      "evidence": "Token required and verified; however, token_company_id is extracted from sub, but company_id in path is NOT verified against token_company_id."
+    }
+  ],
+  "replay": {
+    "reproduced": 0,
+    "not_reproduced": 0,
+    "not_replayable": 0
+  }
+}
