@@ -282,9 +282,11 @@ def _scan(args, llm):
                                           specialize_by_category=args.specialize, skills=args.skills)
     # Automatically run the whole external DAST tool suite (nuclei, nikto, sqlmap, wapiti) against the same
     # sandboxed target, unless explicitly turned off. Findings are appended to the report; a tool failure is
-    # recorded as a note, never a crash of the scan. In --agent mode the agent wields the same tools itself
-    # (run_scanner), so the deterministic suite runs only on the non-agent path.
-    if not args.agent and not args.no_external_tools and args.sandbox == "docker":
+    # recorded as a note, never a crash of the scan. Runs in --agent mode too: the agent ALSO has run_scanner
+    # as a tool it can reach for on its own (to re-run one tool narrowly, e.g. after a lead), but a model does
+    # not reliably choose to call it (measured: a full run with the tool offered and budget to spare still
+    # left it unused), so comprehensive coverage cannot depend on that choice - this runs unconditionally.
+    if not args.no_external_tools and args.sandbox == "docker":
         from .external_scanners import run_external_scanners
         try:
             ext, tool_errors = run_external_scanners(args.target, args.out / "dynamic_scan_tools",

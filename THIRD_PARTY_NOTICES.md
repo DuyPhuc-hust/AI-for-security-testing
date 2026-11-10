@@ -211,3 +211,11 @@ baseline/control request it differs from").
 control weakened at sibling call sites, a control the diff removes being a finding with no new code to point at) is
 rewritten in secai's own words, not copied, from reading `third_party_strix/strix/skills/scan_modes/diff.md`
 (usestrix/strix, Apache-2.0, vendored unmodified at `third_party/strix/skills/scan_modes/diff.md` alongside it).
+
+### nikto, installed from source, not apt (2026-11-10)
+
+`docker/scanner.Dockerfile` now clones `sullo/nikto` (GPL-2.0, pinned tag `2.6.1`) directly from GitHub instead
+of `apt-get install nikto`: Debian has never packaged nikto (confirmed with `apt-cache search nikto` inside the
+image - zero results), so the previous Dockerfile could not have built successfully since it was written. The
+invocation (`nikto -h <target> -Format json`, parsed by `parse_nikto`) and licence are unchanged from the
+existing THIRD_PARTY_NOTICES.md entry for it.

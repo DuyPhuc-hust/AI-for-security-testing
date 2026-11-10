@@ -365,14 +365,28 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
             scan_report, run = agents.agent_scan(source, llm, entry_points, scan_dir,
                                                  max_requests=int(options.get("max_requests", 400)),
                                                  skills=bool(options.get("skills")), **lim)
-            return _with_trace(Result(report.scan_markdown(scan_report, scan_dir), scan_report.model_dump()), run)
-        scan_report, _runs = dynamic_scan(source, llm, entry_points, scan_dir, sandbox="docker",
-                                          max_requests=int(options.get("max_requests", 400)),
-                                          max_probes=int(options.get("max_probes", 60)),
-                                          max_per_entry=int(options.get("max_probes_per_entry", 3)),
-                                          rounds=int(options.get("rounds", 2)),
-                                          specialize_by_category=bool(options.get("specialize")),
-                                          skills=bool(options.get("skills")))
-        return Result(report.scan_markdown(scan_report, scan_dir), scan_report.model_dump())
+        else:
+            scan_report, _runs = dynamic_scan(source, llm, entry_points, scan_dir, sandbox="docker",
+                                              max_requests=int(options.get("max_requests", 400)),
+                                              max_probes=int(options.get("max_probes", 60)),
+                                              max_per_entry=int(options.get("max_probes_per_entry", 3)),
+                                              rounds=int(options.get("rounds", 2)),
+                                              specialize_by_category=bool(options.get("specialize")),
+                                              skills=bool(options.get("skills")))
+            run = None
+        # The external DAST tool suite (nuclei, nikto, sqlmap, wapiti) runs against the same sandboxed target
+        # automatically, in both modes: a model is not reliable about choosing to call run_scanner itself
+        # (measured), so comprehensive coverage cannot depend on that choice. Its failure is a note, not a
+        # crash of the scan - Docker's own absence was already checked above, before either path ran.
+        if not options.get("no_external_tools"):
+            from .external_scanners import run_external_scanners
+            try:
+                ext, tool_errors = run_external_scanners(source, workdir / "dynamic_scan_tools", start=len(scan_report.findings) + 1)
+                scan_report.findings += ext
+                scan_report.not_probed += [f"external tool note: {e}" for e in tool_errors]
+            except Exception as e:  # tools are a bonus layer; their failure must not lose the probe-based report
+                scan_report.not_probed.append(f"external tools skipped: {type(e).__name__}: {e}")
+        result = Result(report.scan_markdown(scan_report, scan_dir), scan_report.model_dump())
+        return _with_trace(result, run) if run else result
 
     raise RunError(f"unknown module {module!r}")

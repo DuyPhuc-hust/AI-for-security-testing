@@ -115,3 +115,33 @@ def test_run_external_scanners_records_tool_error_without_crashing(monkeypatch, 
     findings, errors = es.run_external_scanners(tmp_path / "t", tmp_path / "work")
     assert findings == []
     assert len(errors) == len(es.TOOLS)  # one timeout note per tool, scan did not crash
+
+
+# ---------------- end-to-end: the real secai-scanner image, real nikto/nuclei/sqlmap/wapiti, real HTTP ----------------
+
+import shutil
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def docker_ready() -> bool:
+    if shutil.which("docker") is None:
+        return False
+    try:
+        return subprocess.run(["docker", "info"], capture_output=True, timeout=15).returncode == 0
+    except subprocess.TimeoutExpired:
+        return False
+
+
+@pytest.mark.skipif(not docker_ready(), reason="docker not available")
+@pytest.mark.slow
+def test_run_external_scanners_real_image_against_vuln_shop(tmp_path):
+    """Builds secai-scanner (docker/scanner.Dockerfile) if not already built and runs the whole suite for real
+    against samples/vuln_shop. Guards against the Dockerfile silently breaking (an unpinned base image drifting
+    to a newer Debian release dropped the `nikto` apt package from its repos and broke every build; nikto is
+    not a Debian package at all and is installed from its own pinned release instead - see the Dockerfile)."""
+    findings, errors = es.run_external_scanners(ROOT / "samples" / "vuln_shop", tmp_path)
+    assert errors == []
+    assert isinstance(findings, list)  # some tool noise is fine; what matters is every tool ran without error

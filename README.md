@@ -1053,3 +1053,18 @@ Theo yêu cầu "tích hợp tất cả các skill vào, tất tần tật luôn
 - `secai/skill_lib.py`: `LIBRARY_GROUPS` thêm đủ 11 nhóm, viết rõ lý do trong comment.
 - Ghi nguồn đầy đủ trong `THIRD_PARTY_NOTICES.md` và `third_party/strix/NOTICE`.
 - Thêm 2 test (nội dung mới trong `PR_SYSTEM`; catalogue đủ 75 skill). Test nhanh: 942 qua, 4 bỏ qua.
+
+## Module 5: "tìm toàn diện" — bật bộ công cụ ngoài thật, và tìm ra 2 lỗi môi trường thật khi làm, 2026-11-10
+
+Bạn hỏi "tìm được bao nhiêu lỗi, hay toàn diện được chưa" — trả lời thẳng: các demo hôm nay mình tự tắt bộ công cụ ngoài (`--no-external-tools`) để chạy nhanh cho bạn xem, **không phải giới hạn thật**. Khi bạn nhắc lại "dùng tất tần tật của Strix", mình bật thật lên để đo, và việc đó lộ ra hai lỗi.
+
+**Lỗi 1 — bộ công cụ ngoài (`secai-scanner`, gồm `nuclei`/`nikto`/`sqlmap`/`wapiti`, chạy trong container riêng cùng mạng cô lập với target, giống kiến trúc Strix) build thất bại.** `docker/scanner.Dockerfile` dùng base image `python:3.12-slim` không ghim phiên bản Debian — image này tự trôi theo thời gian sang bản Debian mới nhất (giờ là "trixie"), và bản đó đã bỏ `nikto` khỏi kho. Đã ghim lại `python:3.12-slim-bookworm`.
+
+**Lỗi 2 — vẫn lỗi sau khi ghim, vì nikto chưa từng là gói Debian** (kiểm tra bằng `apt-cache search nikto` trong chính container: 0 kết quả). Dockerfile này có lẽ chưa từng build thành công kể từ khi viết. Sửa đúng cách: cài `nikto` từ chính release GitHub của nó (`sullo/nikto`, tag ghim `2.6.1`, GPL-2.0), kèm `libxml-writer-perl` cho định dạng JSON xuất ra.
+
+**Lỗi 3 — ngay cả khi build được, bộ công cụ không tự chạy trong `--agent` mode.** Agent CÓ công cụ `run_scanner` để tự gọi, nhưng đo thực tế: với model nhỏ, dù còn ngân sách, model không gọi tới — `scanner_out/` rỗng sau một lượt chạy. Sửa: bộ công cụ ngoài giờ **luôn tự chạy** sau khi agent xong (cả `secai scan --agent` lẫn module "scan" trên web, không riêng gì chế độ không-agent như trước) — không phụ thuộc việc model có nhớ gọi hay không. Agent vẫn giữ `run_scanner` để tự gọi thêm khi muốn (vd. soi sâu một lead).
+
+- Đo trực tiếp bằng `run_external_scanners` trên `vuln_shop`: cả 4 công cụ chạy xong, không lỗi, tìm thêm 3 phát hiện cấu hình (CSP, Clickjacking, MIME sniffing) — đúng dạng "diện rộng dựa trên chữ ký" bổ sung cho oracle "tìm sâu, xác nhận cơ học" đã có.
+- Thêm 1 test thật (build + chạy toàn bộ 4 công cụ qua Docker thật, không mock) để bắt lại nếu Dockerfile hỏng lần nữa.
+- `secai/service.py` (module "scan" trên web) trước đây **chưa từng gọi bộ công cụ ngoài** dù ở chế độ nào — đã thêm, cùng logic với CLI.
+- Test nhanh 942 qua, test chậm (gồm cả test mới, build thật) qua hết.
