@@ -186,3 +186,13 @@ does to a function body or a paragraph of prose. Read for which forms matter, ve
 The shell injection separators in `secai/oracles.py` (`_SHELL_FORMS`) are attack strings, not creative text: `;`, `|`, `&&`, `&`, a backtick, `$()`, a bare newline, and
 `cmd.exe`'s `set /a`. Public, standard forms; the detection itself (multiply two random numbers inside the separator, confirm the product and not the factors, reproduced
 twice) was written for secai, not copied from any source.
+
+### VAmPI (2026-11-10)
+
+erev0s/VAmPI (MIT): the public Docker image `erev0s/vampi:latest` run unmodified for `eval/oracle_vampi.py` (an out-of-sample measurement, nothing copied into this
+repository); its source files (`config.py`, `models/user_model.py`) were read, not copied, to confirm which weakness is gated by its `vulnerable` flag and which is not.
+
+### Weak JWT signing keys (2026-11-10)
+
+`_WEAK_JWT_KEYS` in `secai/oracles.py` is a short list of default/example HMAC keys seen across tutorials and starter code (`secret`, `changeme`, `random`, and similar);
+public, well-known strings (CWE-321), not copied from any one wordlist.

@@ -189,3 +189,60 @@ def test_command_injection_not_confirmed_against_a_safe_list_form_exec():
         out = subprocess.run(["echo", "start", v], capture_output=True, text=True, timeout=5)
         return Resp(200, out.stdout)
     assert oracles.command_injection(send).verdict == "not_confirmed"
+
+
+def _vampi_style_token(claims: dict, key: bytes = b"random") -> str:
+    import hmac, hashlib, base64, json as j
+
+    def b64e(b):
+        return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+    h = b64e(j.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode())
+    p = b64e(j.dumps(claims, separators=(",", ":")).encode())
+    sig = hmac.new(key, f"{h}.{p}".encode(), hashlib.sha256).digest()
+    return f"{h}.{p}.{b64e(sig)}"
+
+
+def test_differs_catches_a_same_length_record_swap_that_length_alone_would_miss():
+    """VAmPI: bob's /me and admin's /me are both short JSON records of nearly the same length (1-2% apart); only the words differ."""
+    from secai.oracles import differs, Resp
+    bob = Resp(200, '{"data": {"admin": false, "email": "b@x.com", "username": "bob"}, "status": "success"}')
+    admin = Resp(200, '{"data": {"admin": true, "email": "admin@mail.com", "username": "admin"}, "status": "success"}')
+    assert differs(bob, admin)
+
+
+def test_jwt_weak_key_forgery_confirms_against_a_default_signing_key():
+    """A server that signs with a literal default key ("random", from this app's own source) and looks up the claimed subject: forging `sub` impersonates it."""
+    from secai import oracles
+    records = {"bob": '{"data": {"admin": false, "username": "bob"}}', "admin": '{"data": {"admin": true, "username": "admin"}}'}
+    token = _vampi_style_token({"sub": "bob"})
+
+    def send(t: str):
+        import json as j
+        try:
+            parts = t.split(".")
+            payload = j.loads(oracles._b64d(parts[1]))
+            sig = oracles._b64d(parts[2])
+            import hmac, hashlib
+            if not hmac.compare_digest(hmac.new(b"random", f"{parts[0]}.{parts[1]}".encode(), hashlib.sha256).digest(), sig):
+                raise ValueError
+            sub = payload.get("sub")
+            if sub not in records:
+                raise ValueError
+            return oracles.Resp(200, records[sub])
+        except Exception:
+            return oracles.Resp(401, '{"message": "invalid"}')
+    r = oracles.jwt_weak_key_forgery(send, token, {"sub": "admin"})
+    assert r.verdict == "confirmed" and r.kind == "jwt_weak_key_forged"
+
+
+def test_jwt_weak_key_forgery_not_confirmed_with_an_unlisted_key():
+    from secai import oracles
+    token = _vampi_style_token({"sub": "bob"}, key=b"a-key-nobody-would-guess-9f3c7a2")
+    assert oracles.jwt_weak_key_forgery(lambda t: oracles.Resp(200, "x"), token, {"sub": "admin"}).verdict == "not_confirmed"
+
+
+def test_jwt_weak_key_forgery_not_confirmed_when_claiming_its_own_identity():
+    """Forging claims equal to the identity the real token already has proves nothing new."""
+    from secai import oracles
+    token = _vampi_style_token({"sub": "bob"})
+    assert oracles.jwt_weak_key_forgery(lambda t: oracles.Resp(200, "same response always"), token, {"sub": "bob"}).verdict == "not_confirmed"

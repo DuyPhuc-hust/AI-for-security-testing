@@ -977,3 +977,15 @@ Cả ba bộ đo oracle trước đó (cửa hàng mẫu, DVWA, VulnerableApp) �
 - Thêm vào công cụ `run_oracle` cho agent (module 5 pipeline), kèm mô tả trong schema. Thêm 3 test: không bị lừa bởi trang phản chiếu nguyên văn, xác nhận đúng khi shell thật thực thi, không xác nhận khi dùng dạng exec danh sách (không qua shell).
 - Payload (các dấu phân cách shell) là chuỗi kỹ thuật, không phải văn bản sáng tạo; ghi trong `THIRD_PARTY_NOTICES.md`. Vẫn còn 2 lỗi chưa có oracle: deserialisation (pickle) và thiếu kiểm tra vai trò (role check) — cả hai cần so sánh ngữ nghĩa nghiệp vụ mà không oracle tổng quát nào nắm được.
 - Kết quả thô: `eval/results/2026-11-10-oracle_eval.json`.
+
+## Module 5: hai việc không cần API key — XBOW đã sẵn sàng chạy, và oracle JWT khoá yếu mới, 2026-11-10
+
+**XBOW**: kiểm tra toàn bộ hạ tầng của `eval/xbow_kit.py` (viết ở phiên trước, chưa từng chạy) không cần model: tải 104 bài về, lọc 77 bài một dịch vụ, `prepare` một bài (`XBEN-005-24`), build Docker image của nó và chạy — trả lời HTTP 200. Hạ tầng sẵn sàng; phần chạy agent thật đợi hạn mức Gemini.
+
+**Oracle mới — `jwt_weak_key_forgery`** (`secai/oracles.py`): khác với `jwt_signature_not_verified` (chữ ký không được kiểm tra ở mọi hình thức), oracle này xử lý trường hợp chữ ký **có được kiểm tra**, nhưng khoá ký quá yếu (một chuỗi mặc định/ví dụ như `random`, `secret`, `changeme` — CWE-321). Cách làm: thử bẻ khoá HMAC bằng một danh sách ngắn các khoá mặc định thường gặp; nếu đúng, tạo một token mới với trường (ví dụ `sub`) đổi thành một danh tính chưa từng đăng nhập, ký lại bằng khoá đã bẻ được; xác nhận khi token giả được chấp nhận và trả lời **khác cả token thật lẫn token rác** (để không tính trường hợp giả mạo không đổi được gì).
+
+- **Phát hiện khi đo**: hàm `differs()` dùng chung cho hai oracle JWT chỉ so độ dài, bỏ lỡ trường hợp hai bản ghi JSON gần bằng độ dài nhau nhưng nội dung khác hẳn (dữ liệu của "bob" và "admin" chỉ lệch 1–2% độ dài). Đã sửa để dùng lại phép so sánh theo từ (giống bản sửa trước cho `sql_boolean`), giúp cả `jwt_signature_not_verified` cũng chính xác hơn.
+- **Đo trên VAmPI** (`erev0s/VAmPI`, MIT, API REST cố ý có lỗi — ứng dụng ngoài mẫu, dạng API chứ không phải trang HTML): recall **3/3** (BOLA, khoá JWT yếu, SQL injection ở tra cứu theo username), xác nhận sai **0/4** trên bản an toàn (`vulnerable=0`). Lưu ý: khoá JWT (`config.py`: `SECRET_KEY = 'random'`) của VAmPI **không đổi** dù bật cờ an toàn hay không — không phải oracle sai, là chính thiết kế của ứng dụng chỉ sửa BOLA và SQL injection, không sửa khoá ký; `eval/oracle_vampi.py` loại phép đo này ra khỏi số xác nhận sai và ghi rõ lý do.
+- Thêm vào công cụ `run_oracle` (tham số `claims`, ví dụ `{"sub": "admin"}`). Thêm 4 test (xác nhận đúng với khoá mặc định, không xác nhận với khoá không nằm trong danh sách, không xác nhận khi giả mạo chính danh tính mình, và test riêng cho lỗi `differs()`).
+- Nguồn: ghi trong `THIRD_PARTY_NOTICES.md`. Kết quả thô: `eval/results/2026-11-10-oracle_vampi.json`.
+- Test nhanh: 937 qua, 4 bỏ qua; test Docker chậm: 12 qua.
