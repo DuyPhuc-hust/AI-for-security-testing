@@ -157,11 +157,12 @@ class Settings:
             level = effort or self.effort
         if not model:
             raise LLMError("Choose a model name in Settings first")
+        from .llm_cache import wrap_from_environment        # SECAI_LLM_CACHE=<dir> records and replays every call (secai/llm_cache.py)
         if provider == "anthropic":
             import anthropic
-            return LLM(model=model, effort=level, client=anthropic.Anthropic(api_key=key) if key else None)
+            return wrap_from_environment(LLM(model=model, effort=level, client=anthropic.Anthropic(api_key=key) if key else None))
         from .providers import OpenAICompatLLM
-        return OpenAICompatLLM(model=model, base_url=base_url, api_key=key)
+        return wrap_from_environment(OpenAICompatLLM(model=model, base_url=base_url, api_key=key))
 
     @staticmethod
     def _probe_tools(llm) -> bool:

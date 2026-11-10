@@ -310,6 +310,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--provider", choices=list(PROVIDERS), help="LLM provider (default: $SECAI_PROVIDER or anthropic)")
     ap.add_argument("--model", help="model name (default: claude-opus-5-5 for anthropic; required for openai)")
     ap.add_argument("--base-url", help="endpoint for OpenAI-compatible servers, e.g. http://localhost:11434/v1 (Ollama)")
+    ap.add_argument("--llm-cache", type=Path, metavar="DIR", help="record every model call in DIR and answer a repeated call from it (no quota spent twice)")
+    ap.add_argument("--replay", action="store_true", help="with --llm-cache: never call the model; a call that was not recorded is an error (re-score offline)")
     ap.add_argument("--effort", default=DEFAULT_EFFORT, choices=["low", "medium", "high", "xhigh", "max"])
     ap.add_argument("--requirements", type=Path, default=DEFAULT_REQUIREMENTS,
                     help="policy library or custom requirements (YAML); default: policies/catalog.yaml")
@@ -517,6 +519,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         needs_llm = (not getattr(args, "no_llm", False)
                     and not (args.cmd == "requirements" and not args.draft))
+        if args.llm_cache:
+            os.environ["SECAI_LLM_CACHE"] = str(args.llm_cache)
+            os.environ["SECAI_LLM_CACHE_MODE"] = "replay" if args.replay else "cache"
+        elif args.replay:
+            ap.error("--replay needs --llm-cache DIR")
         if needs_llm:
             settings = Settings(env_key_on_custom_endpoint=True)
             settings.update(provider=args.provider, model=args.model, base_url=args.base_url, effort=args.effort)

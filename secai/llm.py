@@ -146,10 +146,25 @@ def retry_after(exc: Exception) -> float | None:
     return float(m.group(1)) * {"ms": 0.001, "s": 1.0, "m": 60.0}[m.group(2).lower()]
 
 
+_LIMIT = re.compile(r"limit:\s*(\d+)", re.I)
+_MODEL = re.compile(r"model:\s*([\w.\-/]+)", re.I)
+_WAIT = re.compile(r"(?:retry|try again) in\s*((?:\d+h)?(?:\d+m)?[\d.]+s)", re.I)
+
+
+def quota_summary(text: str) -> str:
+    """What the provider's quota message says, in one line: which limit, for which model, and when it clears. The message itself is long and a cut at 300 characters used to lose exactly this part
+    ("Quota ..."), so a limit of 20 requests a day looked like any other 429."""
+    limit, model, wait = _LIMIT.search(text), _MODEL.search(text), _WAIT.search(text)
+    unit = "per day" if re.search(r"per day|perday|daily", text, re.I) else "per minute" if re.search(r"per minute|perminute", text, re.I) else ""
+    parts = [f"limit {limit.group(1)} requests {unit}".strip() if limit else "", f"model {model.group(1)}" if model else "", f"clears in about {wait.group(1)}" if wait else ""]
+    return "; ".join(p for p in parts if p)
+
+
 def rate_limit_error(e: Exception, who: str) -> LLMError:
     """A 429: fatal when the daily/billing quota is gone, otherwise transient with the wait the provider asked for."""
     if quota_exhausted(str(e)):
-        return LLMError(f"{who} quota exhausted: {str(e)[:300]}")
+        summary = quota_summary(str(e))
+        return LLMError(f"{who} quota exhausted" + (f" ({summary})" if summary else "") + f": {str(e)[:300]}")
     return LLMTransient(f"{who} rate limit: {str(e)[:300]}", retry_after(e))
 
 

@@ -925,3 +925,14 @@ Chạy `secai --agent review` với `gemini-3.5-flash-lite` (gói miễn phí) t
 ## Model mạnh hơn trên DVNA, 2026-11-09: chưa có kết quả
 
 `gemini-3.5-flash` chạy được **19 bước agent** (lần thử ngày 2026-11-05 chỉ được 4 bước) rồi hết hạn mức ngày và chưa kịp nộp báo cáo, nên **không có kết quả để chấm**; không kết luận gì về việc model mạnh hơn có thêm lỗi thật hay không.
+
+## Hạn mức Gemini miễn phí đo được, và bộ nhớ đệm cho mọi lần gọi model, 2026-11-10
+
+**Hạn mức thật của khóa miễn phí hiện có** (đọc từ chính thông báo lỗi của Gemini, hôm nay): `gemini-3.5-flash-lite` **500 yêu cầu mỗi ngày**; `gemini-3.5-flash` (model mạnh hơn) **chỉ 20 yêu cầu mỗi ngày**. Một lượt agent cần 24 đến 35 lần gọi, nên **agent với model mạnh không chạy được trên gói miễn phí này**, kể cả sau khi hạn mức đặt lại; lần thử ngày 2026-11-09 (19 bước rồi dừng) và sáng nay (dừng ngay ở bước 0) đều là do giới hạn này. Chế độ một lượt (`secai review` không `--agent`, 2 đến 3 lần gọi mỗi repo) thì vừa trong 20 yêu cầu. Cả hai model dừng đến khoảng 15:00 (đếm ngược 5 giờ 47 phút lúc 09:15), nên phép đo microSecEnD 6 ứng dụng còn lại chưa chạy được hôm nay.
+
+**Thông báo lỗi nay tự nói rõ hạn mức** (`quota_summary` trong `secai/llm.py`): "quota exhausted (limit 20 requests per day; model gemini-3.6-flash; clears in about 5h47m...)". Trước đó thông báo bị cắt ở 300 ký tự đúng chỗ tên hạn mức nên mình phải gọi thử trực tiếp mới biết.
+
+**Lưu và phát lại mọi lần gọi model** (`secai/llm_cache.py`, nghiên cứu ngày 2026-11-06 khuyên làm, và hạn mức khan hiếm ở trên cho thấy cần): một thay đổi ở code *kiểm tra* câu trả lời của model (kiểm tra bằng bằng chứng, bộ chặn loại phát hiện, báo cáo, script chấm điểm) cần câu trả lời cũ, không cần câu trả lời mới; không có bộ đệm thì mỗi thay đổi tốn lại cả lượt chạy. Dùng: `secai --llm-cache DIR ...` (trúng thì đọc từ đĩa, trượt thì gọi model rồi lưu) và thêm `--replay` để **không bao giờ gọi model** (một lần gọi chưa ghi là lỗi `ReplayMiss`, nên chấm lại offline và cho kết quả giống hệt lần đầu). Cũng dùng được cho mọi script đo qua biến môi trường: `SECAI_LLM_CACHE=DIR [SECAI_LLM_CACHE_MODE=replay] python eval/microsecend.py run ...`.
+- Khóa là mã băm của (model, system, user hoặc lịch sử agent + danh sách công cụ, schema); phủ cả `structured` lẫn `agent_turn` (kèm dữ liệu riêng của nhà cung cấp như `thought_signature` của Gemini).
+- **Không lưu nội dung prompt**, chỉ mã băm và câu trả lời (prompt có thể chứa mã của repo đang review, không tin cậy và có thể riêng tư); có test kiểm điều đó. Ghi nguyên tử (file tạm rồi đổi tên), một mục hỏng được coi là trượt.
+- **Giới hạn:** các lần chạy hôm qua **không** được ghi (bộ đệm chưa có), nên không phát lại được; chỉ các lần chạy từ nay trở đi. Khóa có cả tên model nên đổi model là một lần gọi mới; đổi một ký tự trong prompt cũng vậy, nên đổi *prompt* vẫn tốn hạn mức (đúng ý: chỉ đổi code kiểm tra mới miễn phí).
