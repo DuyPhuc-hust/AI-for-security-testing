@@ -171,3 +171,12 @@ needs a model).
 - michenriksen/drawio-threatmodeling (MIT, Copyright (c) 2018 Michael Henriksen, `0e94e31`): **two example diagrams copied unmodified** into `third_party/drawio-threatmodeling/` with LICENSE.txt and a NOTICE, used as real draw.io files in `tests/test_drawio.py`.
 - Module 4 rules added 2026-11-06 (`rules/*-security.yaml`, `secai/polyglot.py`): **no rule text was copied**; each rule is written from the public behaviour of the language, framework or API it describes. Sources consulted for *which constructs matter*, ideas only: Bandit and eslint-plugin-security (Apache-2.0), WordPress Coding Standards and Psalm and Progpilot (MIT), eslint-plugin-no-unsanitized (MPL-2.0), find-sec-bugs, njsscan, SpotBugs (LGPL), Trail of Bits semgrep-rules (AGPL), phpcs-security-audit and VIP coding standards (GPL), the OWASP Cheat Sheet Series and ASVS (CC BY-SA). Two of the four research agents wrote their licence statements from memory without opening the files, so none of these licences was relied on: nothing is copied.
 - Pygments (BSD-2-Clause, https://pygments.org): a **runtime dependency**, not copied. `secai/languages.py` uses its lexers to recognise a file's language by name and content and to tokenise a file, so that no list of languages or suffixes is kept in secai.
+
+### Path and redirect payload corpora (2026-11-10)
+
+The traversal-depth/encoding list and the open-redirect filter-bypass forms in `secai/oracles.py` (`_UP`, `_TARGETS`, `_SENSITIVE_NAMES`, `_REDIRECT_FORMS`) are attack strings, not
+creative text or code: each one is the one or near-only way to express that technique (`../`, `%2e%2e%2f`, `//host`, `..;/`), so copyright does not attach to them the way it
+does to a function body or a paragraph of prose. Read for which forms matter, verbatim where quoted here since nothing turns on the wording: `zaproxy/zap-extensions`
+(Apache-2.0, `PathTraversalScanRule.java`: the Windows/`*NIX`/WEB-INF payload families and their evidence regexes, e.g. `root:.:0:0`, `\[drivers\]`, `</web-app>`) and
+`swisskyrepo/PayloadsAllTheThings` (no licence statement found on the page as read; used for which bypass forms exist, not copied: `....//`, `%252e%252e%252f` double encoding,
+`%c0%ae%c0%ae%c0%af` overlong UTF-8, `..;/` reverse-proxy form; `//host`, `https:host`, `host@trusted`, `trusted.host.evil` for open redirect).

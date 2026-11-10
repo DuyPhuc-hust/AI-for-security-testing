@@ -11,7 +11,7 @@
       "endpoint": "Http3xxStatusCodeBasedInjection/LEVEL_2",
       "variant": "UNSECURE",
       "class": "OPEN_REDIRECT_3XX_STATUS_CODE",
-      "verdict": "not_confirmed",
+      "verdict": "confirmed",
       "kind": "redirect_to_attacker_host"
     },
     {
@@ -81,15 +81,15 @@
       "endpoint": "PathTraversal/LEVEL_1",
       "variant": "UNSECURE",
       "class": "PATH_TRAVERSAL",
-      "verdict": "not_confirmed",
-      "kind": "file_content_outside_the_base_directory"
+      "verdict": "confirmed",
+      "kind": "file_exists_outside_the_base_directory"
     },
     {
       "endpoint": "PathTraversal/LEVEL_2",
       "variant": "UNSECURE",
       "class": "PATH_TRAVERSAL",
-      "verdict": "not_confirmed",
-      "kind": "file_content_outside_the_base_directory"
+      "verdict": "confirmed",
+      "kind": "file_exists_outside_the_base_directory"
     },
     {
       "endpoint": "PathTraversal/LEVEL_3",
@@ -227,16 +227,16 @@
   ],
   "summary": {
     "recall_by_class": {
-      "OPEN_REDIRECT_3XX_STATUS_CODE": "3/9",
-      "PATH_TRAVERSAL": "0/12",
+      "OPEN_REDIRECT_3XX_STATUS_CODE": "4/9",
+      "PATH_TRAVERSAL": "2/12",
       "BLIND_SQL_INJECTION": "2/2",
       "ERROR_BASED_SQL_INJECTION": "2/4",
       "UNION_BASED_SQL_INJECTION": "2/2"
     },
-    "recall": "9/29",
+    "recall": "12/29",
     "recall_wilson95": [
-      0.17,
-      0.49
+      0.26,
+      0.59
     ],
     "false_confirmations_on_secure": "0/3",
     "secure_levels": [

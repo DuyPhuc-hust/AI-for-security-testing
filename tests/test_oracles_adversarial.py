@@ -115,3 +115,46 @@ def test_a_static_page_whose_answer_flips_on_the_condition_is_confirmed():
     from secai.oracles import Resp
     send = lambda v: Resp(200, '{ "present": ' + ("false" if "1=2" in v or "'2'" in v or "'1'='2" in v else "true") + "}")
     assert oracles.sql_boolean(send, "1").verdict == "confirmed"
+
+
+def test_path_traversal_confirms_from_a_sensitive_file_at_depth_when_no_os_file_is_reachable():
+    """A classpath-packaged app (OWASP VulnerableApp) has no /etc/passwd to read, but a config file two directories up answers differently from a name that cannot exist."""
+    from secai import oracles
+    from secai.oracles import Resp
+    FILES = {"application.properties": "server.port=9090\nspring.datasource.password=s3cret\n"}
+
+    def send(v: str) -> Resp:
+        name = v.split("/")[-1]
+        if name in FILES and v.startswith("../" * 2) and v.count("../") == 2:
+            return Resp(200, '{"content":"' + FILES[name] + '","isValid":true}')
+        return Resp(200, '{"content":null,"isValid":false}')
+    r = oracles.path_traversal(send)
+    assert r.verdict == "confirmed" and r.kind == "file_exists_outside_the_base_directory"
+
+
+def test_path_traversal_does_not_confirm_when_every_name_at_a_depth_answers_the_same():
+    """A server that always answers 404 the same way for any name at any depth (or genuinely blocks traversal) must not be confirmed just because SOME file name differs from
+    SOME other file name at the same depth by chance; the two miss probes at a depth must themselves agree before a hit there counts."""
+    from secai import oracles
+    from secai.oracles import Resp
+    assert oracles.path_traversal(lambda v: Resp(404, "not found")).verdict == "not_confirmed"
+
+
+def test_open_redirect_falls_back_to_a_scheme_relative_form_when_the_plain_one_is_blocked():
+    """A filter that rejects an absolute https:// URL but not a scheme-relative //host one: the first form the oracle tries must not be the only one it tries."""
+    from secai import oracles
+    from secai.oracles import Resp
+
+    def send(v: str) -> Resp:
+        if v.startswith("//") and not v.startswith("///"):
+            host = v[2:].split("/")[0]
+            return Resp(302, "", {"location": f"https://{host}/"})
+        return Resp(200, "blocked")
+    r = oracles.open_redirect(send)
+    assert r.verdict == "confirmed"
+
+
+def test_open_redirect_not_confirmed_when_no_form_gets_through():
+    from secai import oracles
+    from secai.oracles import Resp
+    assert oracles.open_redirect(lambda v: Resp(200, "nope")).verdict == "not_confirmed"

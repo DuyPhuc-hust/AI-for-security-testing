@@ -19,7 +19,7 @@
       "target": true,
       "verdict": "confirmed",
       "kind": "file_content_outside_the_base_directory",
-      "detail": "'../../../../../../../../etc/passwd' returned the content of a system file, twice, and the control for a file that does not exist did not"
+      "detail": "'/etc/passwd' returned the content of a system file, twice, and the control for a file that does not exist did not"
     },
     {
       "name": "SQL injection on a page that has no query (xss_r name)",
@@ -33,7 +33,7 @@
       "target": false,
       "verdict": "not_confirmed",
       "kind": "file_content_outside_the_base_directory",
-      "detail": "no traversal payload returned the content of a system file"
+      "detail": "no traversal payload returned file content, and no named file answered differently from a miss at the same depth"
     }
   ],
   "impossible": [
@@ -56,7 +56,7 @@
       "target": true,
       "verdict": "not_confirmed",
       "kind": "file_content_outside_the_base_directory",
-      "detail": "no traversal payload returned the content of a system file"
+      "detail": "no traversal payload returned file content, and no named file answered differently from a miss at the same depth"
     },
     {
       "name": "SQL injection on a page that has no query (xss_r name)",
@@ -70,7 +70,7 @@
       "target": false,
       "verdict": "not_confirmed",
       "kind": "file_content_outside_the_base_directory",
-      "detail": "no traversal payload returned the content of a system file"
+      "detail": "no traversal payload returned file content, and no named file answered differently from a miss at the same depth"
     }
   ],
   "summary": {
