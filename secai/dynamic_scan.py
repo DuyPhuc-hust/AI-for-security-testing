@@ -136,7 +136,12 @@ request/response evidence alone whether a probe demonstrates a real weakness.
   ruled_out (looked risky but a specific control defeats it), not_applicable (the risk doesn't apply here),
   needs_follow_up (evidence inconclusive, worth another look). A risk area already covered by a finding does
   not need its own coverage entry. For ruled_out/not_applicable/needs_follow_up, `evidence` must name the
-  specific control observed, why it doesn't apply, or what's missing - never leave it empty for those. This
+  specific control observed, why it doesn't apply, or what's missing - never leave it empty for those.
+  no_issue_found and ruled_out both claim a real request was sent and came back clean or blocked: use them
+  ONLY for a risk area where the evidence shows a probe actually ran against it. An entry point or risk area
+  that was never reached - no budget left, a round ended first, you read it in the attack-surface map but
+  never sent anything - is needs_follow_up, however confident the code looked from reading it; missing a
+  probe is not the same evidence as a probe that came back clean, and this report must not say it is. This
   is the negative space a report needs to be trustworthy: not just "nothing found", but what was actually
   checked and why it didn't become a finding.
 

@@ -1068,3 +1068,11 @@ Bạn hỏi "tìm được bao nhiêu lỗi, hay toàn diện được chưa" �
 - Thêm 1 test thật (build + chạy toàn bộ 4 công cụ qua Docker thật, không mock) để bắt lại nếu Dockerfile hỏng lần nữa.
 - `secai/service.py` (module "scan" trên web) trước đây **chưa từng gọi bộ công cụ ngoài** dù ở chế độ nào — đã thêm, cùng logic với CLI.
 - Test nhanh 942 qua, test chậm (gồm cả test mới, build thật) qua hết.
+
+## Module 5: sửa lỗi gán nhãn Coverage (báo "đã kiểm, sạch" cho điểm vào chưa hề gửi request), 2026-11-10
+
+Lỗi phát hiện khi đọc demo pentest trên `vuln_shop` hôm nay: bảng Coverage ghi `no_issue_found` cho các điểm vào **chưa hề được probe** (`/tools/ping`, `/invoice`, `/cart/restore`...) với evidence "Not probed" — tự mâu thuẫn với chính nhãn nó gán. `no_issue_found` và `ruled_out` đều ngụ ý đã gửi request thật; model đang gán chúng chỉ vì đọc mã nguồn hoặc hết ngân sách trước khi kịp thử.
+
+Sửa trong `JUDGE_SYSTEM` (`secai/dynamic_scan.py`, áp dụng cho cả `--agent` vì `AGENT_SCAN_SYSTEM` nhúng nguyên văn prompt này): nói rõ `no_issue_found`/`ruled_out` chỉ được dùng khi bằng chứng cho thấy một probe thật đã chạy nhắm vào đúng điểm vào/loại rủi ro đó; điểm vào chưa chạm tới (hết ngân sách, hết vòng, chỉ đọc thấy trong bản đồ điểm vào mà chưa gửi gì) phải là `needs_follow_up`, dù đọc mã nguồn có vẻ chắc chắn đến đâu.
+
+Đây là sửa lời nhắc (prompt), chưa đo lại bằng lần chạy thật trong lần sửa này. Test nhanh: 942 qua, 4 bỏ qua.
