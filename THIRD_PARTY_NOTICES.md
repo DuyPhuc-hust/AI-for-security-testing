@@ -180,3 +180,9 @@ does to a function body or a paragraph of prose. Read for which forms matter, ve
 (Apache-2.0, `PathTraversalScanRule.java`: the Windows/`*NIX`/WEB-INF payload families and their evidence regexes, e.g. `root:.:0:0`, `\[drivers\]`, `</web-app>`) and
 `swisskyrepo/PayloadsAllTheThings` (no licence statement found on the page as read; used for which bypass forms exist, not copied: `....//`, `%252e%252e%252f` double encoding,
 `%c0%ae%c0%ae%c0%af` overlong UTF-8, `..;/` reverse-proxy form; `//host`, `https:host`, `host@trusted`, `trusted.host.evil` for open redirect).
+
+### Command-injection payload corpus (2026-11-10)
+
+The shell injection separators in `secai/oracles.py` (`_SHELL_FORMS`) are attack strings, not creative text: `;`, `|`, `&&`, `&`, a backtick, `$()`, a bare newline, and
+`cmd.exe`'s `set /a`. Public, standard forms; the detection itself (multiply two random numbers inside the separator, confirm the product and not the factors, reproduced
+twice) was written for secai, not copied from any source.

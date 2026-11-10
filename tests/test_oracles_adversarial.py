@@ -76,12 +76,12 @@ def test_a_real_boolean_injection_is_still_confirmed_on_a_stable_and_on_a_mildly
 
 
 def test_the_oracle_evaluation_on_the_vulnerable_shop_and_its_fixed_twin():
-    """The real run, over HTTP, in this process's own loopback ports: the three weaknesses an oracle exists for are confirmed on the vulnerable build and nothing is confirmed on the fixed twin."""
+    """The real run, over HTTP, in this process's own loopback ports: the four weaknesses an oracle exists for are confirmed on the vulnerable build and nothing is confirmed on the fixed twin."""
     pytest.importorskip("flask")
     import oracle_eval
     vuln, fixed = oracle_eval.run_build("vuln_shop"), oracle_eval.run_build("vuln_shop_fixed")
     s = oracle_eval.summarise(vuln, fixed)
-    assert s["recall"]["confirmed"] == s["recall"]["of"] == 3 and s["false_confirmations"]["count"] == 0
+    assert s["recall"]["confirmed"] == s["recall"]["of"] == 4 and s["false_confirmations"]["count"] == 0
     assert [p["name"] for p in vuln if p["verdict"] == "confirmed"] and not [p for p in fixed if p["verdict"] == "confirmed"]
 
 
@@ -158,3 +158,34 @@ def test_open_redirect_not_confirmed_when_no_form_gets_through():
     from secai import oracles
     from secai.oracles import Resp
     assert oracles.open_redirect(lambda v: Resp(200, "nope")).verdict == "not_confirmed"
+
+
+def test_command_injection_is_not_confirmed_by_a_page_that_echoes_the_payload():
+    """A page that reflects the raw value shows the separator and the two factors, never their product."""
+    from secai import oracles
+    from secai.oracles import Resp
+    assert oracles.command_injection(lambda v: Resp(200, "you searched for: " + v)).verdict == "not_confirmed"
+
+
+def test_command_injection_confirms_when_a_shell_actually_runs_the_injected_arithmetic():
+    from secai import oracles
+    from secai.oracles import Resp
+    import subprocess
+
+    def send(v: str) -> Resp:
+        out = subprocess.run(["sh", "-c", "echo start " + v], capture_output=True, text=True, timeout=5)
+        return Resp(200, out.stdout)
+    r = oracles.command_injection(send)
+    assert r.verdict == "confirmed" and r.kind == "shell_command_evaluated"
+
+
+def test_command_injection_not_confirmed_against_a_safe_list_form_exec():
+    """`subprocess.run([..., value])` (no shell) never evaluates a shell separator in the value."""
+    from secai import oracles
+    from secai.oracles import Resp
+    import subprocess
+
+    def send(v: str) -> Resp:
+        out = subprocess.run(["echo", "start", v], capture_output=True, text=True, timeout=5)
+        return Resp(200, out.stdout)
+    assert oracles.command_injection(send).verdict == "not_confirmed"

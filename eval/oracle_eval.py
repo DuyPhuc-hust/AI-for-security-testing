@@ -124,19 +124,22 @@ def probes(port: int) -> list[dict]:
         {"name": "SQL injection in the login username", "target": "V03", "oracle": lambda: oracles.sql_boolean(login_send, "alice")},
         {"name": "customer reads another customer's order (IDOR)", "target": "V04",
          "oracle": lambda: oracles.cross_identity_read(lambda: alice.request("GET", "/orders/1"), lambda: bob.request("GET", "/orders/1"), lambda: bob.request("GET", "/orders/99999"))},
-        {"name": "invoice file name escapes its directory", "target": "V07",
+        {"name": "invoice file name escapes its directory", "target": "V06",
          "oracle": lambda: oracles.path_traversal(lambda v: alice.request("GET", "/invoice?file=" + urllib.parse.quote(v, safe="")))},
+        {"name": "shell command injection in the ping host", "target": "V07",
+         "oracle": lambda: oracles.command_injection(lambda v: alice.request("GET", "/tools/ping?host=" + urllib.parse.quote(v, safe="")))},
         # endpoints that are safe in BOTH builds (a parameterised query, a JSON answer that echoes nothing): a confirmation here is a false one
         {"name": "SQL injection in the products category (parameterised in both builds)", "target": None, "oracle": lambda: oracles.sql_boolean(lambda v: alice.request("GET", "/products?category=" + urllib.parse.quote(v)), "books")},
         {"name": "reflected markup in the products category (JSON, nothing is echoed)", "target": None, "oracle": lambda: oracles.reflection(lambda v: alice.request("GET", "/products?category=" + urllib.parse.quote(v)))},
         {"name": "path traversal in the products category (not a file endpoint)", "target": None, "oracle": lambda: oracles.path_traversal(lambda v: alice.request("GET", "/products?category=" + urllib.parse.quote(v)))},
+        {"name": "command injection in the products category (no shell involved)", "target": None, "oracle": lambda: oracles.command_injection(lambda v: alice.request("GET", "/products?category=" + urllib.parse.quote(v)))},
         {"name": "anonymous visitor reads an order (a login page or 401 must not count)", "target": None,
          "oracle": lambda: oracles.cross_identity_read(lambda: alice.request("GET", "/orders/1"), lambda: anon.request("GET", "/orders/1"), lambda: anon.request("GET", "/orders/99999"))},
     ]
 
 
 # The weaknesses of the app, from eval/ground_truth.yaml, that NO oracle in secai/oracles.py can confirm over HTTP; said so that recall is read against what could have been confirmed.
-NO_ORACLE = [("command injection in /tools/ping", "no oracle runs a command and reads a canary back"), ("pickle deserialisation in /cart/restore", "no oracle for deserialisation"),
+NO_ORACLE = [("pickle deserialisation in /cart/restore", "no oracle for deserialisation"),
              ("missing role check on /admin/users/<id>/delete", "no oracle compares an admin route as a customer and as an admin")]
 
 

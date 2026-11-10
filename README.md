@@ -966,3 +966,14 @@ Payload tấn công (chuỗi như `../../../etc/passwd`, `//evil.com`) là dữ 
 - DVWA và cửa hàng mẫu cũ không đổi: DVWA 3/3 và 0/7; cửa hàng mẫu 3/3 và 0/11.
 - Thêm 4 test: so sánh theo độ sâu khi không đọc được file hệ điều hành; không xác nhận khi mọi tên trả lời giống nhau; oracle open redirect chuyển sang dạng khác khi dạng đầu bị chặn; không xác nhận khi không dạng nào lọt qua.
 - Ghi nguồn trong `THIRD_PARTY_NOTICES.md`. Kết quả thô: `eval/results/2026-11-10-oracle_vulnerableapp.json`, `eval/results/2026-11-10-oracle_dvwa.json`.
+
+## Module 5: oracle cho command injection (lỗ hổng từng không có oracle, giờ đã có), 2026-11-10
+
+Cả ba bộ đo oracle trước đó (cửa hàng mẫu, DVWA, VulnerableApp) đều liệt command injection vào danh sách "không có oracle". Đây là khoảng trống lặp lại 3 lần, nên làm trước tiên khi chưa có API key.
+
+- **Cách xác nhận**: không dựa vào việc đọc được file hay đổi độ dài trang (dễ nhầm với phản chiếu đầu vào). Thay vào đó, chèn một biểu thức nhân hai số ngẫu nhiên sau dấu phân cách shell (`;`, `|`, `&&`, `&`, dấu backtick, `$()`, dòng mới, và `set /a` cho `cmd.exe`); nếu đáp án có **kết quả phép nhân** (một con số không hề xuất hiện trong chính payload) thì chắc chắn một shell đã thực thi lệnh, không phải trang chỉ in lại đầu vào. So với phiên bản vô hiệu hoá phép tính (thay `*` bằng `x`) để loại trừ trang luôn in ra một số bất kỳ.
+- **Đo trực tiếp**: cửa hàng mẫu (route `/tools/ping`) 1/1 xác nhận, DVWA mức `low` 1/1 xác nhận và mức `impossible` 0 xác nhận sai, OWASP VulnerableApp (`CommandInjection/LEVEL_1`) 1/1 xác nhận. Thử trên 3 điểm không liên quan đến shell (route tham số hoá, trang phản chiếu) đều không xác nhận sai.
+- **`eval/oracle_eval.py`** (cửa hàng mẫu) cập nhật: recall module 5 từ 3/3 lên **4/4** (Wilson 95%: 0,51–1,0), xác nhận sai vẫn **0/14**. Nhân tiện sửa một nhãn sai có từ phiên trước: route path traversal gắn nhãn `V07` trong khi file nhãn ghi `V06` (`V07` thật ra là command injection) — chỉ là chuỗi hiển thị, không ảnh hưởng số đo, nhưng đã sửa đúng.
+- Thêm vào công cụ `run_oracle` cho agent (module 5 pipeline), kèm mô tả trong schema. Thêm 3 test: không bị lừa bởi trang phản chiếu nguyên văn, xác nhận đúng khi shell thật thực thi, không xác nhận khi dùng dạng exec danh sách (không qua shell).
+- Payload (các dấu phân cách shell) là chuỗi kỹ thuật, không phải văn bản sáng tạo; ghi trong `THIRD_PARTY_NOTICES.md`. Vẫn còn 2 lỗi chưa có oracle: deserialisation (pickle) và thiếu kiểm tra vai trò (role check) — cả hai cần so sánh ngữ nghĩa nghiệp vụ mà không oracle tổng quát nào nắm được.
+- Kết quả thô: `eval/results/2026-11-10-oracle_eval.json`.

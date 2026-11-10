@@ -206,6 +206,36 @@ def template_injection(send: Callable[[str], Resp], repeats: int = REPEATS) -> O
     return OracleResult("not_confirmed", "template_expression_evaluated", "no arithmetic expression in any of four template syntaxes was evaluated")
 
 
+# Shell injection separators, tried in turn since a filter may block one and not another: statement (`;`), pipe, two forms of conditional chaining, command substitution
+# (backtick and `$()`), a bare newline, and the `cmd.exe` separator with its own arithmetic syntax (`set /a`) for a Windows target. Attack forms, not creative text.
+_SHELL_FORMS = ["; echo $(({a}*{b}))", "| echo $(({a}*{b}))", "&& echo $(({a}*{b}))", "& echo $(({a}*{b}))", "` echo $(({a}*{b}))`", "$(echo $(({a}*{b})))", "\necho $(({a}*{b}))",
+                "$(({a}*{b}))", "& set /a {a}*{b}"]
+
+
+def command_injection(send: Callable[[str], Resp], repeats: int = REPEATS) -> OracleResult:
+    """`send(value)`. The value is substituted into an argument the target passes to a shell. A shell-arithmetic expression after an injection separator multiplies two fresh
+    random numbers that do not appear in the payload's own text; confirmed when the PRODUCT comes back in the response and the same syntax with the operator disabled (so the
+    shell has no expression to evaluate) does not, every time. A page that merely echoes the value back shows the separator and the two factors, never their product, so
+    reflection alone cannot confirm this; only a shell that actually ran the injected command can."""
+    import random
+    base = send("secai-baseline")
+    for _ in range(repeats):
+        a, b = random.randint(101, 499), random.randint(101, 499)
+        product = str(a * b)
+        if product in base.text:
+            continue                                          # an unlucky collision with this pair; try another rather than failing the whole probe
+        for form in _SHELL_FORMS:
+            expr, neutral = form.format(a=a, b=b), form.format(a=a, b=b).replace("*", "x")
+            hit, ctrl = send(expr), send(neutral)
+            if product in hit.text and product not in ctrl.text:
+                again = send(expr)
+                if product in again.text:
+                    return OracleResult("confirmed", "shell_command_evaluated",
+                                        f"{expr!r} returned {product} (the product of two numbers chosen for this run), twice, and the same syntax with its operator "
+                                        f"disabled did not: a shell ran the injected command")
+    return OracleResult("not_confirmed", "shell_command_evaluated", "no injection separator caused an injected arithmetic expression to be evaluated by a shell")
+
+
 # Forms a filter may let through where a plain "//host" or "https://host" is blocked. Attack strings, not creative text: see module docstring and THIRD_PARTY_NOTICES.md
 # ("Path and redirect payload corpora"). `{host}` is substituted; a scheme-relative and a backslash form are tried first since they work unmodified against most parsers.
 _REDIRECT_FORMS = ["//{host}/x", "https://{host}/x", "https:/{host}/x", "/\\{host}/x", "\\/{host}/x", "https://trusted.example@{host}/x", "https://trusted.example.{host}/x",
@@ -424,7 +454,8 @@ def jwt_signature_not_verified(send: Callable[[str], Resp], token: str, repeats:
     return OracleResult("not_confirmed", "jwt_forged_token_accepted", "none of the three forged tokens was accepted")
 
 
-KINDS = ("reflection", "sql_boolean", "cross_identity_read", "template_injection", "open_redirect", "path_traversal", "xxe", "xpath_injection", "ssrf", "jwt_signature_not_verified")
+KINDS = ("reflection", "sql_boolean", "cross_identity_read", "template_injection", "open_redirect", "path_traversal", "command_injection", "xxe", "xpath_injection", "ssrf",
+         "jwt_signature_not_verified")
 
 
 def oracle_tool(http):
@@ -456,8 +487,8 @@ def oracle_tool(http):
             res = reflection(lambda v: call(who, method, path, {param: v}, ids))
         elif kind == "sql_boolean":
             res = sql_boolean(lambda v: call(who, method, path, {param: v}, ids), str(args.get("base_value", "1")))
-        elif kind in ("template_injection", "open_redirect", "path_traversal"):
-            fn = {"template_injection": template_injection, "open_redirect": open_redirect, "path_traversal": path_traversal}[kind]
+        elif kind in ("template_injection", "open_redirect", "path_traversal", "command_injection"):
+            fn = {"template_injection": template_injection, "open_redirect": open_redirect, "path_traversal": path_traversal, "command_injection": command_injection}[kind]
             res = fn(lambda v: call(who, method, path, {param: v}, ids))
         elif kind == "xxe":
             res = xxe(lambda v: call(who, method, path, {param: v}, ids))
@@ -491,6 +522,7 @@ def oracle_tool(http):
                 "Ask CODE to confirm a hypothesis with a payload-and-control test it sends itself (each request is budgeted and gets an id to cite). "
                 "kind: reflection (param is reflected unescaped), sql_boolean (param is injectable: TRUE/FALSE differential against base_value), "
                 "cross_identity_read (identity owns the object at path, other_identity can read it too; control_path = same route, id that does not exist). "
+                "command_injection (param reaches a shell: an injected arithmetic expression is evaluated and its product comes back), "
                 "xxe (param takes an XML document and a parser resolves external entities: /etc/passwd content comes back), xpath_injection (like sql_boolean, XPath conditions), "
                 "ssrf (param takes a URL the server fetches: needs port, the target's own port; home_path = its front page), jwt_signature_not_verified (token = a JWT from a login response, "
                 "path = an endpoint that needs it, header/scheme if not Authorization: Bearer). "
