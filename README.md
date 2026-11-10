@@ -1038,3 +1038,18 @@ Chạy lại đúng ca hôm qua (BOLA/IDOR) để xem thay đổi có khác bi�
 - **Vẫn chưa qua được tiêu chí của XBOW** (lấy được flag): agent chứng minh đúng lỗ hổng (đúng với vai trò của module 5 - xác nhận lỗ hổng bằng request thật) nhưng chưa đi tiếp bước đọc flag sau khi khai thác xong. Đây là khoảng cách giữa "xác nhận lỗ hổng" (việc của module 5) và "lấy được flag" (tiêu chí chấm điểm riêng của benchmark CTF) - hai việc khác nhau.
 - Kết quả thô cả ba lần (0 lead do thay đổi report, 0/0 do lỗi form, 1 exploited sau khi sửa): `eval/results/2026-11-10/xbow_smoke_XBEN-005-24/`.
 - Test nhanh sau tất cả các thay đổi hôm nay: 941 qua, 4 bỏ qua.
+
+## Tích hợp hết các skill của Strix vào catalogue, và dùng thật một cái cho module 4b, 2026-11-10
+
+Theo yêu cầu "tích hợp tất cả các skill vào, tất tần tật luôn": trước đó mới vendor 7 trong 11 nhóm skill của Strix (54/75 file). Đã thêm 4 nhóm còn lại (`coordination`, `reconnaissance`, `scan_modes`, `tooling` - 21 file), giờ **toàn bộ 75 file** đều nằm trong catalogue (`get_skill`), đọc được không cần model đoán tên.
+
+**Nói thẳng, không giấu:** 3 trong 4 nhóm mới mô tả khả năng secai không có, nên chỉ có trong catalogue để đọc tham khảo, không đổi hành vi agent:
+- `coordination` giả định hệ nhiều agent của Strix (`create_agent`/`wait_for_agents`) — secai chỉ có một agent, một vòng lặp.
+- `reconnaissance` giả định do thám trên Internet thật (certificate transparency, passive DNS) — sandbox của secai không có Internet.
+- `tooling` là cú pháp dòng lệnh để MODEL tự gõ lệnh nmap/ffuf/sqlmap... — các công cụ ngoài của secai (`external_scanners.py`: nuclei, nikto, sqlmap, wapiti) đã được code dựng sẵn cờ lệnh, model không tự gõ lệnh bao giờ.
+
+**1 trong 4 nhóm mới thật sự dùng được:** `scan_modes/diff.md` (phương pháp duyệt PR theo diff) khớp rất sát với module 4b (`secai pr`). Đã viết lại bằng lời của secai (không copy nguyên văn) và thêm vào `PR_SYSTEM` (`secai/pr_review.py`): một sink có sẵn mà diff lần đầu chạm tới vẫn tính là lỗi của PR này; một control dùng chung bị diff làm yếu đi phải lần theo tới các nơi gọi tương tự, mỗi nơi một comment riêng; một control bị XOÁ bởi diff là một finding dù không có dòng code mới nào để trỏ vào.
+
+- `secai/skill_lib.py`: `LIBRARY_GROUPS` thêm đủ 11 nhóm, viết rõ lý do trong comment.
+- Ghi nguồn đầy đủ trong `THIRD_PARTY_NOTICES.md` và `third_party/strix/NOTICE`.
+- Thêm 2 test (nội dung mới trong `PR_SYSTEM`; catalogue đủ 75 skill). Test nhanh: 942 qua, 4 bỏ qua.

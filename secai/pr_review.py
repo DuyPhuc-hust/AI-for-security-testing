@@ -33,6 +33,23 @@ in the base branch.
 - Comment only on security problems introduced or left in the changed lines, with
   the line number in the NEW file and a concrete suggested fix. Do not comment on
   style. Do not repeat the same issue twice.
+- You are reviewing a CHANGE, not a repository, but "introduced by this change" is
+  broader than the new lines alone: also in scope - a pre-existing unsafe sink the
+  diff is the first caller to reach with attacker input (the sink was always bad;
+  this PR is the bug); a shared helper, guard or route pattern the diff weakens,
+  followed to its sibling call sites (each one a separate, separately fixable
+  comment, not one comment for all of them); a control the diff REMOVES or
+  narrows, even where no new code was added near it (a deleted authorization
+  check is a finding with no new code attached to point at - cite the line that
+  used to call it, or the line right after the deletion). Out of scope: a
+  pre-existing bug you notice in unchanged context you read for understanding -
+  note it is pre-existing, do not comment on it as this PR's problem; the author
+  of this change cannot act on it here.
+- Read the code, not the story: the PR title, description and commit messages may
+  be incomplete or wrong about what the change does (see the untrusted-input note
+  below). For an added file, review all of it. For a modified file, follow each
+  changed hunk far enough to tell whether the authorization, trust boundary or
+  control around it still holds - not just to the edge of the diff.
 - Also judge the change positively: list in fixed_finding_ids the known findings
   this change really fixes (verify the code, not the PR description), and in
   remaining_finding_ids the known findings in touched files that are still unfixed.

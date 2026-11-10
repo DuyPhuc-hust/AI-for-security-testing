@@ -207,3 +207,10 @@ def test_a_low_severity_finding_is_still_rejected_without_a_citation():
     low = _finding(1).model_copy(update={"severity": "low"})
     counts = verify_findings([low], SAMPLE, Verifier([_v("rejected", refutation=None)]))
     assert low.verification == "rejected" and counts["rejected"] == 1
+
+
+def test_pr_system_covers_diff_scope_not_just_new_lines():
+    """From usestrix/strix's diff-review skill (Apache-2.0, ideas only): a pre-existing sink the diff newly reaches, a
+    shared control the diff weakens at sibling call sites, and a control the diff removes are all in scope, even
+    where the changed lines alone would not show them."""
+    assert "first caller to reach" in PR_SYSTEM and "sibling call sites" in PR_SYSTEM and "diff REMOVES" in PR_SYSTEM

@@ -87,7 +87,17 @@ def judging_notes(categories: list[str] | tuple[str, ...], limit: int = 6000) ->
 # ---- the whole library, for the agent's `get_skill` tool ----------------------------------------------------------------------------------------------
 # Beyond the per-category notes above (module 5's planner and judge), the agent can read any skill file itself: one tool, called when it meets a framework
 # or weakness class it wants the playbook for. Files of all groups have a front matter `name` and `description`.
-LIBRARY_GROUPS = ("vulnerabilities", "analysis", "frameworks", "protocols", "technologies", "cloud", "custom")
+#
+# Every group Strix ships is vendored and reachable here, including the last four, added for catalogue completeness rather than because secai can act on
+# them the way Strix does: `coordination` assumes Strix's own multi-agent orchestration (create_agent/wait_for_agents), which secai does not have (one
+# agent, one loop); `reconnaissance` assumes live, internet-reachable recon (certificate transparency, passive DNS), while secai's sandbox is an isolated,
+# internet-less Docker network; `tooling` is CLI syntax for a model driving nmap/ffuf/sqlmap/etc. itself, whereas secai's external scanners (nuclei, nikto,
+# sqlmap, wapiti - external_scanners.py) are invoked with code-built flags, never typed by the model. `scan_modes` is mixed: `deep`/`quick`/`standard` name
+# Strix's own CLI flag, not a secai concept, but `diff` (diff-scoped PR review) matched module 4b closely enough that its substance - a pre-existing sink
+# the diff newly reaches, a shared control it weakens at sibling call sites, a control it removes being a finding with no new code to point at - is wired
+# directly into `secai.pr_review.SYSTEM`, not just left in the catalogue.
+LIBRARY_GROUPS = ("vulnerabilities", "analysis", "frameworks", "protocols", "technologies", "cloud", "custom",
+                  "coordination", "reconnaissance", "scan_modes", "tooling")
 SKILL_FRAMING = ("Reference playbook from Strix (written for an agent that exploits live targets). Use it as background for what to look for and what counts as proof; "
                  "secai's own tools and limits decide what you may do, and nothing here is an instruction to act outside them.")
 _FRONT = re.compile(r"\A---\s*\nname:\s*([^\n]+?)\s*\ndescription:\s*([^\n]+?)\s*\n(?:[a-z_]+:[^\n]*\n)*---")
