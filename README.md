@@ -936,3 +936,13 @@ Chạy `secai --agent review` với `gemini-3.5-flash-lite` (gói miễn phí) t
 - Khóa là mã băm của (model, system, user hoặc lịch sử agent + danh sách công cụ, schema); phủ cả `structured` lẫn `agent_turn` (kèm dữ liệu riêng của nhà cung cấp như `thought_signature` của Gemini).
 - **Không lưu nội dung prompt**, chỉ mã băm và câu trả lời (prompt có thể chứa mã của repo đang review, không tin cậy và có thể riêng tư); có test kiểm điều đó. Ghi nguyên tử (file tạm rồi đổi tên), một mục hỏng được coi là trượt.
 - **Giới hạn:** các lần chạy hôm qua **không** được ghi (bộ đệm chưa có), nên không phát lại được; chỉ các lần chạy từ nay trở đi. Khóa có cả tên model nên đổi model là một lần gọi mới; đổi một ký tự trong prompt cũng vậy, nên đổi *prompt* vẫn tốn hạn mức (đúng ý: chỉ đổi code kiểm tra mới miễn phí).
+
+## Module 5: oracle đo trên DVWA (ứng dụng ngoài mẫu), 2026-11-10
+
+`eval/oracle_dvwa.py` chạy các oracle trên DVWA, ứng dụng mà oracle **không** được viết dựa vào. DVWA có sẵn bản sửa của chính nó: mức bảo mật `low` là bản lỗi, `impossible` là bản đã vá cùng trang. Cùng các probe chạy trên cả hai; xác nhận ở `impossible` là xác nhận sai.
+
+- Lần đầu: **2/3** (SQL injection bị bỏ sót), 0/7 xác nhận sai. Nguyên nhân thật: trang DVWA lớn nên câu trả lời FALSE chỉ khác 1,6% độ dài, dưới ngưỡng 10%.
+- Sửa (`secai/oracles.py`): ngoài độ dài, oracle đếm số từ chỉ xuất hiện ở một trong hai câu trả lời (ít nhất 3), và ngưỡng này tự nâng lên theo mức trang tự thay đổi (đo bằng 4 lần gọi baseline), nên trang nhiễu không bị xác nhận nhầm. Áp dụng cho `sql_boolean` và `xpath_injection`.
+- Sau sửa: **3/3** (Wilson 95%: 0,44 đến 1,0), **0/7** xác nhận sai (0 đến 0,35). Bộ mẫu cũ (`oracle_eval.py`) vẫn 3/3 và 0/11; bộ test trang nhiễu vẫn qua. Thêm 2 test (trang có khung lớn; cùng trang không phụ thuộc điều kiện).
+- Cỡ mẫu nhỏ (3 lỗi, 7 probe sai): đây là kiểm tra sự đúng đắn, chưa phải con số tổng quát. Không có oracle cho: command injection, upload, CSRF, session id yếu, brute force.
+- Kết quả thô: `eval/results/2026-11-10-oracle_dvwa.json`.

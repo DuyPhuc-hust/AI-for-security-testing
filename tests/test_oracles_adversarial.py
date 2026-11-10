@@ -83,3 +83,22 @@ def test_the_oracle_evaluation_on_the_vulnerable_shop_and_its_fixed_twin():
     s = oracle_eval.summarise(vuln, fixed)
     assert s["recall"]["confirmed"] == s["recall"]["of"] == 3 and s["false_confirmations"]["count"] == 0
     assert [p["name"] for p in vuln if p["verdict"] == "confirmed"] and not [p for p in fixed if p["verdict"] == "confirmed"]
+
+
+def test_sql_boolean_sees_a_small_change_on_a_page_with_a_large_frame():
+    """DVWA: an empty result list changes a 4.5 KB page by 1.6% in length but removes a few words; the length bar alone missed it."""
+    from secai import oracles
+    from secai.oracles import Resp
+    frame = " ".join(f"menu{i} footer{i} help{i}" for i in range(300))
+
+    def send(v: str) -> Resp:
+        hit = "AND '1'='2" in v or "AND 1=2" in v
+        return Resp(200, frame + ("" if hit else " First name admin Surname administrator"))
+    assert oracles.sql_boolean(send, "1").verdict == "confirmed"
+
+
+def test_the_same_page_without_a_dependency_on_the_condition_confirms_nothing():
+    from secai import oracles
+    from secai.oracles import Resp
+    frame = " ".join(f"menu{i} footer{i}" for i in range(300))
+    assert oracles.sql_boolean(lambda v: Resp(200, frame), "1").verdict == "not_confirmed"

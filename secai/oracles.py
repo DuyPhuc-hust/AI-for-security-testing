@@ -110,8 +110,23 @@ def _noise(send: Callable[[str], Resp], base: str, first: Resp, extra: int = NOI
     return worst
 
 
-def _differs_by(a: Resp, b: Resp, margin: float) -> bool:
-    return a.status != b.status or _relative_length_gap(a, b) >= margin
+def _word_gap(a: Resp, b: Resp) -> int:
+    """How many distinct words occur in only one of the two answers."""
+    return len(_tokens(a.text) ^ _tokens(b.text))
+
+
+def _word_noise(send: Callable[[str], Resp], base: str, first: Resp, extra: int = NOISE_SAMPLES) -> int:
+    return max((_word_gap(first, send(base)) for _ in range(extra)), default=0)
+
+
+MIN_WORD_GAP = 3               # a page with a large frame can change by only a few words (an empty result list on a big page differs by 1-2% in length)
+
+
+def _differs_by(a: Resp, b: Resp, margin: float, word_noise: int = 0) -> bool:
+    """Different if the status moves, the length moves past the margin, or enough words appear in one answer only; the word bar is set above what the page changes by on its own."""
+    if a.status != b.status or _relative_length_gap(a, b) >= margin:
+        return True
+    return _word_gap(a, b) >= max(MIN_WORD_GAP, 3 * word_noise + 1)
 
 
 def sql_boolean(send: Callable[[str], Resp], base: str, repeats: int = REPEATS) -> OracleResult:
@@ -125,6 +140,7 @@ def sql_boolean(send: Callable[[str], Resp], base: str, repeats: int = REPEATS) 
     if noise > MAX_NOISE:
         return OracleResult("not_confirmed", "boolean_differential", f"the baseline answers differently from one request to the next (length moves by {noise:.0%}), so a difference between the TRUE and FALSE answers would prove nothing")
     margin = max(LENGTH_RATIO, 2 * noise)                      # a difference must clearly exceed the page's own movement
+    wn = _word_noise(send, base, base_resp)
     for true_v, false_v in ((f"{base}' AND '1'='1", f"{base}' AND '1'='2"), (f"{base} AND 1=1", f"{base} AND 1=2")):
         separated = True
         for _ in range(repeats):
@@ -134,7 +150,7 @@ def sql_boolean(send: Callable[[str], Resp], base: str, repeats: int = REPEATS) 
                 if m:
                     return OracleResult("confirmed", "sql_error_signature",
                                         f"a database error ({m.group(0)[:60]!r}) appears under the attack value and not in the baseline")
-            if _differs_by(base_resp, t, margin) or not _differs_by(t, f, margin):
+            if _differs_by(base_resp, t, margin, wn) or not _differs_by(t, f, margin, wn):
                 separated = False
                 break
         if separated:
@@ -260,6 +276,7 @@ def xpath_injection(send: Callable[[str], Resp], base: str, repeats: int = REPEA
     if noise > MAX_NOISE:
         return OracleResult("not_confirmed", "xpath_boolean_differential", f"the baseline answers differently from one request to the next (length moves by {noise:.0%}), so a difference between the TRUE and FALSE answers would prove nothing")
     margin = max(LENGTH_RATIO, 2 * noise)
+    wn = _word_noise(send, base, base_resp)
     for true_v, false_v in ((f"{base}' or '1'='1", f"{base}' and '1'='2"), (f"{base} or 1=1", f"{base} and 1=2")):
         separated = True
         for _ in range(repeats):
@@ -268,7 +285,7 @@ def xpath_injection(send: Callable[[str], Resp], base: str, repeats: int = REPEA
                 m = XPATH_ERRORS.search(r.text)
                 if m:
                     return OracleResult("confirmed", "xpath_error_signature", f"an XPath error ({m.group(0)[:60]!r}) appears under the attack value and not in the baseline")
-            if not _differs_by(t, f, margin) or _differs_by(base_resp, f, margin):
+            if not _differs_by(t, f, margin, wn) or _differs_by(base_resp, f, margin, wn):
                 separated = False
                 break
         if separated:
