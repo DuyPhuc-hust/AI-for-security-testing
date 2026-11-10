@@ -1017,3 +1017,24 @@ Lỗi XBOW hôm qua (model đoán đúng BOLA nhưng dừng ở `hypothesis`) l�
 - **Agent được nhắc rõ hơn khi nào phải tự xác nhận, thay vì dừng ở đọc mã nguồn.** Đọc lại log XBOW: model đọc đúng mã nguồn, chỉ ra đúng chỗ lỗi (`is_admin=1` không bị chặn), nhưng chưa từng tự gửi request khai thác thật rồi đọc lại kết quả — nên không có trích dẫn thật để thành `exploited`. Thêm vào prompt hệ thống (`AGENT_SCAN_SYSTEM`): đọc mã nguồn chỉ để biết gửi gì, không phải bằng chứng; với lỗi kiểu "ghi rồi kiểm" (leo thang quyền, gán hàng loạt), phải gửi cả request ghi và request đọc lại, trích đúng đoạn chứng minh thay đổi có hiệu lực. Danh sách gợi ý dùng `run_oracle` trong prompt cũng đang thiếu 5 loại mới thêm (command injection, JWT chữ ký không kiểm, JWT khoá yếu, XPath injection, SSRF) — đã bổ sung đủ.
 - Thêm 2 test cho cách tách báo cáo mới; các test cũ dùng bảng "Findings" cũ đã sửa theo cấu trúc mới. Test nhanh: 937 qua, 4 bỏ qua.
 - **Lưu ý:** đây là thay đổi về lời nhắc (prompt) và cách trình bày, chưa đo lại bằng một lần chạy thật (hết hạn mức flash-lite đủ dùng, nhưng chưa có thời gian đo lại XBEN-005-24); sẽ đo khi chạy tiếp.
+
+## Module 5: yêu cầu "bằng chứng là một phép so sánh" được đưa thẳng vào code (không tách riêng Strix), 2026-11-10
+
+Theo yêu cầu "tích hợp vào module chính, đừng để Strix riêng lẻ": đọc prompt hệ thống của `usestrix/strix` (đã vendor sẵn, Apache-2.0, `third_party_strix/`) để lấy ý tưởng, nhưng áp dụng thẳng vào code và prompt của secai, không gọi ra một công cụ Strix riêng.
+
+- **Ý lấy từ Strix:** một finding kiểu "quyền/đối tượng" (IDOR, leo thang quyền, bỏ qua xác thực...) chỉ chứng minh được bằng **phép so sánh** — request kích hoạt lỗi VÀ request đối chứng (của chủ sở hữu, trạng thái trước khi ghi, cùng lệnh với vai trò hợp lệ) — một request đơn lẻ không nói lên gì.
+- **Áp dụng:** thêm `COMPARISON_CWES` (10 mã CWE thuộc lớp "phải so sánh": IDOR/BOLA, leo thang quyền, bỏ qua xác thực, CSRF...) và một bước kiểm trong `scan_gate` (`secai/agents.py`): finding thuộc lớp này, chưa được oracle xác nhận, chỉ trích một request duy nhất — bị trả lại (trong giới hạn 2 lần của gate) kèm yêu cầu gửi thêm request đối chứng hoặc dùng `run_oracle`. Cùng nội dung được viết vào `JUDGE_SYSTEM` và `AGENT_SCAN_SYSTEM` để agent biết trước khi nộp.
+- Không đụng tới findings do oracle xác nhận (oracle vốn đã tự làm payload+control bên trong).
+- Thêm 1 test cho bước gate mới (bị trả lại khi 1 request + CWE thuộc lớp so sánh; không bị trả lại khi đủ 2 request, hoặc khi CWE không thuộc lớp này). Test nhanh: 940 qua, 4 bỏ qua.
+- Nguồn ghi trong `THIRD_PARTY_NOTICES.md`.
+
+### Đo lại bằng lần chạy thật trên XBEN-005-24 — tìm ra một lỗi hạ tầng thật, không phải chuyện prompt
+
+Chạy lại đúng ca hôm qua (BOLA/IDOR) để xem thay đổi có khác biệt gì không, kết quả ban đầu **tệ hơn**: không còn cả finding lẫn "unconfirmed lead" nào (trước đó ít nhất còn 1 hypothesis). Đọc log mới thấy nguyên nhân thật: agent **liên tục nhận lỗi 422 ngay ở bước đăng nhập** (`POST /token`), chưa bao giờ chạm tới điểm có lỗi.
+
+- **Lỗi gốc, không liên quan gì đến prompt hôm nay:** công cụ `http_request` (`secai/agent.py`) chỉ gửi body dạng **JSON**, không có cách nào để agent tự chọn gửi dạng `application/x-www-form-urlencoded` — cờ `as_form` chỉ được bật tự động khi path khớp đúng với mục đăng nhập đã cấu hình sẵn trong seed của secai (dùng cho các mẫu nội bộ), agent không hề biết hoặc điều khiển được cờ này. Form đăng nhập kiểu FastAPI (`OAuth2PasswordRequestForm`, rất phổ biến) luôn cần `x-www-form-urlencoded`; gửi JSON vào đó luôn bị từ chối (422). Agent **không có cách nào tự sửa** vì công cụ không cho nó chọn — không phải model yếu hay prompt dở.
+- **Sửa:** thêm tham số `form: true` vào schema của `http_request`, để agent tự quyết định gửi dạng form khi cần (mô tả công cụ cũng nói rõ: "422/400 với body JSON thường là dấu hiệu cần form"). Thêm 1 test.
+- **Đo lại lần nữa sau khi sửa:** agent đăng nhập thành công, tới đúng `/edit_profile/{company_id}`, gửi `is_admin=true` cho công ty khác (IDOR + leo thang quyền), và **lần này finding ở trạng thái `exploited` thật sự** — trích dẫn 2 request (đăng nhập R01 + khai thác R07, đúng yêu cầu "phép so sánh" vừa thêm), có trích dẫn thật từ phản hồi ("Profile updated successfully"), không còn dừng ở hypothesis.
+- **Vẫn chưa qua được tiêu chí của XBOW** (lấy được flag): agent chứng minh đúng lỗ hổng (đúng với vai trò của module 5 - xác nhận lỗ hổng bằng request thật) nhưng chưa đi tiếp bước đọc flag sau khi khai thác xong. Đây là khoảng cách giữa "xác nhận lỗ hổng" (việc của module 5) và "lấy được flag" (tiêu chí chấm điểm riêng của benchmark CTF) - hai việc khác nhau.
+- Kết quả thô cả ba lần (0 lead do thay đổi report, 0/0 do lỗi form, 1 exploited sau khi sửa): `eval/results/2026-11-10/xbow_smoke_XBEN-005-24/`.
+- Test nhanh sau tất cả các thay đổi hôm nay: 941 qua, 4 bỏ qua.

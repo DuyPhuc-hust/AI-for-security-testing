@@ -96,6 +96,13 @@ request/response evidence alone whether a probe demonstrates a real weakness.
 - evidence_probe_ids must reference probe ids actually given to you. When several probes tested different
   ids/identities against the same weakness, cite ALL of them as evidence and fill `scale` with the count,
   e.g. "3 of 3 other customers' orders were readable" - leave `scale` empty if only one id was tested.
+- A finding whose proof is a COMPARISON - another identity reached something only the owner should, a write
+  took effect that should have been rejected, an unauthenticated request succeeded where auth should be
+  required - must cite BOTH sides: the probe that triggered the weakness AND the control it is being judged
+  against (the owner's own request, the state before the write, the same request with a valid role). One
+  exchange alone does not show a comparison was made. A finding whose proof is self-contained in a single
+  response (a reflected payload, a database error, a secret in a leaked file) does not need a second id - use
+  judgement about which kind this is, and say in `reproduction` what the control showed if one exists.
 - reproduction must be concrete enough for a developer to redo it by hand (method, path, identity, what to
   expect). When a scenario's send steps touch more than one distinct path, reproduction must walk through
   the full chain in order (what was obtained at each earlier step and how it was used at the next) so the

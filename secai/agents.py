@@ -735,6 +735,13 @@ action one identity should not reach but another can (`cross_identity_read`), a 
 guess (`jwt_weak_key_forgery`), and a signature not checked at all (`jwt_signature_not_verified`) - check it
 before assuming no oracle applies.
 
+A finding whose proof is a COMPARISON (another identity reached something only the owner should, a write took
+effect that should have been rejected, an unauthenticated request succeeded where auth should be required)
+must cite BOTH sides in `evidence_probe_ids`: the request that triggered the weakness AND the control it is
+judged against (the owner's own request, the state before the write, the same request with a valid role).
+One exchange alone does not show a comparison was made - send the control request too, even when you are
+confident of the answer.
+
 When done, submit the report. In it, `evidence_probe_ids` are the request ids (R01, R02...) returned by
 http_request - cite only ids you really received. A "probe" below means one of your requests.
 
@@ -770,6 +777,16 @@ def _skill_tool() -> Tool:
                 _schema(name={"type": "string"}), skill)
 
 
+# Weaknesses whose proof is inherently a COMPARISON - another identity reached something only the owner should,
+# a write took effect that should have been rejected, an unauthenticated caller succeeded where a role was
+# required - rather than one response showing the problem by itself (a reflected payload, a leaked secret, a
+# database error). A finding tagged with one of these, not confirmed by run_oracle, and citing only one
+# exchange is sent back once for the control exchange, the same payload-and-control discipline secai.oracles
+# already applies mechanically (idea read from usestrix/strix's system prompt, Apache-2.0: "the request that
+# triggers the vulnerability plus the baseline/control request it differs from"; this check, not their code).
+COMPARISON_CWES = frozenset({"CWE-639", "CWE-862", "CWE-863", "CWE-285", "CWE-269", "CWE-287", "CWE-306", "CWE-352", "CWE-640", "CWE-441"})
+
+
 def scan_gate(report: ScanReport, http: TargetHTTP) -> str | None:
     """Why a submitted scan report is sent back, or None. The check is the one `keep_cited` runs afterwards (cited ids must be real
     requests, a quoted passage must be in what that response showed), run BEFORE the report is final so the agent can repair it with the
@@ -777,6 +794,7 @@ def scan_gate(report: ScanReport, http: TargetHTTP) -> str | None:
     MAX_GATE_REFUSALS rounds). A finding the agent cannot repair stays a `hypothesis`; it is never dropped for a quote."""
     from .dynamic_scan import _squash
     problems = []
+    confirmed = {rid for r in http.oracle_results if r.verdict == "confirmed" for rid in r.requests}
     for f in report.findings:
         unreal = [i for i in f.evidence_probe_ids if i not in http.texts]
         if unreal:
@@ -789,6 +807,11 @@ def scan_gate(report: ScanReport, http: TargetHTTP) -> str | None:
             problems.append(f"{f.id}: the quote {f.evidence_quote[:80]!r} is not in the response to {', '.join(f.evidence_probe_ids)}, which "
                             f"showed: {shown[:240]!r}. Copy a passage exactly from a cited response, or leave evidence_quote empty "
                             "(the finding is then a hypothesis, not proven).")
+            continue
+        if (f.cwe or "").strip().upper() in COMPARISON_CWES and not (set(f.evidence_probe_ids) & confirmed) and len(set(f.evidence_probe_ids)) < 2:
+            problems.append(f"{f.id}: a {f.cwe} finding cites only {', '.join(f.evidence_probe_ids) or '(nothing)'}. This weakness is proven by a COMPARISON, not one "
+                            "exchange - send the control request too (the owner's own request, the state before the write, the same call with a valid role) and cite "
+                            "both ids, or confirm it with run_oracle instead.")
     return "; ".join(problems[:6]) + ("" if len(problems) <= 6 else f"; ... {len(problems) - 6} more") if problems else None
 
 

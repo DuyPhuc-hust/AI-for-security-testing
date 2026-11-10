@@ -713,9 +713,12 @@ class TargetHTTP:
             self._login(identity)
             path = str(args.get("path", ""))
             login = self.seed.get("login", {})
+            # form-encode when the agent asks for it (e.g. a login endpoint that 422s on JSON, a FastAPI
+            # OAuth2PasswordRequestForm or any HTML <form>), or when this path matches the target's own
+            # pre-seeded login (which the agent never sees, so it cannot set the flag for that one itself).
+            as_form = bool(args.get("form")) or (path == login.get("path") and login.get("form", True))
             out = self._send(identity, str(args.get("method", "GET")), path, args.get("headers") or {},
-                             args.get("query") or {}, args.get("body"),
-                             as_form=path == login.get("path") and login.get("form", True))
+                             args.get("query") or {}, args.get("body"), as_form=as_form)
             rid = self.record(out, {"identity": identity, "method": str(args.get("method", "GET")).upper(), "path": path,
                                     "headers": args.get("headers") or {}, "query": args.get("query") or {}, "body": args.get("body")})
             return wrap_artifact(f"response {rid}", json.dumps({"request_id": rid} | out, ensure_ascii=False))
@@ -724,6 +727,9 @@ class TargetHTTP:
             "http_request",
             f"Send ONE HTTP request to the sandboxed target (path only; budget {self.budget} requests, "
             "redirects not followed). identity: who to log in as first (cookies persist per identity). "
+            "body is sent as JSON by default; set form=true to send it application/x-www-form-urlencoded "
+            "instead (most login/token endpoints - e.g. FastAPI's OAuth2PasswordRequestForm - need this: a "
+            "422/400 on a JSON login body is the usual sign). "
             "Returns the real status, headers and body start, with a request_id (R01...) to cite as "
             "evidence. Harmless proof values only; never try to delete or corrupt data.",
             _schema(method={"type": "string", "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"]},
@@ -731,5 +737,6 @@ class TargetHTTP:
                     identity={"type": "string", "enum": users, "optional": True},
                     headers={"type": "object", "additionalProperties": {"type": "string"}, "optional": True},
                     query={"type": "object", "additionalProperties": {"type": "string"}, "optional": True},
-                    body={"type": "object", "optional": True}),
+                    body={"type": "object", "optional": True},
+                    form={"type": "boolean", "optional": True}),
             handler)

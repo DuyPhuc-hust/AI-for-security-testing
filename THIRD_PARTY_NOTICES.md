@@ -196,3 +196,11 @@ repository); its source files (`config.py`, `models/user_model.py`) were read, n
 
 `_WEAK_JWT_KEYS` in `secai/oracles.py` is a short list of default/example HMAC keys seen across tutorials and starter code (`secret`, `changeme`, `random`, and similar);
 public, well-known strings (CWE-321), not copied from any one wordlist.
+
+### Comparison-proof discipline for module 5 (2026-11-10)
+
+`secai/agents.py` (`COMPARISON_CWES`, the new `scan_gate` check) and the matching `JUDGE_SYSTEM`/`AGENT_SCAN_SYSTEM`
+wording were written for secai, not copied: the idea that a finding of this kind needs a cited control exchange, not
+just the triggering one, was read from usestrix/strix's system prompt (Apache-2.0, `third_party_strix/strix/agents/
+prompts/system_prompt.jinja`, the "HTTP EVIDENCE" rule: "the request that triggers the vulnerability plus the
+baseline/control request it differs from").

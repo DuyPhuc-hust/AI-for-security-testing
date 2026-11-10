@@ -279,6 +279,24 @@ def _local_transport(base_url):
     return send
 
 
+def test_http_request_form_flag_lets_the_agent_send_form_encoded_bodies(tmp_path):
+    """Most login/token endpoints (FastAPI's OAuth2PasswordRequestForm, a plain HTML <form>) need
+    application/x-www-form-urlencoded, not JSON - a 422/400 on a JSON login body is the usual sign. The agent
+    could not fix this itself before: as_form was computed only from the target manifest's own pre-seeded
+    login path, which the agent never sees."""
+    sent = {}
+
+    def transport(req):
+        sent.update(req)
+        return {"status": 200, "headers": [], "body": "ok"}
+    http = TargetHTTP(transport, {}, budget=5, log_path=tmp_path / "r.log")
+    http.tool().handler({"method": "POST", "path": "/token", "body": {"username": "a", "password": "b"}})
+    assert sent["headers"]["Content-Type"] == "application/json" and sent["body"] == '{"username": "a", "password": "b"}'
+
+    http.tool().handler({"method": "POST", "path": "/token", "body": {"username": "a", "password": "b"}, "form": True})
+    assert sent["headers"]["Content-Type"] == "application/x-www-form-urlencoded" and sent["body"] == "username=a&password=b"
+
+
 def test_target_http_identity_budget_log_and_scope(server, tmp_path):
     seed = {"login": {"path": "/login", "method": "POST", "form": True}, "users": {"alice": {"username": "a"}}}
     http = TargetHTTP(_local_transport(server), seed, budget=4, log_path=tmp_path / "r.log")
@@ -603,6 +621,26 @@ def test_agent_scan_quote_is_checked_against_what_the_agent_was_shown(server, tm
     assert [f.status for f in report.findings] == ["exploited", "hypothesis", "hypothesis"]      # only a proven quote is `exploited`
     md = __import__("secai.report", fromlist=["x"]).scan_markdown(report, tmp_path)
     assert "| D01 |" in md and "## Findings" in md and md.index("D01") < md.index("## Unconfirmed leads")  # confirmed first, unconfirmed D02/D03 after
+
+
+def test_scan_gate_sends_back_an_idor_finding_with_no_control_exchange(server, tmp_path):
+    """CWE-639 (IDOR/BOLA) is a comparison: one exchange showing data came back does not by itself show it came back for
+    the WRONG identity - the gate asks for the control (the owner's own request, or the id that should not exist)."""
+    from secai.agents import scan_gate
+    from secai.models import ScanFinding, ScanReport
+    http = TargetHTTP(_local_transport(server), {}, budget=3, log_path=tmp_path / "r.log")
+    http.tool().handler({"method": "GET", "path": "/me"})                       # R01
+
+    def finding(ids, cwe="CWE-639"):
+        return ScanFinding(id="D01", title="IDOR", cwe=cwe, severity="high", entry_point="/me", evidence_probe_ids=list(ids),
+                           reproduction="r", remediation="m", confidence=0.8)
+    one_id = scan_gate(ScanReport(findings=[finding(["R01"])], secure_entry_points=[]), http)
+    assert one_id and "D01" in one_id and "COMPARISON" in one_id
+
+    http.tool().handler({"method": "GET", "path": "/me"})                       # R02: a second, distinct exchange
+    assert scan_gate(ScanReport(findings=[finding(["R01", "R02"])], secure_entry_points=[]), http) is None  # two ids: no complaint
+
+    assert scan_gate(ScanReport(findings=[finding(["R01"], cwe="CWE-79")], secure_entry_points=[]), http) is None  # not a comparison-class CWE: no complaint
 
 
 def test_run_bounded_kills_the_whole_process_group_on_timeout():
