@@ -116,16 +116,22 @@ def _word_gap(a: Resp, b: Resp) -> int:
 
 
 def _word_noise(send: Callable[[str], Resp], base: str, first: Resp, extra: int = NOISE_SAMPLES) -> int:
-    return max((_word_gap(first, send(base)) for _ in range(extra)), default=0)
+    """The most words the baseline changes by on its own; -1 when every sample is byte-identical (a static page: then ANY change under a condition is signal, provided the TRUE answer is identical too)."""
+    again = [send(base) for _ in range(extra)]
+    if all(r.text == first.text and r.status == first.status for r in again):
+        return -1
+    return max(_word_gap(first, r) for r in again)
 
 
 MIN_WORD_GAP = 3               # a page with a large frame can change by only a few words (an empty result list on a big page differs by 1-2% in length)
 
 
-def _differs_by(a: Resp, b: Resp, margin: float, word_noise: int = 0) -> bool:
+def _differs_by(a: Resp, b: Resp, margin: float, word_noise: int = 0, echoed: str = "") -> bool:
     """Different if the status moves, the length moves past the margin, or enough words appear in one answer only; the word bar is set above what the page changes by on its own."""
     if a.status != b.status or _relative_length_gap(a, b) >= margin:
         return True
+    if word_noise < 0:                                         # static baseline: the tiniest change counts ("isCarPresent": true -> false is 2 words on a 23-byte page)
+        return bool((_tokens(a.text) ^ _tokens(b.text)) - _tokens(echoed))     # words the page itself changed, not the payload a reflecting page prints back
     return _word_gap(a, b) >= max(MIN_WORD_GAP, 3 * word_noise + 1)
 
 
@@ -150,7 +156,7 @@ def sql_boolean(send: Callable[[str], Resp], base: str, repeats: int = REPEATS) 
                 if m:
                     return OracleResult("confirmed", "sql_error_signature",
                                         f"a database error ({m.group(0)[:60]!r}) appears under the attack value and not in the baseline")
-            if _differs_by(base_resp, t, margin, wn) or not _differs_by(t, f, margin, wn):
+            if _differs_by(base_resp, t, margin, max(wn, 0)) or not _differs_by(t, f, margin, wn, true_v + " " + false_v):
                 separated = False
                 break
         if separated:
@@ -285,7 +291,7 @@ def xpath_injection(send: Callable[[str], Resp], base: str, repeats: int = REPEA
                 m = XPATH_ERRORS.search(r.text)
                 if m:
                     return OracleResult("confirmed", "xpath_error_signature", f"an XPath error ({m.group(0)[:60]!r}) appears under the attack value and not in the baseline")
-            if not _differs_by(t, f, margin, wn) or _differs_by(base_resp, f, margin, wn):
+            if not _differs_by(t, f, margin, wn, true_v + " " + false_v) or _differs_by(base_resp, f, margin, max(wn, 0)):
                 separated = False
                 break
         if separated:

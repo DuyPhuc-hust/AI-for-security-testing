@@ -946,3 +946,12 @@ Chạy `secai --agent review` với `gemini-3.5-flash-lite` (gói miễn phí) t
 - Sau sửa: **3/3** (Wilson 95%: 0,44 đến 1,0), **0/7** xác nhận sai (0 đến 0,35). Bộ mẫu cũ (`oracle_eval.py`) vẫn 3/3 và 0/11; bộ test trang nhiễu vẫn qua. Thêm 2 test (trang có khung lớn; cùng trang không phụ thuộc điều kiện).
 - Cỡ mẫu nhỏ (3 lỗi, 7 probe sai): đây là kiểm tra sự đúng đắn, chưa phải con số tổng quát. Không có oracle cho: command injection, upload, CSRF, session id yếu, brute force.
 - Kết quả thô: `eval/results/2026-11-10-oracle_dvwa.json`.
+
+### Bản đo thứ hai: OWASP VulnerableApp (Apache-2.0), 2026-11-10
+
+`eval/oracle_vulnerableapp.py` chạy oracle trên ứng dụng thứ hai chưa từng dùng để viết oracle. Ứng dụng tự liệt kê endpoint tại `/VulnerableApp/scanner/` kèm biến thể `UNSECURE`/`SECURE` và loại lỗi, nên nhãn do ứng dụng cung cấp, không phải do mình.
+
+- **Kết quả: 9/29** lỗi được xác nhận (Wilson 95%: 0,17 đến 0,49), **0/3** xác nhận sai trên các mức `SECURE`. Theo loại: SQL injection mù 2/2, dựa trên UNION 2/2, dựa trên lỗi 2/4, open redirect 3/9, path traversal **0/12**.
+- Phép đo tìm ra một lỗi thật: trang chỉ trả `{"isCarPresent": true}` / `false` (23 byte) khác nhau đúng 2 từ, dưới ngưỡng. Sửa trong `secai/oracles.py`: nếu 4 lần gọi baseline giống hệt từng byte (trang tĩnh), mọi từ đổi giữa câu trả lời ĐÚNG và SAI đều là tín hiệu, **trừ các từ chính payload** (trang phản chiếu đầu vào không bị tính). Câu trả lời ĐÚNG vẫn phải giống baseline theo ngưỡng cũ. Lần sửa đầu quên điều kiện này và gây 1/7 xác nhận sai trên DVWA; đo lại mới thấy, đã sửa và thêm 2 test (trang phản chiếu; trang tĩnh đổi theo điều kiện).
+- Các lần sót còn lại **không phải sai oracle** mà là giới hạn payload chung: mức lỗi 4 dùng prepared statement (thật sự không inject được), mức 3 lọc dấu nháy; open redirect mức 2 đến 7 có bộ lọc riêng; path traversal chỉ đọc được file nằm trong ứng dụng, không tới `/etc/passwd`, nên oracle "nội dung file hệ thống" không bao giờ xác nhận. Oracle path traversal cần một chế độ so sánh file trong cây ứng dụng nếu muốn phủ loại này (chưa làm).
+- Sau thay đổi, ba bộ đo giữ nguyên: DVWA 3/3 và 0/7, cửa hàng mẫu 3/3 và 0/11. Kết quả thô: `eval/results/2026-11-10-oracle_vulnerableapp.json`.

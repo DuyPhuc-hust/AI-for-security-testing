@@ -102,3 +102,16 @@ def test_the_same_page_without_a_dependency_on_the_condition_confirms_nothing():
     from secai.oracles import Resp
     frame = " ".join(f"menu{i} footer{i}" for i in range(300))
     assert oracles.sql_boolean(lambda v: Resp(200, frame), "1").verdict == "not_confirmed"
+
+
+def test_a_static_page_that_prints_the_input_back_is_not_a_sql_injection():
+    from secai import oracles
+    from secai.oracles import Resp
+    assert oracles.sql_boolean(lambda v: Resp(200, "You searched for: " + v), "1").verdict == "not_confirmed"
+
+
+def test_a_static_page_whose_answer_flips_on_the_condition_is_confirmed():
+    from secai import oracles
+    from secai.oracles import Resp
+    send = lambda v: Resp(200, '{ "present": ' + ("false" if "1=2" in v or "'2'" in v or "'1'='2" in v else "true") + "}")
+    assert oracles.sql_boolean(send, "1").verdict == "confirmed"
