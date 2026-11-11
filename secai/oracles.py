@@ -16,7 +16,9 @@ import base64
 import hashlib
 import hmac
 import json
+import pickle
 import re
+import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Callable
@@ -538,8 +540,65 @@ def missing_role_check(before: Callable[[], Resp], attempt: Callable[[], Resp], 
                         f"an unauthorized identity's action returned {hit.status}, and the real state before/after it differs, {repeats}/{repeats} times: the action took effect")
 
 
-KINDS = ("reflection", "sql_boolean", "cross_identity_read", "missing_role_check", "template_injection", "open_redirect", "path_traversal", "command_injection", "xxe", "xpath_injection", "ssrf",
-         "jwt_signature_not_verified", "jwt_weak_key_forgery")
+_DESERIALIZATION_DELAY = 3.0    # long enough to separate cleanly from ordinary response time; short enough not to make a scan slow
+_DESERIALIZATION_NOISE_SAMPLES = 2
+
+
+def _sleep_gadget(seconds: float) -> bytes:
+    """Pickle bytes whose __reduce__ calls time.sleep(seconds) when unpickled - proof that the server ran code named inside the data,
+    with a delay as the only effect: nothing destructive, nothing that touches the target's own state."""
+    class _Gadget:
+        def __reduce__(self):
+            return (time.sleep, (seconds,))
+    return pickle.dumps(_Gadget())
+
+
+def _harmless_gadget() -> bytes:
+    """A pickle of the same shape (a __reduce__ call) but to something instant and inert, so a timing difference proves the slept
+    call specifically ran, not just that 'any __reduce__ costs time'."""
+    class _Gadget:
+        def __reduce__(self):
+            return (len, ((1, 2, 3),))
+    return pickle.dumps(_Gadget())
+
+
+def insecure_deserialization(send: Callable[[bytes], Resp], seconds: float = _DESERIALIZATION_DELAY, repeats: int = REPEATS) -> OracleResult:
+    """`send(payload)` posts raw bytes as the body (e.g. to an endpoint that calls pickle.loads on it) and returns the response. A gadget
+    object whose __reduce__ calls time.sleep(seconds) on unpickling is the payload - never a destructive action, only a delay that only
+    code execution can produce; a harmless gadget of the same shape (__reduce__ to len()) is the control, so a slow response from
+    deserialising ANY object does not look like a confirmation. Confirmed when the sleeping payload consistently takes most of `seconds`
+    longer than both the baseline and the harmless gadget, every time: a plain parser (json, a safe loader) never executes the function
+    named inside the bytes, so it cannot be made to wait on command."""
+    harmless = _harmless_gadget()
+    noise = []
+    for _ in range(_DESERIALIZATION_NOISE_SAMPLES):
+        t0 = time.monotonic()
+        send(harmless)
+        noise.append(time.monotonic() - t0)
+    baseline = max(noise)
+    if baseline > seconds * 0.3:
+        return OracleResult("not_confirmed", "unsafe_deserialization_gadget_executed",
+                            f"the baseline response already takes {baseline:.1f}s on its own; a {seconds:.0f}s delay would not be a clean signal")
+    payload = _sleep_gadget(seconds)
+    for _ in range(repeats):
+        t0 = time.monotonic()
+        send(payload)
+        hit_elapsed = time.monotonic() - t0
+        t1 = time.monotonic()
+        send(harmless)
+        ctrl_elapsed = time.monotonic() - t1
+        if hit_elapsed < baseline + seconds * 0.6 or ctrl_elapsed > baseline + seconds * 0.3:
+            return OracleResult("not_confirmed", "unsafe_deserialization_gadget_executed",
+                                f"a gadget calling time.sleep({seconds:.0f}) took {hit_elapsed:.1f}s and a harmless gadget of the same shape took "
+                                f"{ctrl_elapsed:.1f}s (baseline {baseline:.1f}s): no clean separation")
+    return OracleResult("confirmed", "unsafe_deserialization_gadget_executed",
+                        f"a pickle whose __reduce__ calls time.sleep({seconds:.0f}) made the response take {seconds:.0f}s longer than the baseline, "
+                        f"{repeats}/{repeats} times, while a harmless gadget of the same shape did not: the server executed a function named inside "
+                        "the bytes it deserialised")
+
+
+KINDS = ("reflection", "sql_boolean", "cross_identity_read", "missing_role_check", "insecure_deserialization", "template_injection", "open_redirect",
+         "path_traversal", "command_injection", "xxe", "xpath_injection", "ssrf", "jwt_signature_not_verified", "jwt_weak_key_forgery")
 
 
 def oracle_tool(http):
@@ -555,6 +614,13 @@ def oracle_tool(http):
         out = http._send(identity, method, path, headers, query, body, as_form=as_form)
         status, text = out["status"], out["body"]
         ids.append(http.record(out, {"identity": identity, "method": method, "path": path, "headers": headers, "query": query, "body": body}))
+        return Resp(status, text, {str(k).lower(): str(v) for k, v in (out.get("headers") or {}).items()})
+
+    def call_raw(identity: str, method: str, path: str, raw: bytes, content_type: str, ids: list[str]) -> Resp:
+        http._login(identity)
+        out = http._send(identity, method, path, {}, {}, None, raw=raw, content_type=content_type)
+        status, text = out["status"], out["body"]
+        ids.append(http.record(out, {"identity": identity, "method": method, "path": path, "headers": {}, "query": {}, "body": None}))
         return Resp(status, text, {str(k).lower(): str(v) for k, v in (out.get("headers") or {}).items()})
 
     def handler(args: dict) -> str:
@@ -607,6 +673,9 @@ def oracle_tool(http):
             res = missing_role_check(lambda: call(verify_identity, "GET", verify_path, {}, ids),
                                      lambda: call(who, method, path, body, ids, as_form=bool(args.get("form"))),
                                      lambda: call(verify_identity, "GET", verify_path, {}, ids))
+        elif kind == "insecure_deserialization":
+            content_type = str(args.get("content_type", "application/octet-stream"))
+            res = insecure_deserialization(lambda payload: call_raw(who, method, path, payload, content_type, ids))
         elif kind == "cross_identity_read":
             ctrl = str(args.get("control_path", ""))
             if not other or not ctrl:
@@ -631,6 +700,9 @@ def oracle_tool(http):
                 "authenticated as; needs token, path, claims). missing_role_check (a privileged, state-changing action - delete, promote, approve - with no role/ownership "
                 "check: identity should NOT be authorized for it, path/method/body are the action itself, sent once; verify_path is a real GET read afterwards that shows "
                 "whether the action's effect is present, as verify_identity, default the same identity; needs path, method, verify_path). "
+                "insecure_deserialization (path/method takes a raw body a parser - pickle.loads, yaml.load, an unserializer - might turn into live objects: sends a harmless "
+                "gadget object timed against a control gadget of the same shape; confirmed only by a consistent multi-second delay that proves code ran, never by touching "
+                "the target's data; needs path, method; content_type if not application/octet-stream). "
                 "A confirmed result makes a finding that cites its request_ids `exploited`; not_confirmed is not proof of safety. Costs 4 to 25 requests.",
                 _schema(kind={"type": "string", "enum": list(KINDS)}, path={"type": "string"}, param={"type": "string", "optional": True},
                         method={"type": "string", "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"], "optional": True}, base_value={"type": "string", "optional": True},
@@ -638,4 +710,5 @@ def oracle_tool(http):
                         control_path={"type": "string", "optional": True}, port={"type": "string", "optional": True}, home_path={"type": "string", "optional": True},
                         token={"type": "string", "optional": True}, header={"type": "string", "optional": True}, scheme={"type": "string", "optional": True},
                         claims={"type": "object", "optional": True}, body={"type": "object", "optional": True}, form={"type": "boolean", "optional": True},
-                        verify_path={"type": "string", "optional": True}, verify_identity={"type": "string", "optional": True}), handler)
+                        verify_path={"type": "string", "optional": True}, verify_identity={"type": "string", "optional": True},
+                        content_type={"type": "string", "optional": True}), handler)

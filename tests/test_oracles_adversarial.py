@@ -76,12 +76,12 @@ def test_a_real_boolean_injection_is_still_confirmed_on_a_stable_and_on_a_mildly
 
 
 def test_the_oracle_evaluation_on_the_vulnerable_shop_and_its_fixed_twin():
-    """The real run, over HTTP, in this process's own loopback ports: the five weaknesses an oracle exists for are confirmed on the vulnerable build and nothing is confirmed on the fixed twin."""
+    """The real run, over HTTP, in this process's own loopback ports: all six weaknesses of the sample shop are confirmed on the vulnerable build and nothing is confirmed on the fixed twin."""
     pytest.importorskip("flask")
     import oracle_eval
     vuln, fixed = oracle_eval.run_build("vuln_shop"), oracle_eval.run_build("vuln_shop_fixed")
     s = oracle_eval.summarise(vuln, fixed)
-    assert s["recall"]["confirmed"] == s["recall"]["of"] == 5 and s["false_confirmations"]["count"] == 0
+    assert s["recall"]["confirmed"] == s["recall"]["of"] == 6 and s["false_confirmations"]["count"] == 0
     assert [p["name"] for p in vuln if p["verdict"] == "confirmed"] and not [p for p in fixed if p["verdict"] == "confirmed"]
 
 
@@ -280,3 +280,34 @@ def test_missing_role_check_does_not_confirm_on_a_naturally_noisy_state():
     noisy = lambda: Resp(200, " ".join(f"item{next(c)}" for _ in range(5)))
     r = oracles.missing_role_check(noisy, lambda: Resp(200, "ok"), noisy)
     assert r.verdict == "not_confirmed" and "changes by itself" in r.detail
+
+
+def test_insecure_deserialization_confirms_only_when_the_gadget_is_actually_run():
+    """A `send` that really unpickles the body (a stand-in for pickle.loads in the handler) runs time.sleep for real when the payload
+    is the sleep gadget; one that ignores the body entirely (a stand-in for a safe JSON parser) never does, so no timing gap appears."""
+    import pickle
+    from secai import oracles
+    from secai.oracles import Resp
+
+    def vulnerable(payload: bytes) -> Resp:
+        pickle.loads(payload)             # a real pickle.loads, exactly what the vulnerable handler would call
+        return Resp(200, "restored")
+
+    def safe(payload: bytes) -> Resp:
+        return Resp(200, "restored")      # never looks at the bytes: e.g. json.loads with a schema check
+
+    assert oracles.insecure_deserialization(vulnerable, seconds=0.2, repeats=1).verdict == "confirmed"
+    assert oracles.insecure_deserialization(safe, seconds=0.2, repeats=1).verdict == "not_confirmed"
+
+
+def test_insecure_deserialization_rejects_a_noisy_baseline():
+    """A baseline response that is already slower than the intended delay gives no clean comparison to measure against."""
+    import time
+    from secai import oracles
+
+    def slow(payload: bytes) -> Resp:
+        time.sleep(0.2)
+        return Resp(200, "restored")
+
+    r = oracles.insecure_deserialization(slow, seconds=0.2, repeats=1)
+    assert r.verdict == "not_confirmed" and "already takes" in r.detail

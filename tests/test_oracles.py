@@ -267,6 +267,21 @@ class _Four(BaseHTTPRequestHandler):
                 return self._reply(401, "invalid token")
         self._reply(404, "not found")
 
+    def do_POST(self):
+        import pickle
+        u = urllib.parse.urlparse(self.path)
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if u.path == "/cart":
+            pickle.loads(body)                      # the vulnerable handler this oracle is written against
+            return self._reply(200, "restored")
+        if u.path == "/cart-safe":
+            try:
+                json.loads(body)
+            except ValueError:
+                pass
+            return self._reply(200, "restored")
+        self._reply(404, "not found")
+
 
 def test_the_four_new_oracles_work_through_the_budgeted_transport(tmp_path):
     from http.server import ThreadingHTTPServer
@@ -284,6 +299,8 @@ def test_the_four_new_oracles_work_through_the_budgeted_transport(tmp_path):
         assert run(kind="ssrf", path="/fetch", param="url")["verdict"] == "confirmed"
         assert run(kind="jwt_signature_not_verified", path="/me", token=_jwt({"sub": "alice"}))["verdict"] == "confirmed"
         assert run(kind="xxe", path="/none", param="doc")["verdict"] == "not_confirmed"
+        assert run(kind="insecure_deserialization", path="/cart", method="POST")["verdict"] == "confirmed"
+        assert run(kind="insecure_deserialization", path="/cart-safe", method="POST")["verdict"] == "not_confirmed"
         http.port = None
         try:
             tool.handler({"kind": "ssrf", "path": "/fetch", "param": "url"})

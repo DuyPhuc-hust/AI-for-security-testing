@@ -268,8 +268,14 @@ def _local_transport(base_url):
             return None
 
     def send(req):
-        r = urllib.request.Request(base_url + req["path"], data=req["body"].encode() if req["body"] else None,
-                                   headers=req["headers"], method=req["method"])
+        if not req["body"]:
+            data = None
+        elif req.get("body_encoding") == "base64":
+            import base64
+            data = base64.b64decode(req["body"])
+        else:
+            data = req["body"].encode()
+        r = urllib.request.Request(base_url + req["path"], data=data, headers=req["headers"], method=req["method"])
         try:
             resp = urllib.request.build_opener(NoRedirect).open(r, timeout=5)
         except urllib.error.HTTPError as e:

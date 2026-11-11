@@ -14,6 +14,7 @@ What stays fixed even though the model steers:
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -496,14 +497,19 @@ def policy_tools(policies: list[Policy]) -> list[Tool]:
 # on an `--internal` Docker network, which cannot publish ports to the host, so requests go in through
 # `docker exec` and can only ever reach 127.0.0.1:<port> of that container. No redirects are followed.
 _EXEC_SCRIPT = """
-import json, sys, urllib.request, urllib.error
+import base64, json, sys, urllib.request, urllib.error
 req = json.load(sys.stdin)
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *a, **kw):
         return None
+if req["body"] is None:
+    data = None
+elif req.get("body_encoding") == "base64":
+    data = base64.b64decode(req["body"])
+else:
+    data = req["body"].encode()
 r = urllib.request.Request("http://127.0.0.1:%d%s" % (req["port"], req["path"]),
-                           data=req["body"].encode() if req["body"] is not None else None,
-                           headers=req["headers"], method=req["method"])
+                           data=data, headers=req["headers"], method=req["method"])
 try:
     try:
         resp = urllib.request.build_opener(NoRedirect).open(r, timeout=10)
@@ -642,7 +648,7 @@ class TargetHTTP:
             self._logged_in.add(identity)
 
     def _send(self, identity: str, method: str, path: str, headers: dict, query: dict, body,
-              as_form: bool = False, log: bool = True) -> dict:
+              as_form: bool = False, log: bool = True, raw: bytes | None = None, content_type: str | None = None) -> dict:
         if not path.startswith("/") or path.startswith("//") or "://" in path or any(c in path for c in "\r\n "):
             raise ValueError("path must be a path only, starting with a single '/' (no host, no spaces)")
         if self.count >= self.budget:
@@ -654,13 +660,16 @@ class TargetHTTP:
         jar = self._cookies.setdefault(identity, {})
         if jar:
             hdrs["Cookie"] = "; ".join(f"{k}={v}" for k, v in jar.items())
-        data = None
-        if body is not None:
+        data, body_encoding = None, None
+        if raw is not None:
+            data, body_encoding = base64.b64encode(raw).decode(), "base64"
+            hdrs["Content-Type"] = content_type or "application/octet-stream"
+        elif body is not None:
             data, hdrs["Content-Type"] = (urllib.parse.urlencode(body), "application/x-www-form-urlencoded") if as_form \
                 else (json.dumps(body), "application/json")
         entry, started = {"n": n, "method": method.upper(), "url": full}, time.time()
         try:
-            resp = self.transport({"method": method.upper(), "path": full, "headers": hdrs, "body": data})
+            resp = self.transport({"method": method.upper(), "path": full, "headers": hdrs, "body": data, "body_encoding": body_encoding})
             entry |= {"status": resp["status"], "elapsed_ms": round((time.time() - started) * 1000)}
         except Exception as e:
             entry["error"] = str(e)[:200]

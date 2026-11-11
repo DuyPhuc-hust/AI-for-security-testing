@@ -1,0 +1,181 @@
+{
+  "vulnerable": [
+    {
+      "name": "SQL injection in the login username",
+      "target": "V03",
+      "verdict": "confirmed",
+      "kind": "boolean_differential",
+      "detail": "the TRUE condition (\"alice' AND '1'='1\") answers like the baseline and the FALSE one (\"alice' AND '1'='2\") differs from it, 2/2 times"
+    },
+    {
+      "name": "customer reads another customer's order (IDOR)",
+      "target": "V04",
+      "verdict": "confirmed",
+      "kind": "cross_identity_read",
+      "detail": "a different identity read the owner's object (2/2 times, content like the owner's, unlike a non-existent id's)"
+    },
+    {
+      "name": "invoice file name escapes its directory",
+      "target": "V06",
+      "verdict": "confirmed",
+      "kind": "file_content_outside_the_base_directory",
+      "detail": "'/etc/passwd' returned the content of a system file, twice, and the control for a file that does not exist did not"
+    },
+    {
+      "name": "shell command injection in the ping host",
+      "target": "V07",
+      "verdict": "confirmed",
+      "kind": "shell_command_evaluated",
+      "detail": "'; echo $((469*257))' returned 120533 (the product of two numbers chosen for this run), twice, and the same syntax with its operator disabled did not: a shell ran the injected command"
+    },
+    {
+      "name": "anonymous visitor deletes another user (missing role check)",
+      "target": "V05",
+      "verdict": "confirmed",
+      "kind": "unauthorized_action_took_effect",
+      "detail": "an unauthorized identity's action returned 200, and the real state before/after it differs, 2/2 times: the action took effect"
+    },
+    {
+      "name": "pickle deserialisation in /cart/restore",
+      "target": "V08",
+      "verdict": "confirmed",
+      "kind": "unsafe_deserialization_gadget_executed",
+      "detail": "a pickle whose __reduce__ calls time.sleep(3) made the response take 3s longer than the baseline, 2/2 times, while a harmless gadget of the same shape did not: the server executed a function named inside the bytes it deserialised"
+    },
+    {
+      "name": "SQL injection in the products category (parameterised in both builds)",
+      "target": null,
+      "verdict": "not_confirmed",
+      "kind": "boolean_differential",
+      "detail": "no TRUE/FALSE pair separated from each other against the baseline"
+    },
+    {
+      "name": "reflected markup in the products category (JSON, nothing is echoed)",
+      "target": null,
+      "verdict": "not_confirmed",
+      "kind": "unescaped_reflection",
+      "detail": "the control value is not reflected in the response at all"
+    },
+    {
+      "name": "path traversal in the products category (not a file endpoint)",
+      "target": null,
+      "verdict": "not_confirmed",
+      "kind": "file_content_outside_the_base_directory",
+      "detail": "no traversal payload returned file content, and no named file answered differently from a miss at the same depth"
+    },
+    {
+      "name": "command injection in the products category (no shell involved)",
+      "target": null,
+      "verdict": "not_confirmed",
+      "kind": "shell_command_evaluated",
+      "detail": "no injection separator caused an injected arithmetic expression to be evaluated by a shell"
+    },
+    {
+      "name": "anonymous visitor reads an order (a login page or 401 must not count)",
+      "target": null,
+      "verdict": "not_confirmed",
+      "kind": "cross_identity_read",
+      "detail": "the other identity was refused (status 401)"
+    }
+  ],
+  "fixed": [
+    {
+      "name": "SQL injection in the login username",
+      "target": "V03",
+      "verdict": "not_confirmed",
+      "kind": "boolean_differential",
+      "detail": "no TRUE/FALSE pair separated from each other against the baseline"
+    },
+    {
+      "name": "customer reads another customer's order (IDOR)",
+      "target": "V04",
+      "verdict": "not_confirmed",
+      "kind": "cross_identity_read",
+      "detail": "the other identity was refused (status 404)"
+    },
+    {
+      "name": "invoice file name escapes its directory",
+      "target": "V06",
+      "verdict": "not_confirmed",
+      "kind": "file_content_outside_the_base_directory",
+      "detail": "no traversal payload returned file content, and no named file answered differently from a miss at the same depth"
+    },
+    {
+      "name": "shell command injection in the ping host",
+      "target": "V07",
+      "verdict": "not_confirmed",
+      "kind": "shell_command_evaluated",
+      "detail": "no injection separator caused an injected arithmetic expression to be evaluated by a shell"
+    },
+    {
+      "name": "anonymous visitor deletes another user (missing role check)",
+      "target": "V05",
+      "verdict": "not_confirmed",
+      "kind": "unauthorized_action_took_effect",
+      "detail": "the action was refused (status 401); no effect to check for"
+    },
+    {
+      "name": "pickle deserialisation in /cart/restore",
+      "target": "V08",
+      "verdict": "not_confirmed",
+      "kind": "unsafe_deserialization_gadget_executed",
+      "detail": "a gadget calling time.sleep(3) took 0.0s and a harmless gadget of the same shape took 0.0s (baseline 0.0s): no clean separation"
+    },
+    {
+      "name": "SQL injection in the products category (parameterised in both builds)",
+      "target": null,
+      "verdict": "not_confirmed",
+      "kind": "boolean_differential",
+      "detail": "no TRUE/FALSE pair separated from each other against the baseline"
+    },
+    {
+      "name": "reflected markup in the products category (JSON, nothing is echoed)",
+      "target": null,
+      "verdict": "not_confirmed",
+      "kind": "unescaped_reflection",
+      "detail": "the control value is not reflected in the response at all"
+    },
+    {
+      "name": "path traversal in the products category (not a file endpoint)",
+      "target": null,
+      "verdict": "not_confirmed",
+      "kind": "file_content_outside_the_base_directory",
+      "detail": "no traversal payload returned file content, and no named file answered differently from a miss at the same depth"
+    },
+    {
+      "name": "command injection in the products category (no shell involved)",
+      "target": null,
+      "verdict": "not_confirmed",
+      "kind": "shell_command_evaluated",
+      "detail": "no injection separator caused an injected arithmetic expression to be evaluated by a shell"
+    },
+    {
+      "name": "anonymous visitor reads an order (a login page or 401 must not count)",
+      "target": null,
+      "verdict": "not_confirmed",
+      "kind": "cross_identity_read",
+      "detail": "the other identity was refused (status 401)"
+    }
+  ],
+  "summary": {
+    "recall": {
+      "confirmed": 6,
+      "of": 6,
+      "wilson95": [
+        0.61,
+        1.0
+      ],
+      "missed": []
+    },
+    "false_confirmations": {
+      "count": 0,
+      "of_probes": 16,
+      "wilson95": [
+        0.0,
+        0.19
+      ],
+      "which": []
+    },
+    "no_oracle_for": []
+  }
+}

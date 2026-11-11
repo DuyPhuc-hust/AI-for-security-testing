@@ -108,6 +108,14 @@ class Client:
     def login(self, user: str, password: str) -> Resp:
         return self.request("POST", "/login", {"username": user, "password": password})
 
+    def raw(self, method: str, path: str, data: bytes) -> Resp:
+        req = urllib.request.Request(self.base + path, data=data, method=method)
+        try:
+            with self.opener.open(req, timeout=10) as r:
+                return Resp(r.status, r.read().decode("utf-8", "replace"), {k.lower(): v for k, v in r.headers.items()})
+        except urllib.error.HTTPError as e:
+            return Resp(e.code, e.read().decode("utf-8", "replace"), {k.lower(): v for k, v in e.headers.items()})
+
 
 # --------------------------------------------------------------------------------------- the probes
 def probes(port: int) -> list[dict]:
@@ -130,6 +138,8 @@ def probes(port: int) -> list[dict]:
          "oracle": lambda: oracles.command_injection(lambda v: alice.request("GET", "/tools/ping?host=" + urllib.parse.quote(v, safe="")))},
         {"name": "anonymous visitor deletes another user (missing role check)", "target": "V05", "oracle": lambda: oracles.missing_role_check(
             lambda: Client(port).login("bob", "bob-pass"), lambda: Client(port).request("POST", "/admin/users/2/delete"), lambda: Client(port).login("bob", "bob-pass"))},
+        {"name": "pickle deserialisation in /cart/restore", "target": "V08",
+         "oracle": lambda: oracles.insecure_deserialization(lambda payload: Client(port).raw("POST", "/cart/restore", payload))},
         # endpoints that are safe in BOTH builds (a parameterised query, a JSON answer that echoes nothing): a confirmation here is a false one
         {"name": "SQL injection in the products category (parameterised in both builds)", "target": None, "oracle": lambda: oracles.sql_boolean(lambda v: alice.request("GET", "/products?category=" + urllib.parse.quote(v)), "books")},
         {"name": "reflected markup in the products category (JSON, nothing is echoed)", "target": None, "oracle": lambda: oracles.reflection(lambda v: alice.request("GET", "/products?category=" + urllib.parse.quote(v)))},
@@ -141,7 +151,7 @@ def probes(port: int) -> list[dict]:
 
 
 # The weaknesses of the app, from eval/ground_truth.yaml, that NO oracle in secai/oracles.py can confirm over HTTP; said so that recall is read against what could have been confirmed.
-NO_ORACLE = [("pickle deserialisation in /cart/restore", "no oracle for deserialisation")]
+NO_ORACLE: list[tuple[str, str]] = []
 
 
 def run_build(folder: str) -> list[dict]:
