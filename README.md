@@ -1110,3 +1110,15 @@ Sửa bằng code, không chỉ prompt (`secai/dynamic_scan.py: enforce_entry_po
 Đo lại bằng model thật lần 2 (cùng lệnh, cùng model): route đó giờ xuất hiện đúng như kỳ vọng - `needs_follow_up`, lý do "appears nowhere else in the report".
 
 Test mới: 3 test (thêm đúng 1 dòng cho route bị bỏ sót; không thêm gì thừa cho route đã được nhắc ở finding/not_probed/chuỗi kịch bản; xác nhận hàm được gọi thật trong cả hai luồng, không chỉ test được riêng lẻ). Test nhanh: 949 qua, 4 bỏ qua.
+
+## Module 5: `missing_role_check` không xác nhận được trên model thật - vì tham số `verify_path` ép buộc GET, 2026-11-11
+
+Đo thêm một lần nữa bằng key Gemini mới trong ngày để xem mẫu "ruled_out dựa Source inspection" có lặp lại không, thì lòi ra việc khác quan trọng hơn: lần này agent thật có chạm tới `/admin/users/<id>/delete` và có gọi `missing_role_check`, nhưng oracle trả về `not_confirmed` dù lỗ hổng là thật (V05) - khác hẳn kết quả 5/5 của `eval/oracle_eval.py`.
+
+Nguyên nhân: `vuln_shop` không có route GET nào đọc lại được trạng thái user (không có `/admin/users` hay `/admin/users/<id>` dạng GET) - cách duy nhất quan sát được việc xoá có xảy ra hay không là **đăng nhập lại bằng POST /login** và xem còn vào được không (đúng cách `eval/oracle_eval.py` đã làm từ đầu, gọi thẳng hàm Python). Nhưng `run_oracle`'s `missing_role_check` (`secai/oracles.py`) ép cứng `verify_path` phải là `GET` - không có cách nào cho model tự diễn tả lại chính cách xác minh đó qua công cụ. Agent có vẻ cố gọi oracle nhưng với tham số sai cách, nên oracle thấy "trạng thái không đổi" (vì đọc nhầm endpoint) và báo `not_confirmed` - lỗ hổng thật bị bỏ lọt vì giới hạn của giao diện công cụ, không phải vì logic oracle sai.
+
+Sửa (`secai/oracles.py`): thêm `verify_method` (mặc định GET, có thể đổi), `verify_body`, `verify_form` vào `run_oracle` cho `missing_role_check`, để model có thể xác minh bằng bất kỳ request thật nào đọc lại đúng hiệu ứng, không chỉ GET.
+
+Đo lại bằng model thật lần nữa (cùng app, cùng model): `missing_role_check` giờ xác nhận đúng V05 (`D02`, confidence 1.00, bằng chứng `POST /admin/users/1/delete` rồi thử đăng nhập lại) - số lỗi xác nhận tăng từ 4 lên **5/6** trong lần chạy này.
+
+Thêm 1 test qua `oracle_tool`/`TargetHTTP` thật (server cục bộ, không Docker) tái hiện đúng hình dạng "xoá user, xác minh qua đăng nhập lại" của `vuln_shop`. Test nhanh: 950 qua, 4 bỏ qua.

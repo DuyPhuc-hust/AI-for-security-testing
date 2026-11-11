@@ -665,14 +665,19 @@ def oracle_tool(http):
         elif kind == "missing_role_check":
             verify_path = str(args.get("verify_path", ""))
             if not verify_path:
-                raise ValueError("missing_role_check needs verify_path (a real GET that reads the state the action should have changed)")
+                raise ValueError("missing_role_check needs verify_path (a real request that reads back the state the action should have "
+                                  "changed - a GET by default, but verify_method/verify_body/verify_form if the only observable effect "
+                                  "needs a different request, e.g. POST /login to see whether a deleted user can still log in)")
             verify_identity = str(args.get("verify_identity", who))
             if verify_identity not in users:
                 raise ValueError(f"verify_identity must be one of {users}")
+            verify_method = str(args.get("verify_method", "GET")).upper()
+            verify_body = args.get("verify_body") or {}
+            verify_as_form = bool(args.get("verify_form"))
             body = args.get("body") or {}
-            res = missing_role_check(lambda: call(verify_identity, "GET", verify_path, {}, ids),
+            res = missing_role_check(lambda: call(verify_identity, verify_method, verify_path, verify_body, ids, as_form=verify_as_form),
                                      lambda: call(who, method, path, body, ids, as_form=bool(args.get("form"))),
-                                     lambda: call(verify_identity, "GET", verify_path, {}, ids))
+                                     lambda: call(verify_identity, verify_method, verify_path, verify_body, ids, as_form=verify_as_form))
         elif kind == "insecure_deserialization":
             content_type = str(args.get("content_type", "application/octet-stream"))
             res = insecure_deserialization(lambda payload: call_raw(who, method, path, payload, content_type, ids))
@@ -698,8 +703,11 @@ def oracle_tool(http):
                 "path = an endpoint that needs it, header/scheme if not Authorization: Bearer). jwt_weak_key_forgery (like jwt_signature_not_verified, but the key IS checked: "
                 "cracks it against a short list of default/example keys and mints a token with claims changed, e.g. {\"sub\": \"admin\"}, to claim an identity never "
                 "authenticated as; needs token, path, claims). missing_role_check (a privileged, state-changing action - delete, promote, approve - with no role/ownership "
-                "check: identity should NOT be authorized for it, path/method/body are the action itself, sent once; verify_path is a real GET read afterwards that shows "
-                "whether the action's effect is present, as verify_identity, default the same identity; needs path, method, verify_path). "
+                "check: identity should NOT be authorized for it, path/method/body are the action itself, sent once; verify_path is a real request "
+                "read afterwards that shows whether the action's effect is present, as verify_identity, default the same identity; verify_method "
+                "defaults to GET but set it (with verify_body/verify_form) when the only observable effect needs a different request - e.g. "
+                "POST /login to see whether a deleted user can still log in, when no GET exists to read the state back directly; needs path, "
+                "method, verify_path). "
                 "insecure_deserialization (path/method takes a raw body a parser - pickle.loads, yaml.load, an unserializer - might turn into live objects: sends a harmless "
                 "gadget object timed against a control gadget of the same shape; confirmed only by a consistent multi-second delay that proves code ran, never by touching "
                 "the target's data; needs path, method; content_type if not application/octet-stream). "
@@ -711,4 +719,6 @@ def oracle_tool(http):
                         token={"type": "string", "optional": True}, header={"type": "string", "optional": True}, scheme={"type": "string", "optional": True},
                         claims={"type": "object", "optional": True}, body={"type": "object", "optional": True}, form={"type": "boolean", "optional": True},
                         verify_path={"type": "string", "optional": True}, verify_identity={"type": "string", "optional": True},
+                        verify_method={"type": "string", "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"], "optional": True},
+                        verify_body={"type": "object", "optional": True}, verify_form={"type": "boolean", "optional": True},
                         content_type={"type": "string", "optional": True}), handler)

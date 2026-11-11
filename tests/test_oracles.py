@@ -283,6 +283,52 @@ class _Four(BaseHTTPRequestHandler):
         self._reply(404, "not found")
 
 
+def _delete_user_server():
+    """A route whose only observable effect is whether a deleted user can still log in (POST /login) - no GET exists to read the
+    state back directly, exactly the shape of samples/vuln_shop's /admin/users/<id>/delete + /login."""
+    state = {"deleted": False}
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _reply(self, status, body):
+            self.send_response(status)
+            self.end_headers()
+            self.wfile.write(body.encode())
+
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode()
+            if self.path == "/login":
+                form = urllib.parse.parse_qs(body)
+                user = (form.get("username") or [""])[0]
+                return self._reply(200, "ok") if user == "bob" and not state["deleted"] else self._reply(401, "invalid")
+            if self.path == "/admin/users/2/delete":
+                state["deleted"] = True
+                return self._reply(200, "deleted")
+            self._reply(404, "not found")
+    return Handler
+
+
+def test_missing_role_check_verifies_through_a_non_get_request_when_no_get_can_read_the_state(tmp_path):
+    from http.server import ThreadingHTTPServer
+    from secai.agent import TargetHTTP
+    from test_agent import _local_transport
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _delete_user_server())
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        http = TargetHTTP(_local_transport(f"http://127.0.0.1:{srv.server_port}"), {}, budget=50, log_path=tmp_path / "r.log")
+        tool = oracle_tool(http)
+        out = json.loads(tool.handler({
+            "kind": "missing_role_check", "path": "/admin/users/2/delete", "method": "POST",
+            "verify_path": "/login", "verify_method": "POST", "verify_form": True,
+            "verify_body": {"username": "bob", "password": "bob-pass"},
+        }).split("\n", 1)[1].rsplit("\n", 1)[0])
+        assert out["verdict"] == "confirmed"
+    finally:
+        srv.shutdown()
+
+
 def test_the_four_new_oracles_work_through_the_budgeted_transport(tmp_path):
     from http.server import ThreadingHTTPServer
     from secai.agent import TargetHTTP
