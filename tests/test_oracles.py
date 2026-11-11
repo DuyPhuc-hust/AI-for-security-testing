@@ -230,6 +230,33 @@ def test_jwt_oracle_confirms_only_when_a_forged_token_is_accepted():
     assert jwt_signature_not_verified(verifying, "not-a-jwt").verdict == "not_confirmed"
 
 
+def test_graphql_introspection_needs_real_schema_and_an_erroring_control():
+    from secai.oracles import graphql_introspection
+
+    def vuln(q):
+        if "secaiNotARealFieldXyz" in q:
+            return Resp(200, json.dumps({"errors": [{"message": "Cannot query field"}]}))
+        return Resp(200, json.dumps({"data": {"__schema": {"types": [{"name": "Query", "fields": [{"name": "user"}]}]}}}))
+    assert graphql_introspection(vuln).verdict == "confirmed"
+    assert graphql_introspection(lambda q: Resp(200, json.dumps({"errors": [{"message": "introspection disabled"}]}))).verdict == "not_confirmed"
+    # an endpoint that answers the same schema regardless of the query: the response does not depend on it
+    always_same = lambda q: Resp(200, json.dumps({"data": {"__schema": {"types": [{"name": "Query"}]}}}))
+    assert graphql_introspection(always_same).verdict == "not_confirmed"
+
+
+def test_graphql_mutation_over_get_needs_execution_and_an_erroring_control():
+    from secai.oracles import graphql_mutation_over_get
+
+    def vuln(q):
+        if "secaiNotARealFieldXyz" in q:
+            return Resp(200, json.dumps({"errors": [{"message": "Cannot query field"}]}))
+        return Resp(200, json.dumps({"data": {"__typename": "Mutation"}}))
+    assert graphql_mutation_over_get(vuln).verdict == "confirmed"
+    assert graphql_mutation_over_get(lambda q: Resp(405, "method not allowed")).verdict == "not_confirmed"
+    always_same = lambda q: Resp(200, json.dumps({"data": {"__typename": "Mutation"}}))
+    assert graphql_mutation_over_get(always_same).verdict == "not_confirmed"
+
+
 class _Four(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -258,6 +285,11 @@ class _Four(BaseHTTPRequestHandler):
                     else self._reply(502, "could not fetch")
             except Exception:
                 return self._reply(502, "could not fetch")
+        if u.path == "/graphql":        # GET: only a mutation is meant to require POST - this one accepts it over GET too
+            query = q.get("query", "")
+            if "secaiNotARealFieldXyz" in query:
+                return self._reply(200, json.dumps({"errors": [{"message": "Cannot query field"}]}))
+            return self._reply(200, json.dumps({"data": {"__typename": "Mutation"}}))
         if u.path == "/me":
             tok = self.headers.get("Authorization", "").replace("Bearer ", "")
             try:
@@ -280,6 +312,11 @@ class _Four(BaseHTTPRequestHandler):
             except ValueError:
                 pass
             return self._reply(200, "restored")
+        if u.path == "/graphql":
+            query = json.loads(body).get("query", "")
+            if "secaiNotARealFieldXyz" in query:
+                return self._reply(200, json.dumps({"errors": [{"message": "Cannot query field"}]}))
+            return self._reply(200, json.dumps({"data": {"__schema": {"types": [{"name": "Query", "fields": [{"name": "user"}]}]}}}))
         self._reply(404, "not found")
 
 
@@ -347,6 +384,8 @@ def test_the_four_new_oracles_work_through_the_budgeted_transport(tmp_path):
         assert run(kind="xxe", path="/none", param="doc")["verdict"] == "not_confirmed"
         assert run(kind="insecure_deserialization", path="/cart", method="POST")["verdict"] == "confirmed"
         assert run(kind="insecure_deserialization", path="/cart-safe", method="POST")["verdict"] == "not_confirmed"
+        assert run(kind="graphql_introspection", path="/graphql")["verdict"] == "confirmed"
+        assert run(kind="graphql_mutation_over_get", path="/graphql")["verdict"] == "confirmed"
         http.port = None
         try:
             tool.handler({"kind": "ssrf", "path": "/fetch", "param": "url"})

@@ -5,9 +5,11 @@ for the oracle; the oracle sends a payload AND a control that differ in one thin
 that cites an oracle's requests is `exploited` because the oracle confirmed it, not because the model said so.
 
 Ideas (nothing copied; rewritten here): pentest-ai (MIT, 0xSteph/pentest-ai `engine/oracles.py`: control twins, an unescaped-reflection check
-whose receipt kind says only what was proven, boolean-blind TRUE/FALSE bodies, N/N repeats) and NeuroSploit (MIT, JoasASantos/NeuroSploit
+whose receipt kind says only what was proven, boolean-blind TRUE/FALSE bodies, N/N repeats), NeuroSploit (MIT, JoasASantos/NeuroSploit
 `crates/harness/src/validation.rs`: a baseline/attack pair judged by an error signature, a status change, a length ratio or a delay, reproduced;
-IDOR needs two identities and rejects a login page that returns 200). A miss is `not_confirmed`, never "refuted": state changes, filters differ.
+IDOR needs two identities and rejects a login page that returns 200), and graphql-cop (MIT, dolevf/graphql-cop `lib/tests/`: the two GraphQL
+checks - `info_introspect.py`'s `__schema` query, `info_get_based_mutation.py`'s mutation-over-GET - rewritten here with a control added, since
+graphql-cop's own checks have none. A miss is `not_confirmed`, never "refuted": state changes, filters differ.
 """
 
 from __future__ import annotations
@@ -597,8 +599,69 @@ def insecure_deserialization(send: Callable[[bytes], Resp], seconds: float = _DE
                         "the bytes it deserialised")
 
 
+def graphql_introspection(send: Callable[[str], Resp], repeats: int = REPEATS) -> OracleResult:
+    """`send(query)` posts a GraphQL query string (as `{"query": ...}`) to a GraphQL endpoint and returns the response. The
+    standard `__schema` introspection query, against a control query naming a field that cannot exist. Confirmed when the
+    schema query returns real type/field names and the control errors (or returns no schema), every time - so an endpoint
+    that merely echoes or always answers something does not count. Idea from graphql-cop (MIT, dolevf/graphql-cop,
+    lib/tests/info_introspect.py: query `__schema { types { name fields { name } } }`, confirmed if the response holds
+    real types), with the control added here."""
+    introspect_q = "query secai_cop { __schema { types { name fields { name } } } }"
+    bogus_q = "query secai_cop { __schema { secaiNotARealFieldXyz } }"
+    for _ in range(repeats):
+        hit = send(introspect_q)
+        try:
+            types = (json.loads(hit.text).get("data") or {}).get("__schema", {}).get("types")
+        except (ValueError, AttributeError):
+            types = None
+        if not types:
+            return OracleResult("not_confirmed", "graphql_introspection_enabled", "the introspection query returned no schema types")
+        ctrl = send(bogus_q)
+        try:
+            ctrl_body = json.loads(ctrl.text)
+        except ValueError:
+            ctrl_body = {}
+        if not ctrl_body.get("errors") and (ctrl_body.get("data") or {}).get("__schema"):
+            return OracleResult("not_confirmed", "graphql_introspection_enabled",
+                                "a query naming a field that cannot exist did not error: the endpoint may not validate queries against a schema at all")
+    return OracleResult("confirmed", "graphql_introspection_enabled",
+                        f"the standard __schema introspection query returned real type/field names, {repeats}/{repeats} times, and a query naming "
+                        "a field that cannot exist errored both times: the schema is exposed")
+
+
+def graphql_mutation_over_get(send: Callable[[str], Resp], repeats: int = REPEATS) -> OracleResult:
+    """`send(query)` sends a GraphQL query string as the `query` parameter of a GET request (not a POST body) and returns
+    the response. A harmless mutation, against a control mutation naming a field that cannot exist. Confirmed when the
+    mutation executes over GET (its data comes back) and the control does not, every time: a mutation reachable over GET
+    can be triggered cross-site with a plain `<img>`/`<form>` navigation - no CORS preflight, no same-site cookie rule most
+    browsers apply only to POST - a CSRF-class weakness whatever the mutation itself does. Idea from graphql-cop (MIT,
+    dolevf/graphql-cop, lib/tests/info_get_based_mutation.py), with the control added here."""
+    mutation_q, bogus_q = "mutation secai_cop { __typename }", "mutation secai_cop { secaiNotARealFieldXyz }"
+    for _ in range(repeats):
+        hit = send(mutation_q)
+        try:
+            hit_data = json.loads(hit.text).get("data")
+        except (ValueError, AttributeError):
+            hit_data = None
+        if not hit_data:
+            return OracleResult("not_confirmed", "mutation_executes_over_get", "the mutation sent as a GET request was not accepted")
+        ctrl = send(bogus_q)
+        try:
+            ctrl_body = json.loads(ctrl.text)
+        except ValueError:
+            ctrl_body = {}
+        if (ctrl_body.get("data") or {}) and not ctrl_body.get("errors"):
+            return OracleResult("not_confirmed", "mutation_executes_over_get",
+                                "a GET request with a mutation naming a field that cannot exist also returned data with no error: the response "
+                                "does not depend on the query")
+    return OracleResult("confirmed", "mutation_executes_over_get",
+                        f"a mutation sent as a GET request executed and returned data, {repeats}/{repeats} times, while the same request naming a "
+                        "field that cannot exist did not: this mutation can be triggered cross-site with no preflight")
+
+
 KINDS = ("reflection", "sql_boolean", "cross_identity_read", "missing_role_check", "insecure_deserialization", "template_injection", "open_redirect",
-         "path_traversal", "command_injection", "xxe", "xpath_injection", "ssrf", "jwt_signature_not_verified", "jwt_weak_key_forgery")
+         "path_traversal", "command_injection", "xxe", "xpath_injection", "ssrf", "jwt_signature_not_verified", "jwt_weak_key_forgery",
+         "graphql_introspection", "graphql_mutation_over_get")
 
 
 def oracle_tool(http):
@@ -681,6 +744,10 @@ def oracle_tool(http):
         elif kind == "insecure_deserialization":
             content_type = str(args.get("content_type", "application/octet-stream"))
             res = insecure_deserialization(lambda payload: call_raw(who, method, path, payload, content_type, ids))
+        elif kind == "graphql_introspection":
+            res = graphql_introspection(lambda q: call(who, "POST", path, {"query": q}, ids))
+        elif kind == "graphql_mutation_over_get":
+            res = graphql_mutation_over_get(lambda q: call(who, "GET", path, {"query": q}, ids))
         elif kind == "cross_identity_read":
             ctrl = str(args.get("control_path", ""))
             if not other or not ctrl:
@@ -711,6 +778,10 @@ def oracle_tool(http):
                 "insecure_deserialization (path/method takes a raw body a parser - pickle.loads, yaml.load, an unserializer - might turn into live objects: sends a harmless "
                 "gadget object timed against a control gadget of the same shape; confirmed only by a consistent multi-second delay that proves code ran, never by touching "
                 "the target's data; needs path, method; content_type if not application/octet-stream). "
+                "graphql_introspection (path is a GraphQL endpoint: the __schema query is sent as a real request, confirmed only if it returns real "
+                "type/field names and a control naming a field that cannot exist errors; needs path). graphql_mutation_over_get (path is a GraphQL "
+                "endpoint: sends a harmless mutation as a GET request instead of POST - confirmed if it executes, which is CSRF-class regardless of "
+                "what the mutation does, since a GET can be triggered cross-site with no preflight; needs path). "
                 "A confirmed result makes a finding that cites its request_ids `exploited`; not_confirmed is not proof of safety. Costs 4 to 25 requests.",
                 _schema(kind={"type": "string", "enum": list(KINDS)}, path={"type": "string"}, param={"type": "string", "optional": True},
                         method={"type": "string", "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"], "optional": True}, base_value={"type": "string", "optional": True},

@@ -28,6 +28,7 @@ its module docstring.
 | [mitre-atlas/atlas-data](https://github.com/mitre-atlas/atlas-data) | Apache-2.0 | (c) 2021-2026 MITRE | `dist/ATLAS.yaml` v5.6.0, fetched 2026-10-31 | `third_party/mitre/ids.json` (170 technique ids and names, **derived**) + `third_party/mitre/ATLAS-LICENSE.txt` (MITRE's header and the Apache-2.0 text) | same: AI/LLM technique ids (AML.T####) in module 3 references. |
 | [usestrix/strix](https://github.com/usestrix/strix) | Apache-2.0 | (c) Strix contributors | `fde37a1` | `third_party/strix/skills/{vulnerabilities,analysis,frameworks,protocols,technologies,cloud,custom,coordination,reconnaissance,scan_modes,tooling}/` - every skill group Strix ships, 75 files, unmodified (see `third_party/strix/NOTICE`) + `LICENSE` | [`secai/skill_lib.py`](secai/skill_lib.py): module 5b `scan --skills`. Reads the files as reference text: *Testing Methodology* / *Key Vulnerabilities* go to the planner, *Validation* / *False Positives* to the judge, mapped per weakness class in `policies/scan_categories.yaml`; the rest are reachable through `get_skill` for catalogue completeness, though `coordination` (multi-agent orchestration), `reconnaissance` (live internet recon) and `tooling` (CLI syntax for a model driving nmap/ffuf/sqlmap itself) describe capabilities secai's architecture does not have (one agent, an internet-less sandbox, code-built external-scanner flags) - see the comment above `LIBRARY_GROUPS` in `skill_lib.py`. secai's own prompts, probe schema and sandbox limits are unchanged and still decide what can be sent. (The counter-evidence and severity-calibration discipline in `JUDGE_SYSTEM` was earlier rewritten in secai's own words from `analysis/`; 2026-11-10, `scan_modes/diff.md`'s diff-review scope rules were wired directly into `secai/pr_review.py`'s `SYSTEM`, also rewritten, not copied - see the entry below.) |
 | [visa/visa-vulnerability-agentic-harness](https://github.com/visa/visa-vulnerability-agentic-harness) | Apache-2.0 (its `NOTICE` and every file header say so; its `LICENSE` file holds only the licence boilerplate with "Copyright 2026 VISA, Inc.", and GitHub reports NOASSERTION) | Copyright 2026 Visa, Inc. | `0e6f00d` | `third_party/visa-vulnerability-agentic-harness/` (`LICENSE`, `NOTICE`, and two skills copied unmodified: `missing-controls.md`, `sibling-instances.md`, from `vvaharness/skills/*/SKILL.md`) | [`secai/review_lenses.py`](secai/review_lenses.py): served to the `review --agent` model by the `get_lens` tool |
+| [dolevf/graphql-cop](https://github.com/dolevf/graphql-cop) | MIT | (c) 2022 Dolev Farhi | `main` (fetched 2026-11-11) | not vendored as files - two of its checks, re-implemented | [`secai/oracles.py`](secai/oracles.py) `graphql_introspection` and `graphql_mutation_over_get`: the idea of `lib/tests/info_introspect.py` (query `__schema { types { name fields { name } } }`) and `lib/tests/info_get_based_mutation.py` (a mutation sent as a GET request is CSRF-class). graphql-cop's own checks have no control twin (a single query, checked for a keyword in the response); secai's versions add one (a query naming a field that cannot exist, which must error) so an endpoint that answers the same regardless of the query does not confirm. |
 
 ## External tools invoked (installed, not vendored)
 
@@ -211,6 +212,60 @@ baseline/control request it differs from").
 control weakened at sibling call sites, a control the diff removes being a finding with no new code to point at) is
 rewritten in secai's own words, not copied, from reading `third_party_strix/strix/skills/scan_modes/diff.md`
 (usestrix/strix, Apache-2.0, vendored unmodified at `third_party/strix/skills/scan_modes/diff.md` alongside it).
+
+### Eleventh research round (2026-11-11): four parallel surveys, one module each, licence read from each fetched LICENSE file
+
+Looking for new source material across all four modules, now that ~10 earlier rounds have covered most obvious
+ground. Net result: one real addition (graphql-cop, above); everything else examined was either already covered,
+too tightly coupled to its own unrelated framework to lift out, architecturally mismatched to secai's sandbox, or
+failed the licence bar. Recorded here, including the negative results, so the ground is not re-walked next time.
+
+**Vendored:** dolevf/graphql-cop (MIT) - see the table above.
+
+**Read, NOT vendored (architecture mismatch, not a licence problem):**
+- defparam/smuggler (MIT, (c) 2020 Evan Custodio) - its CL.TE/TE.CL/TE.TE mutation-matrix generation logic needs
+  raw-socket control over duplicate/conflicting Content-Length and Transfer-Encoding headers and exact byte
+  framing; `TargetHTTP._send` goes through `urllib.request` inside a `docker exec`'d script, which normalises
+  headers and cannot produce the ambiguous framing the technique depends on. A genuine request-smuggling oracle
+  would need a different transport (raw sockets) before this is revisitable; not attempted this round.
+- Hackmanit/Web-Cache-Vulnerability-Scanner (Apache-2.0) - its unkeyed-header/cache-buster catalogue is real and
+  usable license-wise, but secai's module 5 sandbox is one container with no cache/CDN layer in front of it, so
+  there is nothing for a cache-poisoning oracle to poison. Revisit only if the sandbox ever puts a cache in front
+  of the target.
+- doyensec/inql (Apache-2.0) - query-depth/batching-attack generation overlaps graphql-cop's `dos_batch.py`
+  (already read, not vendored: DoS-class, not a clean confirm/deny oracle signal) and `dos_alias_overloading.py`;
+  no additional, distinct, vendorable technique over what graphql-cop already gave.
+- jmanico/grim-prompter (MIT, (c) 2026 Manicode Security, 411 stars, active) - a large (405-file), genuinely
+  well-written library, but every file read (`helpers/evidence-guide.md`, `reference/scope-and-evidence-pattern.md`,
+  `methods/csa-maestro.md`, `methods/linddun-go.md`) turned out to be a role-prompt for grim-prompter's OWN
+  multi-stage pipeline (`SYSTEM_UNDER_REVIEW.md` bundles, `method-<name>.json` envelopes, stable record IDs,
+  revision/parent lineage, tombstones) - the actual threat-modeling content is a small fraction of each file, the
+  rest is bookkeeping protocol secai has no equivalent of and does not need. Lifting a method file in would import
+  mostly irrelevant schema text for no benefit; the generic ideas worth keeping (a stable per-fact evidence label,
+  "a path is a locator, not proof it was read", keeping caller claims/proposed designs/observations in separate
+  categories) are already closer to what `secai/threat_grounding.py` and the Coverage `evidence_probe_ids` design
+  (this same day, `keep_coverage_cited`) do than to anything worth copying from this source.
+
+**Skipped (licence):** s0md3v/Arjun (AGPL-3.0), aliasrobotics/cai (proprietary research/non-commercial licence for
+the actual agent logic, MIT only for a thin forked slice), PortSwigger Turbo Intruder / racepwn (licence
+unverified - not fetched, treated as non-permissive by default), mozilla/eslint-plugin-no-unsanitized (MPL-2.0),
+CIS Controls (CC BY-NC-ND 4.0), OWASP Threat Modeling Cheat Sheet (CC BY-SA 4.0, same exclusion as
+OpenThreatModel). Checkov/Terrascan/KICS (all Apache-2.0, confirmed) and tfsec (Apache-2.0, confirmed but
+archived/merged into Trivy) were read but skipped as a poor fit: IaC manifests are a different artifact class from
+the call-site/sink model `secai/sinks.py` and `secai/polyglot.py` are built around.
+
+**Idea-only (permissive, but technique not text - nothing copied):** facebook/pyre-check's Pysa taint-config
+vocabulary and protectai/vulnhuntr's caller/callee-expansion technique (AGPL-3.0, so idea only regardless) for
+`secai/call_context.py`; ipa-lab/hackingBuddyGPT's in-context-learning agent loop for `secai/agents.py`;
+OWASP CSRFGuard's (BSD-3-Clause) synchronizer-token model for a future missing-CSRF oracle; OWASP MASVS and
+Proactive Controls (both CC BY-SA 4.0, confirmed) - usable like ASVS was, but MASVS only matters if mobile
+support becomes a real goal and Proactive Controls duplicates ASVS/OSPS/SSDF already vendored, so neither was
+pulled in.
+
+**Nothing new found:** module-1/2 labelled design-doc datasets beyond cncf-tag-security/microSecEnD (the EVerest
+dataset's licence could not be pinned to one authoritative source - CC BY 4.0 on one record, Apache-2.0 claimed
+elsewhere - and it is a narrow embedded/IoT case study besides); module-3 threat-model-quality benchmarks beyond
+ACSE-Eval; coverage-ledger/negative-space prior art beyond what secai already has.
 
 ### nikto, installed from source, not apt (2026-11-10)
 

@@ -1133,3 +1133,13 @@ Sửa bằng schema + code, không chỉ prompt:
 - Hàm mới `keep_coverage_cited` (cùng chỗ với `keep_cited` cho findings): lọc id không trỏ tới response thật; nếu sau khi lọc không còn id nào, **hạ cấp** outcome đó xuống `needs_follow_up` và ghi rõ lý do, giữ nguyên câu evidence gốc trong ngoặc để không mất thông tin. Gọi trong `keep_traceable` (luồng một lượt) và trực tiếp trong `agent_scan()` (luồng agent) - cùng cơ chế `keep_cited` đã dùng cho findings, không cần hỏi lại model.
 - Thêm 3 test: hạ cấp đúng khi không có id thật (kể cả id bịa); không đụng vào entry đã có id thật hoặc `not_applicable`; xác nhận `keep_traceable` có gọi hàm mới.
 - Test nhanh: 953 qua, 4 bỏ qua.
+
+## Module 5: 2 oracle mới cho GraphQL - vòng research thứ 11 khảo sát cả 4 module, 2026-11-11
+
+Theo yêu cầu "nghiên cứu dự án tương tự, copy về cho mạnh hơn", chạy 4 agent song song khảo sát rộng cả 4 module (chi tiết trong `THIRD_PARTY_NOTICES.md`, mục "Eleventh research round"). Kết quả: phần lớn chỉ là ý tưởng tham khảo hoặc đã trùng với ~10 vòng research trước; chỉ có `dolevf/graphql-cop` (MIT) là nguồn mới thật sự dùng được.
+
+- **`graphql_introspection`**: gửi truy vấn `__schema` chuẩn, xác nhận khi trả về type/field thật, có đối chứng (một field không tồn tại, phải báo lỗi) - graphql-cop gốc không có đối chứng, thêm vào đây để tránh xác nhận sai trên endpoint trả lời giống nhau bất kể nội dung.
+- **`graphql_mutation_over_get`**: gửi một mutation vô hại qua **GET** (không phải POST) - nếu chạy được thì đây là lỗ hổng dạng CSRF (GET có thể bị kích hoạt cross-site qua `<img>`/`<form>`, không cần preflight), bất kể mutation làm gì.
+- Hai nguồn khác cũng hợp lệ về license (`defparam/smuggler` cho HTTP request smuggling, `Hackmanit/WCVS` cho cache poisoning) nhưng **không khớp kiến trúc sandbox hiện tại**: smuggling cần điều khiển socket thô (header Content-Length/Transfer-Encoding mâu thuẫn) mà `urllib.request` qua `docker exec` không làm được; cache poisoning cần có lớp cache/CDN đứng trước target mà sandbox hiện chỉ có 1 container, không có cache nào để đầu độc. Ghi lại rõ trong THIRD_PARTY_NOTICES để không tốn công khảo sát lại.
+- `jmanico/grim-prompter` (MIT, rất mới, chất lượng tốt) đọc kỹ rồi **không copy**: toàn bộ nội dung hữu ích bị trộn lẫn với giao thức nội bộ riêng của nó (SYSTEM_UNDER_REVIEW.md, method-*.json, record ID/revision/tombstone) - copy vào sẽ kéo theo rất nhiều văn bản không liên quan đến schema của secai.
+- Test mới: 4 test (2 đơn vị cho từng oracle, xác nhận đúng/sai; 1 qua `oracle_tool`/`TargetHTTP` thật qua server cục bộ mô phỏng GraphQL). Test nhanh: 955 qua, 4 bỏ qua. Chưa đo trên `vuln_shop` vì fixture mẫu không có endpoint GraphQL.
