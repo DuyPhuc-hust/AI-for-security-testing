@@ -268,7 +268,7 @@ def _local_transport(base_url):
             return None
 
     def send(req):
-        if not req["body"]:
+        if req["body"] is None:        # matches _EXEC_SCRIPT exactly: an empty-but-not-None body ("" from an empty form) is still sent
             data = None
         elif req.get("body_encoding") == "base64":
             import base64

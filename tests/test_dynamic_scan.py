@@ -279,6 +279,16 @@ def test_enforce_entry_point_coverage_leaves_an_already_mentioned_route_alone():
     assert report.coverage == []
 
 
+def test_enforce_entry_point_coverage_does_not_mistake_a_route_for_a_prefix_of_a_longer_one():
+    """"/user" is not "mentioned" just because it is a substring of "/users" in a not_probed reason - a plain substring
+    check would miss that this shorter, genuinely untested route needs its own needs_follow_up row."""
+    from secai.dynamic_scan import enforce_entry_point_coverage
+    entry_points = [{"route": "/user"}, {"route": "/users"}]
+    report = ScanReport(findings=[], secure_entry_points=[], not_probed=["/users: skipped, out of budget"])
+    enforce_entry_point_coverage(report, entry_points)
+    assert [c.entry_point for c in report.coverage] == ["/user"]
+
+
 def test_enforce_entry_point_coverage_runs_in_both_dynamic_scan_and_agent_scan():
     """The shared function is actually wired in, not just unit-testable on its own - dynamic_scan() must call it."""
     import inspect

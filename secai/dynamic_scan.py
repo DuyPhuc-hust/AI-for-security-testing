@@ -579,6 +579,18 @@ def keep_coverage_cited(report: ScanReport, texts: dict[str, str]) -> None:
                 c.outcome = "needs_follow_up"
 
 
+def _mentioned(route: str, text: str) -> bool:
+    """True if `route` occurs in `text` as a path component, not merely as a prefix of a longer, unrelated route
+    ("/user" must not count as mentioned by "/users: skipped, out of budget" just because it is a substring of it)."""
+    start = text.find(route)
+    while start != -1:
+        end = start + len(route)
+        if end >= len(text) or not (text[end].isalnum() or text[end] == "_"):
+            return True
+        start = text.find(route, start + 1)
+    return False
+
+
 def enforce_entry_point_coverage(report: ScanReport, entry_points: list[dict]) -> ScanReport:
     """A route from the attack-surface map that appears NOWHERE in the report - not a finding, not a lead, not in
     secure_entry_points/not_probed, not even a coverage row naming it - was silently dropped rather than admitted
@@ -593,7 +605,7 @@ def enforce_entry_point_coverage(report: ScanReport, entry_points: list[dict]) -
     mentions = [f.entry_point for f in report.findings] + report.secure_entry_points + report.not_probed + [c.entry_point for c in report.coverage]
     for ep in entry_points:
         route = str(ep.get("route") or "").strip()
-        if route and not any(route in m for m in mentions):
+        if route and not any(_mentioned(route, m) for m in mentions):
             risk = ", ".join(ep.get("sinks") or []) or "overall"
             report.coverage.append(CoverageEntry(
                 entry_point=route, risk_area=risk, outcome="needs_follow_up",

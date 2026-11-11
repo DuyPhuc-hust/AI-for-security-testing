@@ -21,7 +21,6 @@ _SARIF_LEVEL = {"critical": "error", "high": "error", "medium": "warning", "low"
 # sarif-adapter.md`, which states them cleanly; `info` has no positive score and gets no property at all, matching
 # that doc's "a rule with no positive score omits the field".
 _SARIF_SECURITY_SEVERITY = {"critical": "9.5", "high": "8.0", "medium": "5.0", "low": "2.0"}
-_SEVERITY_RANK = {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
 
 
 def _md(text: str | None) -> str:
@@ -436,7 +435,7 @@ def code_sarif(scan: ScanResult) -> dict:
     for f in _active(scan.findings):
         rules.setdefault(f.rule_id, {"id": f.rule_id, "shortDescription": {"text": f.message[:200]},
                                      "properties": {"tags": [f.cwe] if f.cwe else []}})
-        if _SEVERITY_RANK[f.severity] > _SEVERITY_RANK[rule_severity.get(f.rule_id, "info")]:
+        if SEVERITY_ORDER[f.severity] < SEVERITY_ORDER[rule_severity.get(f.rule_id, "info")]:   # SEVERITY_ORDER: lower number = more severe
             rule_severity[f.rule_id] = f.severity          # security-severity is per RULE: the highest among its results
         results.append({
             "ruleId": f.rule_id,

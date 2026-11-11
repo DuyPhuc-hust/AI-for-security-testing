@@ -633,13 +633,22 @@ class TargetHTTP:
         self.specs: dict[str, dict] = {}       # request id -> the request as sent, so code can send a safe one again (`replay`)
         self._cookies: dict[str, dict[str, str]] = {}
         self._logged_in: set[str] = set()
-        self._lock = threading.Lock()          # guards the budget counter and the log file; a race-condition oracle fires _send from several threads at once
+        # Guards login/cookies/the budget counter/the log file. A race-condition oracle fires _send from several threads
+        # at once, often as the SAME identity; reentrant because _login holds it across its own call to _send.
+        self._lock = threading.RLock()
 
     def _login(self, identity: str) -> None:
         """Log in once per identity. A login that raises or answers with an error is not remembered: the next request tries again
-        instead of going out unauthenticated under an identity label."""
+        instead of going out unauthenticated under an identity label. The whole check-then-log-in sequence is one critical
+        section: without it, concurrent callers for the same identity (a race-condition oracle's parallel attempts) could
+        all see "not logged in" at once, each pop the shared cookie jar and race to repopulate it, or read a half-written
+        jar built by a sibling thread's still-in-flight login."""
         users, login = self.seed.get("users", {}), self.seed.get("login", {})
-        if identity != "none" and identity in users and identity not in self._logged_in:
+        if identity == "none" or identity not in users:
+            return
+        with self._lock:
+            if identity in self._logged_in:
+                return
             self._cookies.pop(identity, None)
             out = self._send(identity, login.get("method", "POST"), login.get("path", "/login"), {}, {},
                              users[identity], as_form=login.get("form", True), log=False)

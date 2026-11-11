@@ -528,7 +528,9 @@ def _confirm_unauthorized_effect(before: Callable[[], Resp], attempt: Callable[[
     for proof - that would only risk a real side effect for nothing gained) under some condition that should have blocked it;
     `before()`/`verify()` read the real state around it, `before()` called twice first to measure its own noise so a changing
     timestamp or counter never looks like "the action worked". Confirmed only when the action looks accepted (2xx) AND the
-    state genuinely changed, re-read `repeats` times to rule out a flaky response, not to repeat the attack."""
+    state genuinely changed, re-read `repeats` times to rule out a flaky response, not to repeat the attack. `before`/`verify`
+    are called up to 2 + `repeats` times in total (the SAME callable in both callers) - they must themselves be a safe,
+    idempotent read: a login attempt is fine, a write is not, or the "read" would mutate the very state it is measuring."""
     b1, b2 = before(), before()
     if differs(b1, b2):
         return OracleResult("not_confirmed", kind, "the state to verify against changes by itself between two reads with no action at all; no clean comparison")
@@ -588,8 +590,15 @@ def race_condition(attempt: Callable[[], Resp], control: Callable[[], Resp], par
     if differs(c1, c2):
         return OracleResult("not_confirmed", "race_condition_toctou",
                             "the rejected-control response itself varies between two calls with no concurrency involved; no clean comparison")
+
+    def _attempt_or_rejected() -> Resp:
+        try:
+            return attempt()
+        except Exception:
+            return c2           # e.g. the request budget ran out mid-race: not a success, treated like the rejected control, never raised
+
     with ThreadPoolExecutor(max_workers=parallel) as pool:
-        hits = list(pool.map(lambda _: attempt(), range(parallel)))
+        hits = list(pool.map(lambda _: _attempt_or_rejected(), range(parallel)))
     succeeded = sum(1 for h in hits if differs(h, c2))
     if succeeded >= 2:
         return OracleResult("confirmed", "race_condition_toctou",
@@ -710,16 +719,12 @@ def graphql_introspection(send: Callable[[str], Resp], repeats: int = REPEATS) -
         if not types:
             return OracleResult("not_confirmed", "graphql_introspection_enabled", "the introspection query returned no schema types")
         ctrl = send(bogus_q)
-        try:
-            ctrl_body = json.loads(ctrl.text)
-        except ValueError:
-            ctrl_body = {}
-        if not ctrl_body.get("errors") and (ctrl_body.get("data") or {}).get("__schema"):
+        if not differs(hit, ctrl):
             return OracleResult("not_confirmed", "graphql_introspection_enabled",
-                                "a query naming a field that cannot exist did not error: the endpoint may not validate queries against a schema at all")
+                                "a query naming a field that cannot exist answers just like the real schema query: the response does not depend on the query")
     return OracleResult("confirmed", "graphql_introspection_enabled",
                         f"the standard __schema introspection query returned real type/field names, {repeats}/{repeats} times, and a query naming "
-                        "a field that cannot exist errored both times: the schema is exposed")
+                        "a field that cannot exist answered differently both times: the schema is exposed")
 
 
 def graphql_mutation_over_get(send: Callable[[str], Resp], repeats: int = REPEATS) -> OracleResult:
@@ -739,13 +744,9 @@ def graphql_mutation_over_get(send: Callable[[str], Resp], repeats: int = REPEAT
         if not hit_data:
             return OracleResult("not_confirmed", "mutation_executes_over_get", "the mutation sent as a GET request was not accepted")
         ctrl = send(bogus_q)
-        try:
-            ctrl_body = json.loads(ctrl.text)
-        except ValueError:
-            ctrl_body = {}
-        if (ctrl_body.get("data") or {}) and not ctrl_body.get("errors"):
+        if not differs(hit, ctrl):
             return OracleResult("not_confirmed", "mutation_executes_over_get",
-                                "a GET request with a mutation naming a field that cannot exist also returned data with no error: the response "
+                                "a GET request with a mutation naming a field that cannot exist answers just like the real one: the response "
                                 "does not depend on the query")
     return OracleResult("confirmed", "mutation_executes_over_get",
                         f"a mutation sent as a GET request executed and returned data, {repeats}/{repeats} times, while the same request naming a "
@@ -893,7 +894,8 @@ def oracle_tool(http):
                 "read afterwards that shows whether the action's effect is present, as verify_identity, default the same identity; verify_method "
                 "defaults to GET but set it (with verify_body/verify_form) when the only observable effect needs a different request - e.g. "
                 "POST /login to see whether a deleted user can still log in, when no GET exists to read the state back directly; needs path, "
-                "method, verify_path). "
+                "method, verify_path). verify_path/verify_method is called up to 4 times (it is the read), so it must be side-effect-free or "
+                "idempotent - a login attempt is fine, a second write is not: never point it at the same kind of action the oracle is testing. "
                 "csrf_missing (a state-changing action by the identity it IS authorized for - path/method/body/form/verify_* all work the same as "
                 "missing_role_check, identity is the legitimate one this time - sent once with its Origin/Referer forged to an unrelated site, like "
                 "a cross-site <form> auto-submit; confirmed if the action still takes effect, meaning nothing ties the request to the site's own "

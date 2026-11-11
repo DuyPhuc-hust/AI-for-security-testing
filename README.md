@@ -1191,3 +1191,18 @@ Bị hỏi lại cho rõ: oracle cho "business logic" có bị gắn chặt vào
 - Nói rõ giới hạn: xác nhận "tham số không có kiểm tra giới hạn phía server" - không tự suy ra hậu quả cụ thể (đơn hàng âm tiền, vượt tồn kho...) là việc của model đọc kết quả, giống `reflection` chỉ chứng minh giá trị không bị escape chứ không tự chứng minh script chạy được trên trình duyệt.
 - Test mới: 1 test đơn vị (xác nhận đúng khi áp dụng thật/không khi bị ép về an toàn/không khi bị từ chối/không khi baseline đã lỗi sẵn), 1 test qua `oracle_tool` thật (route `/checkout?qty=` mô phỏng số lượng âm không bị chặn).
 - Test nhanh: 967 qua.
+
+## Module 5: tự review lại toàn bộ việc làm hôm nay (`/code-review` mức high) - 7 lỗi thật, 1 báo nhầm, 2026-11-11
+
+Chạy `/code-review` quét từ `b52f0fb..HEAD` (toàn bộ commit của hôm nay: Coverage, 2 oracle GraphQL, SARIF, `graphql-cop`, CSRF, race condition, boundary value). 8 phát hiện, xác minh từng cái bằng cách đọc code thật:
+
+- **Thật, đã sửa:**
+  1. `TargetHTTP._login`/cookie jar không an toàn khi nhiều luồng cùng đăng nhập một danh tính đồng thời (`race_condition` làm đúng việc này) - có thể làm hỏng cookie hoặc đăng nhập trùng. Sửa: khoá (`RLock`, vì `_login` tự gọi `_send` đã khoá sẵn) bọc toàn bộ chuỗi kiểm tra-rồi-đăng-nhập.
+  2. `enforce_entry_point_coverage` dùng substring thường, nên `/user` bị tính là "đã nhắc tới" chỉ vì nó là tiền tố của `/users` trong một dòng not_probed khác - bỏ sót route thật sự chưa test. Sửa: thêm kiểm tra ranh giới (ký tự theo sau không phải chữ/số).
+  3. `race_condition` gửi N request song song bằng `ThreadPoolExecutor.map` - nếu 1 cái lỗi (vd. hết ngân sách request giữa chừng), lỗi đó chặn tới khi MỌI luồng khác xong việc rồi mới văng ra, và các request "thành công giả" do lỗi có thể bị đếm nhầm. Sửa: bọc từng lần gửi, lỗi tính là "giống bị từ chối", không văng ra ngoài.
+  4. `_SARIF_SECURITY_SEVERITY` tự định nghĩa một bảng thứ tự mức độ nghiêm trọng mới (`_SEVERITY_RANK`) **ngược chiều** với `SEVERITY_ORDER` đã có sẵn và dùng ở 6 chỗ khác trong cùng file - rủi ro lệch nhau khi có ai sửa `SEVERITY_ORDER` sau này mà không biết bảng thứ hai tồn tại. Sửa: xoá bảng mới, dùng lại `SEVERITY_ORDER`.
+  5. `graphql_introspection`/`graphql_mutation_over_get` so sánh "control" bằng cách dò từng khoá JSON cụ thể (`ctrl_body.get("data")...`) - có trường hợp JSON hợp lệ nhưng hình dạng khác vẫn lọt qua kiểm tra. Sửa: dùng `differs()` (so sánh toàn bộ phản hồi, cùng hạ tầng mọi oracle khác đã dùng) thay vì dò khoá JSON thủ công.
+  6. `tests/test_agent.py`'s `_local_transport` tự nhận "cùng hợp đồng với docker_transport thật" nhưng dùng kiểm tra falsy (`not body`) thay vì `is None` như bản thật - với body rỗng (`{}` form-encode ra chuỗi rỗng `""`), test gửi "không có body" còn thật sự gửi "body rỗng 0 byte" - khác nhau, làm test không phản ánh đúng hành vi thật. Sửa cho khớp.
+  7. `missing_role_check`/`csrf_missing`'s `verify_path` giờ cho phép method tuỳ ý (thêm hôm qua để xác minh qua `POST /login`) nhưng không có cảnh báo: nếu model trỏ `verify` vào chính một hành động có tác dụng phụ (không an toàn/không idempotent), việc "đọc" lại sẽ tự làm thay đổi đúng trạng thái nó đang đo. Sửa: ghi rõ trong docstring và mô tả tool rằng verify phải an toàn/idempotent.
+- **Báo nhầm (không sửa):** 1 phát hiện nói `oracle_tool`'s nhánh `missing_role_check`/`csrf_missing` bị trùng lặp code - kiểm lại thì 2 nhánh đó đã được gộp chung từ commit `431e3c9` (dùng chung `read_state`), không còn trùng lặp như mô tả.
+- Thêm 2 test mới (route bị tính nhầm "đã nhắc tới" do substring; xác nhận coverage vẫn đúng sau sửa). Test nhanh: 968 qua, 2 bỏ qua. Test Docker thật (module 5 + external scanners): 7 qua.
