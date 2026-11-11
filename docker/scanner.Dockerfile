@@ -10,6 +10,7 @@ FROM python:3.12-slim-bookworm
 
 ARG NUCLEI_VERSION=3.3.7
 ARG NIKTO_VERSION=2.6.1
+ARG GRAPHQLCOP_VERSION=1.16
 
 # nikto is not a Debian package (apt has sqlmap but never shipped nikto); install it the way its own
 # instructions do, from a pinned release tag, with the Perl modules it loads at startup (XML::Writer for its
@@ -32,5 +33,17 @@ RUN wget -q "https://github.com/projectdiscovery/nuclei/releases/download/v${NUC
 
 # wapiti (web application vulnerability scanner).
 RUN pip install --no-cache-dir wapiti3==3.2.4
+
+# graphql-cop (MIT, dolevf/graphql-cop): GraphQL-specific checks (introspection, alias/batch overload DoS,
+# field suggestions, mutation allowed over GET - CSRF-class). Run as an external tool, not vendored: secai's
+# own run_oracle has two mechanically-confirmed equivalents (graphql_introspection, graphql_mutation_over_get);
+# this gives the rest of its test suite (DoS-shaped checks that don't fit the oracle payload/control shape).
+# its own requirements.txt pins a 2021-era requests (2.25.1) that would fight wapiti3's own dependency chain in
+# this shared environment; it only needs requests to POST JSON and simplejson/termcolor for parsing/printing, so
+# let pip resolve current compatible versions instead of the exact pin (Tor mode - PySocks - is not used here).
+RUN git clone --depth 1 --branch "${GRAPHQLCOP_VERSION}" https://github.com/dolevf/graphql-cop.git /opt/graphql-cop \
+    && pip install --no-cache-dir requests simplejson termcolor \
+    && printf '#!/bin/sh\ncd /opt/graphql-cop && exec python3 graphql-cop.py "$@"\n' > /usr/local/bin/graphql-cop \
+    && chmod +x /usr/local/bin/graphql-cop
 
 WORKDIR /scan

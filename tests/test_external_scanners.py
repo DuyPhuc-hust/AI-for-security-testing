@@ -48,9 +48,28 @@ def test_parse_sqlmap_confirms_once_per_parameter():
     assert all(f["cwe"] == "CWE-89" for f in findings)
 
 
+def test_parse_graphql_cop_json_with_skip_noise():
+    out = (
+        "http://target:8000/ does not seem to be running GraphQL. (Consider using -f to force the scan)\n"
+        + json.dumps([
+            {"result": True, "title": "Introspection", "description": "Introspection Query Enabled",
+             "impact": "Information Leakage - /graphql", "severity": "HIGH", "color": "red", "curl_verify": "curl ..."},
+            {"result": False, "title": "Alias Overloading", "description": "x", "impact": "Denial of Service - /graphql",
+             "severity": "HIGH", "color": "red", "curl_verify": ""},
+            {"result": True, "title": "Mutation is allowed over GET (possible CSRF)", "description": "x",
+             "impact": "Possible Cross Site Request Forgery - /graphql", "severity": "MEDIUM", "color": "yellow", "curl_verify": "curl ..."},
+        ])
+    )
+    findings = es.parse_graphql_cop(out)
+    assert [f["title"] for f in findings] == ["Introspection", "Mutation is allowed over GET (possible CSRF)"]
+    assert findings[0]["cwe"] == "CWE-200" and findings[0]["entry_point"] == "/graphql"
+    assert findings[1]["cwe"] == "CWE-352" and findings[1]["severity"] == "medium"
+
+
 def test_parse_handles_empty_and_garbage():
-    assert es.parse_nuclei("") == es.parse_nikto("") == es.parse_wapiti("") == es.parse_sqlmap("") == []
+    assert es.parse_nuclei("") == es.parse_nikto("") == es.parse_wapiti("") == es.parse_sqlmap("") == es.parse_graphql_cop("") == []
     assert es.parse_nikto("not json at all {broken") == []
+    assert es.parse_graphql_cop("not json at all {broken") == []
 
 
 def test_run_external_scanners_runs_every_tool_and_numbers_findings(monkeypatch, tmp_path):
@@ -69,6 +88,8 @@ def test_run_external_scanners_runs_every_tool_and_numbers_findings(monkeypatch,
         "nikto": '{"host":"target","vulnerabilities":[{"id":"1","method":"GET","url":"/admin","msg":"Admin found"}]}',
         "sqlmap": "[CRITICAL] parameter 'id' is vulnerable to SQL injection",
         "wapiti": '{"vulnerabilities":{"Cross Site Scripting":[{"path":"/search","info":"reflected","level":3}]}}',
+        "graphql-cop": json.dumps([{"result": True, "title": "Introspection", "impact": "Information Leakage - /graphql",
+                                    "severity": "HIGH", "curl_verify": "curl ..."}]),
     }
     ran = []
 
@@ -81,8 +102,8 @@ def test_run_external_scanners_runs_every_tool_and_numbers_findings(monkeypatch,
 
     findings, errors = es.run_external_scanners(tmp_path / "t", tmp_path / "work", start=5)
     assert ran == [s.name for s in es.TOOLS]          # every registered tool ran, no selection
-    assert [f.id for f in findings] == ["D005", "D006", "D007", "D008"]  # numbered from `start`
-    assert {f.title for f in findings} == {"SQLi", "Admin found", "SQL injection in parameter 'id'", "Cross Site Scripting"}
+    assert [f.id for f in findings] == ["D005", "D006", "D007", "D008", "D009"]  # numbered from `start`
+    assert {f.title for f in findings} == {"SQLi", "Admin found", "SQL injection in parameter 'id'", "Cross Site Scripting", "Introspection"}
     assert errors == []
     assert (tmp_path / "work" / "nuclei.out").exists()
 

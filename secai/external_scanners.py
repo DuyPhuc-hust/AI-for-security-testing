@@ -1,8 +1,9 @@
 """Module 5b extension: run real external DAST scanners against the sandboxed target automatically.
 
-Every `secai scan` runs the WHOLE registered tool suite (nuclei, nikto, sqlmap, wapiti) - no per-run tool
-choice - against the user's own target, which secai itself builds and runs in a disposable container on an
-`--internal` Docker network (no internet, nothing published to the host; see secai/http_target.py). A
+Every `secai scan` runs the WHOLE registered tool suite (nuclei, nikto, sqlmap, wapiti, graphql-cop) - no
+per-run tool choice - against the user's own target, which secai itself builds and runs in a disposable
+container on an `--internal` Docker network (no internet, nothing published to the host; see
+secai/http_target.py). A
 scanner container joins that same network and can reach ONLY that one target, so even aggressive or
 destructive tool behaviour (sqlmap dumping, nuclei intrusive templates) stays inside a throw-away box that
 is torn down afterwards.
@@ -130,6 +131,34 @@ def parse_sqlmap(stdout: str) -> list[dict]:
     return uniq
 
 
+_GRAPHQL_COP_CWE = {"Introspection": "CWE-200", "Field Suggestions": "CWE-200", "Alias Overloading": "CWE-400",
+                    "Array-based Query Batching": "CWE-400", "Directive Overloading": "CWE-400",
+                    "Circular Introspection Query": "CWE-400", "Field Duplication": "CWE-400",
+                    "Mutation is allowed over GET (possible CSRF)": "CWE-352"}
+
+
+def parse_graphql_cop(stdout: str) -> list[dict]:
+    """graphql-cop -o json: prints a line per endpoint it decides is not GraphQL (skipped, no `-f`), then a single
+    JSON array on the last non-empty line - always printed, `[]` when nothing was found or no endpoint matched."""
+    lines = [ln for ln in stdout.splitlines() if ln.strip()]
+    if not lines:
+        return []
+    try:
+        items = json.loads(lines[-1])
+    except ValueError:
+        return []
+    out = []
+    for i in items:
+        if not i.get("result"):
+            continue
+        impact = i.get("impact", "")
+        entry = impact.rsplit(" - ", 1)[-1] if " - " in impact else ""
+        title = i.get("title", "graphql-cop finding")
+        out.append({"title": title, "severity": _norm_sev(i.get("severity", "")), "cwe": _GRAPHQL_COP_CWE.get(title, ""),
+                    "entry_point": entry, "reproduction": i.get("curl_verify", "") or impact, "ref": title})
+    return out
+
+
 def _first_json_object(text: str) -> dict | None:
     """Return the first top-level JSON object in `text` (tools often print progress before/after it)."""
     start = text.find("{")
@@ -184,6 +213,9 @@ TOOLS: list[Scanner] = [
             lambda base: ["wapiti", "-u", base, "-f", "json", "-o", "/dev/stdout", "--flush-session",
                           "--verify-ssl", "0"],
             parse_wapiti),
+    Scanner("graphql-cop",
+            lambda base: ["graphql-cop", "-t", base, "-o", "json"],
+            parse_graphql_cop),
 ]
 
 
@@ -219,7 +251,8 @@ def scanner_tool(net: str, port: int, work_dir: Path, timeout: int = DEFAULT_TOO
     return Tool("run_scanner",
                 f"Run ONE external DAST scanner against the sandboxed target and get its parsed findings. "
                 f"tool is one of {sorted(by_name)}. Use it to widen coverage (nuclei: CVE/misconfig templates; "
-                "nikto: server/file issues; sqlmap: SQL injection; wapiti: XSS/injection crawl), then confirm "
+                "nikto: server/file issues; sqlmap: SQL injection; wapiti: XSS/injection crawl; graphql-cop: "
+                "GraphQL introspection/DoS/CSRF checks, if the target exposes a GraphQL endpoint), then confirm "
                 "and cite the interesting ones with http_request. Each finding carries an evidence_id you may "
                 "cite. The scan is isolated to this one target; it can be slow, so call a tool at most once.",
                 _schema(tool={"type": "string", "enum": sorted(by_name)}), handler)
