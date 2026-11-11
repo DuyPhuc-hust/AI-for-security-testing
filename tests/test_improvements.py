@@ -98,15 +98,15 @@ def _two_pass_handler(drop_line):
 
 def test_second_pass_drops_findings_and_keeps_both_verdicts():
     plain = scan_code(SAMPLE, llm=FakeLLM(_two_pass_handler(None)), use_semgrep=False)
-    llm = FakeLLM(_two_pass_handler(86))
+    llm = FakeLLM(_two_pass_handler(88))
     scan = scan_code(SAMPLE, llm=llm, use_semgrep=False, second_pass=True)
     assert len(llm.calls) == 2  # one triage + one filter call for the single file
     dropped = [f for f in scan.findings if f.filter_keep is False]
-    assert [f.line for f in dropped] == [86] and dropped[0].verdict == "true_positive"  # first-pass verdict preserved
+    assert [f.line for f in dropped] == [88] and dropped[0].verdict == "true_positive"  # first-pass verdict preserved
     assert not dropped[0].reported
     # the one finding code excludes before any model reads it is the same constant-argument call (secai/const_flow.py): code and the sceptical pass agree
     unreported = [f for f in plain.findings if not f.reported]
-    assert [f.line for f in unreported] == [86] and unreported[0].excluded_by.startswith("constant-flow:")
+    assert [f.line for f in unreported] == [88] and unreported[0].excluded_by.startswith("constant-flow:")
     md = report.code_markdown(scan)
     assert "Dropped by the second sceptical pass: 1" in md and "constant-flow: the argument of check_output()" in md and "Second pass:" in md
     views = build_views([f.model_dump() for f in scan.findings])

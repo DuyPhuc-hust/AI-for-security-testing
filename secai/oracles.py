@@ -517,7 +517,28 @@ def jwt_weak_key_forgery(send: Callable[[str], Resp], token: str, claims: dict, 
                         f"answered differently from both the real token and a garbage one, {repeats}/{repeats} times")
 
 
-KINDS = ("reflection", "sql_boolean", "cross_identity_read", "template_injection", "open_redirect", "path_traversal", "command_injection", "xxe", "xpath_injection", "ssrf",
+def missing_role_check(before: Callable[[], Resp], attempt: Callable[[], Resp], verify: Callable[[], Resp], repeats: int = REPEATS) -> OracleResult:
+    """A privileged, state-changing action (delete, promote, approve, ...) with no role/ownership check behind it. `before()` reads the real state as it is
+    now, called twice to measure how much it moves on its own (a changing timestamp or counter must not look like "the action worked"). `attempt()` performs
+    the action ONCE as an identity that should not be authorized for it (anonymous, or a non-privileged identity): a destructive action is never repeated for
+    proof, that would only risk a real side effect for nothing gained. `verify()` re-reads the same real state afterwards (re-read `repeats` times to rule
+    out a flaky response, not to repeat the attack). Confirmed when the attempt looks accepted (2xx) and the state genuinely changed: `verify()` differs from
+    `before()` by more than the state's own noise, every time it is read."""
+    b1, b2 = before(), before()
+    if differs(b1, b2):
+        return OracleResult("not_confirmed", "unauthorized_action_took_effect", "the state to verify against changes by itself between two reads with no action at all; no clean comparison")
+    hit = attempt()
+    if not 200 <= hit.status < 300:
+        return OracleResult("not_confirmed", "unauthorized_action_took_effect", f"the action was refused (status {hit.status}); no effect to check for")
+    for _ in range(repeats):
+        after = verify()
+        if not differs(b2, after):
+            return OracleResult("not_confirmed", "unauthorized_action_took_effect", "the action was accepted, but the real state read afterwards is unchanged from before it")
+    return OracleResult("confirmed", "unauthorized_action_took_effect",
+                        f"an unauthorized identity's action returned {hit.status}, and the real state before/after it differs, {repeats}/{repeats} times: the action took effect")
+
+
+KINDS = ("reflection", "sql_boolean", "cross_identity_read", "missing_role_check", "template_injection", "open_redirect", "path_traversal", "command_injection", "xxe", "xpath_injection", "ssrf",
          "jwt_signature_not_verified", "jwt_weak_key_forgery")
 
 
@@ -527,11 +548,11 @@ def oracle_tool(http):
     from .agent import Tool, _schema
     from .llm import wrap_artifact
 
-    def call(identity: str, method: str, path: str, params: dict, ids: list[str], headers: dict | None = None) -> Resp:
+    def call(identity: str, method: str, path: str, params: dict, ids: list[str], headers: dict | None = None, as_form: bool = False) -> Resp:
         http._login(identity)
         query, body = (params, None) if method == "GET" else ({}, params)
         headers = headers or {}
-        out = http._send(identity, method, path, headers, query, body)
+        out = http._send(identity, method, path, headers, query, body, as_form=as_form)
         status, text = out["status"], out["body"]
         ids.append(http.record(out, {"identity": identity, "method": method, "path": path, "headers": headers, "query": query, "body": body}))
         return Resp(status, text, {str(k).lower(): str(v) for k, v in (out.get("headers") or {}).items()})
@@ -575,6 +596,17 @@ def oracle_tool(http):
                 raise ValueError("jwt_weak_key_forgery needs token (a JWT you got from a login response), path, and claims (a JSON object, e.g. {\"sub\": \"admin\"})")
             header, scheme = str(args.get("header", "Authorization")), str(args.get("scheme", "Bearer"))
             res = jwt_weak_key_forgery(lambda t: call(who, method, path, {}, ids, {header: f"{scheme} {t}".strip()}), token, claims)
+        elif kind == "missing_role_check":
+            verify_path = str(args.get("verify_path", ""))
+            if not verify_path:
+                raise ValueError("missing_role_check needs verify_path (a real GET that reads the state the action should have changed)")
+            verify_identity = str(args.get("verify_identity", who))
+            if verify_identity not in users:
+                raise ValueError(f"verify_identity must be one of {users}")
+            body = args.get("body") or {}
+            res = missing_role_check(lambda: call(verify_identity, "GET", verify_path, {}, ids),
+                                     lambda: call(who, method, path, body, ids, as_form=bool(args.get("form"))),
+                                     lambda: call(verify_identity, "GET", verify_path, {}, ids))
         elif kind == "cross_identity_read":
             ctrl = str(args.get("control_path", ""))
             if not other or not ctrl:
@@ -596,11 +628,14 @@ def oracle_tool(http):
                 "ssrf (param takes a URL the server fetches: needs port, the target's own port; home_path = its front page), jwt_signature_not_verified (token = a JWT from a login response, "
                 "path = an endpoint that needs it, header/scheme if not Authorization: Bearer). jwt_weak_key_forgery (like jwt_signature_not_verified, but the key IS checked: "
                 "cracks it against a short list of default/example keys and mints a token with claims changed, e.g. {\"sub\": \"admin\"}, to claim an identity never "
-                "authenticated as; needs token, path, claims). "
+                "authenticated as; needs token, path, claims). missing_role_check (a privileged, state-changing action - delete, promote, approve - with no role/ownership "
+                "check: identity should NOT be authorized for it, path/method/body are the action itself, sent once; verify_path is a real GET read afterwards that shows "
+                "whether the action's effect is present, as verify_identity, default the same identity; needs path, method, verify_path). "
                 "A confirmed result makes a finding that cites its request_ids `exploited`; not_confirmed is not proof of safety. Costs 4 to 25 requests.",
                 _schema(kind={"type": "string", "enum": list(KINDS)}, path={"type": "string"}, param={"type": "string", "optional": True},
-                        method={"type": "string", "enum": ["GET", "POST"], "optional": True}, base_value={"type": "string", "optional": True},
+                        method={"type": "string", "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"], "optional": True}, base_value={"type": "string", "optional": True},
                         identity={"type": "string", "optional": True}, other_identity={"type": "string", "optional": True},
                         control_path={"type": "string", "optional": True}, port={"type": "string", "optional": True}, home_path={"type": "string", "optional": True},
                         token={"type": "string", "optional": True}, header={"type": "string", "optional": True}, scheme={"type": "string", "optional": True},
-                        claims={"type": "object", "optional": True}), handler)
+                        claims={"type": "object", "optional": True}, body={"type": "object", "optional": True}, form={"type": "boolean", "optional": True},
+                        verify_path={"type": "string", "optional": True}, verify_identity={"type": "string", "optional": True}), handler)

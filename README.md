@@ -1076,3 +1076,16 @@ Lỗi phát hiện khi đọc demo pentest trên `vuln_shop` hôm nay: bảng Co
 Sửa trong `JUDGE_SYSTEM` (`secai/dynamic_scan.py`, áp dụng cho cả `--agent` vì `AGENT_SCAN_SYSTEM` nhúng nguyên văn prompt này): nói rõ `no_issue_found`/`ruled_out` chỉ được dùng khi bằng chứng cho thấy một probe thật đã chạy nhắm vào đúng điểm vào/loại rủi ro đó; điểm vào chưa chạm tới (hết ngân sách, hết vòng, chỉ đọc thấy trong bản đồ điểm vào mà chưa gửi gì) phải là `needs_follow_up`, dù đọc mã nguồn có vẻ chắc chắn đến đâu.
 
 Đây là sửa lời nhắc (prompt), chưa đo lại bằng lần chạy thật trong lần sửa này. Test nhanh: 942 qua, 4 bỏ qua.
+
+## Module 5: oracle mới cho "thiếu kiểm tra vai trò" (`missing_role_check`), lấp một khoảng trống nhắc đi nhắc lại nhiều lần, 2026-11-11
+
+Trong câu trả lời "agent tìm được bao nhiêu lỗi" hôm qua, mình liệt "thiếu kiểm tra vai trò cho một hành động" là một trong số ít loại chưa có oracle — khác với IDOR đọc dữ liệu (`cross_identity_read`), đây là hành động có tác dụng phụ thật (xoá, thăng cấp, duyệt...). Hôm nay làm phần không cần model, chọn việc này.
+
+- **Cách xác nhận** (`secai/oracles.py`): không dựa vào mã trạng thái HTTP trông có vẻ thành công — đọc lại trạng thái thật trước và sau hành động. `before()` gọi hai lần để đo độ nhiễu tự nhiên của trang (giống cách đã sửa cho `sql_boolean` hôm trước); hành động chỉ gửi **đúng một lần** (không lặp lại một hành động phá huỷ chỉ để "chắc ăn" — không đáng, có thể gây hại thật); `verify()` đọc lại trạng thái, lặp lại để loại trừ một lần đọc chập chờn. Xác nhận khi: hành động trả về 2xx, và trạng thái thật trước/sau khác nhau rõ, mỗi lần đọc lại.
+- **Đo trên `vuln_shop`** (route `/admin/users/<id>/delete`, không có kiểm tra quyền nào) — và tìm ra một lỗi thật trong chính file mẫu khi đo: route này gọi `DELETE` nhưng **thiếu `commit()`**, nên dù trả về "deleted", dữ liệu không hề mất trong sqlite3 (transaction bị bỏ khi kết nối bị huỷ). Nhãn lỗi V05 có từ đầu dự án nhưng chưa từng bị phát hiện vì các phép đo trước giờ chỉ nhìn mã nguồn/trạng thái HTTP, chưa bao giờ đọc lại trạng thái thật sau hành động. Đã thêm `commit()`.
+- Sau khi sửa: oracle xác nhận đúng trên bản lỗi, không xác nhận trên bản đã vá (có `@require_role("admin")`). `eval/oracle_eval.py` (benchmark cửa hàng mẫu): recall module 5 từ 4/4 lên **5/5**, xác nhận sai vẫn **0** (giờ trên 15 phép thử an toàn).
+- Nối vào công cụ `run_oracle` (tham số `verify_path`, `verify_identity`, `body`, `form` — cũng được sửa lỗi "chỉ gửi JSON" như `http_request` hôm qua).
+- Thêm 3 test oracle (xác nhận đúng/không đúng do trạng thái không đổi/do bị từ chối; không xác nhận sai trên trang tự nhiễu).
+- **Tác dụng phụ của việc sửa file mẫu:** `samples/vuln_shop/app.py` dài thêm 2 dòng, làm lệch số dòng hai test đơn vị khác (hardcode dòng 86/92 cho hai đoạn code "an toàn nhưng dễ bị báo nhầm" dùng để đo báo sai) — đã cập nhật lại đúng dòng mới (88/94); `eval/ground_truth.yaml` có `tolerance: 3` nên không cần sửa.
+- Vẫn còn 1 loại chưa có oracle: deserialization (pickle).
+- Kết quả thô: `eval/results/2026-11-11-oracle_eval.json`. Test nhanh: 944 qua, 4 bỏ qua.

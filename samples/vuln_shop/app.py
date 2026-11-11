@@ -56,7 +56,9 @@ def get_order(order_id):
 
 @app.route("/admin/users/<int:user_id>/delete", methods=["POST"])
 def delete_user(user_id):
-    db().execute("DELETE FROM users WHERE id = ?", (user_id,))
+    conn = db()
+    conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    conn.commit()  # without this the delete never reaches disk (sqlite3's own connection is dropped uncommitted) - V05 is a real delete, not just a 200
     return "deleted"
 
 

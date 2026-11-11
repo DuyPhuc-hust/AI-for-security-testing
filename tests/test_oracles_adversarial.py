@@ -76,12 +76,12 @@ def test_a_real_boolean_injection_is_still_confirmed_on_a_stable_and_on_a_mildly
 
 
 def test_the_oracle_evaluation_on_the_vulnerable_shop_and_its_fixed_twin():
-    """The real run, over HTTP, in this process's own loopback ports: the four weaknesses an oracle exists for are confirmed on the vulnerable build and nothing is confirmed on the fixed twin."""
+    """The real run, over HTTP, in this process's own loopback ports: the five weaknesses an oracle exists for are confirmed on the vulnerable build and nothing is confirmed on the fixed twin."""
     pytest.importorskip("flask")
     import oracle_eval
     vuln, fixed = oracle_eval.run_build("vuln_shop"), oracle_eval.run_build("vuln_shop_fixed")
     s = oracle_eval.summarise(vuln, fixed)
-    assert s["recall"]["confirmed"] == s["recall"]["of"] == 4 and s["false_confirmations"]["count"] == 0
+    assert s["recall"]["confirmed"] == s["recall"]["of"] == 5 and s["false_confirmations"]["count"] == 0
     assert [p["name"] for p in vuln if p["verdict"] == "confirmed"] and not [p for p in fixed if p["verdict"] == "confirmed"]
 
 
@@ -246,3 +246,37 @@ def test_jwt_weak_key_forgery_not_confirmed_when_claiming_its_own_identity():
     from secai import oracles
     token = _vampi_style_token({"sub": "bob"})
     assert oracles.jwt_weak_key_forgery(lambda t: oracles.Resp(200, "same response always"), token, {"sub": "bob"}).verdict == "not_confirmed"
+
+
+def test_missing_role_check_confirms_only_when_state_really_changed():
+    from secai import oracles
+    from secai.oracles import Resp
+
+    def make(deleted_after=True, refuse=False):
+        state = {"deleted": False}
+
+        def before():
+            return Resp(404 if state["deleted"] else 200, "gone" if state["deleted"] else "user: bob, active")
+
+        def attempt():
+            if refuse:
+                return Resp(403, "forbidden")
+            if deleted_after:
+                state["deleted"] = True
+            return Resp(200, "deleted")
+        return before, attempt, before
+
+    assert oracles.missing_role_check(*make()).verdict == "confirmed"
+    assert oracles.missing_role_check(*make(deleted_after=False)).verdict == "not_confirmed"  # looked accepted, nothing really changed
+    assert oracles.missing_role_check(*make(refuse=True)).verdict == "not_confirmed"          # refused outright
+
+
+def test_missing_role_check_does_not_confirm_on_a_naturally_noisy_state():
+    """A state that already varies on its own between two reads with no action at all gives no clean comparison."""
+    from secai import oracles
+    from secai.oracles import Resp
+    import itertools
+    c = itertools.count()
+    noisy = lambda: Resp(200, " ".join(f"item{next(c)}" for _ in range(5)))
+    r = oracles.missing_role_check(noisy, lambda: Resp(200, "ok"), noisy)
+    assert r.verdict == "not_confirmed" and "changes by itself" in r.detail

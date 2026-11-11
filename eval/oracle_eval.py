@@ -128,6 +128,8 @@ def probes(port: int) -> list[dict]:
          "oracle": lambda: oracles.path_traversal(lambda v: alice.request("GET", "/invoice?file=" + urllib.parse.quote(v, safe="")))},
         {"name": "shell command injection in the ping host", "target": "V07",
          "oracle": lambda: oracles.command_injection(lambda v: alice.request("GET", "/tools/ping?host=" + urllib.parse.quote(v, safe="")))},
+        {"name": "anonymous visitor deletes another user (missing role check)", "target": "V05", "oracle": lambda: oracles.missing_role_check(
+            lambda: Client(port).login("bob", "bob-pass"), lambda: Client(port).request("POST", "/admin/users/2/delete"), lambda: Client(port).login("bob", "bob-pass"))},
         # endpoints that are safe in BOTH builds (a parameterised query, a JSON answer that echoes nothing): a confirmation here is a false one
         {"name": "SQL injection in the products category (parameterised in both builds)", "target": None, "oracle": lambda: oracles.sql_boolean(lambda v: alice.request("GET", "/products?category=" + urllib.parse.quote(v)), "books")},
         {"name": "reflected markup in the products category (JSON, nothing is echoed)", "target": None, "oracle": lambda: oracles.reflection(lambda v: alice.request("GET", "/products?category=" + urllib.parse.quote(v)))},
@@ -139,8 +141,7 @@ def probes(port: int) -> list[dict]:
 
 
 # The weaknesses of the app, from eval/ground_truth.yaml, that NO oracle in secai/oracles.py can confirm over HTTP; said so that recall is read against what could have been confirmed.
-NO_ORACLE = [("pickle deserialisation in /cart/restore", "no oracle for deserialisation"),
-             ("missing role check on /admin/users/<id>/delete", "no oracle compares an admin route as a customer and as an admin")]
+NO_ORACLE = [("pickle deserialisation in /cart/restore", "no oracle for deserialisation")]
 
 
 def run_build(folder: str) -> list[dict]:
