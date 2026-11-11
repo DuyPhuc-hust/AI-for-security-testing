@@ -15,6 +15,13 @@ from .models import (SEVERITY_ORDER, DesignReview, Finding, NotTestable, Policy,
                      SecurityTestResult, ThreatModel)
 
 _SARIF_LEVEL = {"critical": "error", "high": "error", "medium": "warning", "low": "note", "info": "note"}
+# GitHub code scanning's own `security-severity` rule property (a 0-10 CVSS-like score, read by its UI to rank/filter
+# alerts; `level` alone collapses critical/high and low/info into the same two buckets). Values are GitHub's own
+# documented convention, read from openai/codex-security (Apache-2.0) `plugins/codex-security/references/
+# sarif-adapter.md`, which states them cleanly; `info` has no positive score and gets no property at all, matching
+# that doc's "a rule with no positive score omits the field".
+_SARIF_SECURITY_SEVERITY = {"critical": "9.5", "high": "8.0", "medium": "5.0", "low": "2.0"}
+_SEVERITY_RANK = {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
 
 
 def _md(text: str | None) -> str:
@@ -425,10 +432,12 @@ def code_markdown(scan: ScanResult, policies: list[Policy] | None = None) -> str
 
 
 def code_sarif(scan: ScanResult) -> dict:
-    results, rules = [], {}
+    results, rules, rule_severity = [], {}, {}
     for f in _active(scan.findings):
         rules.setdefault(f.rule_id, {"id": f.rule_id, "shortDescription": {"text": f.message[:200]},
                                      "properties": {"tags": [f.cwe] if f.cwe else []}})
+        if _SEVERITY_RANK[f.severity] > _SEVERITY_RANK[rule_severity.get(f.rule_id, "info")]:
+            rule_severity[f.rule_id] = f.severity          # security-severity is per RULE: the highest among its results
         results.append({
             "ruleId": f.rule_id,
             "level": _SARIF_LEVEL[f.severity],
@@ -438,6 +447,9 @@ def code_sarif(scan: ScanResult) -> dict:
             "properties": {"source": f.source, "verdict": f.verdict, "confidence": f.confidence,
                            "verification": f.verification},
         })
+    for rule_id, sev in rule_severity.items():
+        if sev in _SARIF_SECURITY_SEVERITY:
+            rules[rule_id]["properties"]["security-severity"] = _SARIF_SECURITY_SEVERITY[sev]
     return {"version": "2.1.0",
             "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
             "runs": [{"tool": {"driver": {"name": "secai", "rules": list(rules.values())}}, "results": results}]}

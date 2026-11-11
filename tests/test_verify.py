@@ -124,6 +124,26 @@ def test_report_shows_verification():
     assert [r["properties"]["verification"] for r in sarif["runs"][0]["results"]] == ["confirmed", "needs_validation"]
 
 
+def test_sarif_security_severity_is_per_rule_the_highest_of_its_results_and_info_gets_none():
+    """GitHub's code-scanning UI ranks/filters by `security-severity`, not `level` (which alone collapses
+    critical/high into one bucket and low/info into another). Idea read from openai/codex-security (Apache-2.0)
+    `plugins/codex-security/references/sarif-adapter.md`."""
+    high1, high2, low, info = _finding(1), _finding(2), _finding(3), _finding(4)
+    high1.rule_id = high2.rule_id = "sql-injection"       # same rule, one high one critical: the rule gets the higher
+    high2.severity = "critical"
+    low.rule_id, low.severity = "missing-header", "low"
+    info.rule_id, info.severity = "missing-header", "info"   # same rule as low: stays "low" for the rule, not downgraded
+    scan = ScanResult("t", [high1, high2, low, info], ["app.py"])
+    rules = {r["id"]: r["properties"] for r in report.code_sarif(scan)["runs"][0]["tool"]["driver"]["rules"]}
+    assert rules["sql-injection"]["security-severity"] == "9.5"
+    assert rules["missing-header"]["security-severity"] == "2.0"
+
+    only_info = _finding(5)
+    only_info.rule_id, only_info.severity = "info-only", "info"
+    rules2 = {r["id"]: r["properties"] for r in report.code_sarif(ScanResult("t", [only_info], ["app.py"]))["runs"][0]["tool"]["driver"]["rules"]}
+    assert "security-severity" not in rules2["info-only"]
+
+
 def test_finding_outcomes_close_the_loop_between_review_and_tests():
     from secai.models import NotTestable, SecurityTestResult
     from secai.security_test import finding_outcomes

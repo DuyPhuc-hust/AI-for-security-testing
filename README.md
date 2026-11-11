@@ -1153,3 +1153,12 @@ Theo góp ý "sao không copy, nhiều tool mạnh mà" - đúng, có cách mạ
 - Việc này bổ sung đúng phần oracle mới không làm được: các bài kiểm DoS (alias/batch/directive overloading) không có hình dạng payload+đối chứng rõ ràng như oracle, nhưng công cụ thật đã viết sẵn logic đó.
 - Build thử Docker image thật, chạy `graphql-cop` trực tiếp bên trong container (xác nhận hoạt động đúng, in JSON `[]` sạch khi không có GraphQL), và chạy test Docker thật (`test_run_external_scanners_real_image_against_vuln_shop`) - qua, không lỗi dù `vuln_shop` không có GraphQL.
 - Test nhanh: 956 qua, 4 bỏ qua.
+
+## Module 4: SARIF thiếu `security-severity` - học từ codex-security của chính OpenAI, 2026-11-11
+
+Được hỏi "có học được gì từ Codex Security không" - đúng là có một dự án thật: `openai/codex-security` (Apache-2.0, 11k sao, rất mới). Research kỹ (so với module 4/4b hiện có) thấy hầu hết trùng hướng đã làm (counterevidence bắt buộc, không đoán khi thiếu bằng chứng...) - nhưng lòi ra một thiếu sót thật trong `secai/report.py`'s `code_sarif()`: SARIF chỉ ghi `level` (error/warning/note), mà GitHub code scanning xếp hạng/lọc cảnh báo theo `security-severity` (thang 0-10) riêng, không dùng `level` khi nó có mặt. `level` cũ gộp critical+high vào chung "error", low+info vào chung "note" - submit lên GitHub thì mất hết phân biệt mức độ nghiêm trọng thật.
+
+- Thêm `security-severity` vào mỗi rule trong `code_sarif()`: 9.5/8.0/5.0/2.0 cho critical/high/medium/low (đúng quy ước GitHub tài liệu, đọc rõ nhất từ `plugins/codex-security/references/sarif-adapter.md` của codex-security), `info` không gán gì cả. Tính theo **rule**, lấy mức cao nhất trong các kết quả của rule đó - không phải theo từng finding riêng lẻ.
+- Không copy code của codex-security - chỉ áp dụng đúng một quy ước GitHub mà họ ghi lại rõ ràng.
+- Phần lớn, phần khác của codex-security (import findings từ scanner khác như semgrep/snyk/sonar) là một hệ thống con lớn, không phải việc vá nhanh - ghi lại làm câu hỏi thiết kế cho sau, chưa làm.
+- Test mới: kiểm `security-severity` đúng theo rule (lấy max), và `info` không có property này. Test nhanh: 957 qua, 4 bỏ qua.
