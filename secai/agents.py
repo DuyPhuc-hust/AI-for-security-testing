@@ -882,8 +882,9 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
         run = _loop(llm, tools, limits).run(AGENT_SCAN_SYSTEM, task, ScanReport, gate=lambda result, _run: scan_gate(result, http))
         report = run.result
         # an id the agent invented cannot be traced to a real response, and a quote must be in what that response showed
-        from .dynamic_scan import enforce_entry_point_coverage, keep_cited, replay_check
+        from .dynamic_scan import enforce_entry_point_coverage, keep_cited, keep_coverage_cited, replay_check
         keep_cited(report, http.texts)
+        keep_coverage_cited(report, http.texts)
         confirmed = {rid: r.kind for r in http.oracle_results if r.verdict == "confirmed" for rid in r.requests}
         for f in report.findings:          # a finding resting on requests an oracle confirmed is proven by the oracle, not by a quote
             kinds = [confirmed[i] for i in f.evidence_probe_ids if i in confirmed]

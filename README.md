@@ -1122,3 +1122,14 @@ Sửa (`secai/oracles.py`): thêm `verify_method` (mặc định GET, có thể 
 Đo lại bằng model thật lần nữa (cùng app, cùng model): `missing_role_check` giờ xác nhận đúng V05 (`D02`, confidence 1.00, bằng chứng `POST /admin/users/1/delete` rồi thử đăng nhập lại) - số lỗi xác nhận tăng từ 4 lên **5/6** trong lần chạy này.
 
 Thêm 1 test qua `oracle_tool`/`TargetHTTP` thật (server cục bộ, không Docker) tái hiện đúng hình dạng "xoá user, xác minh qua đăng nhập lại" của `vuln_shop`. Test nhanh: 950 qua, 4 bỏ qua.
+
+## Module 5: Coverage `ruled_out`/`no_issue_found` giờ cần id probe thật, không chỉ lời văn - `keep_coverage_cited`, 2026-11-11
+
+Đo thêm một lần nữa (model yếu hơn dự kiến, chạy nhiễu: gọi sai method/sai loại oracle hai lần) để xem mẫu "ruled_out dựa Source inspection" (thấy ở hai lần đo trước, evidence ghi thẳng "Source inspection shows...") có lặp lại không. Lần đó cụ thể không lặp lại, nhưng việc này đã được xác nhận là có thật ở hai lần đo trước, và gốc rễ là một lỗ hổng cấu trúc: `CoverageEntry` (`secai/models.py`) không có trường nào giữ id request thật, nên không có cách nào kiểm tra máy móc rằng `ruled_out`/`no_issue_found` thực sự dựa trên một probe đã gửi - chỉ có thể nhắc trong lời nhắc (prompt discipline), đúng như đã ghi chú là hạn chế từ trước.
+
+Sửa bằng schema + code, không chỉ prompt:
+- Thêm `evidence_probe_ids: list[str]` vào `CoverageEntry` (`secai/models.py`) - cùng loại id mà `ScanFinding` đã dùng.
+- `JUDGE_SYSTEM` (`secai/dynamic_scan.py`) yêu cầu điền id đó cho `no_issue_found`/`ruled_out`, nói rõ đọc mã nguồn suy luận không thay thế được.
+- Hàm mới `keep_coverage_cited` (cùng chỗ với `keep_cited` cho findings): lọc id không trỏ tới response thật; nếu sau khi lọc không còn id nào, **hạ cấp** outcome đó xuống `needs_follow_up` và ghi rõ lý do, giữ nguyên câu evidence gốc trong ngoặc để không mất thông tin. Gọi trong `keep_traceable` (luồng một lượt) và trực tiếp trong `agent_scan()` (luồng agent) - cùng cơ chế `keep_cited` đã dùng cho findings, không cần hỏi lại model.
+- Thêm 3 test: hạ cấp đúng khi không có id thật (kể cả id bịa); không đụng vào entry đã có id thật hoặc `not_applicable`; xác nhận `keep_traceable` có gọi hàm mới.
+- Test nhanh: 953 qua, 4 bỏ qua.

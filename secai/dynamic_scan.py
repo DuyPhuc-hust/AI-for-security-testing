@@ -138,12 +138,16 @@ request/response evidence alone whether a probe demonstrates a real weakness.
   not need its own coverage entry. For ruled_out/not_applicable/needs_follow_up, `evidence` must name the
   specific control observed, why it doesn't apply, or what's missing - never leave it empty for those.
   no_issue_found and ruled_out both claim a real request was sent and came back clean or blocked: use them
-  ONLY for a risk area where the evidence shows a probe actually ran against it. An entry point or risk area
-  that was never reached - no budget left, a round ended first, you read it in the attack-surface map but
-  never sent anything - is needs_follow_up, however confident the code looked from reading it; missing a
-  probe is not the same evidence as a probe that came back clean, and this report must not say it is. This
-  is the negative space a report needs to be trustworthy: not just "nothing found", but what was actually
-  checked and why it didn't become a finding.
+  ONLY for a risk area where the evidence shows a probe actually ran against it, and put that probe's id(s) in
+  `evidence_probe_ids` - the same kind of id a finding cites. An entry point or risk area that was never
+  reached - no budget left, a round ended first, you read it in the attack-surface map but never sent
+  anything - is needs_follow_up, however confident the code looked from reading it; missing a probe is not
+  the same evidence as a probe that came back clean, and this report must not say it is. Reading the source
+  and reasoning that a risk doesn't apply is not a substitute for `evidence_probe_ids` either: a coverage
+  entry with no real probe id behind it is recorded as needs_follow_up, however the code reads, because
+  nothing downstream can tell "a request confirmed this" apart from "I inferred this" once it is only prose.
+  This is the negative space a report needs to be trustworthy: not just "nothing found", but what was
+  actually checked and why it didn't become a finding.
 
 {UNTRUSTED_NOTE}"""
 
@@ -542,7 +546,9 @@ def keep_traceable(report: ScanReport, runs: list[ProbeRun], scenario_runs: list
     error) is no evidence, and a finding left with no evidence is removed. A quote the model gives as evidence is marked verified only
     if it appears in what a cited probe or step really returned (idea from PentestGPT's exact-receipt rule and Strix's check that
     cited request ids exist); an unverified quote does not remove the finding but is shown as unverified."""
-    keep_cited(report, _evidence_texts(runs, scenario_runs))
+    texts = _evidence_texts(runs, scenario_runs)
+    keep_cited(report, texts)
+    keep_coverage_cited(report, texts)
 
 
 def keep_cited(report: ScanReport, texts: dict[str, str]) -> None:
@@ -556,6 +562,21 @@ def keep_cited(report: ScanReport, texts: dict[str, str]) -> None:
         # mechanical: the finding quoted a passage and that passage is in a response the target really gave. The model cannot set it.
         f.status = "exploited" if f.quote_verified else "hypothesis"
     report.findings = [f for f in report.findings if f.evidence_probe_ids]
+
+
+def keep_coverage_cited(report: ScanReport, texts: dict[str, str]) -> None:
+    """The same discipline `keep_cited` applies to findings, for Coverage: `no_issue_found`/`ruled_out` claim a real probe ran and
+    came back clean, so an invented id or no id at all is no more acceptable here than for a finding. Demotes such an entry to
+    `needs_follow_up`, in both `outcome` and `evidence`, instead of dropping it - the entry_point still needs to be on record
+    (enforce_entry_point_coverage depends on that), just honestly labelled as not actually checked. `not_applicable` and
+    `needs_follow_up` need no probe behind them and are left alone."""
+    for c in report.coverage:
+        if c.outcome in ("no_issue_found", "ruled_out"):
+            c.evidence_probe_ids = [i for i in c.evidence_probe_ids if i in texts]
+            if not c.evidence_probe_ids:
+                reason = f"demoted from {c.outcome}: no real probe id backs this claim"
+                c.evidence = f"{reason} (was: {c.evidence})" if c.evidence else reason
+                c.outcome = "needs_follow_up"
 
 
 def enforce_entry_point_coverage(report: ScanReport, entry_points: list[dict]) -> ScanReport:

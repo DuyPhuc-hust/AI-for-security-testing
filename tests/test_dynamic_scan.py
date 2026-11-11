@@ -287,6 +287,41 @@ def test_enforce_entry_point_coverage_runs_in_both_dynamic_scan_and_agent_scan()
     assert "enforce_entry_point_coverage" in inspect.getsource(agents.agent_scan)
 
 
+# ---------------- keep_coverage_cited: ruled_out/no_issue_found need a real probe id, just like a finding ----------------
+
+def test_keep_coverage_cited_demotes_a_ruled_out_entry_with_no_real_probe_id():
+    from secai.dynamic_scan import keep_coverage_cited
+    from secai.models import CoverageEntry
+    report = ScanReport(findings=[], secure_entry_points=[], not_probed=[], coverage=[
+        CoverageEntry(entry_point="/products", risk_area="SQL injection in category", outcome="ruled_out",
+                     evidence="Source inspection shows a parameterised query"),
+        CoverageEntry(entry_point="/health", risk_area="command injection", outcome="no_issue_found",
+                     evidence="an invented id", evidence_probe_ids=["P999"]),       # does not trace to a real response
+    ])
+    keep_coverage_cited(report, {"P1": "ok"})
+    assert [c.outcome for c in report.coverage] == ["needs_follow_up", "needs_follow_up"]
+    assert all("demoted from" in c.evidence for c in report.coverage)
+    assert "Source inspection" in report.coverage[0].evidence   # the original claim is kept, not erased
+
+
+def test_keep_coverage_cited_leaves_a_real_probe_id_alone():
+    from secai.dynamic_scan import keep_coverage_cited
+    from secai.models import CoverageEntry
+    report = ScanReport(findings=[], secure_entry_points=[], not_probed=[], coverage=[
+        CoverageEntry(entry_point="/products", risk_area="SQL injection in category", outcome="ruled_out",
+                     evidence="boolean differential separated TRUE/FALSE, both clean", evidence_probe_ids=["P1"]),
+        CoverageEntry(entry_point="/x", risk_area="not applicable", outcome="not_applicable", evidence="no user input here"),
+    ])
+    keep_coverage_cited(report, {"P1": "ok"})
+    assert [c.outcome for c in report.coverage] == ["ruled_out", "not_applicable"]    # neither touched
+
+
+def test_keep_traceable_also_runs_keep_coverage_cited():
+    import inspect
+    from secai.dynamic_scan import keep_traceable
+    assert "keep_coverage_cited" in inspect.getsource(keep_traceable)
+
+
 # ---------------- end-to-end: real Docker, real HTTP, judged from real responses ----------------
 
 @pytest.mark.skipif(not docker_ready(), reason="docker not available")

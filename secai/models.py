@@ -338,6 +338,12 @@ class CoverageEntry(BaseModel):
     outcome: CoverageOutcome
     evidence: str = Field(default="", description="required in practice for ruled_out/not_applicable/"
                           "needs_follow_up - the control observed, the reason it doesn't apply, or what's missing")
+    evidence_probe_ids: list[str] = Field(default_factory=list, description="required in practice for "
+                                          "no_issue_found/ruled_out: ids of the real probes/requests whose "
+                                          "response is the evidence - the same kind of id ScanFinding cites. "
+                                          "Reading the source and reasoning that a risk shouldn't apply is not "
+                                          "a substitute and leaves this empty; a real request was sent for "
+                                          "this entry if and only if an id is here.")
 
 
 class ScanReport(BaseModel):
