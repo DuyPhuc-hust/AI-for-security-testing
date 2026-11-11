@@ -600,6 +600,41 @@ def race_condition(attempt: Callable[[], Resp], control: Callable[[], Resp], par
                         "serialized outcome")
 
 
+def boundary_value_accepted(send: Callable[[str], Resp], base: str, boundary: str, repeats: int = REPEATS) -> OracleResult:
+    """`send(value)`, exactly like `sql_boolean`/`xpath_injection` - the same differential, over a business rule instead
+    of a SQL or XPath condition. The oracle itself knows nothing about shops, votes, transfers or any other domain: the
+    model names `base` (a value it believes is within whatever implicit rule this parameter should enforce - a quantity
+    of 1, a discount of 10) and `boundary` (one that should violate it - negative, zero, far past a stated limit, over
+    100%, whatever the hypothesis is); the oracle only confirms whether the server's real output actually moved with
+    `boundary` the way it would if the value were genuinely used, unclamped, rather than rejected or silently capped
+    back to something safe. Confirmed when `boundary` is accepted (status under 400) and the response differs from
+    `base`'s by more than the page's own noise (measured the same way `sql_boolean` measures it), every time. This
+    proves the parameter has no server-side range check and the out-of-rule value reached a real computation - it
+    does not by itself prove the computed result was something a reasonable business rule would call harmful (a
+    negative total, a free item, over-selling stock); that reading is the model's, same as reflection's raw tag
+    proves the value is unescaped without itself proving a browser would execute it."""
+    base_resp = send(base)
+    if base_resp.status >= 400:
+        return OracleResult("not_confirmed", "boundary_value_accepted", f"the normal value {base!r} was itself rejected (status {base_resp.status}); no clean baseline")
+    noise = _noise(send, base, base_resp)
+    if noise > MAX_NOISE:
+        return OracleResult("not_confirmed", "boundary_value_accepted",
+                            f"the baseline answers differently from one request to the next (length moves by {noise:.0%}), so a difference under the boundary value would prove nothing")
+    margin = max(LENGTH_RATIO, 2 * noise)
+    wn = _word_noise(send, base, base_resp)
+    for _ in range(repeats):
+        hit = send(boundary)
+        if hit.status >= 400:
+            return OracleResult("not_confirmed", "boundary_value_accepted", f"the boundary value {boundary!r} was rejected (status {hit.status}): the server does validate it")
+        if not _differs_by(base_resp, hit, margin, max(wn, 0)):
+            return OracleResult("not_confirmed", "boundary_value_accepted",
+                                f"the boundary value {boundary!r} answers like the normal value {base!r}: nothing shows it was applied differently (clamped back to "
+                                "something safe, or this parameter does not affect this response at all)")
+    return OracleResult("confirmed", "boundary_value_accepted",
+                        f"the boundary value {boundary!r} was accepted (status under 400) and the response differs from the normal value {base!r}'s, "
+                        f"{repeats}/{repeats} times: nothing clamped or rejected it")
+
+
 _DESERIALIZATION_DELAY = 3.0    # long enough to separate cleanly from ordinary response time; short enough not to make a scan slow
 _DESERIALIZATION_NOISE_SAMPLES = 2
 
@@ -717,9 +752,9 @@ def graphql_mutation_over_get(send: Callable[[str], Resp], repeats: int = REPEAT
                         "field that cannot exist did not: this mutation can be triggered cross-site with no preflight")
 
 
-KINDS = ("reflection", "sql_boolean", "cross_identity_read", "missing_role_check", "csrf_missing", "race_condition", "insecure_deserialization",
-         "template_injection", "open_redirect", "path_traversal", "command_injection", "xxe", "xpath_injection", "ssrf", "jwt_signature_not_verified",
-         "jwt_weak_key_forgery", "graphql_introspection", "graphql_mutation_over_get")
+KINDS = ("reflection", "sql_boolean", "cross_identity_read", "missing_role_check", "csrf_missing", "race_condition", "boundary_value_accepted",
+         "insecure_deserialization", "template_injection", "open_redirect", "path_traversal", "command_injection", "xxe", "xpath_injection", "ssrf",
+         "jwt_signature_not_verified", "jwt_weak_key_forgery", "graphql_introspection", "graphql_mutation_over_get")
 
 
 def oracle_tool(http):
@@ -758,6 +793,13 @@ def oracle_tool(http):
             res = reflection(lambda v: call(who, method, path, {param: v}, ids))
         elif kind == "sql_boolean":
             res = sql_boolean(lambda v: call(who, method, path, {param: v}, ids), str(args.get("base_value", "1")))
+        elif kind == "boundary_value_accepted":
+            boundary_value = str(args.get("boundary_value", ""))
+            if not boundary_value:
+                raise ValueError("boundary_value_accepted needs boundary_value (a value that should violate whatever implicit rule this "
+                                  "parameter should enforce - negative, zero, far past a stated limit) and base_value (a normal, in-range "
+                                  "value the hypothesis assumes is fine; default '1')")
+            res = boundary_value_accepted(lambda v: call(who, method, path, {param: v}, ids), str(args.get("base_value", "1")), boundary_value)
         elif kind in ("template_injection", "open_redirect", "path_traversal", "command_injection"):
             fn = {"template_injection": template_injection, "open_redirect": open_redirect, "path_traversal": path_traversal, "command_injection": command_injection}[kind]
             res = fn(lambda v: call(who, method, path, {param: v}, ids))
@@ -836,6 +878,10 @@ def oracle_tool(http):
     return Tool("run_oracle",
                 "Ask CODE to confirm a hypothesis with a payload-and-control test it sends itself (each request is budgeted and gets an id to cite). "
                 "kind: reflection (param is reflected unescaped), sql_boolean (param is injectable: TRUE/FALSE differential against base_value), "
+                "boundary_value_accepted (param should enforce some unstated business rule - no negative quantity, a capped discount, a stock "
+                "limit, anything: base_value is a normal in-range value, boundary_value is one that should violate the rule; confirmed only if "
+                "boundary_value is accepted AND the real response changes differently from base_value's, meaning it was genuinely used, not "
+                "clamped or rejected - domain-agnostic, like sql_boolean; needs path, param, boundary_value). "
                 "cross_identity_read (identity owns the object at path, other_identity can read it too; control_path = same route, id that does not exist). "
                 "command_injection (param reaches a shell: an injected arithmetic expression is evaluated and its product comes back), "
                 "xxe (param takes an XML document and a parser resolves external entities: /etc/passwd content comes back), xpath_injection (like sql_boolean, XPath conditions), "
@@ -875,4 +921,4 @@ def oracle_tool(http):
                         verify_method={"type": "string", "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"], "optional": True},
                         verify_body={"type": "object", "optional": True}, verify_form={"type": "boolean", "optional": True},
                         content_type={"type": "string", "optional": True}, control_body={"type": "object", "optional": True},
-                        parallel={"type": "string", "optional": True}), handler)
+                        parallel={"type": "string", "optional": True}, boundary_value={"type": "string", "optional": True}), handler)

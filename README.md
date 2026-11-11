@@ -1182,3 +1182,12 @@ Bị hỏi thẳng: agent của module 5 có gửi được request đồng th�
 - Không copy code của ai - "single-packet attack" là kỹ thuật chung của giới pentest (PortSwigger/James Kettle), không phải tài sản của một dự án cụ thể.
 - Test mới: 3 test đơn vị (xác nhận đúng với khung thời gian race thật có khoá vs không khoá; từ chối control tự nhiễu; không xác nhận khi tài nguyên đã hết sẵn), 1 test qua `oracle_tool`/`TargetHTTP` thật với server HTTP thật (phát hiện 1 lỗi trong chính fixture test khi viết: thông báo "control" và thông báo "đã hết lượt" dùng chữ khác nhau, khiến `differs()` coi cả những lần bị từ chối đúng cũng là "thành công" - sửa cho khớp chữ).
 - Test nhanh: 966 qua.
+
+## Module 5: oracle chung chung cho business logic (`boundary_value_accepted`), 2026-11-11
+
+Bị hỏi lại cho rõ: oracle cho "business logic" có bị gắn chặt vào một domain cụ thể (kiểu "shop mua bán") không - đúng là ban đầu mình đề xuất nhầm hướng đó (số lượng âm trong giỏ hàng). Sửa lại đúng tinh thần chung của mọi oracle khác trong file này: oracle không cần biết đây là shop, voting, hay chuyển khoản - nó chỉ cần một **tham số số** mà model nghi ngờ thiếu kiểm tra giới hạn, y hệt cách `sql_boolean` không cần biết đây là ô tìm kiếm hay ô đăng nhập.
+
+- **Cơ chế** (`secai/oracles.py: boundary_value_accepted`): dùng lại đúng hạ tầng của `sql_boolean` (`_noise`, `_word_noise`, `_differs_by`) - chỉ khác chỗ so sánh là một **giá trị vượt ngưỡng** (âm, 0, vượt giới hạn...) thay vì một điều kiện SQL. `base_value` là giá trị bình thường (model tự đoán, mặc định "1"), `boundary_value` là giá trị lẽ ra phải bị từ chối. Xác nhận khi: giá trị vượt ngưỡng được chấp nhận (status < 400) VÀ phản hồi thật sự khác với giá trị bình thường (chứng tỏ được áp dụng thật, không bị ép về giá trị an toàn hay bị từ chối).
+- Nói rõ giới hạn: xác nhận "tham số không có kiểm tra giới hạn phía server" - không tự suy ra hậu quả cụ thể (đơn hàng âm tiền, vượt tồn kho...) là việc của model đọc kết quả, giống `reflection` chỉ chứng minh giá trị không bị escape chứ không tự chứng minh script chạy được trên trình duyệt.
+- Test mới: 1 test đơn vị (xác nhận đúng khi áp dụng thật/không khi bị ép về an toàn/không khi bị từ chối/không khi baseline đã lỗi sẵn), 1 test qua `oracle_tool` thật (route `/checkout?qty=` mô phỏng số lượng âm không bị chặn).
+- Test nhanh: 967 qua.

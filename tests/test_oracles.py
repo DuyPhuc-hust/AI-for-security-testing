@@ -36,6 +36,30 @@ def test_sql_boolean_separates_true_from_false_against_the_baseline():
     assert sql_boolean(lambda v: Resp(500, "sqlite3.OperationalError: x"), "a").verdict == "not_confirmed"   # the baseline already errors
 
 
+def test_boundary_value_accepted_needs_the_boundary_applied_not_clamped_or_rejected():
+    from secai.oracles import boundary_value_accepted
+    bodies = {"1": "ok " + "n" * 400, "-5": "refunded " + "n" * 600}    # a negative quantity produces a visibly different page: genuinely applied
+
+    def vuln(v):
+        return Resp(200, bodies.get(v, bodies["1"]))
+    got = boundary_value_accepted(vuln, "1", "-5")
+    assert got.verdict == "confirmed" and got.kind == "boundary_value_accepted"
+
+    def clamped(v):
+        return Resp(200, bodies["1"])                                  # a negative quantity answers exactly like the normal one: clamped
+    assert boundary_value_accepted(clamped, "1", "-5").verdict == "not_confirmed"
+
+    def validated(v):
+        return Resp(400, "quantity must be positive") if v == "-5" else Resp(200, bodies["1"])
+    r = boundary_value_accepted(validated, "1", "-5")
+    assert r.verdict == "not_confirmed" and "rejected" in r.detail
+
+    def already_broken(v):
+        return Resp(500, "error") if v == "1" else Resp(200, "ok")
+    r2 = boundary_value_accepted(already_broken, "1", "-5")
+    assert r2.verdict == "not_confirmed" and "no clean baseline" in r2.detail
+
+
 def test_cross_identity_read_rejects_a_login_page_and_an_object_independent_answer():
     order = "Order 7 for alice: 3 items, total 99.50, shipping to 12 Main Street"
     ok = cross_identity_read(lambda: Resp(200, order), lambda: Resp(200, order), lambda: Resp(404, "not found"))
@@ -290,6 +314,11 @@ class _Four(BaseHTTPRequestHandler):
             if "secaiNotARealFieldXyz" in query:
                 return self._reply(200, json.dumps({"errors": [{"message": "Cannot query field"}]}))
             return self._reply(200, json.dumps({"data": {"__typename": "Mutation"}}))
+        if u.path == "/checkout":        # a negative qty is applied unclamped: the total and body both reflect it
+            qty = q.get("qty", "1")
+            n = int(qty) if qty.lstrip("-").isdigit() else 1
+            body = f"total: {10 * n} qty: {n} " + ("REFUNDISSUED " + "x" * 300 if n < 0 else "y" * 200)
+            return self._reply(200, body)
         if u.path == "/me":
             tok = self.headers.get("Authorization", "").replace("Bearer ", "")
             try:
@@ -489,6 +518,7 @@ def test_the_four_new_oracles_work_through_the_budgeted_transport(tmp_path):
         assert run(kind="insecure_deserialization", path="/cart-safe", method="POST")["verdict"] == "not_confirmed"
         assert run(kind="graphql_introspection", path="/graphql")["verdict"] == "confirmed"
         assert run(kind="graphql_mutation_over_get", path="/graphql")["verdict"] == "confirmed"
+        assert run(kind="boundary_value_accepted", path="/checkout", param="qty", boundary_value="-5")["verdict"] == "confirmed"
         http.port = None
         try:
             tool.handler({"kind": "ssrf", "path": "/fetch", "param": "url"})
