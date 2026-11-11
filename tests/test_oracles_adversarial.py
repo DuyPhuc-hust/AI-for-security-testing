@@ -282,6 +282,42 @@ def test_missing_role_check_does_not_confirm_on_a_naturally_noisy_state():
     assert r.verdict == "not_confirmed" and "changes by itself" in r.detail
 
 
+def test_csrf_missing_confirms_only_when_state_really_changed():
+    """Same shape as missing_role_check: a forged-origin request that actually changes state confirms; one that
+    changes nothing, or is refused, does not."""
+    from secai import oracles
+    from secai.oracles import Resp
+
+    def make(changed_after=True, refuse=False):
+        state = {"email": "alice@example.com"}
+
+        def before():
+            return Resp(200, f"email: {state['email']}")
+
+        def attempt():
+            if refuse:
+                return Resp(403, "forbidden: origin mismatch")
+            if changed_after:
+                state["email"] = "attacker@evil.example"
+            return Resp(200, "updated")
+        return before, attempt, before
+
+    assert oracles.csrf_missing(*make()).verdict == "confirmed"
+    assert oracles.csrf_missing(*make(changed_after=False)).verdict == "not_confirmed"
+    assert oracles.csrf_missing(*make(refuse=True)).verdict == "not_confirmed"
+    assert oracles.csrf_missing(*make()).kind == "csrf_not_enforced"
+
+
+def test_csrf_missing_does_not_confirm_on_a_naturally_noisy_state():
+    from secai import oracles
+    from secai.oracles import Resp
+    import itertools
+    c = itertools.count()
+    noisy = lambda: Resp(200, " ".join(f"item{next(c)}" for _ in range(5)))
+    r = oracles.csrf_missing(noisy, lambda: Resp(200, "ok"), noisy)
+    assert r.verdict == "not_confirmed" and "changes by itself" in r.detail
+
+
 def test_insecure_deserialization_confirms_only_when_the_gadget_is_actually_run():
     """A `send` that really unpickles the body (a stand-in for pickle.loads in the handler) runs time.sleep for real when the payload
     is the sleep gadget; one that ignores the body entirely (a stand-in for a safe JSON parser) never does, so no timing gap appears."""

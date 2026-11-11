@@ -1162,3 +1162,13 @@ Theo góp ý "sao không copy, nhiều tool mạnh mà" - đúng, có cách mạ
 - Không copy code của codex-security - chỉ áp dụng đúng một quy ước GitHub mà họ ghi lại rõ ràng.
 - Phần lớn, phần khác của codex-security (import findings từ scanner khác như semgrep/snyk/sonar) là một hệ thống con lớn, không phải việc vá nhanh - ghi lại làm câu hỏi thiết kế cho sau, chưa làm.
 - Test mới: kiểm `security-severity` đúng theo rule (lấy max), và `info` không có property này. Test nhanh: 957 qua, 4 bỏ qua.
+
+## Module 5: oracle mới cho CSRF thiếu/yếu (`csrf_missing`), 2026-11-11
+
+Việc tiếp theo không cần key: ý tưởng từ nghiên cứu hôm nay (OWASP CSRFGuard, BSD-3-Clause, đọc mô hình không copy code - CSRFGuard là bộ lọc servlet Java, không phải oracle gửi request).
+
+- **Cách xác nhận** (`secai/oracles.py: csrf_missing`): gửi một hành động thay đổi trạng thái **bằng chính danh tính được phép làm việc đó** (khác `missing_role_check` - ở đây không phải sai người, mà là request không chứng minh được đến từ trang của chính site), nhưng với header `Origin`/`Referer` giả mạo về một domain lạ - đúng như một `<form>` tự submit cross-site hay `fetch()` chế độ `no-cors` sẽ tạo ra (không cần CORS preflight với request "đơn giản"). Xác nhận khi hành động vẫn có hiệu lực thật (dùng lại đúng cơ chế before/attempt/verify của `missing_role_check`, giờ tách thành hàm dùng chung `_confirm_unauthorized_effect`) - nghĩa là không có gì trong trao đổi đó chứng minh request đến từ trang web thật của site.
+- Nói rõ giới hạn: không xác nhận "toàn bộ app không có CSRF" - chỉ xác nhận "giả mạo Origin/Referer không bị chặn"; cookie SameSite hay token ở nơi khác thì phép thử này không kiểm.
+- Nối vào `run_oracle`: dùng chung toàn bộ tham số với `missing_role_check` (`verify_path`, `verify_method`, `verify_body`, `verify_form`, `body`, `form`) - không thêm tham số mới.
+- Test mới: 3 test (xác nhận đúng/sai do trạng thái không đổi/do bị từ chối; không xác nhận sai trên trạng thái tự nhiễu; 1 test qua `oracle_tool`/`TargetHTTP` thật với 2 server - một chặn Origin giả, một không - xác nhận đúng cả hai chiều).
+- Test nhanh: 960 qua, 4 bỏ qua.

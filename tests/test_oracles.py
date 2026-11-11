@@ -347,6 +347,57 @@ def _delete_user_server():
     return Handler
 
 
+def _email_change_server(enforce_origin: bool):
+    """`/profile/email` (GET) reads the current email; `/profile/email/update` (POST) changes it. `enforce_origin`
+    toggles whether the handler checks Origin/Referer against its own site before accepting the change - the one
+    thing distinguishing a real same-site submission from a forged cross-site one in this fixture."""
+    state = {"email": "alice@example.com"}
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _reply(self, status, body):
+            self.send_response(status)
+            self.end_headers()
+            self.wfile.write(body.encode())
+
+        def do_GET(self):
+            if self.path == "/profile/email":
+                return self._reply(200, f"email: {state['email']}")
+            self._reply(404, "not found")
+
+        def do_POST(self):
+            if self.path != "/profile/email/update":
+                return self._reply(404, "not found")
+            own_origin = f"http://127.0.0.1:{self.server.server_port}"
+            if enforce_origin and self.headers.get("Origin", "") != own_origin:
+                return self._reply(403, "forbidden: origin mismatch")
+            form = urllib.parse.parse_qs(self.rfile.read(int(self.headers.get("Content-Length", 0))).decode())
+            state["email"] = (form.get("email") or [state["email"]])[0]
+            self._reply(200, "updated")
+    return Handler
+
+
+def test_csrf_missing_works_through_the_budgeted_transport(tmp_path):
+    from http.server import ThreadingHTTPServer
+    from secai.agent import TargetHTTP
+    from test_agent import _local_transport
+    for enforce, expect in ((False, "confirmed"), (True, "not_confirmed")):
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), _email_change_server(enforce))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            http = TargetHTTP(_local_transport(f"http://127.0.0.1:{srv.server_port}"), {}, budget=50, log_path=tmp_path / "r.log")
+            tool = oracle_tool(http)
+            out = json.loads(tool.handler({
+                "kind": "csrf_missing", "path": "/profile/email/update", "method": "POST", "form": True,
+                "body": {"email": "attacker@evil.example"}, "verify_path": "/profile/email",
+            }).split("\n", 1)[1].rsplit("\n", 1)[0])
+            assert out["verdict"] == expect
+        finally:
+            srv.shutdown()
+
+
 def test_missing_role_check_verifies_through_a_non_get_request_when_no_get_can_read_the_state(tmp_path):
     from http.server import ThreadingHTTPServer
     from secai.agent import TargetHTTP

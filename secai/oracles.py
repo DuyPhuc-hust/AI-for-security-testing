@@ -521,6 +521,27 @@ def jwt_weak_key_forgery(send: Callable[[str], Resp], token: str, claims: dict, 
                         f"answered differently from both the real token and a garbage one, {repeats}/{repeats} times")
 
 
+def _confirm_unauthorized_effect(before: Callable[[], Resp], attempt: Callable[[], Resp], verify: Callable[[], Resp], repeats: int,
+                                 kind: str, confirmed_subject: str) -> OracleResult:
+    """Shared shape behind `missing_role_check` and `csrf_missing`: a state-changing action sent exactly once (never repeated
+    for proof - that would only risk a real side effect for nothing gained) under some condition that should have blocked it;
+    `before()`/`verify()` read the real state around it, `before()` called twice first to measure its own noise so a changing
+    timestamp or counter never looks like "the action worked". Confirmed only when the action looks accepted (2xx) AND the
+    state genuinely changed, re-read `repeats` times to rule out a flaky response, not to repeat the attack."""
+    b1, b2 = before(), before()
+    if differs(b1, b2):
+        return OracleResult("not_confirmed", kind, "the state to verify against changes by itself between two reads with no action at all; no clean comparison")
+    hit = attempt()
+    if not 200 <= hit.status < 300:
+        return OracleResult("not_confirmed", kind, f"the action was refused (status {hit.status}); no effect to check for")
+    for _ in range(repeats):
+        after = verify()
+        if not differs(b2, after):
+            return OracleResult("not_confirmed", kind, "the action was accepted, but the real state read afterwards is unchanged from before it")
+    return OracleResult("confirmed", kind,
+                        f"{confirmed_subject} returned {hit.status}, and the real state before/after it differs, {repeats}/{repeats} times: the action took effect")
+
+
 def missing_role_check(before: Callable[[], Resp], attempt: Callable[[], Resp], verify: Callable[[], Resp], repeats: int = REPEATS) -> OracleResult:
     """A privileged, state-changing action (delete, promote, approve, ...) with no role/ownership check behind it. `before()` reads the real state as it is
     now, called twice to measure how much it moves on its own (a changing timestamp or counter must not look like "the action worked"). `attempt()` performs
@@ -528,18 +549,24 @@ def missing_role_check(before: Callable[[], Resp], attempt: Callable[[], Resp], 
     proof, that would only risk a real side effect for nothing gained. `verify()` re-reads the same real state afterwards (re-read `repeats` times to rule
     out a flaky response, not to repeat the attack). Confirmed when the attempt looks accepted (2xx) and the state genuinely changed: `verify()` differs from
     `before()` by more than the state's own noise, every time it is read."""
-    b1, b2 = before(), before()
-    if differs(b1, b2):
-        return OracleResult("not_confirmed", "unauthorized_action_took_effect", "the state to verify against changes by itself between two reads with no action at all; no clean comparison")
-    hit = attempt()
-    if not 200 <= hit.status < 300:
-        return OracleResult("not_confirmed", "unauthorized_action_took_effect", f"the action was refused (status {hit.status}); no effect to check for")
-    for _ in range(repeats):
-        after = verify()
-        if not differs(b2, after):
-            return OracleResult("not_confirmed", "unauthorized_action_took_effect", "the action was accepted, but the real state read afterwards is unchanged from before it")
-    return OracleResult("confirmed", "unauthorized_action_took_effect",
-                        f"an unauthorized identity's action returned {hit.status}, and the real state before/after it differs, {repeats}/{repeats} times: the action took effect")
+    return _confirm_unauthorized_effect(before, attempt, verify, repeats, "unauthorized_action_took_effect", "an unauthorized identity's action")
+
+
+def csrf_missing(before: Callable[[], Resp], attempt: Callable[[], Resp], verify: Callable[[], Resp], repeats: int = REPEATS) -> OracleResult:
+    """A state-changing action sent as the real, legitimately authenticated identity (the ambient session cookie is genuine -
+    this is not about who is allowed; `missing_role_check` covers that), but with the request's Origin and Referer headers
+    forged to an unrelated, attacker-controlled site - exactly what a plain cross-site `<form>` auto-submit or a no-cors
+    `fetch()` produces (no CORS preflight is needed for a simple request: a form-encoded or plain-text body, GET/POST, no
+    custom header). `before()`/`attempt()`/`verify()` have the same shape and the same once-only `attempt()` as
+    `missing_role_check` (see `_confirm_unauthorized_effect`). Confirmed when the forged-origin request is accepted and the
+    state genuinely changes: nothing in the exchange proved the request came from the site's own page, so a page on another
+    origin could trigger the same effect with nothing but the ambient cookie. Idea from OWASP CSRFGuard's synchronizer-token
+    model (BSD-3-Clause, OWASP/www-project-csrfguard: compare a request against what a legitimate same-origin one carries),
+    read for the mental model only, nothing copied - CSRFGuard's own check is a Java servlet filter, not a request oracle.
+    Says nothing about a defence this exchange never tested (a SameSite cookie, a token elsewhere in the body) - only that
+    Origin/Referer forgery alone was not stopped."""
+    return _confirm_unauthorized_effect(before, attempt, verify, repeats, "csrf_not_enforced",
+                                        "a request bearing a forged, cross-site Origin/Referer")
 
 
 _DESERIALIZATION_DELAY = 3.0    # long enough to separate cleanly from ordinary response time; short enough not to make a scan slow
@@ -659,8 +686,8 @@ def graphql_mutation_over_get(send: Callable[[str], Resp], repeats: int = REPEAT
                         "field that cannot exist did not: this mutation can be triggered cross-site with no preflight")
 
 
-KINDS = ("reflection", "sql_boolean", "cross_identity_read", "missing_role_check", "insecure_deserialization", "template_injection", "open_redirect",
-         "path_traversal", "command_injection", "xxe", "xpath_injection", "ssrf", "jwt_signature_not_verified", "jwt_weak_key_forgery",
+KINDS = ("reflection", "sql_boolean", "cross_identity_read", "missing_role_check", "csrf_missing", "insecure_deserialization", "template_injection",
+         "open_redirect", "path_traversal", "command_injection", "xxe", "xpath_injection", "ssrf", "jwt_signature_not_verified", "jwt_weak_key_forgery",
          "graphql_introspection", "graphql_mutation_over_get")
 
 
@@ -725,10 +752,10 @@ def oracle_tool(http):
                 raise ValueError("jwt_weak_key_forgery needs token (a JWT you got from a login response), path, and claims (a JSON object, e.g. {\"sub\": \"admin\"})")
             header, scheme = str(args.get("header", "Authorization")), str(args.get("scheme", "Bearer"))
             res = jwt_weak_key_forgery(lambda t: call(who, method, path, {}, ids, {header: f"{scheme} {t}".strip()}), token, claims)
-        elif kind == "missing_role_check":
+        elif kind in ("missing_role_check", "csrf_missing"):
             verify_path = str(args.get("verify_path", ""))
             if not verify_path:
-                raise ValueError("missing_role_check needs verify_path (a real request that reads back the state the action should have "
+                raise ValueError(f"{kind} needs verify_path (a real request that reads back the state the action should have "
                                   "changed - a GET by default, but verify_method/verify_body/verify_form if the only observable effect "
                                   "needs a different request, e.g. POST /login to see whether a deleted user can still log in)")
             verify_identity = str(args.get("verify_identity", who))
@@ -737,10 +764,15 @@ def oracle_tool(http):
             verify_method = str(args.get("verify_method", "GET")).upper()
             verify_body = args.get("verify_body") or {}
             verify_as_form = bool(args.get("verify_form"))
+            read_state = lambda: call(verify_identity, verify_method, verify_path, verify_body, ids, as_form=verify_as_form)  # noqa: E731
             body = args.get("body") or {}
-            res = missing_role_check(lambda: call(verify_identity, verify_method, verify_path, verify_body, ids, as_form=verify_as_form),
-                                     lambda: call(who, method, path, body, ids, as_form=bool(args.get("form"))),
-                                     lambda: call(verify_identity, verify_method, verify_path, verify_body, ids, as_form=verify_as_form))
+            if kind == "missing_role_check":
+                res = missing_role_check(read_state, lambda: call(who, method, path, body, ids, as_form=bool(args.get("form"))), read_state)
+            else:
+                forged = f"https://{canary()}.example"
+                res = csrf_missing(read_state,
+                                   lambda: call(who, method, path, body, ids, {"Origin": forged, "Referer": forged + "/"}, as_form=bool(args.get("form"))),
+                                   read_state)
         elif kind == "insecure_deserialization":
             content_type = str(args.get("content_type", "application/octet-stream"))
             res = insecure_deserialization(lambda payload: call_raw(who, method, path, payload, content_type, ids))
@@ -775,6 +807,10 @@ def oracle_tool(http):
                 "defaults to GET but set it (with verify_body/verify_form) when the only observable effect needs a different request - e.g. "
                 "POST /login to see whether a deleted user can still log in, when no GET exists to read the state back directly; needs path, "
                 "method, verify_path). "
+                "csrf_missing (a state-changing action by the identity it IS authorized for - path/method/body/form/verify_* all work the same as "
+                "missing_role_check, identity is the legitimate one this time - sent once with its Origin/Referer forged to an unrelated site, like "
+                "a cross-site <form> auto-submit; confirmed if the action still takes effect, meaning nothing ties the request to the site's own "
+                "page; needs path, method, verify_path). "
                 "insecure_deserialization (path/method takes a raw body a parser - pickle.loads, yaml.load, an unserializer - might turn into live objects: sends a harmless "
                 "gadget object timed against a control gadget of the same shape; confirmed only by a consistent multi-second delay that proves code ran, never by touching "
                 "the target's data; needs path, method; content_type if not application/octet-stream). "
