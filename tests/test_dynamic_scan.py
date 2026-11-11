@@ -255,6 +255,38 @@ def test_scan_report_without_coverage_still_renders(tmp_path):
     assert "Coverage - what was checked" not in md  # no coverage section when the model didn't fill one
 
 
+# ---------------- enforce_entry_point_coverage: a route the report never mentions must not just vanish ----------------
+
+def test_enforce_entry_point_coverage_adds_needs_follow_up_for_a_route_mentioned_nowhere():
+    from secai.dynamic_scan import enforce_entry_point_coverage
+    entry_points = [{"route": "/login", "sinks": ["SQL"]}, {"route": "/admin/users/<id>/delete", "sinks": ["SQL"]}]
+    report = ScanReport(findings=[], secure_entry_points=["/login"], not_probed=[])
+    enforce_entry_point_coverage(report, entry_points)
+    assert [c.entry_point for c in report.coverage] == ["/admin/users/<id>/delete"]
+    assert report.coverage[0].outcome == "needs_follow_up" and "nowhere else" in report.coverage[0].evidence
+
+
+def test_enforce_entry_point_coverage_leaves_an_already_mentioned_route_alone():
+    """Mentioned in a finding, in not_probed, or only as part of a scenario chain: none of these get a spurious row added."""
+    from secai.dynamic_scan import enforce_entry_point_coverage
+    entry_points = [{"route": "/orders/<id>"}, {"route": "/tools/ping"}, {"route": "/admin/users/<id>/delete"}]
+    report = ScanReport(
+        findings=[ScanFinding(id="D1", title="chain", cwe="CWE-639", severity="high",
+                             entry_point="/orders/<id> -> /admin/users/<id>/delete", evidence_probe_ids=["P1"],
+                             reproduction="r", remediation="m", confidence=0.9)],
+        secure_entry_points=[], not_probed=["/tools/ping: out of budget"])
+    enforce_entry_point_coverage(report, entry_points)
+    assert report.coverage == []
+
+
+def test_enforce_entry_point_coverage_runs_in_both_dynamic_scan_and_agent_scan():
+    """The shared function is actually wired in, not just unit-testable on its own - dynamic_scan() must call it."""
+    import inspect
+    from secai import agents, dynamic_scan
+    assert "enforce_entry_point_coverage" in inspect.getsource(dynamic_scan.dynamic_scan)
+    assert "enforce_entry_point_coverage" in inspect.getsource(agents.agent_scan)
+
+
 # ---------------- end-to-end: real Docker, real HTTP, judged from real responses ----------------
 
 @pytest.mark.skipif(not docker_ready(), reason="docker not available")

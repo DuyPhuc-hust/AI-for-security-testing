@@ -1100,3 +1100,13 @@ Phần việc không cần key tiếp theo cùng ngày: loại duy nhất còn t
 - **Nối vào `eval/oracle_eval.py`:** `NO_ORACLE` giờ rỗng — recall đo lại trên `vuln_shop`: **6/6** (từ 5/6), **0** xác nhận sai trên 16 phép thử an toàn. Kết quả thô: `eval/results/2026-11-11-insecure_deserialization-oracle_eval.json`.
 - Test mới: 2 test đơn vị cho oracle (xác nhận khi `send` thật sự gọi `pickle.loads`, không xác nhận khi `send` bỏ qua byte như một parser an toàn; từ chối khi baseline tự nhiễu), 1 test qua `oracle_tool`/`TargetHTTP` thật (HTTP cục bộ, không qua Docker) kiểm cả trường hợp vuln và trường hợp an toàn. Cập nhật `tests/test_agent.py::_local_transport` để giải mã base64 giống `docker_transport` thật (đã ghi rõ "same contract" trong docstring, nên hai nơi phải khớp nhau).
 - Test nhanh: 946 qua, 4 bỏ qua (full suite, một lần).
+
+## Module 5: đo lại bằng model thật phát hiện báo cáo làm biến mất cả một điểm vào - `enforce_entry_point_coverage`, 2026-11-11
+
+Có key Gemini trong ngày, chạy thật module 4 + module 5 `--agent` trên `vuln_shop` để đo lại bản sửa Coverage hôm qua (chưa từng đo bằng lần chạy thật). Kết quả: 4/6 lỗi xác nhận đúng (kể cả oracle deserialization mới chạy thật lần đầu, bắt được ngay), không dương tính giả — nhưng lòi ra lỗi nặng hơn bản sửa hôm qua từng chặn: route `/admin/users/<id>/delete` (chính là V05, lỗ hổng `missing_role_check`) **biến mất hoàn toàn khỏi báo cáo** — không có trong Findings, Unconfirmed leads, "Probed, no finding", hay cả bảng Coverage. Bản sửa hôm qua chỉ chặn việc gán nhãn sai cho cái chưa test; nó không bắt buộc model phải nhắc đến MỌI route trong bản đồ điểm vào.
+
+Sửa bằng code, không chỉ prompt (`secai/dynamic_scan.py: enforce_entry_point_coverage`): sau khi báo cáo đã xong (cả hai luồng `dynamic_scan()` một lượt và `agent_scan()`), so khớp từng route trong bản đồ điểm vào của module 4 với mọi nơi báo cáo có thể nhắc đến nó (entry_point của finding — kể cả chuỗi kịch bản nhiều bước dạng `"/a -> /b"` — secure_entry_points, not_probed, coverage). Route nào không khớp ở đâu cả thì tự động thêm một dòng Coverage `needs_follow_up` cho nó, nói đúng sự thật: "không có trong báo cáo, không ai từng nhắc tới". Không cần hỏi lại model (module một lượt không có cơ chế agent-loop để yêu cầu sửa), chỉ cần đảm bảo báo cáo không được phép im lặng bỏ sót.
+
+Đo lại bằng model thật lần 2 (cùng lệnh, cùng model): route đó giờ xuất hiện đúng như kỳ vọng - `needs_follow_up`, lý do "appears nowhere else in the report".
+
+Test mới: 3 test (thêm đúng 1 dòng cho route bị bỏ sót; không thêm gì thừa cho route đã được nhắc ở finding/not_probed/chuỗi kịch bản; xác nhận hàm được gọi thật trong cả hai luồng, không chỉ test được riêng lẻ). Test nhanh: 949 qua, 4 bỏ qua.

@@ -34,7 +34,7 @@ from ._http_client import read_log as _read_request_log
 from ._scenario_runner import MAX_REPEAT, MAX_STEPS, validate_scenario
 from .http_target import TargetManifest, load_manifest, new_run_id, running_target
 from .llm import UNTRUSTED_NOTE, LLMRefusal, StructuredLLM, wrap_artifact
-from .models import NotTestable, Probe, ProbePlan, ProbeRun, ScanFinding, ScanReport, Scenario, ScenarioPlan
+from .models import CoverageEntry, NotTestable, Probe, ProbePlan, ProbeRun, ScanFinding, ScanReport, Scenario, ScenarioPlan
 from .security_test import RUNNER_IMAGE, RUN_TIMEOUT, HTTP_CLIENT_MODULE, _ensure_image, _run_in_container, minimal_env
 
 DEFAULT_MAX_PROBES_PER_ENTRY = 5
@@ -558,6 +558,29 @@ def keep_cited(report: ScanReport, texts: dict[str, str]) -> None:
     report.findings = [f for f in report.findings if f.evidence_probe_ids]
 
 
+def enforce_entry_point_coverage(report: ScanReport, entry_points: list[dict]) -> ScanReport:
+    """A route from the attack-surface map that appears NOWHERE in the report - not a finding, not a lead, not in
+    secure_entry_points/not_probed, not even a coverage row naming it - was silently dropped rather than admitted
+    as untested. That is worse than mislabelling a risk area `no_issue_found`/`ruled_out` with no real probe behind
+    it (the mistake `needs_follow_up` in JUDGE_SYSTEM already guards against): here nothing downstream can even
+    tell "cleared" apart from "never looked at", because the route is not mentioned at all. Every such route gets
+    a `needs_follow_up` coverage row added for it, in exactly those words, so the gap is visible in the report
+    instead of invisible. A route that appears only as part of a scenario chain (e.g. "/orders/<id> -> /admin/
+    users/<id>/delete") still counts as mentioned - this is a safety net for total omission, not a stricter
+    grading of what the model already wrote down. Runs after the report is otherwise final, in both the
+    single-shot and --agent paths, so a model that forgets a route cannot make it disappear."""
+    mentions = [f.entry_point for f in report.findings] + report.secure_entry_points + report.not_probed + [c.entry_point for c in report.coverage]
+    for ep in entry_points:
+        route = str(ep.get("route") or "").strip()
+        if route and not any(route in m for m in mentions):
+            risk = ", ".join(ep.get("sinks") or []) or "overall"
+            report.coverage.append(CoverageEntry(
+                entry_point=route, risk_area=risk, outcome="needs_follow_up",
+                evidence="this entry point is in the attack-surface map but appears nowhere else in the report: "
+                         "no finding, lead, clean probe, or coverage row ever named it"))
+    return report
+
+
 REPLAYS = 2
 
 
@@ -687,4 +710,5 @@ def dynamic_scan(target: Path, llm: StructuredLLM, entry_points: list[dict], wor
 
     report = interpret(plan.probes, runs, llm, scenario_runs, judge_categories=judged)
     keep_traceable(report, runs, scenario_runs)
+    enforce_entry_point_coverage(report, entry_points)
     return report, runs
