@@ -22,6 +22,7 @@ import pickle
 import re
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -569,6 +570,36 @@ def csrf_missing(before: Callable[[], Resp], attempt: Callable[[], Resp], verify
                                         "a request bearing a forged, cross-site Origin/Referer")
 
 
+DEFAULT_RACE_PARALLEL = 10
+
+
+def race_condition(attempt: Callable[[], Resp], control: Callable[[], Resp], parallel: int = DEFAULT_RACE_PARALLEL) -> OracleResult:
+    """A limited-use action (redeem a coupon once, apply a discount once, claim a one-time reward) fired `parallel` times AT
+    ONCE from separate threads - the "single-packet" technique real race-condition testing uses, because a serial,
+    one-request-at-a-time agent loop can never land two requests inside the same narrow check-then-act window a TOCTOU bug
+    needs. `control()` sends the SAME kind of request against a resource already known to be exhausted or invalid (an
+    already-used code, a depleted balance) - sent ONCE, alone, never concurrently - so the oracle has a real example of
+    what a correctly REJECTED attempt looks like. Confirmed when 2 or more of the `parallel` concurrent attempts come back
+    UNLIKE that rejected control (each looking like it succeeded), for an action business logic should allow to succeed at
+    most once: more than one request got through the server's check-then-act window. Exactly one success and the rest
+    looking like the rejected control is the correct, secure outcome, and is `not_confirmed` - as is zero successes (the
+    resource was already unusable before the race even started, so nothing was being contended for)."""
+    c1, c2 = control(), control()
+    if differs(c1, c2):
+        return OracleResult("not_confirmed", "race_condition_toctou",
+                            "the rejected-control response itself varies between two calls with no concurrency involved; no clean comparison")
+    with ThreadPoolExecutor(max_workers=parallel) as pool:
+        hits = list(pool.map(lambda _: attempt(), range(parallel)))
+    succeeded = sum(1 for h in hits if differs(h, c2))
+    if succeeded >= 2:
+        return OracleResult("confirmed", "race_condition_toctou",
+                            f"{succeeded} of {parallel} concurrent attempts at a single-use action each came back unlike the rejected control "
+                            "(each looking like it succeeded): more than one got through the check-then-act window at once")
+    return OracleResult("not_confirmed", "race_condition_toctou",
+                        f"{succeeded} of {parallel} concurrent attempts looked like they succeeded; at most one succeeding is the correct, "
+                        "serialized outcome")
+
+
 _DESERIALIZATION_DELAY = 3.0    # long enough to separate cleanly from ordinary response time; short enough not to make a scan slow
 _DESERIALIZATION_NOISE_SAMPLES = 2
 
@@ -686,9 +717,9 @@ def graphql_mutation_over_get(send: Callable[[str], Resp], repeats: int = REPEAT
                         "field that cannot exist did not: this mutation can be triggered cross-site with no preflight")
 
 
-KINDS = ("reflection", "sql_boolean", "cross_identity_read", "missing_role_check", "csrf_missing", "insecure_deserialization", "template_injection",
-         "open_redirect", "path_traversal", "command_injection", "xxe", "xpath_injection", "ssrf", "jwt_signature_not_verified", "jwt_weak_key_forgery",
-         "graphql_introspection", "graphql_mutation_over_get")
+KINDS = ("reflection", "sql_boolean", "cross_identity_read", "missing_role_check", "csrf_missing", "race_condition", "insecure_deserialization",
+         "template_injection", "open_redirect", "path_traversal", "command_injection", "xxe", "xpath_injection", "ssrf", "jwt_signature_not_verified",
+         "jwt_weak_key_forgery", "graphql_introspection", "graphql_mutation_over_get")
 
 
 def oracle_tool(http):
@@ -773,6 +804,16 @@ def oracle_tool(http):
                 res = csrf_missing(read_state,
                                    lambda: call(who, method, path, body, ids, {"Origin": forged, "Referer": forged + "/"}, as_form=bool(args.get("form"))),
                                    read_state)
+        elif kind == "race_condition":
+            control_body = args.get("control_body")
+            if not isinstance(control_body, dict) or not control_body:
+                raise ValueError("race_condition needs control_body (a JSON object for a request KNOWN to be already rejected - an "
+                                  "already-used code, a depleted balance - so the oracle has a real example of what rejected looks like)")
+            control_path = str(args.get("control_path", "")) or path
+            body, as_form = args.get("body") or {}, bool(args.get("form"))
+            parallel = max(2, min(int(args.get("parallel") or DEFAULT_RACE_PARALLEL), 30))
+            res = race_condition(lambda: call(who, method, path, body, ids, as_form=as_form),
+                                 lambda: call(who, method, control_path, control_body, ids, as_form=as_form), parallel)
         elif kind == "insecure_deserialization":
             content_type = str(args.get("content_type", "application/octet-stream"))
             res = insecure_deserialization(lambda payload: call_raw(who, method, path, payload, content_type, ids))
@@ -811,6 +852,11 @@ def oracle_tool(http):
                 "missing_role_check, identity is the legitimate one this time - sent once with its Origin/Referer forged to an unrelated site, like "
                 "a cross-site <form> auto-submit; confirmed if the action still takes effect, meaning nothing ties the request to the site's own "
                 "page; needs path, method, verify_path). "
+                "race_condition (a limited-use action - redeem once, claim once - fired `parallel` times (default 10) AT ONCE from separate "
+                "threads, since one-request-at-a-time can never land two in the same check-then-act window: path/method/body/form are the action, "
+                "sent concurrently; control_body is the SAME kind of request but against a resource already known to be rejected (a used code, a "
+                "depleted balance), sent once, alone, first - confirmed only if 2+ of the concurrent attempts come back unlike that rejection, i.e. "
+                "more than one looks like it succeeded; needs path, method, control_body). "
                 "insecure_deserialization (path/method takes a raw body a parser - pickle.loads, yaml.load, an unserializer - might turn into live objects: sends a harmless "
                 "gadget object timed against a control gadget of the same shape; confirmed only by a consistent multi-second delay that proves code ran, never by touching "
                 "the target's data; needs path, method; content_type if not application/octet-stream). "
@@ -828,4 +874,5 @@ def oracle_tool(http):
                         verify_path={"type": "string", "optional": True}, verify_identity={"type": "string", "optional": True},
                         verify_method={"type": "string", "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"], "optional": True},
                         verify_body={"type": "object", "optional": True}, verify_form={"type": "boolean", "optional": True},
-                        content_type={"type": "string", "optional": True}), handler)
+                        content_type={"type": "string", "optional": True}, control_body={"type": "object", "optional": True},
+                        parallel={"type": "string", "optional": True}), handler)

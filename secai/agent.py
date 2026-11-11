@@ -633,6 +633,7 @@ class TargetHTTP:
         self.specs: dict[str, dict] = {}       # request id -> the request as sent, so code can send a safe one again (`replay`)
         self._cookies: dict[str, dict[str, str]] = {}
         self._logged_in: set[str] = set()
+        self._lock = threading.Lock()          # guards the budget counter and the log file; a race-condition oracle fires _send from several threads at once
 
     def _login(self, identity: str) -> None:
         """Log in once per identity. A login that raises or answers with an error is not remembered: the next request tries again
@@ -651,10 +652,11 @@ class TargetHTTP:
               as_form: bool = False, log: bool = True, raw: bytes | None = None, content_type: str | None = None) -> dict:
         if not path.startswith("/") or path.startswith("//") or "://" in path or any(c in path for c in "\r\n "):
             raise ValueError("path must be a path only, starting with a single '/' (no host, no spaces)")
-        if self.count >= self.budget:
-            raise RuntimeError(f"request budget of {self.budget} used up - submit your result")
-        self.count += 1
-        n = self.count
+        with self._lock:
+            if self.count >= self.budget:
+                raise RuntimeError(f"request budget of {self.budget} used up - submit your result")
+            self.count += 1
+            n = self.count
         full = path + (("&" if "?" in path else "?") + urllib.parse.urlencode(query) if query else "")
         hdrs = {str(k): str(v) for k, v in headers.items() if str(k).lower() not in ("host", "cookie")}
         jar = self._cookies.setdefault(identity, {})
@@ -676,7 +678,7 @@ class TargetHTTP:
             raise
         finally:
             if log:
-                with open(self.log_path, "a", encoding="utf-8") as fh:
+                with self._lock, open(self.log_path, "a", encoding="utf-8") as fh:
                     fh.write(json.dumps(entry) + "\n")
         for k, v in resp["headers"]:
             if k.lower() == "set-cookie" and "=" in v.split(";")[0]:

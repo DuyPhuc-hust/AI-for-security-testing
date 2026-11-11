@@ -318,6 +318,52 @@ def test_csrf_missing_does_not_confirm_on_a_naturally_noisy_state():
     assert r.verdict == "not_confirmed" and "changes by itself" in r.detail
 
 
+def test_race_condition_confirms_only_when_more_than_one_concurrent_attempt_succeeds():
+    """A single-use redemption with a widened, unlocked check-then-act window lets several of 10 concurrent attempts
+    through; the same logic behind a lock lets exactly one through, which is the secure, not_confirmed outcome."""
+    import contextlib
+    import threading
+    import time
+    from secai import oracles
+    from secai.oracles import Resp
+
+    def make(safe):
+        state, lock = {"used": 0}, threading.Lock()
+
+        def attempt():
+            with lock if safe else contextlib.nullcontext():
+                if state["used"] >= 1:
+                    return Resp(403, "already used")
+                time.sleep(0.02)                          # widen the check-then-act window so real concurrency can land inside it
+                state["used"] += 1
+                return Resp(200, "redeemed")
+        return attempt, lambda: Resp(403, "already used")
+
+    vuln_attempt, vuln_control = make(safe=False)
+    assert oracles.race_condition(vuln_attempt, vuln_control, parallel=10).verdict == "confirmed"
+
+    safe_attempt, safe_control = make(safe=True)
+    assert oracles.race_condition(safe_attempt, safe_control, parallel=10).verdict == "not_confirmed"
+
+
+def test_race_condition_rejects_a_noisy_control():
+    from secai import oracles
+    from secai.oracles import Resp
+    import itertools
+    c = itertools.count()
+    noisy_control = lambda: Resp(200, " ".join(f"item{next(c)}" for _ in range(5)))
+    r = oracles.race_condition(lambda: Resp(200, "ok"), noisy_control, parallel=5)
+    assert r.verdict == "not_confirmed" and "varies between two calls" in r.detail
+
+
+def test_race_condition_not_confirmed_when_resource_already_exhausted():
+    from secai import oracles
+    from secai.oracles import Resp
+    always_rejected = lambda: Resp(403, "already used")
+    r = oracles.race_condition(always_rejected, always_rejected, parallel=5)
+    assert r.verdict == "not_confirmed" and "0 of 5" in r.detail
+
+
 def test_insecure_deserialization_confirms_only_when_the_gadget_is_actually_run():
     """A `send` that really unpickles the body (a stand-in for pickle.loads in the handler) runs time.sleep for real when the payload
     is the sleep gadget; one that ignores the body entirely (a stand-in for a safe JSON parser) never does, so no timing gap appears."""

@@ -398,6 +398,58 @@ def test_csrf_missing_works_through_the_budgeted_transport(tmp_path):
             srv.shutdown()
 
 
+def _coupon_server(vulnerable: bool):
+    """POST /coupon/redeem with code=SAVE10 redeems the one valid, single-use coupon; any other code (a control
+    standing in for an already-used/invalid one) is rejected immediately, never touching the race-prone state.
+    `vulnerable` toggles whether the check-then-act window is behind a lock."""
+    import threading as _threading
+    state, lock = {"used": False}, _threading.Lock()
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _reply(self, status, body):
+            self.send_response(status)
+            self.end_headers()
+            self.wfile.write(body.encode())
+
+        def do_POST(self):
+            if self.path != "/coupon/redeem":
+                return self._reply(404, "not found")
+            form = urllib.parse.parse_qs(self.rfile.read(int(self.headers.get("Content-Length", 0))).decode())
+            if (form.get("code") or [""])[0] != "SAVE10":
+                return self._reply(403, "invalid or already-used code")
+            import contextlib
+            import time
+            with lock if not vulnerable else contextlib.nullcontext():
+                if state["used"]:
+                    return self._reply(403, "invalid or already-used code")  # same shape as the control: a real rejection looks like a real rejection
+                time.sleep(0.05)                     # widen the check-then-act window
+                state["used"] = True
+                return self._reply(200, "redeemed")
+    return Handler
+
+
+def test_race_condition_works_through_the_budgeted_transport(tmp_path):
+    from http.server import ThreadingHTTPServer
+    from secai.agent import TargetHTTP
+    from test_agent import _local_transport
+    for vulnerable, expect in ((True, "confirmed"), (False, "not_confirmed")):
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), _coupon_server(vulnerable))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            http = TargetHTTP(_local_transport(f"http://127.0.0.1:{srv.server_port}"), {}, budget=50, log_path=tmp_path / "r.log")
+            tool = oracle_tool(http)
+            out = json.loads(tool.handler({
+                "kind": "race_condition", "path": "/coupon/redeem", "method": "POST", "form": True,
+                "body": {"code": "SAVE10"}, "control_body": {"code": "ALREADY-USED"},
+            }).split("\n", 1)[1].rsplit("\n", 1)[0])
+            assert out["verdict"] == expect
+        finally:
+            srv.shutdown()
+
+
 def test_missing_role_check_verifies_through_a_non_get_request_when_no_get_can_read_the_state(tmp_path):
     from http.server import ThreadingHTTPServer
     from secai.agent import TargetHTTP

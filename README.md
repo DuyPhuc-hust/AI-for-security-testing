@@ -1172,3 +1172,13 @@ Việc tiếp theo không cần key: ý tưởng từ nghiên cứu hôm nay (OW
 - Nối vào `run_oracle`: dùng chung toàn bộ tham số với `missing_role_check` (`verify_path`, `verify_method`, `verify_body`, `verify_form`, `body`, `form`) - không thêm tham số mới.
 - Test mới: 3 test (xác nhận đúng/sai do trạng thái không đổi/do bị từ chối; không xác nhận sai trên trạng thái tự nhiễu; 1 test qua `oracle_tool`/`TargetHTTP` thật với 2 server - một chặn Origin giả, một không - xác nhận đúng cả hai chiều).
 - Test nhanh: 960 qua, 4 bỏ qua.
+
+## Module 5: oracle cho race condition / TOCTOU (`race_condition`) - và vụ "agent có gửi được đồng thời không", 2026-11-11
+
+Bị hỏi thẳng: agent của module 5 có gửi được request đồng thời không? Kiểm lại `secai/agent.py`'s vòng lặp agent thì **không** - dù model gọi nhiều tool trong một lượt, code vẫn chạy tuần tự từng cái một qua `self._execute()`, mỗi request còn qua một `docker exec` riêng (độ trễ thật). Không sao: tuyệt đại đa số lỗi bảo mật (và pentest thủ công) không cần đồng thời - chỉ riêng race condition/TOCTOU mới cần, và đó là lý do nó là nhóm duy nhất còn thiếu.
+
+- **Chuẩn bị:** `TargetHTTP._send` (`secai/agent.py`) trước giờ không thread-safe (bộ đếm ngân sách `self.count`, ghi log file) - vì chính oracle (không phải model) sẽ tự bắn nhiều request song song trong một lần gọi `run_oracle`. Thêm `threading.Lock` bảo vệ đúng 2 chỗ đó, không khoá phần gửi request thật (đó mới là phần cần chạy đồng thời).
+- **Oracle** (`secai/oracles.py: race_condition`): bắn `parallel` lần (mặc định 10) một hành động chỉ nên dùng được 1 lần (đổi mã giảm giá, nhận thưởng 1 lần) **cùng lúc** từ nhiều luồng - kỹ thuật "single-packet attack" dùng trong pentest race condition thật. `control()` gửi cùng loại request nhưng với tài nguyên đã biết là không hợp lệ/hết hạn (gửi riêng, một lần, không đồng thời) - để có mẫu thật của "bị từ chối" mà so sánh. Xác nhận khi **2+ trong số các lần gửi đồng thời** trông giống như thành công (khác hẳn mẫu bị từ chối) - đúng 1 lần thành công là kết quả an toàn, đúng (not_confirmed).
+- Không copy code của ai - "single-packet attack" là kỹ thuật chung của giới pentest (PortSwigger/James Kettle), không phải tài sản của một dự án cụ thể.
+- Test mới: 3 test đơn vị (xác nhận đúng với khung thời gian race thật có khoá vs không khoá; từ chối control tự nhiễu; không xác nhận khi tài nguyên đã hết sẵn), 1 test qua `oracle_tool`/`TargetHTTP` thật với server HTTP thật (phát hiện 1 lỗi trong chính fixture test khi viết: thông báo "control" và thông báo "đã hết lượt" dùng chữ khác nhau, khiến `differs()` coi cả những lần bị từ chối đúng cũng là "thành công" - sửa cho khớp chữ).
+- Test nhanh: 966 qua.
