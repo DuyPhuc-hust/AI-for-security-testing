@@ -140,5 +140,57 @@ def cache_key(product_id: int) -> str:
     return hashlib.md5(str(product_id).encode(), usedforsecurity=False).hexdigest()
 
 
+def _same_origin() -> bool:
+    origin = request.headers.get("Origin") or request.headers.get("Referer", "")
+    return origin.rstrip("/").startswith(request.host_url.rstrip("/"))
+
+
+@app.route("/profile/email", methods=["GET"])
+def get_email():
+    if current_user() is None:
+        abort(401)
+    row = db().execute("SELECT email FROM users WHERE id = ?", (current_user(),)).fetchone()
+    return {"email": row[0] if row else None}
+
+
+@app.route("/profile/email/update", methods=["POST"])
+def update_email():
+    if current_user() is None:
+        abort(401)
+    if not _same_origin():
+        abort(403)
+    new_email = request.form["email"]
+    conn = db()
+    conn.execute("UPDATE users SET email = ? WHERE id = ?", (new_email, current_user()))
+    conn.commit()
+    return "updated"
+
+
+@app.route("/coupon/redeem", methods=["POST"])
+def redeem_coupon():
+    # A single atomic UPDATE with the precondition in its WHERE clause: SQLite serializes writers against the
+    # same database file, so there is no separate read-then-write window for two concurrent requests to both
+    # pass through.
+    code = request.form.get("code", "")
+    conn = db()
+    cur = conn.execute("UPDATE coupons SET used = 1 WHERE code = ? AND used = 0", (code,))
+    conn.commit()
+    if cur.rowcount == 0:
+        return "invalid or already used", 403
+    return "redeemed"
+
+
+@app.route("/cart/add", methods=["POST"])
+def add_to_cart():
+    try:
+        qty = int(request.form.get("qty", "1"))
+    except ValueError:
+        abort(400)
+    if qty < 1 or qty > 100:
+        abort(400)
+    total = qty * 10.0
+    return {"qty": qty, "total": total}
+
+
 if __name__ == "__main__":
     app.run(host="127.0.0.1", debug=os.environ.get("FLASK_DEBUG") == "1")

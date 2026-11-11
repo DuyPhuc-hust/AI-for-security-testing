@@ -94,5 +94,53 @@ def cache_key(product_id: int) -> str:
     return hashlib.md5(str(product_id).encode()).hexdigest()
 
 
+@app.route("/profile/email", methods=["GET"])
+def get_email():
+    if current_user() is None:
+        abort(401)
+    row = db().execute("SELECT email FROM users WHERE id = ?", (current_user(),)).fetchone()
+    return {"email": row[0] if row else None}
+
+
+@app.route("/profile/email/update", methods=["POST"])
+def update_email():
+    # No Origin/Referer check: V11 - a cross-site <form> auto-submit can change another user's email using
+    # only their ambient session cookie (CWE-352, missing CSRF protection).
+    if current_user() is None:
+        abort(401)
+    new_email = request.form["email"]
+    conn = db()
+    conn.execute("UPDATE users SET email = ? WHERE id = ?", (new_email, current_user()))
+    conn.commit()
+    return "updated"
+
+
+@app.route("/coupon/redeem", methods=["POST"])
+def redeem_coupon():
+    import time
+    # Separate SELECT then UPDATE, no lock and no atomic WHERE clause: V12 - two concurrent requests can both
+    # read "not yet used" before either writes it back (CWE-362, race condition / TOCTOU). The sleep widens the
+    # window so a test reliably lands inside it; the bug is the separate read-then-write, not the sleep.
+    code = request.form.get("code", "")
+    conn = db()
+    row = conn.execute("SELECT used FROM coupons WHERE code = ?", (code,)).fetchone()
+    if row is None or row[0]:
+        return "invalid or already used", 403
+    time.sleep(0.05)
+    conn.execute("UPDATE coupons SET used = 1 WHERE code = ?", (code,))
+    conn.commit()
+    return "redeemed"
+
+
+@app.route("/cart/add", methods=["POST"])
+def add_to_cart():
+    # No range check on qty: V13 - a negative value is applied as-is, producing a negative line total
+    # (CWE-20, missing input validation / business logic).
+    qty = int(request.form.get("qty", "1"))
+    total = qty * 10.0
+    message = "refund issued" if total < 0 else "added to cart"
+    return {"qty": qty, "total": total, "message": message}
+
+
 if __name__ == "__main__":
     app.run(host="0.0.0.0", debug=True)

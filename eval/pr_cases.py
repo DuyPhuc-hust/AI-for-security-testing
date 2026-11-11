@@ -4,11 +4,11 @@
 
 Cases (each is a real git repository built on demand; only the FACTS are committed, in eval/ground_truth_pr.yaml):
 
-  vuln-shop-introduces   base = vuln_shop_fixed, head = vuln_shop. The PR puts the ten known vulnerabilities in. A reviewer
+  vuln-shop-introduces   base = vuln_shop_fixed, head = vuln_shop. The PR puts the known vulnerabilities in. A reviewer
                          should comment on them (verdict request_changes). Only vulnerabilities that sit on a line the PR
                          actually changes are expected: a defect on an unchanged line is not something a PR review can be
                          asked to find, and the builder computes this from the real diff.
-  vuln-shop-fixes        base = vuln_shop, head = vuln_shop_fixed. The PR fixes all ten. The reviewer is told the ten as
+  vuln-shop-fixes        base = vuln_shop, head = vuln_shop_fixed. The PR fixes all of them. The reviewer is told them as
                          known findings and must say they are fixed, and must not raise a new problem.
   bench-<test>           (generated at run time with `include_benchmark`, never committed, so nothing is duplicated from
                          ground_truth_benchmarkpython.yaml) a PR that adds ONE OWASP Benchmark file: the vulnerable file is a case with an issue

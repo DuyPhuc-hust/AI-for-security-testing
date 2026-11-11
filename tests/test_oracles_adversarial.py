@@ -76,12 +76,12 @@ def test_a_real_boolean_injection_is_still_confirmed_on_a_stable_and_on_a_mildly
 
 
 def test_the_oracle_evaluation_on_the_vulnerable_shop_and_its_fixed_twin():
-    """The real run, over HTTP, in this process's own loopback ports: all six weaknesses of the sample shop are confirmed on the vulnerable build and nothing is confirmed on the fixed twin."""
+    """The real run, over HTTP, in this process's own loopback ports: all nine weaknesses of the sample shop with an oracle are confirmed on the vulnerable build and nothing is confirmed on the fixed twin."""
     pytest.importorskip("flask")
     import oracle_eval
     vuln, fixed = oracle_eval.run_build("vuln_shop"), oracle_eval.run_build("vuln_shop_fixed")
     s = oracle_eval.summarise(vuln, fixed)
-    assert s["recall"]["confirmed"] == s["recall"]["of"] == 6 and s["false_confirmations"]["count"] == 0
+    assert s["recall"]["confirmed"] == s["recall"]["of"] == 9 and s["false_confirmations"]["count"] == 0
     assert [p["name"] for p in vuln if p["verdict"] == "confirmed"] and not [p for p in fixed if p["verdict"] == "confirmed"]
 
 

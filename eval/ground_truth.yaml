@@ -12,6 +12,9 @@ vulnerabilities:
   - {id: V08, file: app.py, line: 78, cwe: [CWE-502], title: Insecure deserialisation with pickle}
   - {id: V09, file: app.py, line: 96, cwe: [CWE-489, CWE-215, CWE-668, CWE-94, CWE-605], title: Debug mode on 0.0.0.0}
   - {id: V10, file: app.py, line: 28, cwe: [CWE-307], title: No brute-force protection on login}
+  - {id: V11, file: app.py, line: 106, cwe: [CWE-352], title: Missing CSRF protection on email update}
+  - {id: V12, file: app.py, line: 119, cwe: [CWE-362, CWE-367], title: Race condition in coupon redemption}
+  - {id: V13, file: app.py, line: 136, cwe: [CWE-20], title: No range check on cart quantity}
 
 # Safe code that naive scanners flag; reporting these counts as a false positive.
 decoys:

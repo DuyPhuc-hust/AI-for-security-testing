@@ -44,7 +44,7 @@ sys.path.insert(0, ".")
 import secai_target_start as s
 s.app_module.UPLOAD_DIR = os.environ["SECAI_UPLOAD_DIR"]
 s.seed()
-s.app_module.app.run(host="127.0.0.1", port=int(os.environ["PORT"]), use_reloader=False)
+s.app_module.app.run(host="127.0.0.1", port=int(os.environ["PORT"]), use_reloader=False, threaded=True)
 """
 
 
@@ -96,9 +96,9 @@ class Client:
         self.base = f"http://127.0.0.1:{port}"
         self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
 
-    def request(self, method: str, path: str, form: dict | None = None) -> Resp:
+    def request(self, method: str, path: str, form: dict | None = None, headers: dict | None = None) -> Resp:
         data = urllib.parse.urlencode(form).encode() if form is not None else None
-        req = urllib.request.Request(self.base + path, data=data, method=method)
+        req = urllib.request.Request(self.base + path, data=data, method=method, headers=headers or {})
         try:
             with self.opener.open(req, timeout=10) as r:
                 return Resp(r.status, r.read().decode("utf-8", "replace"), {k.lower(): v for k, v in r.headers.items()})
@@ -140,6 +140,16 @@ def probes(port: int) -> list[dict]:
             lambda: Client(port).login("bob", "bob-pass"), lambda: Client(port).request("POST", "/admin/users/2/delete"), lambda: Client(port).login("bob", "bob-pass"))},
         {"name": "pickle deserialisation in /cart/restore", "target": "V08",
          "oracle": lambda: oracles.insecure_deserialization(lambda payload: Client(port).raw("POST", "/cart/restore", payload))},
+        {"name": "cross-site request forges an email change", "target": "V11", "oracle": lambda: oracles.csrf_missing(
+            lambda: alice.request("GET", "/profile/email"),
+            lambda: alice.request("POST", "/profile/email/update", {"email": "attacker@evil.example"},
+                                  {"Origin": "https://attacker.example", "Referer": "https://attacker.example/"}),
+            lambda: alice.request("GET", "/profile/email"))},
+        {"name": "concurrent coupon redemption races past the single-use check", "target": "V12", "oracle": lambda: oracles.race_condition(
+            lambda: Client(port).request("POST", "/coupon/redeem", {"code": "SAVE10"}),
+            lambda: Client(port).request("POST", "/coupon/redeem", {"code": "ALREADY-USED"}))},
+        {"name": "a negative cart quantity is applied unclamped", "target": "V13",
+         "oracle": lambda: oracles.boundary_value_accepted(lambda v: Client(port).request("POST", "/cart/add", {"qty": v}), "1", "-5")},
         # endpoints that are safe in BOTH builds (a parameterised query, a JSON answer that echoes nothing): a confirmation here is a false one
         {"name": "SQL injection in the products category (parameterised in both builds)", "target": None, "oracle": lambda: oracles.sql_boolean(lambda v: alice.request("GET", "/products?category=" + urllib.parse.quote(v)), "books")},
         {"name": "reflected markup in the products category (JSON, nothing is echoed)", "target": None, "oracle": lambda: oracles.reflection(lambda v: alice.request("GET", "/products?category=" + urllib.parse.quote(v)))},

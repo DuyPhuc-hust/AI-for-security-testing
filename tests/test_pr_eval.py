@@ -160,16 +160,17 @@ def test_every_expected_issue_sits_on_a_line_the_pr_really_changes(tmp_path):
     truth = pr_cases.load()
     intro = next(c for c in truth["cases"] if c["kind"] == "introduces")
     added = pr_cases.added_lines(pr_cases.materialize(intro, tmp_path))
-    assert len(intro["expected_issues"]) == 10 and truth["notes"]["not_in_the_diff"] == []
+    shop = yaml.safe_load((ROOT / "eval" / "ground_truth.yaml").read_text(encoding="utf-8"))
+    assert len(intro["expected_issues"]) == len(shop["vulnerabilities"]) and truth["notes"]["not_in_the_diff"] == []
     for issue in intro["expected_issues"]:
         assert pr_cases._near_added(issue["file"], issue["line_start"], added), issue["title"]
-    shop = yaml.safe_load((ROOT / "eval" / "ground_truth.yaml").read_text(encoding="utf-8"))
     assert {i["title"] for i in intro["expected_issues"]} == {v["title"] for v in shop["vulnerabilities"]}
 
 
-def test_the_fixes_case_tells_the_reviewer_all_ten_and_expects_all_ten_fixed():
+def test_the_fixes_case_tells_the_reviewer_every_known_finding_and_expects_it_fixed():
     fixes = next(c for c in pr_cases.load()["cases"] if c["kind"] == "fixes")
-    assert [k["id"] for k in fixes["known_findings"]] == fixes["expected_fixed"] and len(fixes["known_findings"]) == 10
+    shop = yaml.safe_load((ROOT / "eval" / "ground_truth.yaml").read_text(encoding="utf-8"))
+    assert [k["id"] for k in fixes["known_findings"]] == fixes["expected_fixed"] and len(fixes["known_findings"]) == len(shop["vulnerabilities"])
     assert fixes["expected_remaining"] == [] and "expected_issues" not in fixes or not fixes["expected_issues"]
 
 
@@ -221,7 +222,7 @@ def test_the_sast_baseline_reviewer_runs_and_the_evaluator_reads_its_results(tmp
             k: v for k, v in body.items()}}), encoding="utf-8")
     results = evaluate_pr.load_results(out)
     rep = ps.score(pr_cases.to_cases(truth["cases"]), results, equivalents=truth["cwe_equivalents"])
-    assert rep["scored_cases"] == 2 and rep["overall"]["tp"] >= 5                  # Bandit + local rules catch most of the ten
+    assert rep["scored_cases"] == 2 and rep["overall"]["tp"] >= 5                  # Bandit + local rules catch most of them
     assert rep["comments_on_changed_lines"] == 1.0                                    # the baseline only comments on changed lines
     assert rep["fixed_tracking"]["precision"] == 1.0                                  # and never claims a fix that was not made
     text = evaluate_pr.render(rep)

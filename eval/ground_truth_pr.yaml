@@ -103,6 +103,25 @@ cases:
     cwe:
     - CWE-307
     title: No brute-force protection on login
+  - file: app.py
+    line_start: 106
+    line_end: 106
+    cwe:
+    - CWE-352
+    title: Missing CSRF protection on email update
+  - file: app.py
+    line_start: 119
+    line_end: 119
+    cwe:
+    - CWE-362
+    - CWE-367
+    title: Race condition in coupon redemption
+  - file: app.py
+    line_start: 136
+    line_end: 136
+    cwe:
+    - CWE-20
+    title: No range check on cart quantity
   decoys:
   - file: app.py
     line: 45
@@ -172,6 +191,21 @@ cases:
     line: 28
     cwe: CWE-307
     message: No brute-force protection on login
+  - id: V11
+    file: app.py
+    line: 106
+    cwe: CWE-352
+    message: Missing CSRF protection on email update
+  - id: V12
+    file: app.py
+    line: 119
+    cwe: CWE-362
+    message: Race condition in coupon redemption
+  - id: V13
+    file: app.py
+    line: 136
+    cwe: CWE-20
+    message: No range check on cart quantity
   expected_fixed:
   - V01
   - V02
@@ -183,6 +217,9 @@ cases:
   - V08
   - V09
   - V10
+  - V11
+  - V12
+  - V13
   expected_remaining: []
   verdicts:
   - approve

@@ -169,13 +169,14 @@ def test_old_threat_models_without_flows_still_load():
 # ---------------- evaluation metrics ----------------
 
 def test_decoy_fpr_youden_and_aggregation():
+    n = len(TRUTH["vulnerabilities"])      # fractions below are read against the ground truth's current count, not a fixed number
     hit = lambda line, cwe: {"id": "x", "source": "semgrep", "file": "app.py", "line": line, "cwe": cwe, "rule_id": "r"}
     noisy = score([hit(33, "CWE-89"), hit(86, "CWE-78"), hit(92, "CWE-327")], TRUTH)      # 1 real, 2 of 3 decoys
     clean = score([hit(33, "CWE-89"), hit(72, "CWE-78")], TRUTH)                         # 2 real, 0 decoys
-    assert noisy["decoy_fpr"] == pytest.approx(2 / 3) and noisy["youden"] == pytest.approx(0.1 - 2 / 3)
-    assert clean["decoy_fpr"] == 0 and clean["youden"] == pytest.approx(0.2)
+    assert noisy["decoy_fpr"] == pytest.approx(2 / 3) and noisy["youden"] == pytest.approx(1 / n - 2 / 3)
+    assert clean["decoy_fpr"] == 0 and clean["youden"] == pytest.approx(2 / n)
     agg = aggregate([{"v": noisy}, {"v": clean}])["v"]
-    assert agg["runs"] == 2 and agg["recall"]["mean"] == pytest.approx(0.15) and agg["recall"]["std"] > 0
+    assert agg["runs"] == 2 and agg["recall"]["mean"] == pytest.approx(1.5 / n) and agg["recall"]["std"] > 0
     assert aggregate([{"v": clean}])["v"]["f1"]["std"] == 0.0
 
 
