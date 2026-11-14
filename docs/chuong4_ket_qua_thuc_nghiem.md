@@ -64,8 +64,24 @@ chỉ khi tài liệu thể hiện điều kiện; còn lại là `needs_review`
 có ca im lặng, không áp dụng, vi phạm rõ), 40 ô chấm, tỉ lệ cho nhầm "đạt", tỉ lệ đổi kết quả giữa các lần chạy,
 McNemar chính xác. Với cỡ này chỉ phát hiện được chênh lệch cỡ 10-15 điểm; thiết kế do chính nhóm viết nên đây là thí điểm.
 
-**CHƯA ĐO:** độ chính xác của bước AI chọn policy và chất lượng policy do AI soạn. Cần đáp án chuẩn: 10-15 dự án
-công khai, hai người chấm độc lập từng policy là áp dụng hay không (xem kế hoạch trong phần nghiên cứu).
+**Cập nhật 2026-11-14 - bộ chọn bằng LLM, lần đo đầu tiên** (`secai/requirements.py: recommend_policies`, chạy trên
+10 dự án OSS đã có nhãn - `eval/labelling/selection_labels_A.csv`, 1 người gán nhãn, không nhìn output secai):
+
+| Phương pháp | Precision | Recall | F2 |
+|---|---|---|---|
+| Chỉ bước tất định | 0,874 | 0,878 | 0,878 |
+| Tất định + coi mọi mục "chưa chắc" là chọn | 0,694 | 1,000 | 0,919 |
+| **Tất định + LLM chọn tiếp mục "chưa chắc"** | **0,870** | **0,913** | **0,904** (95% CI 0,844-0,946) |
+
+LLM giữ gần hết recall của "chọn hết" (0,913 so với 1,0) trong khi precision tăng từ 0,694 lên 0,870 - bằng chứng đầu
+tiên lớp LLM của module 1 thêm giá trị thật. Điểm yếu: category `architecture` recall 0,0 (mẫu nhỏ), `business-logic`
+0,64. **Giới hạn:** 1 người gán nhãn (chưa có nhãn độc lập thứ hai để tính Cohen's kappa như thiết kế ban đầu đòi hỏi);
+1 lần chạy, model nhỏ; cả 10 dự án đều là OSS nổi tiếng - rủi ro nhiễm dữ liệu huấn luyện đã tự ghi chú từ đầu trong
+`eval/selection_projects.yaml`. Tái hiện: `python eval/run_llm_selector.py --out ... && python eval/selection_kit.py
+score --a eval/labelling/selection_labels_A.csv --selection ...`. Kết quả thô: `eval/results/2026-11-14-llm_selector*.json`.
+
+**Vẫn chưa đo:** chất lượng policy do AI soạn (cần hai người chấm độc lập); nhãn độc lập thứ hai cho bộ chọn (hiện chỉ
+có 1 người, chưa tính được kappa).
 
 #### Rà soát module 1–2 (2026-11-02): lỗi tìm thấy và đã sửa
 
@@ -300,10 +316,46 @@ Một agent độc lập đọc lại mã module 4 (không gọi model, chỉ st
 
 **Nghi ngờ, chưa tái hiện (cần chạy trên GitHub thật), chưa sửa:** workflow chạy mã `secai` của chính nhánh PR cùng khoá API (chỉ người có quyền ghi nhánh); workflow không dùng `--fail-on-request-changes` nên kết quả chỉ mang tính tư vấn; bộ lọc tác giả `github-actions` nhận comment từ workflow khác; đường agent gọi `verify_evidence` không ưu tiên dòng đã thay đổi.
 
-## 4.5 RQ3 - Security testing
+## 4.5 RQ3 - Security testing (module 5, cập nhật 2026-11-14 - phần này đã lỗi thời từ 2026-11-03, số liệu dưới đây thay thế)
 
-**CHƯA ĐO** ở quy mô đủ để báo cáo (tỷ lệ test hợp lệ / lỗi / bị chặn, số lỗ hổng xác nhận khi chạy thật, so với test
-do người viết, chi phí theo effort).
+Dòng "CHƯA ĐO" ở trên đúng tại thời điểm 2026-11-03. Từ 2026-11-09 module 5 có một lớp oracle tất định (24 hàm trong
+`secai/oracles.py`: code tự gửi payload và đối chứng, tự quyết định xác nhận hay không - model không được tự gán
+"đã xác nhận"), và từ 2026-11-14 có thêm một catalogue 156 "skill" (bài hướng dẫn kiểm thử tham khảo) tự động nạp vào
+agent theo tín hiệu phát hiện được từ mã/target. Dưới đây là mọi phép đo đã có, phân theo loại.
+
+**Oracle - đúng đắn (code tự kết luận có khớp thực tế không):**
+
+| Đo | Kết quả | Ghi chú |
+|---|---|---|
+| Trong mẫu (`samples/vuln_shop`, 18 lỗi) | **14/14** xác nhận, **0/28** xác nhận sai | Oracle được viết theo đúng app này - recall nằm trong mẫu |
+| Ngoài mẫu: DVWA | 3/3 xác nhận, 0/7 xác nhận sai | App chưa từng dùng để viết oracle |
+| Ngoài mẫu: OWASP VulnerableApp | 9/29 xác nhận, 0/3 xác nhận sai | Phần lớn lỗ hổng không xác nhận được là do payload bị lọc thật (prepared statement, bộ lọc dấu nháy...), không phải oracle sai |
+
+Hai điểm yếu tìm ra khi thử đánh lừa oracle (đã sửa, có test): `sql_boolean`/`xpath_injection` xác nhận nhầm 3,5-11,6%
+trên trang có độ dài dao động tự nhiên (sửa còn 0,3-0,7%); `sequential_idor` (oracle mới nhất, 2026-11-14) bỏ sót một
+IDOR thật trên `/invoices/<id>` vì JSON gọn (`{"item":"Book"}` so với `{"item":"Pen"}`) khác nhau quá ít từ để vượt
+ngưỡng mặc định - phát hiện qua một lần chạy agent thật, không phải unit test, đã sửa cùng ngày.
+
+**Agent trên target thật (end-to-end, không chỉ oracle đơn lẻ):**
+
+| Đích | Cấu hình | Kết quả |
+|---|---|---|
+| `vuln_shop` (18 lỗi có nhãn), `--agent --skills` | 1 lần | 2/18 |
+| `vuln_shop`, `--agent --no-skills` | 1 lần | 2/18 (2 lỗi **khác** với bên trên) |
+| XBOW (14 thử thách chọn trải đều theo loại lỗ hổng), `--agent --skills` | 1 lần/bài | 8/14 build+chạy được; **1/8** lấy được cờ (Wilson 95%: 0,02-0,47) |
+
+**Đọc đúng, không phóng đại:** 1 lần chạy mỗi cấu hình không đủ kết luận skill có tác dụng hay không - hai bên tìm
+được SỐ LƯỢNG bằng nhau nhưng khác NHÓM lỗi, nhất quán với cảnh báo "một lần chạy có thể gây hiểu nhầm" đã ghi từ
+2026-11-03. Giá trị thật của các lần đo này: (1) xác nhận cơ chế mới (catalogue skill, oracle mới) chạy đúng end-to-end
+qua Docker thật, không chỉ đúng trên giấy; (2) phát hiện một mẫu hình lặp lại - agent **tìm đúng hướng lỗ hổng nhưng
+không tự xác nhận bằng oracle để chốt** (XBOW XBEN-005-24 lặp lại đúng kiểu hụt này, đã thấy từ lần đo 2026-11-10); (3)
+một phát hiện hạ tầng ngoài dự định: 6/14 thử thách XBOW build Docker thất bại vì base image Debian `buster` (2024) đã
+hết hỗ trợ, kho gói trả 404 - xác nhận bằng cách tái hiện lỗi 404 trực tiếp, không liên quan gì tới mạng hay cấu hình
+secai. Cần biết điều này trước khi đọc một con số recall XBOW thấp là lỗi của model.
+
+**Chưa đo:** skill on/off lặp lại K≥3 để có ý nghĩa thống kê; agent trên target ngoài mẫu (cần viết `secai_target.yaml`
+riêng cho DSVW/dvpwa/DVNA - hiện các target đó chỉ dùng được cho module 4 tĩnh); XBOW với model mạnh hơn hoặc nhiều
+thử thách hơn; chi phí/effort so với test do người viết.
 
 ## 4.6 RQ4 - Kiểm chứng xác định (đã đo một phần, chỉ lớp SAST)
 

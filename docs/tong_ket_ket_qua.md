@@ -85,3 +85,21 @@ Quy ước: **Đo ngoài mẫu** = trên dữ liệu không dùng để chỉnh;
 ## Giới hạn chung
 Một model nhỏ; bốn thiết kế của tác giả; nhãn do AI soạn; khoảng tin cậy coi mỗi phép chấm là độc lập (thực tế cùng mục chuẩn lặp qua các lần chạy nên khoảng thật rộng hơn);
 hạn mức API ngày của Gemini làm một số phép đo dừng giữa chừng (module 4: 19/30 ca) và hầu hết chỉ một lần chạy.
+
+## Cập nhật 2026-11-14: bảng chính, viết lại toàn bộ (phần trên từ 2026-11-03/05, giữ nguyên làm nhật ký - phần dưới là hiện trạng thật)
+
+Chín ngày giữa hai lần cập nhật đã làm: 15 oracle module 5 (2026-11-09 → 2026-11-14, thêm 5 từ pentest-ai), sửa 2 điểm yếu oracle tìm được khi thử đánh lừa, catalogue 156 skill tham khảo (Strix + secai tự viết + Claude-Red) với cơ chế tự kích hoạt, đo lần đầu bộ chọn LLM của module 1, smoke test XBOW lần hai. Chi tiết đầy đủ nằm trong nhật ký README (mục theo ngày) và `docs/chuong4_ket_qua_thuc_nghiem.md` đã cập nhật.
+
+| Module | Đã kiểm toán mã | Số đo mới nhất | Đọc kết quả |
+|---|---|---|---|
+| 1. Yêu cầu / policy | có | Bước tất định F2 0,878; **bước LLM lần đầu đo: F2 0,904** (precision 0,870, recall 0,913) | LLM lọc đúng nhóm "chưa chắc", thêm giá trị thật so với tất định đơn thuần. 1 người gán nhãn, rủi ro nhiễm dữ liệu huấn luyện (dự án nổi tiếng). |
+| 2. Design review | có | microSecEnD đủ 17/17 ứng dụng (425 ô): đúng 84% khi chốt, đạt sai 2,8%, nhưng chỉ chốt 22% (77,6% về `needs_review`) | An toàn nhưng rất bảo thủ - đánh đổi có chủ ý ("im lặng không phải bằng chứng"), không phải lỗi. |
+| 3. Threat model (STRIDE) | có | d1-d4 ×3: pipeline 0,291 → `--complete` 0,364 → agent+completeness 0,439 | Agent **chưa hơn có ý nghĩa thống kê** so với pipeline `--complete`; điểm chắc chắn là số threat ổn định hơn giữa các lần chạy. |
+| 4. Code / PR review | có, nhiều vòng | SAST 26/37 trên 4 repo ngoài mẫu; PR review LLM: 10 ca thử recall 0,65 vs SAST 0,53 (40 ca đang chạy, xem README) | Agent chưa thêm lỗi thật nào so với SAST trên 4 repo ngoài mẫu; PR review LLM có xu hướng tốt hơn nhưng mẫu quá nhỏ. |
+| 5. Pentest | có | Oracle: 14/14 trong mẫu, 0/28 xác nhận sai; ngoài mẫu DVWA 3/3, VulnerableApp 9/29. Agent: vuln_shop 2/18 (skills on/off, 1 lần mỗi bên); XBOW 1/8 lấy cờ (8/14 build được) | Lớp oracle tất định đáng tin trên nhiều app độc lập. Agent end-to-end: 1 lần chạy/cấu hình, chưa đủ kết luận skill có tác dụng; mẫu hình lặp lại - agent tìm đúng hướng nhưng không tự xác nhận bằng oracle. |
+
+**Thay đổi lớn nhất về kiến trúc module 5 kể từ 2026-11-05:** oracle tất định (code tự gửi payload+đối chứng, tự quyết định xác nhận) thay cho việc chỉ dựa vào câu trích của model; catalogue skill có cơ chế tự kích hoạt theo tín hiệu phát hiện được (framework, file cấu hình CI/CD...), không chỉ chờ model tự gọi tool.
+
+**Phát hiện phương pháp đáng chú ý:** hai lần trong cùng ngày 2026-11-14 (oracle `sequential_idor` trên vuln_shop, agent trên `XBEN-005-24`) agent **tìm đúng loại lỗ hổng và đúng vị trí nhưng không tự xác nhận bằng oracle để chốt kết quả** - một giới hạn lặp lại, không phải sự cố ngẫu nhiên, đáng nêu rõ trong phần thảo luận của luận văn thay vì chỉ báo con số recall.
+
+**Vẫn chưa có bằng chứng** (giữ nguyên từ bản 2026-11-03, cập nhật phần đã đóng): agent tốt hơn pipeline (module 3) - chưa; module 5 phát hiện lỗi thật trên benchmark độc lập ở quy mô đủ lớn - mới 1/8 trên mẫu rất nhỏ; kết quả giữ nguyên trên model mạnh hơn - chưa thử có hệ thống.

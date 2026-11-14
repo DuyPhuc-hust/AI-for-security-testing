@@ -30,6 +30,7 @@ its module docstring.
 | [visa/visa-vulnerability-agentic-harness](https://github.com/visa/visa-vulnerability-agentic-harness) | Apache-2.0 (its `NOTICE` and every file header say so; its `LICENSE` file holds only the licence boilerplate with "Copyright 2026 VISA, Inc.", and GitHub reports NOASSERTION) | Copyright 2026 Visa, Inc. | `0e6f00d` | `third_party/visa-vulnerability-agentic-harness/` (`LICENSE`, `NOTICE`, and two skills copied unmodified: `missing-controls.md`, `sibling-instances.md`, from `vvaharness/skills/*/SKILL.md`) | [`secai/review_lenses.py`](secai/review_lenses.py): served to the `review --agent` model by the `get_lens` tool |
 | [openai/codex-security](https://github.com/openai/codex-security) | Apache-2.0 | Copyright 2025 OpenAI | `main` (fetched 2026-11-11) | not vendored - one documented GitHub convention, read and applied | [`secai/report.py`](secai/report.py) `_SARIF_SECURITY_SEVERITY`/`code_sarif`: GitHub code scanning's `security-severity` rule property (a 0-10 score its UI ranks/filters alerts by, separate from SARIF `level`, which alone collapsed critical/high into one bucket and low/info into another in secai's existing export). The exact scores (9.5/8.0/5.0/2.0, `info` omits the property) are GitHub's own documented convention, read here from `plugins/codex-security/references/sarif-adapter.md`, which states them cleanly; nothing else from this repo is used. |
 | [dolevf/graphql-cop](https://github.com/dolevf/graphql-cop) | MIT | (c) 2022 Dolev Farhi | `1.16` | two checks re-implemented (see below) **and** the real tool itself, installed and run as-is: `docker/scanner.Dockerfile` clones tag `1.16` to `/opt/graphql-cop`, unmodified | [`secai/oracles.py`](secai/oracles.py) `graphql_introspection` and `graphql_mutation_over_get`: the idea of `lib/tests/info_introspect.py` (query `__schema { types { name fields { name } } }`) and `lib/tests/info_get_based_mutation.py` (a mutation sent as a GET request is CSRF-class), re-implemented with a control added (graphql-cop's own checks have none: a single query, checked for a keyword in the response). **Separately**, the real `graphql-cop` CLI is installed and run as one more entry in the `run_scanner`/`run_external_scanners` suite ([`secai/external_scanners.py`](secai/external_scanners.py) `parse_graphql_cop`, alongside nuclei/nikto/sqlmap/wapiti) for the DoS-shaped checks (alias/batch/directive overloading) that don't fit the oracle payload+control shape - no code copied for that part, the tool runs unmodified inside the isolated scanner container. |
+| [SnailSploit/Claude-Red](https://github.com/SnailSploit/Claude-Red) | MIT | (c) 2024-2025 SnailSploit / Kai Aizen | `fd81441` | `third_party/claude-red/LICENSE` only; the 79 `SKILL.md` files themselves are copied unmodified into `policies/claude_red_skills/` (secai's own data tree, not `third_party/`) | [`secai/skill_lib.py`](secai/skill_lib.py) `_claude_red_entries`/`catalogue`/`skill_text`: reachable through the agent's `get_skill` tool, for catalogue completeness (same reasoning as four of Strix's own groups, above); not wired into `policies/scan_categories.yaml`'s planning/judging mechanism. Separately, two ideas from it (`waf-bypass`, `parameter-pollution`) were rewritten, not just copied, as `policies/secai_skills/vulnerabilities/*.md` - see the entries below for both. |
 
 ## External tools invoked (installed, not vendored)
 
@@ -275,3 +276,76 @@ of `apt-get install nikto`: Debian has never packaged nikto (confirmed with `apt
 image - zero results), so the previous Dockerfile could not have built successfully since it was written. The
 invocation (`nikto -h <target> -Format json`, parsed by `parse_nikto`) and licence are unchanged from the
 existing THIRD_PARTY_NOTICES.md entry for it.
+
+### SnailSploit/Claude-Red, copied unmodified into secai's own data tree, plus two ideas rewritten for secai (2026-11-14)
+
+All 79 `SKILL.md` files of SnailSploit/Claude-Red (MIT, (c) 2024-2025 SnailSploit / Kai Aizen, commit
+`fd81441b613c7d4fab39256720a31c96859d138b`) are copied unmodified into `policies/claude_red_skills/` - secai's own
+data tree, the same place ASVS/OSPS/SSDF/MCSB data already lives, rather than a separate `third_party/` subtree;
+`third_party/claude-red/LICENSE` holds the required licence text (the pattern already used for `pr-agent`,
+`reviewdog`, `reviewbench` and others above: a licence-only folder under `third_party/`, the actual content inside
+secai's own directories). Two upstream formats coexist in the source repository itself, not a secai choice: 51 files
+use native Claude-Skills frontmatter (`---\nname: offensive-x\ndescription: "..."\n---`); 27 files (each migrated,
+per its own `Source:` line, from the same author's `SnailSploit/offensive-checklist`) use an older `# SKILL:
+.../## Metadata/## Description/## Instructions for Claude/## Full Methodology` layout with no frontmatter at all.
+`secai/skill_lib.py`'s `_claude_red_entries` reads both without altering either: every catalogue key is the skill's
+own directory name (unique across all 79, already `offensive-`-prefixed, so it cannot collide with a Strix or
+secai-authored key), and the description comes from the `description:` field or the `## Description` section
+depending on format. A framing constant, `CLAUDE_RED_FRAMING`, is prepended whenever the text is served
+(`skill_text`): it states plainly that this is third-party material, not secai's own writing, and explicitly names
+and overrides the older format's own "Instructions for Claude: load and apply the full methodology... track
+completed items" - that section addresses a general-purpose agent, not secai's, which still decides what it may do
+from its own tools and limits regardless of what a copied playbook tells it to do.
+
+Most topics already existed in Strix's library under a different name (SQLi, XSS, SSRF, SSTI, XXE, IDOR, file
+upload, RCE, deserialization, race conditions, request smuggling, open redirect, GraphQL, business logic, JWT,
+OAuth, mass assignment) and are kept as separate catalogue entries rather than merged or deduplicated across the two
+independent third-party sources. The remainder (wireless, Active Directory, mobile, IoT/hardware, binary exploit
+development, fuzzing, C2, physical/social engineering) describe capabilities secai's architecture does not have -
+one agent, an HTTP-only sandbox, no wireless/AD/mobile/binary target - kept for catalogue completeness only, same
+reasoning already applied to four of Strix's own groups. Not wired into `policies/scan_categories.yaml`'s
+planning/judging mechanism (that stays scoped to Strix's `vulnerabilities` group and secai's own two skills, whose
+section headings it expects); reachable only through the agent's general `get_skill` tool, same as most of Strix's
+non-`vulnerabilities` groups already are.
+
+Separately, two ideas from Claude-Red - `waf-bypass` and `parameter-pollution` - were additionally rewritten, not
+just copied, as `policies/secai_skills/vulnerabilities/waf_bypass.md` and `parameter_pollution.md`: same frontmatter/
+section format as Strix's skills (`## Attack Surface`, `## Key Vulnerabilities`, `## Testing Methodology`,
+`## Validation`, `## False Positives`), written for secai, genuinely secai's own prose, since these two needed to
+participate in `policies/scan_categories.yaml`'s planning/judging mechanism (which the raw copies above do not).
+`request_tampering` lists `parameter_pollution` alongside its existing skills (its hint already described HTTP
+parameter pollution in secai's own words before this skill file existed to back it); `waf_bypass` is catalogue-only,
+since it is a delivery technique for another weakness's payload, not itself a vulnerability class the planner tests
+for.
+
+**Follow-up the same day:** asked whether Claude-Red's content is actually used, not just reachable. It was not -
+`secai/skill_lib.py` now auto-injects real Claude-Red content wherever a genuine signal exists (`_STACK` gained
+entries for `offensive-ai-security`, `offensive-crypto-attacks`, `offensive-tls-attacks`, `offensive-cloud`,
+`offensive-k8s-attacks`; `_FILE_MARKERS` detects CI/CD, supply-chain and container topics by file presence, since
+those are config files `secai/polyglot.py` itself judges as not-code, invisible to the existing content-regex path;
+`offensive-api-abuse`/`offensive-api-security` are always included for `agent_scan`, since that agent always tests
+an HTTP API), falls back to the whole file when a Claude-Red entry has none of the section headings `preload_notes`
+looks for (true of most of its 79 files), and puts a condensed index of the full 156-entry catalogue directly in
+the task (`skill_index`) so the model never has to spend a call just to see what exists - closing the gap a 2026-11-09
+measurement found (a small model called `get_skill` once, with no name, and then read no skill at all). The ~50 of
+Claude-Red's 79 files with no detectable signal in an HTTP-only sandbox (wireless, Active Directory, mobile,
+IoT/hardware, binary exploit development, fuzzing, C2, physical/social engineering) stay reachable only by name,
+honestly: there is no automatic trigger for "this web target needs a wireless assessment".
+
+### Five new oracles from pentest-ai, idea only (2026-11-14)
+
+`secai/oracles.py` gained `trusted_header_bypass`, `host_header_poisoning`, `mass_assignment`, `stored_xss`,
+`sequential_idor`. Idea from 0xSteph/pentest-ai (MIT, `engine/oracles.py`, read at commit current as of
+2026-11-14: `_build_trusted_header_oracle`, `_build_host_header_oracle`, `_build_mass_assignment_oracle`,
+`_build_stored_xss_oracle`, `_build_sequential_idor_oracle`) - the differential/control discipline each check
+uses (with-header vs without, poisoned vs legitimate host, privileged-vs-control re-read, raw-vs-escaped canary,
+distinct-content-from-one-session), not its code: pentest-ai's checks are built on its own `recipe`/`session`/
+async shape and a known-schema identity-field extraction (for IDOR); secai's rewrite is synchronous, built on
+this file's `send`/`Resp`/`OracleResult` shape, and `sequential_idor` reads distinctness through the existing
+`differs()` helper instead of parsing an identity field, so it needs no assumption about response shape. See
+each function's docstring for the specific idea credited. `samples/vuln_shop/app.py` and `vuln_shop_fixed/app.py`
+gained five matching routes (V14-V18: an admin dashboard trusting `X-Forwarded-For`, a password-reset link built
+from `X-Forwarded-Host`, a profile update binding an unintended `role` field, unescaped product reviews, and
+sequential invoice ids with no ownership check) and an `invoices` table in both apps' seed data, written for
+secai, not copied, to measure the new oracles the same way `eval/oracle_eval.py` already measures the first
+thirteen (recall 14/14 on the vulnerable build, 0/28 false confirmations on the fixed twin and the safe probes).

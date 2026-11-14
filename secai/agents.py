@@ -461,14 +461,15 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
 
     tools = [*file_tools(root), lens_tool(), call_context_tool(root), guidance_tool()]
     if skills:
-        from .skill_lib import stack_hints
+        from .skill_lib import preload_notes, skill_index, stack_hints
         tools.append(_skill_tool())
         hints = stack_hints(root)
-        from .skill_lib import preload_notes
         notes = preload_notes({x["kind"] for x in sinks}, hints)
         if notes:
             task += "\n\nPlaybook notes for the kinds of site and frameworks found (background; what proves a finding, what to rule out):\n" + notes
-        task += ("\n\nYou can read Strix's playbooks with `get_skill` (no name lists them): one per weakness class (for example the class of a sink you are unsure about) "
+        task += ("\n\nEvery reference playbook available via `get_skill` (name: truncated description, grouped by source - the full text of any "
+                 "one is one call away):\n" + skill_index())
+        task += ("\n\nYou can read a reference playbook with `get_skill` (no name lists them): one per weakness class (for example the class of a sink you are unsure about) "
                  "and per framework or service." + (f" This project appears to use: {', '.join(hints)}; read those first." if hints else ""))
     run = _loop(llm, tools, limits).run(system, task, AgentReview, gate=gate)
     root = root.resolve()
@@ -763,7 +764,8 @@ def _playbook_tool() -> Tool:
 
 
 def _skill_tool() -> Tool:
-    """`get_skill(name)`: the text of one of Strix's playbooks (frameworks, protocols, services, weakness classes, analysis discipline); no name lists them."""
+    """`get_skill(name)`: the text of one playbook from the catalogue (frameworks, protocols, services, weakness classes, analysis discipline -
+    see secai/skill_lib.py's module docstring for its three sources: Strix, secai's own, Claude-Red); no name lists them."""
     from .skill_lib import skill_list, skill_text
 
     def skill(args: dict) -> str:
@@ -772,7 +774,7 @@ def _skill_tool() -> Tool:
             return wrap_artifact("skills", skill_list())
         return wrap_artifact(f"skill:{name}", skill_text(name))
 
-    return Tool("get_skill", "Reference playbook (from Strix) for a framework, protocol, cloud service or weakness class: attack surface, what to test, what counts as "
+    return Tool("get_skill", "Reference playbook for a framework, protocol, cloud service or weakness class: attack surface, what to test, what counts as "
                 "proof, what to rule out. Call with no name to list them. Read it when the code uses that framework or you are unsure how to confirm a class.",
                 _schema(name={"type": "string"}), skill)
 
@@ -828,8 +830,14 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
     tools' coverage mid-loop; everything it finds is still cited with real http_request ids and judged by the
     same ScanReport discipline. Turned off by `secai scan --no-external-tools`.
 
-    `skills=True` (`secai scan --skills`): also give the agent `get_playbook`, Strix's per-weakness playbook for one
-    category (how to test it; what counts as proof; what to rule out). On demand, so it costs tokens only when used."""
+    `skills=True` (`secai scan --skills`): also give the agent `get_skill`/`get_playbook` (a per-weakness playbook -
+    Strix's or secai's own, see policies/scan_categories.yaml - for one category, on demand). Unlike `get_playbook`'s
+    categories, playbook CONTENT for the frameworks/services the target's own source uses (`stack_hints`) and for
+    API testing in general (always relevant here, so always included) is put directly in the task - no tool call
+    needed; the condensed name+description of every other skill in the catalogue (`skill_index`) is too, so the
+    model never has to guess a name blind. See secai/skill_lib.py's module docstring for what is and is not
+    auto-included (most of Claude-Red's 79 files have no detectable trigger in an HTTP-only sandbox and stay
+    reachable only by name)."""
     run_id = run_id or new_run_id("agent")
     from .external_scanners import scanner_tool
     from .oracles import KINDS as ORACLE_KINDS
@@ -854,10 +862,16 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
               "cites its request_ids is exploited, no quote needed). Use it instead of judging one response by eye; not_confirmed is not proof "
               "of safety.\n\n")
     if skills:
-        from .skill_lib import category_skills
-        extra += ("You also have `get_skill` (the full Strix playbook of a framework, protocol, service or weakness class; no name lists them) and `get_playbook`: a pentesting playbook for one weakness category (" +
+        from .skill_lib import category_skills, preload_notes, skill_index, stack_hints
+        hints = [*stack_hints(target), "offensive-api-abuse", "offensive-api-security"]    # the last two unconditionally: this agent always tests an HTTP API
+        notes = preload_notes(set(), hints)                     # no sink kinds here (no static code-scan sink inventory for this entry point); frameworks/services/API only
+        if notes:
+            extra += "Playbook notes for the frameworks and services found (background; what proves a finding, what to rule out):\n" + notes + "\n\n"
+        extra += ("You also have `get_skill` (the full reference playbook of a framework, protocol, service or weakness class; no name lists them) and `get_playbook`: a pentesting playbook for one weakness category (" +
                   ", ".join(category_skills()) + "). Fetch it before testing a class you are unsure how to prove "
-                  "or rule out.\n\n")
+                  "or rule out.\n\n"
+                  "Every reference playbook available via `get_skill` (name: truncated description, grouped by source - the full text of any "
+                  "one is one call away):\n" + skill_index() + "\n\n")
     if entry_points:
         surface = (f"# Attack surface (from code review)\n{json.dumps(entry_points, separators=(',', ':'))}\n\n")
     else:

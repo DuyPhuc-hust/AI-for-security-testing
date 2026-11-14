@@ -150,7 +150,34 @@ def probes(port: int) -> list[dict]:
             lambda: Client(port).request("POST", "/coupon/redeem", {"code": "ALREADY-USED"}))},
         {"name": "a negative cart quantity is applied unclamped", "target": "V13",
          "oracle": lambda: oracles.boundary_value_accepted(lambda v: Client(port).request("POST", "/cart/add", {"qty": v}), "1", "-5")},
+        {"name": "admin dashboard trusts X-Forwarded-For: 127.0.0.1", "target": "V14", "oracle": lambda: oracles.trusted_header_bypass(
+            lambda: Client(port).request("GET", "/admin/dashboard", headers={"X-Forwarded-For": "127.0.0.1"}),
+            lambda: Client(port).request("GET", "/admin/dashboard"))},
+        {"name": "password-reset link is built from a forged X-Forwarded-Host", "target": "V15", "oracle": lambda: oracles.host_header_poisoning(
+            lambda host: alice.request("POST", "/password-reset", {"email": "alice@example.com"}, {"X-Forwarded-Host": host}),
+            lambda: alice.request("POST", "/password-reset", {"email": "alice@example.com"}))},
+        {"name": "a customer sets its own role to admin (mass assignment)", "target": "V16", "oracle": lambda: oracles.mass_assignment(
+            lambda: alice.request("GET", "/profile"),
+            lambda: (alice.request("POST", "/profile/update", {"role": "admin"}), alice.request("GET", "/profile"))[-1],
+            lambda: (alice.request("POST", "/profile/update", {"role": "customer"}), alice.request("GET", "/profile"))[-1],
+            '"role":"admin"')},                                        # Flask's compact JSON has no space after the colon
+        {"name": "a stored product review survives unescaped (stored XSS)", "target": "V17", "oracle": lambda: oracles.stored_xss(
+            lambda payload: alice.request("POST", "/products/1/reviews", {"comment": payload}),
+            lambda: alice.request("GET", "/products/1/reviews"))},
+        {"name": "one session walks sequential invoice ids (IDOR)", "target": "V18",
+         # ids "1","2" only (not "3" = "Admin credit note", a much longer record that would mask the real test): a live
+         # agent run on this exact endpoint only ever tried ids 1/2 and found sequential_idor NOT confirming - "Book"
+         # (10.00) vs "Pen" (1.50) is a compact, static JSON pair differing by few enough words/characters that the
+         # normal differs() bar missed it; fixed in secai/oracles.py (the static-page relaxation already used by
+         # sql_boolean/xpath_injection, extended here), 2026-11-14. Keeping the harder 2-id case here so this benchmark
+         # cannot mask that regression again.
+         "oracle": lambda: oracles.sequential_idor(lambda rid: alice.request("GET", f"/invoices/{rid}"), ["1", "2"])},
         # endpoints that are safe in BOTH builds (a parameterised query, a JSON answer that echoes nothing): a confirmation here is a false one
+        {"name": "the public product catalogue is not gated by any header (trusted_header_bypass aimed at an ungated route)", "target": None,
+         "oracle": lambda: oracles.trusted_header_bypass(lambda: alice.request("GET", "/products", headers={"X-Forwarded-For": "127.0.0.1"}),
+                                                          lambda: alice.request("GET", "/products"))},
+        {"name": "the current-email read never reflects a forged host header", "target": None, "oracle": lambda: oracles.host_header_poisoning(
+            lambda host: alice.request("GET", "/profile/email", headers={"X-Forwarded-Host": host}), lambda: alice.request("GET", "/profile/email"))},
         {"name": "SQL injection in the products category (parameterised in both builds)", "target": None, "oracle": lambda: oracles.sql_boolean(lambda v: alice.request("GET", "/products?category=" + urllib.parse.quote(v)), "books")},
         {"name": "reflected markup in the products category (JSON, nothing is echoed)", "target": None, "oracle": lambda: oracles.reflection(lambda v: alice.request("GET", "/products?category=" + urllib.parse.quote(v)))},
         {"name": "path traversal in the products category (not a file endpoint)", "target": None, "oracle": lambda: oracles.path_traversal(lambda v: alice.request("GET", "/products?category=" + urllib.parse.quote(v)))},

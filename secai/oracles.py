@@ -9,7 +9,12 @@ whose receipt kind says only what was proven, boolean-blind TRUE/FALSE bodies, N
 `crates/harness/src/validation.rs`: a baseline/attack pair judged by an error signature, a status change, a length ratio or a delay, reproduced;
 IDOR needs two identities and rejects a login page that returns 200), and graphql-cop (MIT, dolevf/graphql-cop `lib/tests/`: the two GraphQL
 checks - `info_introspect.py`'s `__schema` query, `info_get_based_mutation.py`'s mutation-over-GET - rewritten here with a control added, since
-graphql-cop's own checks have none. A miss is `not_confirmed`, never "refuted": state changes, filters differ.
+graphql-cop's own checks have none. A second round (2026-11-14) added `trusted_header_bypass`, `host_header_poisoning`, `mass_assignment`,
+`stored_xss`, `sequential_idor` from pentest-ai (MIT, 0xSteph/pentest-ai `engine/oracles.py`: a with/without-header differential for a trusted
+header, a poisoned/legitimate differential for a host-header override, a privileged-vs-control differential on re-read for mass assignment, a
+raw-vs-escaped canary surviving a store-then-read round trip for stored XSS, and distinct-content-from-one-session for sequential IDOR) - ideas
+only, rewritten here over this file's own `send`/`Resp` shape rather than pentest-ai's `recipe`/`session`/async one; see each function's
+docstring. A miss is `not_confirmed`, never "refuted": state changes, filters differ.
 """
 
 from __future__ import annotations
@@ -753,9 +758,150 @@ def graphql_mutation_over_get(send: Callable[[str], Resp], repeats: int = REPEAT
                         "field that cannot exist did not: this mutation can be triggered cross-site with no preflight")
 
 
+def trusted_header_bypass(with_header: Callable[[], Resp], without_header: Callable[[], Resp], repeats: int = REPEATS) -> OracleResult:
+    """`with_header()` repeats the SAME request as `without_header()` but with one extra header set (e.g. `X-Forwarded-For: 127.0.0.1`,
+    `X-Internal: true`) that a hypothesis says the backend trusts instead of checking who is actually calling. Confirmed when `with_header()`
+    returns a real, privileged response (2xx, a non-empty body) and `without_header()` is explicitly denied (401/403), every time: a path that
+    answers 2xx either way is not gated at all (the header proved nothing), and one that denies both is not bypassed by this header. Idea from
+    pentest-ai (MIT, 0xSteph/pentest-ai `engine/oracles.py` `_build_trusted_header_oracle`: the with-header-vs-without-header differential,
+    abstaining when a path returns 200 to both so an ungated path is never reported as a bypass), rewritten here over secai's own `send`/`Resp`
+    oracle shape."""
+    for _ in range(repeats):
+        with_r, without_r = with_header(), without_header()
+        if not (200 <= with_r.status < 300 and with_r.text):
+            return OracleResult("not_confirmed", "trusted_header_bypass", f"with the header set, the response is not a real, privileged one (status {with_r.status})")
+        if without_r.status not in (401, 403):
+            return OracleResult("not_confirmed", "trusted_header_bypass", f"without the header, the request is not denied (status {without_r.status}): this path may not be gated at all")
+    return OracleResult("confirmed", "trusted_header_bypass",
+                        f"with the header set the response was privileged (2xx, non-empty) and without it the request was denied (401/403), {repeats}/{repeats} "
+                        "times: the backend trusts a client-settable header for authorization")
+
+
+def host_header_poisoning(poisoned: Callable[[str], Resp], without_override: Callable[[], Resp], repeats: int = REPEATS) -> OracleResult:
+    """`poisoned(host)` sends a request whose host-override header (`Host`, `X-Forwarded-Host`...) carries a fresh, attacker-controlled `host`
+    this call mints itself each repeat, and returns a response from a target a hypothesis says builds a link (a password-reset URL, a redirect,
+    a cache key) from that header. `without_override()` sends the same request with no override at all. Confirmed when `host` turns up verbatim
+    in `poisoned(host)`'s body or headers and does NOT turn up anywhere in `without_override()`'s, every time: a target that builds the link from
+    some override regardless of whether one was sent would fail the second half (the fresh host from THIS repeat is absent only because
+    `without_override()` never saw it, not because nothing was ever trusted), and one the override never reaches fails the first. Idea from
+    pentest-ai (MIT, 0xSteph/pentest-ai `engine/oracles.py` `_build_host_header_oracle`: the poisoned-vs-legitimate differential on whatever the
+    override reaches), rewritten here over secai's own `send`/`Resp` oracle shape."""
+    def _holds(r: Resp, needle: str) -> bool:
+        return needle in r.text or any(needle in v for v in (r.headers or {}).values())
+    for _ in range(repeats):
+        host = f"{canary()}.example"
+        p, c = poisoned(host), without_override()
+        if not _holds(p, host):
+            return OracleResult("not_confirmed", "host_header_poisoning", "the attacker host does not appear anywhere in the response: this request does not reach whatever builds the link")
+        if _holds(c, host):
+            return OracleResult("not_confirmed", "host_header_poisoning", "the same fresh attacker host appears even without the override header: no clean comparison")
+    return OracleResult("confirmed", "host_header_poisoning",
+                        f"the attacker host reflected back WITH the override header and was absent WITHOUT it, {repeats}/{repeats} times: the target "
+                        "trusts a client-settable host header to build this link")
+
+
+def mass_assignment(before: Callable[[], Resp], privileged_write: Callable[[], Resp], control_write: Callable[[], Resp], marker: str,
+                    repeats: int = REPEATS) -> OracleResult:
+    """`before()` reads the identity's own record as it stands now (called twice, to rule out a record that already carries `marker` or that
+    changes on its own). `privileged_write()` sends a request this identity IS authorized to send (its own profile or order, a self-service
+    update), carrying a normally-server-only field at a privileged value, and returns the READ-BACK of that same record afterwards - not the
+    write's own response, since a server that silently strips the field still answers 200 to the write itself. `control_write()` does the same
+    write-then-read-back cycle but with an ordinary, non-privileged value for the SAME field, to rule out a page that happens to contain `marker`
+    for an unrelated reason, or an account that was already privileged before either write. `marker` is the literal text (e.g. `"role": "admin"`,
+    exactly as this API renders it) that would appear in the read-back ONLY if the privileged value took effect. Confirmed when `marker` is absent
+    from both `before()` reads, absent from `control_write()`'s read-back, and present in `privileged_write()`'s read-back, every time: a field the
+    client should never be able to set was bound anyway. Idea from pentest-ai (MIT, 0xSteph/pentest-ai `engine/oracles.py`
+    `_build_mass_assignment_oracle`: a privileged-vs-control differential on re-read, with a fresh, never-already-privileged principal so the
+    escalation is proven self-inflicted), rewritten here over secai's own `send`/`Resp` oracle shape."""
+    b1, b2 = before(), before()
+    if marker in b1.text or marker in b2.text:
+        return OracleResult("not_confirmed", "mass_assignment", f"{marker!r} already appears before any write: no clean baseline")
+    if differs(b1, b2):
+        return OracleResult("not_confirmed", "mass_assignment", "the record to verify against changes by itself between two reads with no write at all; no clean comparison")
+    for _ in range(repeats):
+        ctrl = control_write()
+        if marker in ctrl.text:
+            return OracleResult("not_confirmed", "mass_assignment",
+                                f"{marker!r} appears even after writing an ordinary value for the same field: it does not indicate the privileged value took effect")
+        hit = privileged_write()
+        if marker not in hit.text:
+            return OracleResult("not_confirmed", "mass_assignment", f"{marker!r} does not appear after the privileged write: the field was likely stripped or ignored")
+    return OracleResult("confirmed", "mass_assignment",
+                        f"{marker!r} is absent before any write and after an ordinary write of the same field, but present after writing the privileged "
+                        f"value, {repeats}/{repeats} times: the client controls a field it should not")
+
+
+def stored_xss(store: Callable[[str], Resp], read: Callable[[], Resp], repeats: int = REPEATS) -> OracleResult:
+    """`store(payload)` writes a value somewhere the target later renders back (a comment, a profile field, a message) and returns the write's own
+    response; `read()` re-reads the page that would render it (a GET of the comment list, the profile view...). A fresh canary tag each repeat, of
+    the literal form `<sxXXXXXXXXXX>`, so a surviving open angle bracket cannot be mistaken for ordinary text. Confirmed when the RAW tag (the
+    literal `<`) survives unescaped in `read()`'s body every time: a page that HTML-encodes output would show `&lt;sx...&gt;` instead, which never
+    matches the raw form, so an escaping target makes this abstain rather than earn a false positive - the same discipline `reflection` uses,
+    extended across a store-then-read-back round trip instead of one request. Also like `reflection`: if the read-back response declares a
+    `Content-Type` that is not HTML, this abstains rather than confirm - a raw tag sitting in a JSON or plain-text body is not rendered by a
+    browser (a page that later inserts that JSON value into the DOM is a different finding, outside what this round trip observed). Idea from
+    pentest-ai (MIT, 0xSteph/pentest-ai `engine/oracles.py` `_build_stored_xss_oracle`: a literal canary that must survive unescaped on
+    read-back, with an escaped twin making the check abstain), rewritten here over secai's own `send`/`Resp` oracle shape."""
+    for _ in range(repeats):
+        tag = canary()
+        payload, escaped = f"<{tag}>", f"&lt;{tag}&gt;"
+        w = store(payload)
+        if not 200 <= w.status < 300:
+            return OracleResult("not_confirmed", "stored_xss", f"the write was refused (status {w.status}); nothing to read back")
+        r = read()
+        if payload not in r.text:
+            if escaped in r.text:
+                return OracleResult("not_confirmed", "stored_xss", "the value is stored and rendered back, but HTML-escaped: the raw tag never survives")
+            return OracleResult("not_confirmed", "stored_xss", "the canary does not appear at all on read-back: nothing shows it was stored, or this read does not show this field")
+        media = r.headers.get("content-type", "").split(";")[0].strip().lower()
+        if media and media not in ("text/html", "application/xhtml+xml"):
+            return OracleResult("not_confirmed", "stored_xss",
+                                f"the raw tag comes back on read-back but the response is `{media}`, which a browser does not render as HTML "
+                                "(a page that inserts it later is a different finding)")
+    return OracleResult("confirmed", "stored_xss",
+                        f"a fresh `<tag>` canary survived unescaped on read-back, {repeats}/{repeats} times: the value is stored and rendered without HTML-encoding")
+
+
+def sequential_idor(read: Callable[[str], Resp], ids: list, repeats: int = 1) -> OracleResult:
+    """`read(id)` re-sends the SAME request (same identity, same session) varying only `id`, for each id in `ids` - ids the hypothesis believes
+    belong to OTHER accounts, reached by walking an object-id path segment or parameter the caller never proved it owns. Confirmed when at least
+    two different ids both answer 2xx with bodies that genuinely differ from one another (not the same shell, not the same not-found page, not
+    the caller's own unchanged record repeated): one session reading two or more distinct private records is broken object-level authorization,
+    whatever those records are. Fewer than two such ids, or two 2xx answers that read alike, is not confirmed - a target that denies or redirects
+    the others, or always hands back the caller's own record regardless of `id`, is not shown broken by this. Idea from pentest-ai (MIT,
+    0xSteph/pentest-ai `engine/oracles.py` `_build_sequential_idor_oracle`: a single session walking sequential ids, confirmed only by DISTINCT
+    identity-bearing records coming back, never by status codes alone), rewritten here over secai's own `send`/`Resp` oracle shape: distinctness
+    is read via `differs()` on the raw response instead of parsing an identity field out of a known schema, so it needs no assumption about what
+    the response looks like. `differs()`'s normal bar (>=3 distinct words or >=10% length) is tuned for a page that moves a little on its own; a
+    compact, static JSON record (e.g. `{"id":2,"amount":1.5,"item":"Pen"}` next to `{"id":1,"amount":10.0,"item":"Book"}`) can legitimately differ
+    by only one or two short/numeric tokens, below that bar, and would otherwise be missed - found measuring this oracle against a real app, not
+    a synthetic one: samples/vuln_shop's own `/invoices/<id>` reads exactly this way. So when the FIRST id's response is itself static (re-read
+    once, byte-identical), the same "no noise to confuse, any word change counts" rule `sql_boolean`/`xpath_injection` apply to a static page
+    applies here too."""
+    if len(ids) < 2:
+        raise ValueError("sequential_idor needs at least two ids to compare")
+    hits: list[tuple[str, Resp]] = []
+    for _ in range(max(1, repeats)):
+        hits = [(i, r) for i, r in ((i, read(i)) for i in ids) if 200 <= r.status < 300 and r.text]
+        if len(hits) < 2:
+            return OracleResult("not_confirmed", "sequential_idor", f"fewer than two of {len(ids)} ids answered with a real 2xx record")
+
+        def _pairs_differ(word_noise: int) -> bool:
+            return any(_differs_by(hits[i][1], hits[j][1], LENGTH_RATIO, word_noise) for i in range(len(hits)) for j in range(i + 1, len(hits)))
+        if _pairs_differ(0):
+            continue
+        again = read(hits[0][0])
+        if again.status == hits[0][1].status and again.text == hits[0][1].text and _pairs_differ(-1):
+            continue
+        return OracleResult("not_confirmed", "sequential_idor", "every id that did answer reads alike: this does not show distinct private records were read")
+    return OracleResult("confirmed", "sequential_idor",
+                        f"the same session read {len(hits)} of {len(ids)} ids with pairwise-distinct 2xx content: one account can read other accounts' private records")
+
+
 KINDS = ("reflection", "sql_boolean", "cross_identity_read", "missing_role_check", "csrf_missing", "race_condition", "boundary_value_accepted",
          "insecure_deserialization", "template_injection", "open_redirect", "path_traversal", "command_injection", "xxe", "xpath_injection", "ssrf",
-         "jwt_signature_not_verified", "jwt_weak_key_forgery", "graphql_introspection", "graphql_mutation_over_get")
+         "jwt_signature_not_verified", "jwt_weak_key_forgery", "graphql_introspection", "graphql_mutation_over_get", "trusted_header_bypass",
+         "host_header_poisoning", "mass_assignment", "stored_xss", "sequential_idor")
 
 
 def oracle_tool(http):
@@ -870,6 +1016,41 @@ def oracle_tool(http):
                 raise ValueError("cross_identity_read needs other_identity and control_path (the same route with an id that does not exist)")
             res = cross_identity_read(lambda: call(who, "GET", path, {}, ids), lambda: call(other, "GET", path, {}, ids),
                                       lambda: call(other, "GET", ctrl, {}, ids))
+        elif kind == "trusted_header_bypass":
+            header_name, header_value = str(args.get("header", "")), str(args.get("header_value", ""))
+            if not header_name or not header_value:
+                raise ValueError("trusted_header_bypass needs header and header_value (the header name and value a hypothesis says the "
+                                  "backend trusts instead of checking who is actually calling)")
+            res = trusted_header_bypass(lambda: call(who, method, path, {}, ids, {header_name: header_value}),
+                                        lambda: call(who, method, path, {}, ids))
+        elif kind == "host_header_poisoning":
+            header_name = str(args.get("header", "X-Forwarded-Host"))
+            res = host_header_poisoning(lambda host: call(who, method, path, {}, ids, {header_name: host}),
+                                        lambda: call(who, method, path, {}, ids))
+        elif kind == "mass_assignment":
+            field, value, control_value = str(args.get("field", "")), args.get("value"), args.get("control_value")
+            marker, read_path = str(args.get("marker", "")), str(args.get("read_path", "")) or path
+            if not field or value is None or control_value is None or not marker:
+                raise ValueError("mass_assignment needs field, value (the privileged value to try), control_value (an ordinary value for "
+                                  "the same field), and marker (the literal text, e.g. the field and value exactly as this API renders "
+                                  "them, that would appear in the read-back ONLY if the privileged value took effect)")
+            extra, as_form = args.get("body") or {}, bool(args.get("form"))
+            read_state = lambda: call(who, "GET", read_path, {}, ids)  # noqa: E731
+            write_then_read = lambda v: (call(who, method, path, {**extra, field: v}, ids, as_form=as_form), read_state())[-1]  # noqa: E731
+            res = mass_assignment(read_state, lambda: write_then_read(value), lambda: write_then_read(control_value), marker)
+        elif kind == "stored_xss":
+            read_path, as_form = str(args.get("read_path", "")), bool(args.get("form"))
+            if not read_path or not param:
+                raise ValueError("stored_xss needs param (the field the canary is stored into) and read_path (a request that reads back "
+                                  "the page or field the stored value would render into)")
+            res = stored_xss(lambda payload: call(who, method, path, {param: payload}, ids, as_form=as_form),
+                             lambda: call(who, "GET", read_path, {}, ids))
+        elif kind == "sequential_idor":
+            id_list = args.get("ids")
+            if not isinstance(id_list, list) or len(id_list) < 2 or "{id}" not in path:
+                raise ValueError("sequential_idor needs path containing '{id}' and ids (a list of at least two ids the hypothesis "
+                                  "believes belong to other accounts)")
+            res = sequential_idor(lambda rid: call(who, method, path.replace("{id}", str(rid)), {}, ids), id_list)
         else:
             raise ValueError(f"kind must be one of {list(KINDS)}")
         res.requests = ids
@@ -912,6 +1093,21 @@ def oracle_tool(http):
                 "type/field names and a control naming a field that cannot exist errors; needs path). graphql_mutation_over_get (path is a GraphQL "
                 "endpoint: sends a harmless mutation as a GET request instead of POST - confirmed if it executes, which is CSRF-class regardless of "
                 "what the mutation does, since a GET can be triggered cross-site with no preflight; needs path). "
+                "trusted_header_bypass (path/method should be gated, but a hypothesis says the backend trusts header/header_value instead of "
+                "checking who is actually calling, e.g. X-Forwarded-For: 127.0.0.1 - confirmed only if the request is privileged WITH that header "
+                "and denied (401/403) WITHOUT it; needs path, header, header_value). "
+                "host_header_poisoning (path/method builds something - a password-reset link, a redirect - from a host-override header; mints its "
+                "own attacker host and confirms it reflects back WITH the override (header, default X-Forwarded-Host) and not WITHOUT it; needs path, method). "
+                "mass_assignment (identity writes to its own record at path via field=value, a privileged attribute it should not be able to set "
+                "itself, read back from read_path (default path); control_value is an ordinary value for the SAME field, and marker is the literal "
+                "text, e.g. the field and value exactly as this API renders them, that would show up ONLY if the privileged value took effect; "
+                "confirmed only if marker is absent before any write and after the control write, but present after the privileged write; needs "
+                "path, field, value, control_value, marker; body for other fields the write requires). "
+                "stored_xss (param at path stores a value that read_path later renders back - a comment, a profile field; mints its own canary tag "
+                "and confirms the raw, unescaped tag survives on read-back, not an HTML-escaped twin; needs path, param, read_path). "
+                "sequential_idor (path contains a literal '{id}' placeholder; the SAME identity reads it once per id in ids - ids it should not own - "
+                "confirmed only if at least two come back 2xx with genuinely distinct content, never by status codes alone; needs path with '{id}', ids "
+                "(a JSON array of at least two id strings)). "
                 "A confirmed result makes a finding that cites its request_ids `exploited`; not_confirmed is not proof of safety. Costs 4 to 25 requests.",
                 _schema(kind={"type": "string", "enum": list(KINDS)}, path={"type": "string"}, param={"type": "string", "optional": True},
                         method={"type": "string", "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"], "optional": True}, base_value={"type": "string", "optional": True},
@@ -923,4 +1119,8 @@ def oracle_tool(http):
                         verify_method={"type": "string", "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"], "optional": True},
                         verify_body={"type": "object", "optional": True}, verify_form={"type": "boolean", "optional": True},
                         content_type={"type": "string", "optional": True}, control_body={"type": "object", "optional": True},
-                        parallel={"type": "string", "optional": True}, boundary_value={"type": "string", "optional": True}), handler)
+                        parallel={"type": "string", "optional": True}, boundary_value={"type": "string", "optional": True},
+                        header_value={"type": "string", "optional": True}, read_path={"type": "string", "optional": True},
+                        field={"type": "string", "optional": True}, value={"type": "string", "optional": True},
+                        control_value={"type": "string", "optional": True}, marker={"type": "string", "optional": True},
+                        ids={"type": "array", "items": {"type": "string"}, "optional": True}), handler)

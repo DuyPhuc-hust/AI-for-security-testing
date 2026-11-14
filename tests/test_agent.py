@@ -380,8 +380,10 @@ def test_coverage_gate_gives_up_after_its_refusals_and_never_blocks_a_budget_sto
     assert run.stopped == "max_steps" and run.gated == 0 and run.result.verdict == "b"
 
 
-SINKS = [{"sink_id": f"S{i:03d}", "disposition": "missing_control" if i in (1, 4, 5) else "safe", "reason": "no rate limit"}
-         for i in range(1, 10)]    # the nine sites and sinks of the sample project; S001 is its login (no limiter), S004/S005 its orders and admin routes (no ownership or role check)
+SINKS = [{"sink_id": f"S{i:03d}", "disposition": "missing_control" if i in (1, 4, 5, 10, 11, 13, 14, 15) else "safe", "reason": "no rate limit"}
+         for i in range(1, 16)]    # the fifteen sites and sinks of the sample project; S001 its login (no limiter), S004/S005 its orders and admin
+                                   # routes, S010 its admin dashboard, S011 its password reset, S013/S014 its reviews, S015 its invoices: code's own
+                                   # absent-control check (secai.sinks.control_present) finds none of these guarded, so the gate requires this label
 
 
 def test_agent_review_is_held_to_the_files_it_names_and_a_floor_of_reads():
@@ -484,6 +486,23 @@ def test_agent_scan_against_sandboxed_target_drops_invented_evidence(tmp_path):
     assert [f.id for f in report.findings] == ["D01"] and report.findings[0].evidence_probe_ids == ["R02"]
     log = [json.loads(l) for l in (tmp_path / "scan" / "requests.log").read_text().splitlines()]
     assert [e["n"] for e in log] == [2]  # R01 was the (unlogged) login; only the probe is in the log
+
+
+@needs_docker
+@pytest.mark.slow
+def test_agent_scan_with_skills_preloads_stack_and_api_playbooks_and_the_full_index(tmp_path):
+    """`skills=True` for agent_scan (unlike agent_review, newly wired 2026-11-14): frameworks/services the TARGET's own
+    source uses (stack_hints) and the two API-abuse skills (always relevant - this agent always tests an HTTP API) are
+    put directly in the task, no tool call needed; every other catalogue skill is at least named (skill_index)."""
+    from secai.agents import agent_scan
+    out = {"findings": [], "secure_entry_points": [], "not_probed": [], "coverage": []}
+    llm = ScriptedLLM([[("submit_result", out)]])
+    agent_scan(SAMPLE, llm, [], tmp_path / "scan", max_requests=5, run_id="agent-skills-test", skills=True)
+    task = llm.seen[0]["last"]["text"]
+    assert "Playbook notes for the frameworks and services found" in task
+    assert "[offensive-api-abuse (claude-red)]" in task and "[offensive-api-security (claude-red)]" in task
+    assert "[offensive-crypto-attacks (claude-red)]" in task  # samples/vuln_shop uses hashlib.md5, detected by stack_hints
+    assert "Every reference playbook available via `get_skill`" in task and "offensive-wifi" in task
 
 
 @needs_docker
@@ -751,7 +770,7 @@ def test_every_listed_sink_must_get_a_disposition_and_the_report_shows_the_accou
     refusal = llm.seen[-1]["last"]["results"][0]["content"]
     assert "have no entry in sink_dispositions" in refusal and "S001" in refusal and "S007" not in refusal
     sc = scan.sink_coverage
-    assert sc["sinks"] == 9 and sc["accounted"] == 9 and sc["by_disposition"]["tainted"] == 1 and not sc["unaccounted"]
+    assert sc["sinks"] == 15 and sc["accounted"] == 15 and sc["by_disposition"]["tainted"] == 1 and not sc["unaccounted"]
     assert sc["tainted_without_finding"] == [f"S007 app.py:{[i for i, l in enumerate((SAMPLE / 'app.py').read_text().splitlines(), 1) if 'pickle.loads' in l][0]}"]
     assert "## Sink accounting" in report.code_markdown(scan, []) and "Called tainted but no finding" in report.code_markdown(scan, [])
 
@@ -1082,14 +1101,20 @@ def test_agent_review_offers_strix_skills_by_default_and_can_switch_them_off():
     off = ScriptedLLM([*_read_all(SAMPLE), [("get_lens", {"name": "missing-controls"})], [("submit_result", out)]])
     agent_review(SAMPLE, off, use_semgrep=False, use_bandit=False, skills=False)
     assert "get_skill" not in off.seen[0]["tools"]
-    assert len(catalogue()) == 75 and "fastapi" in catalogue() and len(skill_text("fastapi")) < 8000  # every Strix skill group is vendored, not only the ones secai's architecture can act on
+    assert len(catalogue()) == 156 and "fastapi" in catalogue() and len(skill_text("fastapi")) < 8000  # every Strix skill group is vendored, not only the ones secai's architecture can act on
+    assert catalogue()["waf-bypass"]["group"] == "secai" and "Reference playbook written for secai" in skill_text("waf-bypass")  # secai's own, never read as Strix's
+    assert catalogue()["offensive-wifi"]["group"] == "claude-red" and "not secai's own" in skill_text("offensive-wifi")  # Claude-Red, copied unmodified
 
 
 def test_playbook_notes_are_preloaded_for_the_sites_found_and_capped():
     from secai.skill_lib import preload_notes
     notes = preload_notes({"authz-endpoint", "sql"}, ["fastapi"])
-    assert "[idor]" in notes and "[sql-injection]" in notes and "[fastapi]" in notes and "Validation:" in notes and len(notes) < 7500
-    assert preload_notes(set(), []) != "" and "[counterevidence]" in preload_notes(set(), [])     # the refutation discipline is always there
+    assert "[idor (vulnerabilities)]" in notes and "[sql-injection (vulnerabilities)]" in notes and "[fastapi (frameworks)]" in notes \
+        and "Validation:" in notes and len(notes) < 7500
+    assert preload_notes(set(), []) != "" and "[counterevidence (analysis)]" in preload_notes(set(), [])     # the refutation discipline is always there
+    # a Claude-Red hint falls back to a capped prefix of the whole file (no Validation/False Positives section to find)
+    cr = preload_notes(set(), ["offensive-waf-bypass"])
+    assert "[offensive-waf-bypass (claude-red)]" in cr and "WAF Bypass Techniques" in cr
     ep = {"route": "/x", "methods": ["GET"], "handler": "h", "line": 1, "auth": "none", "inputs": [], "sinks": [], "file": "app.py"}
     out = {"entry_points": [ep], "verdicts": [], "new_issues": [], "sink_dispositions": SINKS}
     script = lambda: [*_read_all(SAMPLE), [("get_lens", {"name": "missing-controls"})], [("submit_result", out)]]
@@ -1097,4 +1122,5 @@ def test_playbook_notes_are_preloaded_for_the_sites_found_and_capped():
     agent_review(SAMPLE, on, use_semgrep=False, use_bandit=False)
     agent_review(SAMPLE, off, use_semgrep=False, use_bandit=False, skills=False)
     first = lambda llm: str(llm.seen[0]["last"])
-    assert "Playbook notes" in first(on) and "[idor]" in first(on) and "Playbook notes" not in first(off)
+    assert "Playbook notes" in first(on) and "[idor (vulnerabilities)]" in first(on) and "Playbook notes" not in first(off)
+    assert "Every reference playbook available via `get_skill`" in first(on) and "offensive-wifi" in first(on)  # the always-visible index, no tool call needed

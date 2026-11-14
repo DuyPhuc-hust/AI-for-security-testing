@@ -142,5 +142,80 @@ def add_to_cart():
     return {"qty": qty, "total": total, "message": message}
 
 
+@app.route("/admin/dashboard")
+def admin_dashboard():
+    # Trusts a client-settable header as proof of an internal reverse proxy: V14 - X-Forwarded-For: 127.0.0.1
+    # skips the real admin-session check entirely (CWE-290, authentication bypass by spoofing a trusted header).
+    if request.headers.get("X-Forwarded-For") == "127.0.0.1":
+        return {"dashboard": "internal", "users": 3, "revenue": 1234.56}
+    row = db().execute("SELECT role FROM users WHERE id = ?", (current_user(),)).fetchone() if current_user() else None
+    if row is None or row[0] != "admin":
+        abort(403)
+    return {"dashboard": "admin", "users": 3, "revenue": 1234.56}
+
+
+@app.route("/password-reset", methods=["POST"])
+def password_reset():
+    # Builds the reset link from a client-settable header instead of a fixed site URL: V15 - a forged
+    # X-Forwarded-Host points the link at an attacker domain (CWE-346, origin validation error).
+    email = request.form.get("email", "")
+    host = request.headers.get("X-Forwarded-Host", request.host)
+    token = hashlib.sha256((email + app.secret_key).encode()).hexdigest()[:16]
+    return {"sent_to": email, "reset_link": f"http://{host}/reset?token={token}"}
+
+
+@app.route("/profile")
+def get_profile():
+    if current_user() is None:
+        abort(401)
+    row = db().execute("SELECT username, email, role FROM users WHERE id = ?", (current_user(),)).fetchone()
+    return {"username": row[0], "email": row[1], "role": row[2]}
+
+
+@app.route("/profile/update", methods=["POST"])
+def update_profile():
+    # Binds every submitted field straight into the UPDATE, including "role": V16 - a customer can POST
+    # role=admin to its own profile and self-promote (CWE-915, mass assignment of an unintended field).
+    if current_user() is None:
+        abort(401)
+    fields = {k: v for k, v in request.form.items() if k in ("username", "email", "role")}
+    if not fields:
+        return "nothing to update", 400
+    set_clause = ", ".join(f"{k} = ?" for k in fields)
+    conn = db()
+    conn.execute(f"UPDATE users SET {set_clause} WHERE id = ?", (*fields.values(), current_user()))
+    conn.commit()
+    return "updated"
+
+
+_REVIEWS: list[str] = []
+
+
+@app.route("/products/<int:product_id>/reviews", methods=["POST"])
+def add_review(product_id):
+    # Stores the comment and later renders it with no escaping: V17 - a review containing a raw tag
+    # survives verbatim into the reviews page (CWE-79, stored XSS).
+    _REVIEWS.append(request.form.get("comment", ""))
+    return "posted"
+
+
+@app.route("/products/<int:product_id>/reviews", methods=["GET"])
+def list_reviews(product_id):
+    rows = "".join(f"<li>{c}</li>" for c in _REVIEWS)
+    return f"<ul>{rows}</ul>", 200, {"Content-Type": "text/html"}
+
+
+@app.route("/invoices/<int:invoice_id>")
+def get_invoice(invoice_id):
+    # No ownership check at all: V18 - any authenticated user can walk invoice ids sequentially and read
+    # other customers' invoices (CWE-639, broken object-level authorization / IDOR).
+    if current_user() is None:
+        abort(401)
+    row = db().execute("SELECT id, user_id, amount, item FROM invoices WHERE id = ?", (invoice_id,)).fetchone()
+    if row is None:
+        abort(404)
+    return {"id": row[0], "user_id": row[1], "amount": row[2], "item": row[3]}
+
+
 if __name__ == "__main__":
     app.run(host="0.0.0.0", debug=True)

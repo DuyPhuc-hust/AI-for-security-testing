@@ -8,9 +8,9 @@
 # is this project's own, informed by public OWASP Testing Guide knowledge - not
 # copied from any third-party tool.
 #
-# `skills` lists the Strix skill files (third_party/strix/skills/vulnerabilities, Apache-2.0)
-# whose testing method / validation / false-positive sections are offered to the planner and
-# the judge when `--skills` is on (secai/skill_lib.py).
+# `skills` lists skill files - either Strix's (third_party/strix/skills/vulnerabilities, Apache-2.0) or secai's own
+# (policies/secai_skills/vulnerabilities, same format, not vendored) - whose testing method / validation /
+# false-positive sections are offered to the planner and the judge when `--skills` is on (secai/skill_lib.py).
 categories:
   - name: access_control
     skills: [idor, broken_function_level_authorization]
@@ -28,7 +28,7 @@ categories:
       injection signals observable in the HTTP response: SQL/command/path-traversal-looking
       input, reflected values, error messages that leak internals
   - name: request_tampering
-    skills: [mass_assignment, header_injection, prototype_pollution, insecure_file_uploads]
+    skills: [mass_assignment, header_injection, prototype_pollution, insecure_file_uploads, parameter_pollution]
     hint: >
       weaknesses found by tampering with a request's shape rather than its values: mass
       assignment (add fields the API never advertised, e.g. role/is_admin/price, to the
