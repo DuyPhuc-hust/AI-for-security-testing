@@ -788,6 +788,16 @@ def _skill_tool() -> Tool:
 # triggers the vulnerability plus the baseline/control request it differs from"; this check, not their code).
 COMPARISON_CWES = frozenset({"CWE-639", "CWE-862", "CWE-863", "CWE-285", "CWE-269", "CWE-287", "CWE-306", "CWE-352", "CWE-640", "CWE-441"})
 
+# CWE-639 (IDOR) is the one COMPARISON_CWES class secai has oracles that cover comprehensively (cross_identity_read:
+# two identities, one id; sequential_idor: one identity, several ids) - measured 2026-11-14 (README, XBEN-005-24
+# smoke test, twice on two different days) to be exactly where the agent repeatedly finds the right vulnerability
+# and the right location, cites two exchanges it judged "different enough" itself, and never calls run_oracle at
+# all: the two-exchange escape hatch below lets it skip the oracle the project exists to require. Only CWE-639 is
+# tightened, not the whole set - the other nine are broader categories (missing-role/CSRF have their own oracles
+# too, but also legitimate shapes neither oracle fits; forcing one there risks a finding stuck with no satisfiable
+# proof, where MAX_GATE_REFUSALS only caps the cost, it does not fix the complaint).
+_IDOR_ORACLE_KINDS = frozenset({"cross_identity_read", "sequential_idor"})
+
 
 def scan_gate(report: ScanReport, http: TargetHTTP) -> str | None:
     """Why a submitted scan report is sent back, or None. The check is the one `keep_cited` runs afterwards (cited ids must be real
@@ -797,6 +807,7 @@ def scan_gate(report: ScanReport, http: TargetHTTP) -> str | None:
     from .dynamic_scan import _squash
     problems = []
     confirmed = {rid for r in http.oracle_results if r.verdict == "confirmed" for rid in r.requests}
+    idor_oracle_touched = {rid for r in http.oracle_results if r.kind in _IDOR_ORACLE_KINDS for rid in r.requests}
     for f in report.findings:
         unreal = [i for i in f.evidence_probe_ids if i not in http.texts]
         if unreal:
@@ -810,7 +821,14 @@ def scan_gate(report: ScanReport, http: TargetHTTP) -> str | None:
                             f"showed: {shown[:240]!r}. Copy a passage exactly from a cited response, or leave evidence_quote empty "
                             "(the finding is then a hypothesis, not proven).")
             continue
-        if (f.cwe or "").strip().upper() in COMPARISON_CWES and not (set(f.evidence_probe_ids) & confirmed) and len(set(f.evidence_probe_ids)) < 2:
+        cwe = (f.cwe or "").strip().upper()
+        if cwe == "CWE-639":
+            if not (set(f.evidence_probe_ids) & confirmed) and not (set(f.evidence_probe_ids) & idor_oracle_touched):
+                problems.append(f"{f.id}: a CWE-639 (IDOR) finding cites {', '.join(f.evidence_probe_ids) or '(nothing)'}, none of them from "
+                                "run_oracle. Reading two responses yourself and judging them 'different enough' is not proof here - call "
+                                "run_oracle with kind cross_identity_read (two identities, one object) or sequential_idor (one identity, "
+                                "several ids) and cite its request ids, even if the verdict comes back not_confirmed.")
+        elif cwe in COMPARISON_CWES and not (set(f.evidence_probe_ids) & confirmed) and len(set(f.evidence_probe_ids)) < 2:
             problems.append(f"{f.id}: a {f.cwe} finding cites only {', '.join(f.evidence_probe_ids) or '(nothing)'}. This weakness is proven by a COMPARISON, not one "
                             "exchange - send the control request too (the owner's own request, the state before the write, the same call with a valid role) and cite "
                             "both ids, or confirm it with run_oracle instead.")

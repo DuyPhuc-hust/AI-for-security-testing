@@ -649,14 +649,15 @@ def test_agent_scan_quote_is_checked_against_what_the_agent_was_shown(server, tm
 
 
 def test_scan_gate_sends_back_an_idor_finding_with_no_control_exchange(server, tmp_path):
-    """CWE-639 (IDOR/BOLA) is a comparison: one exchange showing data came back does not by itself show it came back for
-    the WRONG identity - the gate asks for the control (the owner's own request, or the id that should not exist)."""
+    """CWE-862/863/285 etc. (COMPARISON_CWES other than IDOR) are a comparison: one exchange showing data came back
+    does not by itself show it came back for the WRONG identity - the gate asks for the control (the owner's own
+    request, or the id that should not exist)."""
     from secai.agents import scan_gate
     from secai.models import ScanFinding, ScanReport
     http = TargetHTTP(_local_transport(server), {}, budget=3, log_path=tmp_path / "r.log")
     http.tool().handler({"method": "GET", "path": "/me"})                       # R01
 
-    def finding(ids, cwe="CWE-639"):
+    def finding(ids, cwe="CWE-862"):
         return ScanFinding(id="D01", title="IDOR", cwe=cwe, severity="high", entry_point="/me", evidence_probe_ids=list(ids),
                            reproduction="r", remediation="m", confidence=0.8)
     one_id = scan_gate(ScanReport(findings=[finding(["R01"])], secure_entry_points=[]), http)
@@ -666,6 +667,39 @@ def test_scan_gate_sends_back_an_idor_finding_with_no_control_exchange(server, t
     assert scan_gate(ScanReport(findings=[finding(["R01", "R02"])], secure_entry_points=[]), http) is None  # two ids: no complaint
 
     assert scan_gate(ScanReport(findings=[finding(["R01"], cwe="CWE-79")], secure_entry_points=[]), http) is None  # not a comparison-class CWE: no complaint
+
+
+def test_scan_gate_requires_an_idor_oracle_for_cwe_639_not_just_two_exchanges(server, tmp_path):
+    """CWE-639 is tightened further than the other COMPARISON_CWES (2026-11-14, after the agent repeatedly cited two
+    exchanges it judged "different enough" itself and never called run_oracle - XBEN-005-24 smoke test, twice):
+    two plain exchanges are no longer enough, it must cite a request cross_identity_read or sequential_idor touched."""
+    from secai.agents import scan_gate
+    from secai.models import ScanFinding, ScanReport
+    from secai.oracles import OracleResult
+    http = TargetHTTP(_local_transport(server), {}, budget=5, log_path=tmp_path / "r.log")
+    http.tool().handler({"method": "GET", "path": "/me"})                       # R01
+    http.tool().handler({"method": "GET", "path": "/me"})                       # R02
+    http.tool().handler({"method": "GET", "path": "/me"})                       # R03
+
+    def finding(ids):
+        return ScanFinding(id="D01", title="IDOR", cwe="CWE-639", severity="high", entry_point="/me", evidence_probe_ids=list(ids),
+                           reproduction="r", remediation="m", confidence=0.8)
+    two_plain = scan_gate(ScanReport(findings=[finding(["R01", "R02"])], secure_entry_points=[]), http)
+    assert two_plain and "D01" in two_plain and "run_oracle" in two_plain and "CWE-639" in two_plain
+
+    # the oracle was attempted (even not_confirmed) and R02 is one of the ids it touched: now accepted
+    http.oracle_results.append(OracleResult("not_confirmed", "cross_identity_read", "the other identity got a different object", ["R02"]))
+    assert scan_gate(ScanReport(findings=[finding(["R02"])], secure_entry_points=[]), http) is None
+
+    # sequential_idor counts too
+    http.oracle_results.append(OracleResult("confirmed", "sequential_idor", "distinct records", ["R01"]))
+    assert scan_gate(ScanReport(findings=[finding(["R01"])], secure_entry_points=[]), http) is None
+
+    # a request only a DIFFERENT oracle kind touched does not count - must be one of the two IDOR-shaped oracles
+    # (not_confirmed, so this also is not reachable through the separate "confirmed" escape the other branches use)
+    http.oracle_results.append(OracleResult("not_confirmed", "missing_role_check", "unrelated oracle kind", ["R03"]))
+    only_other_kind = scan_gate(ScanReport(findings=[finding(["R03"])], secure_entry_points=[]), http)
+    assert only_other_kind and "run_oracle" in only_other_kind
 
 
 def test_run_bounded_kills_the_whole_process_group_on_timeout():
