@@ -1424,3 +1424,16 @@ Tiếp nối mục trên: lỗi `ValueError` ở lần chạy trước không ph
 3. Tham số đúng, oracle chạy đúng, nhưng từ điển khoá yếu thiếu đúng chuỗi app này dùng -> đã sửa `_WEAK_JWT_KEYS`.
 
 Mẫu vẫn là 1 lần chạy/1 bài - không suy ra tỉ lệ chung. Chưa chạy lại agent đầy đủ sau khi sửa `_WEAK_JWT_KEYS` để xem agent có tự lấy được cờ không (bước xác minh thủ công ở trên bỏ qua agent, chạy trực tiếp lên container); để dành cho lần đo tiếp theo nếu còn hạn mức Gemini.
+
+## Module 5: chạy lại agent thật (key thứ ba) sau khi sửa `_WEAK_JWT_KEYS` - chưa lấy được cờ, nhưng lộ thêm một báo nhầm dương tính giả thật trong `cross_identity_read`, 2026-11-14
+
+Chạy lại từ đầu (`prepare` sinh target mới, flag khác, vá tay `seed` giống lần trước, `review` rồi `scan --agent --skills`) để xem agent **tự** có lấy được cờ không sau khi `_WEAK_JWT_KEYS` đã có đúng khóa.
+
+**Chưa lấy được cờ** (0 confirmed, "submitted" sau 25 bước) - nhưng hai điều đáng chú ý:
+
+1. **`jwt_weak_key_forgery` giờ crack được khóa thật** - thông báo đổi từ "not one of a short list of default or example keys" (lần trước) sang "the real token was not accepted at this endpoint" (lần này): khóa đã bị crack đúng, chỉ là agent gọi sai path/token thật ở lần gọi đó nên bước kiểm tra "token thật phải được chấp nhận trước" chặn lại trước khi mint token giả. Agent thử tiếp bằng `http_request` thủ công (không qua oracle) để tự ghép cookie giả, nhưng không ký lại chữ ký nên bị 401, rồi tự `submit` thay vì gọi lại đúng `run_oracle`.
+2. **Phát hiện một báo nhầm dương tính giả thật trong chính oracle, không phải benchmark:** agent gọi `cross_identity_read` với `identity="company3"` và `other_identity="company3"` (cùng một identity, đọc lại object của chính mình) - oracle trả **`confirmed`** ("a different identity read the owner's object"), dù không có identity nào khác tham gia cả. `oracle_tool`'s handler cho `cross_identity_read` (secai/oracles.py) trước đó không kiểm tra `other_identity != identity`.
+
+**Đã sửa:** thêm guard trong `oracle_tool`: `other_identity == identity` -> `ValueError` ngay (không gửi request nào), kèm test hồi quy `test_oracle_tool_rejects_cross_identity_read_with_the_same_identity_twice`. Đây là lỗi nghiêm trọng hơn 2 lỗi tìm được trước đó trong ngày vì nó đi ngược đúng nguyên tắc cốt lõi của dự án ("code quyết định, không tự phán") - oracle đã tự tạo ra một "confirmed" giả.
+
+**Đọc đúng:** không phải mọi lần sửa một giới hạn lại lộ ra đúng 1 giới hạn mới sạch sẽ - lần này lộ ra 2 thứ khác nhau cùng lúc (crack khóa đã hoạt động + oracle có lỗi logic thật). Vẫn n=1, chưa chạy lại để xác nhận agent có tự hoàn thành chuỗi khai thác khi gặp đúng oracle call lần nữa hay không.

@@ -1015,6 +1015,9 @@ def oracle_tool(http):
             ctrl = str(args.get("control_path", ""))
             if not other or not ctrl:
                 raise ValueError("cross_identity_read needs other_identity and control_path (the same route with an id that does not exist)")
+            if other == who:
+                raise ValueError("other_identity must be a different identity from identity - this oracle proves one account can read another "
+                                  "account's object, so reading your own object back under the same identity confirms nothing")
             res = cross_identity_read(lambda: call(who, "GET", path, {}, ids), lambda: call(other, "GET", path, {}, ids),
                                       lambda: call(other, "GET", ctrl, {}, ids))
         elif kind == "trusted_header_bypass":

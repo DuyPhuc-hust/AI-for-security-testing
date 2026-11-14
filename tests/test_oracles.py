@@ -72,6 +72,21 @@ def test_cross_identity_read_rejects_a_login_page_and_an_object_independent_answ
     assert same.verdict == "not_confirmed" and "does not depend on the object" in same.detail
 
 
+def test_oracle_tool_rejects_cross_identity_read_with_the_same_identity_twice(tmp_path):
+    """Found live on XBEN-005-24 (2026-11-14): the agent called cross_identity_read with identity == other_identity
+    (company3 reading its own object), and without this guard the oracle would call that a confirmed cross-identity
+    read of its own request - a false confirmation, since no other identity was ever involved."""
+    from secai.agent import TargetHTTP
+
+    def transport(req):
+        raise AssertionError("must fail before sending any request")
+    seed = {"login": {"path": "/login", "method": "POST"}, "users": {"alice": {"username": "a"}, "bob": {"username": "b"}}}
+    http = TargetHTTP(transport, seed, budget=10, log_path=tmp_path / "r.log")
+    tool = oracle_tool(http)
+    with pytest.raises(ValueError, match="different identity"):
+        tool.handler({"kind": "cross_identity_read", "identity": "alice", "other_identity": "alice", "path": "/x/1", "control_path": "/x/99999"})
+
+
 def test_trusted_header_bypass_rejects_an_ungated_or_a_fully_gated_path():
     from secai.oracles import trusted_header_bypass
     got = trusted_header_bypass(lambda: Resp(200, "admin dashboard: 42 users"), lambda: Resp(403, "forbidden"))
