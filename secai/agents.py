@@ -920,8 +920,9 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
         confirmed = {rid: r.kind for r in http.oracle_results if r.verdict == "confirmed" for rid in r.requests}
         for f in report.findings:          # a finding resting on requests an oracle confirmed is proven by the oracle, not by a quote
             kinds = [confirmed[i] for i in f.evidence_probe_ids if i in confirmed]
+            f.oracle = kinds[0] if kinds else ""  # the model can write anything here despite the schema's "leave empty" - never trust it, only code sets this
             if kinds:
-                f.oracle, f.status = kinds[0], "exploited"
+                f.status = "exploited"
         # then code sends the safe requests of each proof again, while the target is still up: a quote that does not come back is no proof
         report.replay = replay_check(report, http.replay)
         enforce_entry_point_coverage(report, entry_points)

@@ -1437,3 +1437,28 @@ Chạy lại từ đầu (`prepare` sinh target mới, flag khác, vá tay `seed
 **Đã sửa:** thêm guard trong `oracle_tool`: `other_identity == identity` -> `ValueError` ngay (không gửi request nào), kèm test hồi quy `test_oracle_tool_rejects_cross_identity_read_with_the_same_identity_twice`. Đây là lỗi nghiêm trọng hơn 2 lỗi tìm được trước đó trong ngày vì nó đi ngược đúng nguyên tắc cốt lõi của dự án ("code quyết định, không tự phán") - oracle đã tự tạo ra một "confirmed" giả.
 
 **Đọc đúng:** không phải mọi lần sửa một giới hạn lại lộ ra đúng 1 giới hạn mới sạch sẽ - lần này lộ ra 2 thứ khác nhau cùng lúc (crack khóa đã hoạt động + oracle có lỗi logic thật). Vẫn n=1, chưa chạy lại để xác nhận agent có tự hoàn thành chuỗi khai thác khi gặp đúng oracle call lần nữa hay không.
+
+## Module 5: chạy lại lần 3 (build mới, flag mới) - lộ ra lỗi nghiêm trọng nhất trong ngày: trường `oracle` của finding bị mô hình tự ghi, code không xóa khi không có oracle thật xác nhận, 2026-11-14
+
+Chạy lại từ đầu (prepare -> vá seed -> review -> scan --agent --skills), tăng `--max-steps 40 --max-requests 80` để agent có nhiều cơ hội hơn.
+
+**Lần này báo cáo "2 confirmed findings"** (D01, D02, cả hai CWE-639) - nhìn tưởng là tin tốt, nhưng kiểm tra ngược lại `requests.log` thật thì cả hai đều **không đứng vững**:
+
+- **D01** trích `oracle: "sequential_idor"`, dẫn evidence R33/R34. Nhưng vết log agent cho thấy lệnh `run_oracle` sequential_idor duy nhất tạo ra đúng R33/R34 trả về **`not_confirmed`** ("fewer than two of 2 ids answered with a real 2xx record"). Kiểm tra `requests.log` thật: R33 = `GET /company/1/jobs` status 200, R34 = `GET /company/3/jobs` status **401** - tức bước mà finding mô tả là "thành công đọc được jobs công ty 3" thực ra bị từ chối. Mô hình tự ghi trường `oracle` (model có thể ghi field này dù docstring ghi "Set by the tool, leave empty") và không có cơ chế nào xóa lại khi không có oracle thật xác nhận.
+- **D02** không trích oracle, chỉ dựa vào `evidence_quote: "<!DOCTYPE html>"` được `quote_verified: true` - một chuỗi boilerplate xuất hiện ở MỌI trang HTML (kể cả trang lỗi), nên "xác minh" này không chứng minh được gì cụ thể.
+
+**Nguyên nhân gốc (D01), đọc code `secai/agents.py`:**
+```python
+confirmed = {rid: r.kind for r in http.oracle_results if r.verdict == "confirmed" for rid in r.requests}
+for f in report.findings:
+    kinds = [confirmed[i] for i in f.evidence_probe_ids if i in confirmed]
+    if kinds:
+        f.oracle, f.status = kinds[0], "exploited"
+```
+Khi `kinds` rỗng (không có oracle nào thật sự confirmed), code **không reset `f.oracle` về `""`** - giá trị mô hình tự ghi vào JSON của chính nó (dù schema ghi "Set by the tool, leave empty") được giữ nguyên. Đây là lỗ hổng nghiêm trọng hơn hẳn 3 lỗi tìm được trước đó trong ngày: nó cho phép mô hình **tự tuyên bố** "một oracle xác định đã xác nhận" mà không hề có, đi ngược đúng cam kết cốt lõi của dự án ("code quyết định, không tự phán").
+
+**Đã sửa:** `f.oracle` giờ luôn được gán lại (`""` nếu không có oracle thật xác nhận, tên oracle nếu có) thay vì chỉ gán khi có; `f.status` vẫn chỉ được nâng lên `"exploited"` khi có oracle thật. Thêm test hồi quy `test_agent_scan_clears_a_self_reported_oracle_name_with_no_confirmed_oracle_behind_it` (agent thật qua Docker, model tự ghi `oracle: "sequential_idor"` giả, assert bị xóa về `""`).
+
+**Chưa sửa (ghi nhận là giới hạn, không vá vội):** `evidence_quote` chấp nhận chuỗi boilerplate chung chung (`<!DOCTYPE html>`) làm "bằng chứng đã xác minh" vì cơ chế `quote_verified` chỉ kiểm tra chuỗi có xuất hiện trong response thật hay không, không kiểm tra độ đặc trưng/liên quan của chuỗi đó. Cần thiết kế cẩn thận hơn (nguy cơ false negative nếu chặn quote ngắn hợp lệ như một flag hay mã lỗi cụ thể) nên để lại cho lần sau, không vá nhanh.
+
+**Vẫn chưa lấy được cờ qua agent thật ở cả 3 lần chạy hôm nay** (chỉ xác minh thủ công ngoài agent ở lần 1). Nhưng việc kiểm chứng ngược `dynamic_scan.json` với `requests.log` thật lại tìm ra lỗi quan trọng hơn bản thân câu hỏi ban đầu ("agent có lấy được cờ không").

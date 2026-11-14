@@ -490,6 +490,23 @@ def test_agent_scan_against_sandboxed_target_drops_invented_evidence(tmp_path):
 
 @needs_docker
 @pytest.mark.slow
+def test_agent_scan_clears_a_self_reported_oracle_name_with_no_confirmed_oracle_behind_it(tmp_path):
+    """Found live on XBEN-005-24 (2026-11-14): the model wrote "oracle": "sequential_idor" into its own finding even though the
+    actual sequential_idor call on those request ids came back not_confirmed. `ScanFinding.oracle` says "Set by the tool, leave
+    empty" but nothing enforced that - the field just passed through untouched when no real oracle confirmed it, so the
+    final report claimed a deterministic proof that never happened."""
+    from secai.agents import agent_scan
+    finding = {"id": "D01", "title": "weak session token", "cwe": "CWE-330", "severity": "high", "entry_point": "/orders/<id>",
+               "evidence_probe_ids": ["R02"], "reproduction": "alice GETs /orders/2", "remediation": "use a stronger token",
+               "confidence": 1.0, "evidence_quote": "", "oracle": "sequential_idor"}  # self-reported, no oracle call backs it; CWE-330 is not comparison-based, so scan_gate needs no oracle evidence here
+    out = {"findings": [finding], "secure_entry_points": [], "not_probed": [], "coverage": []}
+    llm = ScriptedLLM([[("http_request", {"method": "GET", "path": "/orders/2", "identity": "alice"})], [("submit_result", out)]])
+    report, run = agent_scan(SAMPLE, llm, [{"route": "/orders/<id>"}], tmp_path / "scan", max_requests=10, run_id="agent-oracle-test")
+    assert report.findings[0].oracle == "" and report.findings[0].status == "hypothesis"
+
+
+@needs_docker
+@pytest.mark.slow
 def test_agent_scan_with_skills_preloads_stack_and_api_playbooks_and_the_full_index(tmp_path):
     """`skills=True` for agent_scan (unlike agent_review, newly wired 2026-11-14): frameworks/services the TARGET's own
     source uses (stack_hints) and the two API-abuse skills (always relevant - this agent always tests an HTTP API) are
