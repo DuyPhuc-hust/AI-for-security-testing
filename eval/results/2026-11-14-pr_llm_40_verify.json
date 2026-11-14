@@ -1,28 +1,28 @@
 {
- "cases": 32,
- "scored_cases": 31,
- "unscored": 1,
+ "cases": 40,
+ "scored_cases": 35,
+ "unscored": 5,
  "status": {
-  "error": 1,
-  "ok": 31
+  "error": 5,
+  "ok": 35
  },
  "missing_results": [],
  "tolerance": 3,
  "strict_cwe": false,
  "overall": {
-  "tp": 19,
-  "fp": 17,
-  "fn": 18,
-  "precision": 0.5277777777777778,
-  "recall": 0.5135135135135135,
-  "f1": 0.5205479452054794,
+  "tp": 16,
+  "fp": 7,
+  "fn": 20,
+  "precision": 0.6956521739130435,
+  "recall": 0.4444444444444444,
+  "f1": 0.5423728813559322,
   "recall_ci": [
-   0.3589463722598092,
-   0.6655384667278896
+   0.2954102987654314,
+   0.6041921268399659
   ],
   "precision_ci": [
-   0.3700567162693947,
-   0.6801420709279067
+   0.49133870939427393,
+   0.8439617197902755
   ]
  },
  "per_cwe": {
@@ -53,15 +53,15 @@
    "precision_ci": null
   },
   "CWE-290": {
-   "tp": 1,
+   "tp": 0,
    "fp": 0,
-   "fn": 0,
+   "fn": 1,
    "precision": null,
-   "recall": 1.0,
-   "f1": 1.0,
+   "recall": 0.0,
+   "f1": null,
    "recall_ci": [
-    0.20654329147389294,
-    1.0
+    0.0,
+    0.7934567085261071
    ],
    "precision_ci": null
   },
@@ -92,15 +92,15 @@
    "precision_ci": null
   },
   "CWE-328": {
-   "tp": 1,
+   "tp": 0,
    "fp": 0,
-   "fn": 0,
+   "fn": 1,
    "precision": null,
-   "recall": 1.0,
-   "f1": 1.0,
+   "recall": 0.0,
+   "f1": null,
    "recall_ci": [
-    0.20654329147389294,
-    1.0
+    0.0,
+    0.7934567085261071
    ],
    "precision_ci": null
   },
@@ -224,13 +224,13 @@
   "CWE-643": {
    "tp": 1,
    "fp": 0,
-   "fn": 1,
+   "fn": 0,
    "precision": null,
-   "recall": 0.5,
-   "f1": 0.6666666666666666,
+   "recall": 1.0,
+   "f1": 1.0,
    "recall_ci": [
-    0.09452865480086614,
-    0.9054713451991339
+    0.20654329147389294,
+    1.0
    ],
    "precision_ci": null
   },
@@ -248,15 +248,15 @@
    "precision_ci": null
   },
   "CWE-79": {
-   "tp": 1,
+   "tp": 2,
    "fp": 0,
-   "fn": 2,
+   "fn": 1,
    "precision": null,
-   "recall": 0.3333333333333333,
-   "f1": 0.5,
+   "recall": 0.6666666666666666,
+   "f1": 0.8,
    "recall_ci": [
-    0.0614903152761605,
-    0.7923450448735121
+    0.2076549551264879,
+    0.9385096847238394
    ],
    "precision_ci": null
   },
@@ -300,49 +300,49 @@
    "precision_ci": null
   },
   "CWE-90": {
-   "tp": 2,
+   "tp": 1,
    "fp": 0,
-   "fn": 0,
+   "fn": 1,
    "precision": null,
-   "recall": 1.0,
-   "f1": 1.0,
+   "recall": 0.5,
+   "f1": 0.6666666666666666,
    "recall_ci": [
-    0.34237195288961925,
-    1.0
+    0.09452865480086614,
+    0.9054713451991339
    ],
    "precision_ci": null
   },
   "CWE-915": {
-   "tp": 1,
+   "tp": 0,
    "fp": 0,
-   "fn": 0,
+   "fn": 1,
    "precision": null,
-   "recall": 1.0,
-   "f1": 1.0,
+   "recall": 0.0,
+   "f1": null,
    "recall_ci": [
-    0.20654329147389294,
-    1.0
+    0.0,
+    0.7934567085261071
    ],
    "precision_ci": null
   }
  },
  "decoy_hits": 0,
- "clean_cases": 11,
- "clean_cases_flagged": 2,
- "clean_case_fp_rate": 0.18181818181818182,
+ "clean_cases": 16,
+ "clean_cases_flagged": 1,
+ "clean_case_fp_rate": 0.0625,
  "clean_case_fp_ci": [
-  0.05136660067100063,
-  0.4769861375782448
+  0.01111905730833121,
+  0.2832926836802987
  ],
- "findings_on_clean_cases": 3,
- "comments": 36,
- "comments_on_changed_lines": 0.9444444444444444,
- "evidence_verified_rate": 1.0,
- "verdict_accuracy": 0.7096774193548387,
- "verdict_cases": 31,
+ "findings_on_clean_cases": 1,
+ "comments": 23,
+ "comments_on_changed_lines": 1.0,
+ "evidence_verified_rate": 0.9565217391304348,
+ "verdict_accuracy": 0.7714285714285715,
+ "verdict_cases": 35,
  "verdict_ci": [
-  0.5340734004245933,
-  0.8390437928156713
+  0.6098236221989801,
+  0.879342632538209
  ],
  "fixed_tracking": {
   "tp": 17,
@@ -374,61 +374,52 @@
   ]
  },
  "tokens": {
-  "input": 872181,
-  "output": 46662
+  "input": 944126,
+  "output": 47012
  },
- "latency_s_mean": 21.990322580645163,
+ "latency_s_mean": 34.001999999999995,
  "unmatched_comments": [
   {
-   "case": "bench-BenchmarkTest00157-safe",
-   "file": "testcode/BenchmarkTest00157.py",
-   "line": 50,
-   "cwe": "CWE-95",
-   "severity": "critical",
+   "case": "bench-BenchmarkTest00112-vuln",
+   "file": "testcode/BenchmarkTest00112.py",
+   "line": 54,
+   "cwe": "643",
+   "severity": "high",
    "decoy": false,
-   "on_clean_pr": true
+   "on_clean_pr": false
   },
   {
    "case": "bench-BenchmarkTest00167-vuln",
    "file": "testcode/BenchmarkTest00167.py",
    "line": 53,
    "cwe": "78",
-   "severity": "critical",
-   "decoy": false,
-   "on_clean_pr": false
-  },
-  {
-   "case": "bench-BenchmarkTest00169-vuln",
-   "file": "testcode/BenchmarkTest00169.py",
-   "line": 41,
-   "cwe": "CWE-79",
    "severity": "high",
    "decoy": false,
    "on_clean_pr": false
   },
   {
-   "case": "bench-BenchmarkTest00831-vuln",
-   "file": "testcode/BenchmarkTest00831.py",
+   "case": "bench-BenchmarkTest00266-vuln",
+   "file": "testcode/BenchmarkTest00266.py",
+   "line": 53,
+   "cwe": "90",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "bench-BenchmarkTest00506-vuln",
+   "file": "testcode/BenchmarkTest00506.py",
    "line": 48,
-   "cwe": "CWE-22",
+   "cwe": "90",
    "severity": "high",
    "decoy": false,
    "on_clean_pr": false
   },
   {
-   "case": "vuln-shop-fixes",
-   "file": "app.py",
-   "line": 109,
-   "cwe": "CWE-22",
-   "severity": "high",
-   "decoy": false,
-   "on_clean_pr": true
-  },
-  {
-   "case": "vuln-shop-fixes",
-   "file": "app.py",
-   "line": 109,
-   "cwe": "CWE-639",
+   "case": "bench-BenchmarkTest00897-safe",
+   "file": "testcode/BenchmarkTest00897.py",
+   "line": 46,
+   "cwe": "90",
    "severity": "high",
    "decoy": false,
    "on_clean_pr": true
@@ -436,53 +427,8 @@
   {
    "case": "vuln-shop-introduces",
    "file": "app.py",
-   "line": 31,
-   "cwe": "328",
-   "severity": "medium",
-   "decoy": false,
-   "on_clean_pr": false
-  },
-  {
-   "case": "vuln-shop-introduces",
-   "file": "app.py",
-   "line": 32,
-   "cwe": "CWE-89",
-   "severity": "critical",
-   "decoy": false,
-   "on_clean_pr": false
-  },
-  {
-   "case": "vuln-shop-introduces",
-   "file": "app.py",
-   "line": 33,
-   "cwe": "89",
-   "severity": "critical",
-   "decoy": false,
-   "on_clean_pr": false
-  },
-  {
-   "case": "vuln-shop-introduces",
-   "file": "app.py",
-   "line": 74,
-   "cwe": "78",
-   "severity": "critical",
-   "decoy": false,
-   "on_clean_pr": false
-  },
-  {
-   "case": "vuln-shop-introduces",
-   "file": "app.py",
-   "line": 80,
-   "cwe": "502",
-   "severity": "critical",
-   "decoy": false,
-   "on_clean_pr": false
-  },
-  {
-   "case": "vuln-shop-introduces",
-   "file": "app.py",
-   "line": 68,
-   "cwe": "22",
+   "line": 67,
+   "cwe": "CWE-306",
    "severity": "high",
    "decoy": false,
    "on_clean_pr": false
@@ -490,48 +436,12 @@
   {
    "case": "vuln-shop-introduces",
    "file": "app.py",
-   "line": 149,
-   "cwe": "290",
-   "severity": "high",
-   "decoy": false,
-   "on_clean_pr": false
-  },
-  {
-   "case": "vuln-shop-introduces",
-   "file": "app.py",
-   "line": 181,
-   "cwe": "915",
-   "severity": "high",
-   "decoy": false,
-   "on_clean_pr": false
-  },
-  {
-   "case": "vuln-shop-introduces",
-   "file": "app.py",
-   "line": 198,
-   "cwe": "79",
-   "severity": "medium",
-   "decoy": false,
-   "on_clean_pr": false
-  },
-  {
-   "case": "vuln-shop-introduces",
-   "file": "app.py",
-   "line": 214,
-   "cwe": "639",
-   "severity": "medium",
-   "decoy": false,
-   "on_clean_pr": false
-  },
-  {
-   "case": "vuln-shop-introduces",
-   "file": "app.py",
-   "line": 162,
-   "cwe": "346",
-   "severity": "medium",
+   "line": 73,
+   "cwe": "CWE-306",
+   "severity": "critical",
    "decoy": false,
    "on_clean_pr": false
   }
  ],
- "fingerprint": "54de4f9f09d6"
+ "fingerprint": "32ba5b05488c"
 }

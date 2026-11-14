@@ -302,20 +302,22 @@ mẫu nhỏ. Lần đo này **không bật `--verify`** (bước phản chứng 
 PR, 2026-11-05/trước) đã cho thấy `--verify --exclusions` từng giảm báo nhầm từ 0,65 xuống 0,41 mà giữ nguyên
 recall.
 
-**Cùng ngày, chạy lại ngay sau đó với `--verify --exclusions default` trên đúng 40 ca (seed 7):**
+**Cùng ngày, chạy lại ngay sau đó với `--verify --exclusions default` trên đúng 40 ca (seed 7).** Lần đầu hết hạn
+mức ngày ở ca 32/40 (lỗi `429 RESOURCE_EXHAUSTED`, xác nhận bằng gọi thử API trực tiếp - không phải lỗi code);
+chấm tạm trên 31 ca cho số lạc quan hơn (recall 0,51, precision 0,53, báo nhầm 0,18). Chạy lại **đủ 40/40** bằng
+key thứ hai - đây là số cuối, thay thế bản 31 ca:
 
-| | SAST thuần (31 ca) | SAST+LLM không `--verify` (40 ca) | SAST+LLM + `--verify` (31 ca) |
+| | SAST thuần (40 ca) | SAST+LLM không `--verify` (40 ca) | SAST+LLM + `--verify` (35/40 ca chấm được) |
 |---|---|---|---|
-| Recall | 0,43 | 0,56 | 0,51 |
-| Precision có bằng chứng | 0,57 | 0,38 | 0,53 |
-| **PR sạch bị báo nhầm** | 0,25 | **0,74** | **0,18** |
+| Recall | 0,43 | 0,56 | 0,44 |
+| Precision có bằng chứng | 0,55 | 0,38 | **0,70** |
+| **PR sạch bị báo nhầm** | 0,20 | **0,74** | **0,06** |
 
-Hết hạn mức ngày ở ca 32/40 (lỗi `429 RESOURCE_EXHAUSTED`, xác nhận bằng gọi thử API trực tiếp - không phải lỗi
-code), chấm trên 31 ca đã xong. **`--verify` giải quyết đúng vấn đề**: báo nhầm giảm còn 18% - thấp hơn cả SAST
-thuần - trong khi vẫn giữ phần lớn recall tăng thêm (0,51 vs SAST 0,43). Chi phí tăng (872k token vào, ~22s/ca,
-so với 740k không `--verify`). Giới hạn: so sánh "không `--verify`" dùng số của mẫu 40 ca đầy đủ (không giữ lại
-được bản cắt đúng 31 ca) - chênh lệch 9 ca không đủ để đổi kết luận nhưng cần nói rõ. Kết quả thô:
-`eval/results/2026-11-14-pr_llm_40_verify.json`. Chế độ agent **chưa được đo cùng bước kiểm chứng**.
+**Đọc đúng:** `--verify` đánh đổi gần hết phần recall tăng thêm (tụt về 0,44, gần bằng SAST 0,43) để lấy báo nhầm
+gần như biến mất (6%, thấp hơn cả SAST 20%) và precision cao hơn SAST (0,70 vs 0,55). Không phải "được cả hai"
+như bản 31 ca gợi ý - đây là đánh đổi thật của cơ chế. Chi phí: 944k token vào, ~34s/ca (so với 740k, không rõ
+thời gian, không `--verify`). 5/40 ca lỗi schema (không tính "không tìm thấy gì"). Kết quả thô (ghi đè bản 31
+ca): `eval/results/2026-11-14-pr_llm_40_verify.json`. Chế độ agent **chưa được đo cùng bước kiểm chứng**.
 
 #### Rà soát module 4 (2026-11-02): lỗi tìm thấy và đã sửa
 

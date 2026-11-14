@@ -1380,3 +1380,18 @@ Hết hạn mức ngày giữa chừng (ca 32/40, lỗi `429 RESOURCE_EXHAUSTED`
 **Giới hạn:** 31/40 ca (ca thứ 32 không chấm được vì hết hạn mức giữa chừng, không tính là "không tìm thấy gì"); so sánh "không `--verify`" dùng số liệu mẫu 40 ca đầy đủ (file 31-ca riêng không giữ lại được) - chênh lệch 9 ca không đủ để đổi kết luận nhưng cần nói rõ.
 
 Kết quả thô: `eval/results/2026-11-14-pr_llm_40_verify.json`.
+
+## Module 4: số liệu `--verify` đầy đủ 40/40 ca (key thứ hai, sau khi hết hạn mức ở lần trước), 2026-11-14
+
+Mục trước chỉ chấm được 31/40 ca (hết hạn mức giữa chừng). Chạy lại **đủ 40/40** với key Gemini thứ hai:
+
+| | SAST (40 ca) | Không `--verify` (40 ca) | **Có `--verify` (35/40 ca chấm được, 5 lỗi schema)** |
+|---|---|---|---|
+| Recall | 0,43 | 0,56 | 0,44 |
+| Precision có bằng chứng | 0,55 | 0,38 | **0,70** |
+| **PR sạch bị báo nhầm** | 0,20 | 0,74 | **0,06** |
+| Token vào | - | 739.907 | 944.126 (~34s/ca) |
+
+**Số đầy đủ khác ước lượng 31 ca ở mục trước** (0,51/0,53/0,18) - và cho bức tranh rõ hơn: báo nhầm chỉ còn **6%** (1/16), precision **0,70** (cao hơn cả SAST), nhưng recall tụt về gần bằng SAST (0,44 vs 0,43) thay vì giữ được phần tăng thêm. **Đọc đúng: `--verify` đánh đổi hầu hết phần recall tăng thêm để lấy độ chính xác/ít báo nhầm hơn hẳn, không phải "được cả hai" như số liệu 31 ca ban đầu gợi ý.** Đây là đánh đổi thật của cơ chế, không phải do mẫu nhỏ.
+
+Kết quả thô (ghi đè bản 31 ca): `eval/results/2026-11-14-pr_llm_40_verify.json`.
