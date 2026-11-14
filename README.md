@@ -1333,3 +1333,26 @@ python eval/selection_kit.py score --a eval/labelling/selection_labels_A.csv \
 - `juice-shop` được chọn 60/60 policy (toàn bộ thư viện) - có thể đúng (Juice Shop cố tình phủ gần hết OWASP Top 10) hoặc là dấu hiệu model "chọn hết cho chắc"; chưa kiểm tay riêng từng mục.
 
 Kết quả thô: `eval/results/2026-11-14-llm_selector.json`, `eval/results/2026-11-14-llm_selector_score.json`.
+
+## Module 4: PR review mở từ 10 lên 40 ca - mẫu nhỏ từng gây hiểu nhầm, số lớn hơn đảo ngược kết luận, 2026-11-14
+
+Mẫu 10 ca lúc đầu (cùng ngày, mục trước) cho thấy "LLM nhỉnh hơn SAST" (recall 0,65 vs 0,53, chỉ 1 PR sạch bị báo thêm). Mở lên 40 ca (seed khác, cùng benchmark 222 PR, `--tiered`), chấm công bằng trên **đúng cùng 40 ca** cho cả hai phía:
+
+```
+python eval/run_pr_eval.py --reviewer llm --out reports/pr_llm_40 --benchmark --sample 40 --seed 7 \
+  --global-args="--provider openai --base-url https://generativelanguage.googleapis.com/v1beta/openai --model gemini-3.5-flash-lite" --pr-args=--tiered
+python eval/evaluate_pr.py reports/pr_llm_40 --benchmark
+```
+
+| | SAST thuần (40 ca) | SAST + LLM (40 ca) |
+|---|---|---|
+| Recall | 0,43 (95% CI 0,29-0,59) | **0,56** (0,40-0,70) |
+| Precision có bằng chứng | **0,55** (0,38-0,72) | 0,38 (0,26-0,51) |
+| **PR sạch bị báo nhầm** | **20%** (0,08-0,42) | **74%** (0,51-0,88) |
+| Chi phí | - | 739.907 token vào, 29.683 ra, ~16,2s/ca |
+
+**Đọc đúng, không tô hồng:** LLM thêm recall thật (0,43→0,56, dù CI vẫn chồng nhau một phần) nhưng đổi lấy cái giá rất đắt - **74% PR sạch bị báo nhầm**, so với 20% của SAST thuần. CI của chỉ số báo nhầm gần như không chồng nhau (0,08-0,42 so với 0,51-0,88) - đây là tín hiệu thật, không phải nhiễu ngẫu nhiên do mẫu nhỏ. 2/40 ca lỗi schema (không tính là "không tìm thấy gì", đúng theo thiết kế của `run_pr_eval.py`).
+
+**Bài học phương pháp, đúng như dự án đã tự cảnh báo nhiều lần:** mẫu 10 ca ban đầu **gây hiểu nhầm theo hướng lạc quan** - không sai về mặt số học, chỉ là quá nhỏ để thấy hết bức tranh. Kết luận "LLM nhỉnh hơn SAST" từ mục trước phải được **rút lại**: ở quy mô lớn hơn, LLM không rõ ràng tốt hơn - đánh đổi recall lấy rất nhiều báo nhầm. Lần đo này **không bật `--verify`**; một phép đo cũ hơn (mẫu 37 PR, xem `docs/chuong4_ket_qua_thuc_nghiem.md` mục 4.4.3) từng cho thấy `--verify --exclusions` giảm báo nhầm từ 0,65 xuống 0,41 mà giữ nguyên recall - **chưa kiểm tra lại điều đó có giữ được ở mẫu 40 ca với tỉ lệ báo nhầm cao hơn (0,74) này không**.
+
+Kết quả thô: `eval/results/2026-11-14-pr_llm_40.json`, `eval/results/2026-11-14-pr_sast_same40.json`.

@@ -1,0 +1,500 @@
+{
+ "cases": 40,
+ "scored_cases": 40,
+ "unscored": 0,
+ "status": {
+  "ok": 40
+ },
+ "missing_results": [],
+ "tolerance": 3,
+ "strict_cwe": false,
+ "overall": {
+  "tp": 16,
+  "fp": 13,
+  "fn": 21,
+  "precision": 0.5517241379310345,
+  "recall": 0.43243243243243246,
+  "f1": 0.48484848484848486,
+  "recall_ci": [
+   0.2867148684035131,
+   0.5908609366579929
+  ],
+  "precision_ci": [
+   0.37547667068067625,
+   0.715870888512542
+  ]
+ },
+ "per_cwe": {
+  "CWE-20": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 1,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.7934567085261071
+   ],
+   "precision_ci": null
+  },
+  "CWE-22": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 1,
+   "precision": null,
+   "recall": 0.5,
+   "f1": 0.6666666666666666,
+   "recall_ci": [
+    0.09452865480086614,
+    0.9054713451991339
+   ],
+   "precision_ci": null
+  },
+  "CWE-290": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 1,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.7934567085261071
+   ],
+   "precision_ci": null
+  },
+  "CWE-307": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 1,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.7934567085261071
+   ],
+   "precision_ci": null
+  },
+  "CWE-327": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 0,
+   "precision": null,
+   "recall": 1.0,
+   "f1": 1.0,
+   "recall_ci": [
+    0.20654329147389294,
+    1.0
+   ],
+   "precision_ci": null
+  },
+  "CWE-328": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 0,
+   "precision": null,
+   "recall": 1.0,
+   "f1": 1.0,
+   "recall_ci": [
+    0.20654329147389294,
+    1.0
+   ],
+   "precision_ci": null
+  },
+  "CWE-330": {
+   "tp": 2,
+   "fp": 0,
+   "fn": 0,
+   "precision": null,
+   "recall": 1.0,
+   "f1": 1.0,
+   "recall_ci": [
+    0.34237195288961925,
+    1.0
+   ],
+   "precision_ci": null
+  },
+  "CWE-346": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 1,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.7934567085261071
+   ],
+   "precision_ci": null
+  },
+  "CWE-352": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 1,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.7934567085261071
+   ],
+   "precision_ci": null
+  },
+  "CWE-362": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 1,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.7934567085261071
+   ],
+   "precision_ci": null
+  },
+  "CWE-489": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 1,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.7934567085261071
+   ],
+   "precision_ci": null
+  },
+  "CWE-501": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 2,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.6576280471103807
+   ],
+   "precision_ci": null
+  },
+  "CWE-502": {
+   "tp": 4,
+   "fp": 0,
+   "fn": 0,
+   "precision": null,
+   "recall": 1.0,
+   "f1": 1.0,
+   "recall_ci": [
+    0.5100999795960008,
+    1.0
+   ],
+   "precision_ci": null
+  },
+  "CWE-614": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 0,
+   "precision": null,
+   "recall": 1.0,
+   "f1": 1.0,
+   "recall_ci": [
+    0.20654329147389294,
+    1.0
+   ],
+   "precision_ci": null
+  },
+  "CWE-639": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 2,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.6576280471103807
+   ],
+   "precision_ci": null
+  },
+  "CWE-643": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 2,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.6576280471103807
+   ],
+   "precision_ci": null
+  },
+  "CWE-78": {
+   "tp": 3,
+   "fp": 0,
+   "fn": 0,
+   "precision": null,
+   "recall": 1.0,
+   "f1": 1.0,
+   "recall_ci": [
+    0.43849391955098227,
+    1.0
+   ],
+   "precision_ci": null
+  },
+  "CWE-79": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 3,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.5615060804490177
+   ],
+   "precision_ci": null
+  },
+  "CWE-798": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 0,
+   "precision": null,
+   "recall": 1.0,
+   "f1": 1.0,
+   "recall_ci": [
+    0.20654329147389294,
+    1.0
+   ],
+   "precision_ci": null
+  },
+  "CWE-862": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 1,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.7934567085261071
+   ],
+   "precision_ci": null
+  },
+  "CWE-89": {
+   "tp": 2,
+   "fp": 0,
+   "fn": 0,
+   "precision": null,
+   "recall": 1.0,
+   "f1": 1.0,
+   "recall_ci": [
+    0.34237195288961925,
+    1.0
+   ],
+   "precision_ci": null
+  },
+  "CWE-90": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 2,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.6576280471103807
+   ],
+   "precision_ci": null
+  },
+  "CWE-915": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 1,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.7934567085261071
+   ],
+   "precision_ci": null
+  }
+ },
+ "decoy_hits": 1,
+ "clean_cases": 20,
+ "clean_cases_flagged": 4,
+ "clean_case_fp_rate": 0.2,
+ "clean_case_fp_ci": [
+  0.0806563532712,
+  0.41602172202575993
+ ],
+ "findings_on_clean_cases": 6,
+ "comments": 29,
+ "comments_on_changed_lines": 1.0,
+ "evidence_verified_rate": null,
+ "verdict_accuracy": 0.775,
+ "verdict_cases": 40,
+ "verdict_ci": [
+  0.6249660359590695,
+  0.8768404674532148
+ ],
+ "fixed_tracking": {
+  "tp": 11,
+  "fp": 0,
+  "fn": 7,
+  "precision": 1.0,
+  "recall": 0.6111111111111112,
+  "f1": 0.7586206896551725,
+  "recall_ci": [
+   0.3861866858065617,
+   0.7969500807306884
+  ],
+  "precision_ci": [
+   0.7411599827511859,
+   1.0
+  ]
+ },
+ "remaining_tracking": {
+  "tp": 0,
+  "fp": 2,
+  "fn": 0,
+  "precision": 0.0,
+  "recall": null,
+  "f1": null,
+  "recall_ci": null,
+  "precision_ci": [
+   0.0,
+   0.6576280471103807
+  ]
+ },
+ "tokens": {
+  "input": 0,
+  "output": 0
+ },
+ "latency_s_mean": 1.8835000000000002,
+ "unmatched_comments": [
+  {
+   "case": "bench-BenchmarkTest00101-vuln",
+   "file": "testcode/BenchmarkTest00101.py",
+   "line": 53,
+   "cwe": "CWE-20",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "bench-BenchmarkTest00512-safe",
+   "file": "testcode/BenchmarkTest00512.py",
+   "line": 56,
+   "cwe": "CWE-78",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": true
+  },
+  {
+   "case": "bench-BenchmarkTest00678-safe",
+   "file": "testcode/BenchmarkTest00678.py",
+   "line": 43,
+   "cwe": "CWE-20",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": true
+  },
+  {
+   "case": "bench-BenchmarkTest00678-safe",
+   "file": "testcode/BenchmarkTest00678.py",
+   "line": 46,
+   "cwe": "CWE-20",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": true
+  },
+  {
+   "case": "bench-BenchmarkTest00849-safe",
+   "file": "testcode/BenchmarkTest00849.py",
+   "line": 53,
+   "cwe": "CWE-20",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": true
+  },
+  {
+   "case": "vuln-shop-fixes",
+   "file": "app.py",
+   "line": 117,
+   "cwe": "CWE-78",
+   "severity": "low",
+   "decoy": false,
+   "on_clean_pr": true
+  },
+  {
+   "case": "vuln-shop-fixes",
+   "file": "app.py",
+   "line": 140,
+   "cwe": "CWE-327",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": true
+  },
+  {
+   "case": "vuln-shop-introduces",
+   "file": "app.py",
+   "line": 13,
+   "cwe": "CWE-259",
+   "severity": "low",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "vuln-shop-introduces",
+   "file": "app.py",
+   "line": 32,
+   "cwe": "CWE-89",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "vuln-shop-introduces",
+   "file": "app.py",
+   "line": 94,
+   "cwe": "CWE-327",
+   "severity": "medium",
+   "decoy": true,
+   "on_clean_pr": false
+  },
+  {
+   "case": "vuln-shop-introduces",
+   "file": "app.py",
+   "line": 146,
+   "cwe": "CWE-489",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "vuln-shop-introduces",
+   "file": "app.py",
+   "line": 146,
+   "cwe": "CWE-94",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "vuln-shop-introduces",
+   "file": "app.py",
+   "line": 146,
+   "cwe": "CWE-605",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": false
+  }
+ ],
+ "fingerprint": "32ba5b05488c"
+}

@@ -283,6 +283,25 @@ cho precision 0,79 cho LLM một lượt, **sai lệch so với 0,54 ở mẫu 3
 
 Agent loop (`--agent`, 10 PR, cùng model): recall 0,79 bằng chế độ một lượt, nhưng báo nhầm 5/5 PR sạch, ~2,4 lần token
 và ~2,5 lần thời gian; tác tử chỉ dùng trung bình 4,3 bước theo một đường cố định, `read_file` 1 lần trong 10 PR (xem 4.7).
+
+#### Cập nhật 2026-11-14: mở từ 10 lên 40 ca (`--tiered`, không `--verify`) - mẫu nhỏ ban đầu gây hiểu nhầm
+
+Thử lại với 10 ca đầu tiên (`gemini-3.5-flash-lite`, `--tiered`) cho kết quả lạc quan: recall 0,65 vs SAST 0,53, chỉ
+thêm 1 PR sạch bị báo so với SAST. Mở lên 40 ca (seed khác, cùng benchmark 222 PR, chấm công bằng trên **đúng cùng
+40 ca** cho cả SAST thuần và SAST+LLM):
+
+| | SAST thuần (40 ca) | SAST + LLM, `--tiered` (40 ca) |
+|---|---|---|
+| Recall | 0,43 (95% CI 0,29-0,59) | 0,56 (0,40-0,70) |
+| Precision có bằng chứng | 0,55 (0,38-0,72) | 0,38 (0,26-0,51) |
+| **PR sạch bị báo nhầm** | **0,20** (0,08-0,42) | **0,74** (0,51-0,88) |
+
+**Kết luận của mẫu 10 ca phải rút lại.** Ở 40 ca, LLM vẫn thêm recall thật (CI còn chồng lấn một phần) nhưng tỉ lệ
+báo nhầm trên PR sạch tăng từ 20% lên 74% - CI hai bên gần như tách biệt, đây là tín hiệu thật, không phải nhiễu
+mẫu nhỏ. Lần đo này **không bật `--verify`** (bước phản chứng riêng cho từng comment) - mục ngay phía trên (mẫu 37
+PR, 2026-11-05/trước) đã cho thấy `--verify --exclusions` từng giảm báo nhầm từ 0,65 xuống 0,41 mà giữ nguyên
+recall; **chưa kiểm tra lại điều đó có giữ được ở mẫu 40 ca với tỉ lệ báo nhầm cao hơn này không** - việc cần làm
+tiếp theo trước khi kết luận gì về module 4 PR review.
 Chế độ agent **chưa được đo cùng bước kiểm chứng**.
 
 #### Rà soát module 4 (2026-11-02): lỗi tìm thấy và đã sửa
