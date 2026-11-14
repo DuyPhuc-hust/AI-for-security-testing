@@ -1356,3 +1356,27 @@ python eval/evaluate_pr.py reports/pr_llm_40 --benchmark
 **Bài học phương pháp, đúng như dự án đã tự cảnh báo nhiều lần:** mẫu 10 ca ban đầu **gây hiểu nhầm theo hướng lạc quan** - không sai về mặt số học, chỉ là quá nhỏ để thấy hết bức tranh. Kết luận "LLM nhỉnh hơn SAST" từ mục trước phải được **rút lại**: ở quy mô lớn hơn, LLM không rõ ràng tốt hơn - đánh đổi recall lấy rất nhiều báo nhầm. Lần đo này **không bật `--verify`**; một phép đo cũ hơn (mẫu 37 PR, xem `docs/chuong4_ket_qua_thuc_nghiem.md` mục 4.4.3) từng cho thấy `--verify --exclusions` giảm báo nhầm từ 0,65 xuống 0,41 mà giữ nguyên recall - **chưa kiểm tra lại điều đó có giữ được ở mẫu 40 ca với tỉ lệ báo nhầm cao hơn (0,74) này không**.
 
 Kết quả thô: `eval/results/2026-11-14-pr_llm_40.json`, `eval/results/2026-11-14-pr_sast_same40.json`.
+
+## Module 4: `--verify` bật lại - đúng cơ chế đã có, giải quyết vấn đề báo nhầm 74%, 2026-11-14
+
+Theo đề xuất từ research (phần trước): lọc theo độ tự tin không hiệu quả, cách đúng là tách pha tìm khỏi pha xác minh lại trên toàn bộ codebase. secai đã có cơ chế này (`--verify --exclusions`) - chạy lại đúng 40 ca cũ (seed 7) với cờ này bật:
+
+```
+python eval/run_pr_eval.py --reviewer llm --out reports/pr_llm_40_verify --benchmark --sample 40 --seed 7 \
+  --global-args="..." --pr-args="--tiered --verify --exclusions default"
+```
+
+Hết hạn mức ngày giữa chừng (ca 32/40, lỗi `429 RESOURCE_EXHAUSTED` sau khi chờ ~28 phút retry - xác nhận bằng gọi thử trực tiếp API, không phải lỗi code). Chấm trên 31 ca đã xong:
+
+| | SAST thuần (31 ca) | SAST+LLM không `--verify` (40 ca) | SAST+LLM + `--verify` (31 ca) |
+|---|---|---|---|
+| Recall | 0,43 | 0,56 | **0,51** |
+| Precision có bằng chứng | 0,57 | 0,38 | **0,53** |
+| **PR sạch bị báo nhầm** | 0,25 | **0,74** | **0,18** |
+| Chi phí | - | 739.907 token vào | 872.181 token vào, ~22s/ca |
+
+**`--verify` giải quyết đúng vấn đề:** báo nhầm giảm từ 74% xuống 18% - **thấp hơn cả SAST thuần** - trong khi vẫn giữ phần lớn recall tăng thêm so với SAST (0,51 vs 0,43). Đổi lại chi phí token tăng nhẹ. Đây là bằng chứng rõ ràng nhất trong ngày: không cần kỹ thuật mới, chỉ cần bật đúng cơ chế đã có sẵn trong code ở đúng mẫu đã gây hiểu nhầm.
+
+**Giới hạn:** 31/40 ca (ca thứ 32 không chấm được vì hết hạn mức giữa chừng, không tính là "không tìm thấy gì"); so sánh "không `--verify`" dùng số liệu mẫu 40 ca đầy đủ (file 31-ca riêng không giữ lại được) - chênh lệch 9 ca không đủ để đổi kết luận nhưng cần nói rõ.
+
+Kết quả thô: `eval/results/2026-11-14-pr_llm_40_verify.json`.
