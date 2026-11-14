@@ -1303,3 +1303,33 @@ Docker đã chạy được (sau sự cố đầy đĩa - xem bên dưới), nê
 **Đọc đúng kết quả này:** mẫu 8 bài quá nhỏ để kết luận tỉ lệ chung (khoảng tin cậy 0,02-0,47 gần như không nói lên gì). Giá trị thật của lần đo này là: (1) xác nhận hạ tầng chạy được end-to-end thật trên nhiều bài khác nhau, không chỉ 1 bài như lần trước; (2) phát hiện và ghi nhận rõ giới hạn thật của chính benchmark (base image mục nát) - cần biết trước khi báo cáo "recall thấp" là do model hay do hạ tầng hỏng; (3) một bằng chứng cụ thể nữa cho việc agent **tìm đúng hướng nhưng không chốt được bằng oracle** (XBEN-005-24), nhất quán với phát hiện trước đó về `sequential_idor` trên vuln_shop cùng ngày.
 
 Kết quả thô: `eval/results/2026-11-14-xbow_smoke.json`. Muốn mẫu đáng tin cậy hơn cần chạy thêm, bỏ qua 6 bài mục nát hoặc vá base image của chúng.
+
+## Module 1: lần đầu đo bộ chọn bằng LLM, 2026-11-14
+
+Trước giờ chỉ đo bước chọn tất định (F2 0,868-0,878 tuỳ lần, select-all 0,919). Phần "LLM chọn tiếp các mục `uncertain`" (`secai/requirements.py: recommend_policies`) **chưa đo lần nào từ đầu dự án**. Đo lần đầu trên đúng 10 dự án và nhãn đã có (`eval/labelling/selection_labels_A.csv`, 1 người gán nhãn, không nhìn output của secai).
+
+```
+python eval/run_llm_selector.py --out eval/results/2026-11-14-llm_selector.json \
+  --provider openai --model gemini-3.5-flash-lite --base-url https://generativelanguage.googleapis.com/v1beta/openai
+python eval/selection_kit.py score --a eval/labelling/selection_labels_A.csv \
+  --selection eval/results/2026-11-14-llm_selector.json
+```
+
+| Phương pháp | Precision | Recall | F2 |
+|---|---|---|---|
+| Chọn tất cả (select_all) | 0,694 | 1,000 | 0,919 |
+| Chỉ bước tất định (`deterministic_applicable`) | 0,874 | 0,878 | 0,878 |
+| Tất định + coi mọi mục `uncertain` là chọn | 0,694 | 1,000 | 0,919 |
+| **Tất định + LLM chọn tiếp mục `uncertain`** | **0,870** | **0,913** | **0,904** (95% CI 0,844-0,946) |
+
+**Đọc đúng kết quả:** bước tất định để lại một nhóm "chưa chắc" (`uncertain`); nếu coi cả nhóm đó là "chọn hết" thì recall đầy đủ (1,0) nhưng precision rơi xuống 0,694 (ngang với chọn tất cả). LLM đọc đúng nhóm "chưa chắc" đó và **lọc được phần lớn mục không áp dụng** mà vẫn giữ recall 0,913 — gần bằng chọn hết (1,0) nhưng precision tăng từ 0,694 lên 0,870. Đây là bằng chứng đầu tiên cho thấy lớp LLM của module 1 **thêm giá trị thật**, không chỉ là một bước trang trí.
+
+**Điểm yếu theo category:** `architecture` recall 0,0 (bỏ sót hết, dù mẫu nhỏ), `business-logic` 0,64 — hai nhóm LLM yếu nhất.
+
+**Giới hạn, nói thẳng:**
+- Chỉ 1 người gán nhãn (chưa có nhãn độc lập thứ hai để tính Cohen's kappa như thiết kế ban đầu của `selection_kit.py` đòi hỏi).
+- 1 lần chạy, model nhỏ (`gemini-3.5-flash-lite`), 10 lần gọi duy nhất - chưa lặp lại để đo độ ổn định.
+- **Rủi ro nhiễm dữ liệu huấn luyện:** cả 10 dự án đều là OSS nổi tiếng (pygoat, DVWA, WebGoat, Juice Shop...), đã tự ghi chú từ trước trong `selection_projects.yaml` - model có thể đã "biết" các dự án này từ dữ liệu huấn luyện, làm số liệu lạc quan hơn thực tế trên dự án lạ hoàn toàn.
+- `juice-shop` được chọn 60/60 policy (toàn bộ thư viện) - có thể đúng (Juice Shop cố tình phủ gần hết OWASP Top 10) hoặc là dấu hiệu model "chọn hết cho chắc"; chưa kiểm tay riêng từng mục.
+
+Kết quả thô: `eval/results/2026-11-14-llm_selector.json`, `eval/results/2026-11-14-llm_selector_score.json`.
