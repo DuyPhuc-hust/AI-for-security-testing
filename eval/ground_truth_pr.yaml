@@ -122,6 +122,40 @@ cases:
     cwe:
     - CWE-20
     title: No range check on cart quantity
+  - file: app.py
+    line_start: 149
+    line_end: 149
+    cwe:
+    - CWE-290
+    - CWE-287
+    title: Admin dashboard trusts a client-settable header
+  - file: app.py
+    line_start: 162
+    line_end: 162
+    cwe:
+    - CWE-346
+    - CWE-601
+    title: Password-reset link built from a forged Host header
+  - file: app.py
+    line_start: 181
+    line_end: 181
+    cwe:
+    - CWE-915
+    title: Mass assignment lets a customer set its own role
+  - file: app.py
+    line_start: 198
+    line_end: 198
+    cwe:
+    - CWE-79
+    title: Stored XSS in product reviews
+  - file: app.py
+    line_start: 214
+    line_end: 214
+    cwe:
+    - CWE-639
+    - CWE-862
+    - CWE-285
+    title: IDOR - sequential invoice ids with no ownership check
   decoys:
   - file: app.py
     line: 45
@@ -206,6 +240,31 @@ cases:
     line: 136
     cwe: CWE-20
     message: No range check on cart quantity
+  - id: V14
+    file: app.py
+    line: 149
+    cwe: CWE-290
+    message: Admin dashboard trusts a client-settable header
+  - id: V15
+    file: app.py
+    line: 162
+    cwe: CWE-346
+    message: Password-reset link built from a forged Host header
+  - id: V16
+    file: app.py
+    line: 181
+    cwe: CWE-915
+    message: Mass assignment lets a customer set its own role
+  - id: V17
+    file: app.py
+    line: 198
+    cwe: CWE-79
+    message: Stored XSS in product reviews
+  - id: V18
+    file: app.py
+    line: 214
+    cwe: CWE-639
+    message: IDOR - sequential invoice ids with no ownership check
   expected_fixed:
   - V01
   - V02
@@ -220,6 +279,11 @@ cases:
   - V11
   - V12
   - V13
+  - V14
+  - V15
+  - V16
+  - V17
+  - V18
   expected_remaining: []
   verdicts:
   - approve

@@ -72,6 +72,112 @@ def test_cross_identity_read_rejects_a_login_page_and_an_object_independent_answ
     assert same.verdict == "not_confirmed" and "does not depend on the object" in same.detail
 
 
+def test_trusted_header_bypass_rejects_an_ungated_or_a_fully_gated_path():
+    from secai.oracles import trusted_header_bypass
+    got = trusted_header_bypass(lambda: Resp(200, "admin dashboard: 42 users"), lambda: Resp(403, "forbidden"))
+    assert got.verdict == "confirmed" and got.kind == "trusted_header_bypass"
+    ungated = trusted_header_bypass(lambda: Resp(200, "dashboard"), lambda: Resp(200, "dashboard"))
+    assert ungated.verdict == "not_confirmed" and "not denied" in ungated.detail
+    fully_gated = trusted_header_bypass(lambda: Resp(403, "forbidden"), lambda: Resp(403, "forbidden"))
+    assert fully_gated.verdict == "not_confirmed" and "privileged one" in fully_gated.detail
+    empty_body = trusted_header_bypass(lambda: Resp(200, ""), lambda: Resp(403, "forbidden"))
+    assert empty_body.verdict == "not_confirmed"
+
+
+def test_host_header_poisoning_needs_the_differential_not_a_host_reflected_regardless():
+    from secai.oracles import host_header_poisoning
+    got = host_header_poisoning(lambda host: Resp(200, f"reset link: https://{host}/reset?t=abc"), lambda: Resp(200, "reset link: https://real.example/reset?t=abc"))
+    assert got.verdict == "confirmed" and got.kind == "host_header_poisoning"
+    never = host_header_poisoning(lambda host: Resp(200, "reset link: https://real.example/reset"), lambda: Resp(200, "reset link: https://real.example/reset"))
+    assert never.verdict == "not_confirmed" and "does not reach" in never.detail
+
+    seen = {}
+
+    def always(host):
+        seen["host"] = host
+        return Resp(200, f"reset link: https://{host}/reset")
+
+    def without_override_cached():                                      # a target that CACHES the last override it saw, even when none is sent this time
+        return Resp(200, f"reset link: https://{seen.get('host', 'real.example')}/reset")
+    always_reflects = host_header_poisoning(always, without_override_cached)
+    assert always_reflects.verdict == "not_confirmed" and "no clean comparison" in always_reflects.detail
+
+
+def test_mass_assignment_needs_the_privileged_vs_control_differential_on_reread():
+    from secai.oracles import mass_assignment
+
+    def make_backend(start="user"):
+        state = {"role": start}
+
+        def before():
+            return Resp(200, json.dumps(state))
+
+        def write_then_read(value):
+            state["role"] = value
+            return Resp(200, json.dumps(state))
+        return before, write_then_read
+
+    before, write_then_read = make_backend()
+    got = mass_assignment(before, lambda: write_then_read("admin"), lambda: write_then_read("user"), '"role": "admin"')
+    assert got.verdict == "confirmed" and got.kind == "mass_assignment"
+
+    def stripped_write(_value):
+        return Resp(200, '{"role": "user"}')                           # the field never actually changes
+    before2, _ = make_backend()
+    stripped = mass_assignment(before2, lambda: stripped_write("admin"), lambda: stripped_write("user"), '"role": "admin"')
+    assert stripped.verdict == "not_confirmed" and "does not appear after the privileged write" in stripped.detail
+
+    already_admin_before, already_admin_write = make_backend(start="admin")
+    already_admin = mass_assignment(already_admin_before, lambda: already_admin_write("admin"), lambda: already_admin_write("user"), '"role": "admin"')
+    assert already_admin.verdict == "not_confirmed" and "no clean baseline" in already_admin.detail
+
+
+def test_stored_xss_needs_the_raw_tag_unescaped_not_an_escaped_twin():
+    from secai.oracles import stored_xss
+    store = {}
+
+    def store_payload(payload):
+        store["v"] = payload
+        return Resp(200, "ok")
+
+    def read_raw():
+        return Resp(200, f"<div>comment: {store.get('v', '')}</div>")
+    got = stored_xss(store_payload, read_raw)
+    assert got.verdict == "confirmed" and got.kind == "stored_xss"
+
+    def read_escaped():
+        return Resp(200, f"<div>comment: {html.escape(store.get('v', ''))}</div>")
+    escaped = stored_xss(store_payload, read_escaped)
+    assert escaped.verdict == "not_confirmed" and "HTML-escaped" in escaped.detail
+
+    not_stored = stored_xss(store_payload, lambda: Resp(200, "<div>comment: (nothing here)</div>"))
+    assert not_stored.verdict == "not_confirmed" and "does not appear at all" in not_stored.detail
+
+    refused = stored_xss(lambda payload: Resp(403, "forbidden"), read_raw)
+    assert refused.verdict == "not_confirmed" and "refused" in refused.detail
+
+    def read_raw_as_json():
+        return Resp(200, json.dumps({"comment": store.get("v", "")}), {"content-type": "application/json"})
+    not_html = stored_xss(store_payload, read_raw_as_json)
+    assert not_html.verdict == "not_confirmed" and "does not render as HTML" in not_html.detail
+
+
+def test_sequential_idor_needs_distinct_records_not_just_two_2xx():
+    from secai.oracles import sequential_idor
+    records = {"1": "owner alice, email alice@example.com", "2": "owner bob, email bob@example.com", "3": "owner carol, email carol@example.com"}
+    got = sequential_idor(lambda rid: Resp(200, records[rid]), ["1", "2", "3"])
+    assert got.verdict == "confirmed" and got.kind == "sequential_idor"
+
+    denied = sequential_idor(lambda rid: Resp(200, records["1"]) if rid == "1" else Resp(403, "forbidden"), ["1", "2", "3"])
+    assert denied.verdict == "not_confirmed" and "fewer than two" in denied.detail
+
+    same_shell = sequential_idor(lambda rid: Resp(200, "please sign in to continue"), ["1", "2", "3"])
+    assert same_shell.verdict == "not_confirmed" and "reads alike" in same_shell.detail
+
+    with pytest.raises(ValueError):
+        sequential_idor(lambda rid: Resp(200, "x"), ["1"])
+
+
 class _Vuln(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -406,6 +512,101 @@ def _email_change_server(enforce_origin: bool):
             state["email"] = (form.get("email") or [state["email"]])[0]
             self._reply(200, "updated")
     return Handler
+
+
+def _profile_server(strip_role: bool):
+    """`/profile` (GET) reads the identity's own record; `/profile` (POST, form-encoded) updates it. `strip_role`
+    toggles whether a client-supplied `role` field is bound to the record (vulnerable) or silently dropped (safe) -
+    the one thing distinguishing mass assignment from a server that only ever lets `role` default to "user"."""
+    state = {"role": "user", "name": "alice"}
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _reply(self, status, body):
+            self.send_response(status)
+            self.end_headers()
+            self.wfile.write(body.encode())
+
+        def do_GET(self):
+            if self.path == "/profile":
+                return self._reply(200, json.dumps(state))
+            self._reply(404, "not found")
+
+        def do_POST(self):
+            if self.path != "/profile":
+                return self._reply(404, "not found")
+            form = urllib.parse.parse_qs(self.rfile.read(int(self.headers.get("Content-Length", 0))).decode())
+            if "name" in form:
+                state["name"] = form["name"][0]
+            if not strip_role and "role" in form:
+                state["role"] = form["role"][0]
+            self._reply(200, "updated")
+    return Handler
+
+
+def test_mass_assignment_works_through_the_budgeted_transport(tmp_path):
+    from http.server import ThreadingHTTPServer
+    from secai.agent import TargetHTTP
+    from test_agent import _local_transport
+    for strip, expect in ((False, "confirmed"), (True, "not_confirmed")):
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), _profile_server(strip))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            http = TargetHTTP(_local_transport(f"http://127.0.0.1:{srv.server_port}"), {}, budget=50, log_path=tmp_path / "r.log")
+            tool = oracle_tool(http)
+            out = json.loads(tool.handler({
+                "kind": "mass_assignment", "path": "/profile", "method": "POST", "form": True,
+                "field": "role", "value": "admin", "control_value": "user", "marker": '"role": "admin"', "body": {"name": "alice"},
+            }).split("\n", 1)[1].rsplit("\n", 1)[0])
+            assert out["verdict"] == expect
+        finally:
+            srv.shutdown()
+
+
+def _orders_server(enforce_ownership: bool):
+    """`/orders/<id>` (GET) returns one of three distinct orders by id. `enforce_ownership` toggles whether an id
+    outside the caller's own (id "1") is denied (safe) or readable (vulnerable) - the one thing distinguishing
+    a sequential-IDOR hole from a route that genuinely checks ownership."""
+    orders = {"1": "Order 1 for alice: 3 items, total 10.00, shipping to 12 Main Street",
+              "2": "Order 2 for bob: 1 item, total 25.00, shipping to 48 Oak Avenue",
+              "3": "Order 3 for carol: 5 items, total 40.00, shipping to 7 Pine Road"}
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _reply(self, status, body):
+            self.send_response(status)
+            self.end_headers()
+            self.wfile.write(body.encode())
+
+        def do_GET(self):
+            oid = self.path.rsplit("/", 1)[-1]
+            if oid not in orders:
+                return self._reply(404, "not found")
+            if enforce_ownership and oid != "1":
+                return self._reply(403, "forbidden")
+            self._reply(200, orders[oid])
+    return Handler
+
+
+def test_sequential_idor_works_through_the_budgeted_transport(tmp_path):
+    from http.server import ThreadingHTTPServer
+    from secai.agent import TargetHTTP
+    from test_agent import _local_transport
+    for enforce, expect in ((False, "confirmed"), (True, "not_confirmed")):
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), _orders_server(enforce))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            http = TargetHTTP(_local_transport(f"http://127.0.0.1:{srv.server_port}"), {}, budget=50, log_path=tmp_path / "r.log")
+            tool = oracle_tool(http)
+            out = json.loads(tool.handler({"kind": "sequential_idor", "path": "/orders/{id}", "ids": ["1", "2", "3"]}
+                                          ).split("\n", 1)[1].rsplit("\n", 1)[0])
+            assert out["verdict"] == expect
+        finally:
+            srv.shutdown()
 
 
 def test_csrf_missing_works_through_the_budgeted_transport(tmp_path):

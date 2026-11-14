@@ -411,7 +411,8 @@ def main(argv: list[str] | None = None) -> int:
                        "a plain re-run asks the model afresh, which repeated measurements need")
         p.add_argument("--no-secrets", action="store_true", help="skip the Gitleaks-rule secret scan (222 rules)")
         p.add_argument("--no-skills", action="store_true",
-                       help="agent mode: do not give the agent `get_skill` (Strix's playbooks for frameworks and weakness classes, read on demand; on by default)")
+                       help="agent mode: do not give the agent `get_skill` (reference playbooks for frameworks and weakness classes - Strix's, secai's own, "
+                            "and Claude-Red's, read on demand; on by default)")
         p.add_argument("--semgrep-config", help="semgrep --config value (default: local rules/)")
         p.add_argument("--verify", action="store_true",
                        help="adversarial verification: a fresh LLM call per finding tries to DISPROVE it and returns "
@@ -462,10 +463,11 @@ def main(argv: list[str] | None = None) -> int:
                     "sandboxed target container (isolated --internal network, no host or internet access) - a "
                     "stronger, deeper scan of the target, still confined to that one box. Off by default")
     sc.add_argument("--no-skills", action="store_true",
-                    help="agent mode: do not give the agent `get_skill` / `get_playbook` (Strix's playbooks, read on demand; they are on by default)")
+                    help="agent mode: do not give the agent `get_skill` / `get_playbook` (reference playbooks - Strix's, secai's own, and "
+                         "Claude-Red's, read on demand; they are on by default)")
     sc.add_argument("--skills", action="store_true",
-                    help="give the planner and the judge Strix's per-weakness playbooks (testing method; what "
-                    "counts as proof and what to rule out) for the classes under test; more prompt tokens")
+                    help="give the planner and the judge the per-weakness playbooks (testing method; what "
+                    "counts as proof and what to rule out) for the classes under test, from Strix and secai's own; more prompt tokens")
     sc.add_argument("--specialize", action="store_true",
                     help="plan round-1 probes with several category-focused LLM calls (access control, "
                     "auth/session, injection, request tampering, business logic & race, SSRF, security "

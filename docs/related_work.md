@@ -405,3 +405,14 @@ Ba agent con đọc mã (clone nông, không chạy, không import); giấy phé
 
 
 **Đọc thêm ngày 2026-11-06 (không chép mã):** AgentGG (agentgg-dev/agentgg, Apache-2.0, TypeScript, 459 sao) có bước kiểm chứng từng phát hiện bằng model có công cụ đọc: nó bắt model lần theo chuỗi gọi qua nhiều file trước khi kết luận, coi `uncertain` là kết quả trung thực cho "có lẽ có gì đó nhưng không chắc", và khi model trả về rỗng thì ghi `uncertain` kèm thông báo "bị cắt giữa chừng" thay vì để model bịa một lý do (`VALIDATION_CUT_SHORT`). secai đã có hai ý đầu (agent đọc nhiều file, bước hạ cấp giữ `uncertain`) và với ý thứ ba thì `retriage_tool_findings` bỏ qua file khi câu trả lời bị cắt, tức là giữ nguyên verdict cũ. Mã TypeScript không dùng lại được trực tiếp; chỉ lấy ý. gosec (Apache-2.0): lấy danh sách cấu trúc Go cần kiểm tra và dùng bộ mã mẫu có số lỗi kỳ vọng để đo (xem `THIRD_PARTY_NOTICES.md`). Brakeman: giấy phép riêng (GitHub báo NOASSERTION, không phải giấy phép mã nguồn mở chuẩn), chỉ lấy ý, không chép.
+
+
+## 20. Vòng nghiên cứu module 5: SnailSploit/Claude-Red (2026-11-14)
+
+Dự án đáng chú ý nhất tìm được trong vòng này: `SnailSploit/Claude-Red` (MIT, ~10.700 sao, 79 file `SKILL.md`, 23 nhóm - web, auth, Active Directory, wireless, cloud, mobile, AI security, exploit dev, fuzzing, C2, kỹ nghệ xã hội...). Đối chiếu từng chủ đề với catalogue hiện có của secai (chủ yếu là Strix đã vendor, xem `THIRD_PARTY_NOTICES.md`):
+
+- **Đã trùng Strix** (không chép thêm): SQLi, XSS, SSRF, SSTI, XXE, IDOR, file upload, RCE, deserialization, race condition, request smuggling, open redirect, GraphQL, business logic, JWT, OAuth, mass assignment.
+- **Ngoài phạm vi agent module 5** (sandbox chỉ chạy HTTP, không có target tương ứng): wireless (802.11, WPA2/3, EAP, WPS, BLE/Zigbee/Z-Wave/LoRa), Active Directory, mobile (Android/iOS), IoT/firmware/ICS, khai thác nhị phân (stack/heap, ROP), fuzzing (libFuzzer/AFL++), post-exploitation/C2, kỹ nghệ xã hội vật lý.
+- **Hai chủ đề thật sự mới, trong phạm vi HTTP**: WAF bypass và HTTP parameter pollution - viết lại bằng lời secai (không chép nguyên văn vì khuôn dạng và giọng văn khác hẳn - xem `THIRD_PARTY_NOTICES.md`), tại `policies/secai_skills/vulnerabilities/waf_bypass.md` và `parameter_pollution.md`.
+
+**Cập nhật cùng ngày:** sau khi cân nhắc qua lại, quyết định cuối cùng là **vendor nguyên văn cả 79 file**, nhưng không tách thành cây riêng dưới `third_party/claude-red/Skills/` - để chúng trong `policies/claude_red_skills/` (cây dữ liệu của chính secai, cùng chỗ với ASVS/OSPS/SSDF/MCSB), chỉ giữ văn bản giấy phép MIT ở `third_party/claude-red/LICENSE` (đúng khuôn đã dùng cho `pr-agent`, `reviewdog`, `reviewbench`...). Chi tiết kỹ thuật và lý do ở `THIRD_PARTY_NOTICES.md` ("SnailSploit/Claude-Red, copied unmodified into secai's own data tree").

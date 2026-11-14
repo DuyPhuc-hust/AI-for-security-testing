@@ -1218,3 +1218,66 @@ Việc thứ hai của "làm hết đi": 3 oracle mới nhất (`csrf_missing`, 
 - Đo thật: recall module 5 từ 6/6 lên **9/9**, 0 xác nhận sai trên 19 phép thử an toàn (kết quả thô: `eval/results/2026-11-11-csrf-race-boundary-oracle_eval.json`).
 - Việc thêm route mới làm các file phụ thuộc vào `eval/ground_truth.yaml` (đếm số lỗi = 10 → 13) phải cập nhật: `tests/test_improvements.py` (công thức youden/decoy_fpr tính theo `len(vulnerabilities)` thay vì số cứng), `eval/ground_truth_pr.yaml` (chạy lại `python eval/pr_cases.py --write`), và 2 test trong `tests/test_pr_eval.py` (đổi số cứng "10"/"ten" thành tính theo ground truth thật).
 - Test nhanh: 968 qua. Test Docker thật (toàn bộ, không chỉ module 5): 13 qua - xác nhận DB schema mới (`email`, bảng `coupons`) và `threaded=True` hoạt động đúng trong sandbox Docker thật, không chỉ môi trường eval cục bộ.
+
+## Module 5: năm oracle mới từ pentest-ai, nghiên cứu dự án tương tự vòng mười hai, 2026-11-14
+
+Nghiên cứu dự án mã nguồn mở tương tự (tìm trên web + `gh search repos`, đọc giấy phép từ `LICENSE` của bản clone). Dự án đáng chép nhất: **0xSteph/pentest-ai** (MIT, 1.829 sao, cùng triết lý "model đề xuất, code quyết định" của module 5 - oracle độc lập chạy lại khai thác, giữ bằng chứng, model không được tự gán `verified`). Các dự án khác đã xem: `KeygraphHQ/shannon` và `Armur-Ai/Pentest-Swarm-AI` (AGPL-3.0, bỏ qua vì giấy phép), `melonattacker/threat-thinker` (Apache-2.0, đã dừng bảo trì), `agentgg-dev/agentgg` (Apache-2.0, ý tưởng cho module 4, chưa làm), `NemeaLabs/arbiter` (MIT, 0 sao, secai đã làm sâu hơn).
+
+**Chép ý tưởng, không chép mã** (`secai/oracles.py`, đọc `engine/oracles.py` của pentest-ai qua `gh api`, viết lại theo khuôn `send`/`Resp`/`OracleResult` của secai, không theo `recipe`/`session`/async của họ):
+- `trusted_header_bypass`: differential có/không header (ví dụ `X-Forwarded-For: 127.0.0.1`) - xác nhận chỉ khi có header thì được cấp quyền (2xx, thân khác rỗng) và không có header thì bị từ chối (401/403).
+- `host_header_poisoning`: differential host giả mạo/hợp lệ - mỗi lần tự đúc một host tấn công mới, xác nhận khi host đó xuất hiện trong phản hồi CÓ override và không xuất hiện trong phản hồi KHÔNG override.
+- `mass_assignment`: differential ghi đặc quyền/ghi đối chứng, đọc lại sau mỗi lần ghi - `marker` do model cho (đúng văn bản API trả về) phải vắng mặt trước mọi lần ghi và sau lần ghi thường, nhưng có mặt sau lần ghi giá trị đặc quyền.
+- `stored_xss`: canary thô `<tag>` phải sống sót qua một vòng ghi-rồi-đọc lại, không bị mã hoá thành `&lt;tag&gt;`; thêm cùng kỷ luật content-type mà `reflection` đã có (từ chối xác nhận nếu phản hồi không phải `text/html`).
+- `sequential_idor`: một danh tính duy nhất đọc nhiều id - xác nhận khi ít nhất 2 id trả về nội dung 2xx khác biệt thật sự (dùng `differs()` sẵn có, không giả định hình dạng JSON).
+
+**Đo bằng `eval/oracle_eval.py`** (thêm 5 route lỗ hổng tương ứng V14-V18 vào `samples/vuln_shop/app.py` và bản sửa vào `vuln_shop_fixed/app.py`, cùng bảng `invoices` mới trong seed data cả hai; cập nhật `eval/ground_truth.yaml`, chạy lại `python eval/pr_cases.py --write`):
+
+| Đo | Kết quả |
+|---|---|
+| Lỗi được xác nhận trên bản có lỗi (14 lỗi có oracle, gồm 9 lỗi cũ + 5 lỗi mới) | **14/14** |
+| Xác nhận nhầm (bản đã sửa + các điểm an toàn, 28 phép thử) | **0/28** |
+
+Kết quả thô: `eval/results/2026-11-14-oracle_eval.json`. Một lỗi đo sai lúc đầu: marker `'"role": "admin"'` (có khoảng trắng sau dấu `:`) không khớp JSON gọn của Flask (`"role":"admin"`, không khoảng trắng) - sửa marker trong probe, không sửa oracle.
+
+**Việc thêm route mới làm vài chỗ phải cập nhật theo:** `tests/test_oracles_adversarial.py` (số "9" hardcode → 14), `tests/test_agent.py` (`SINKS` cố định 9 mục → 15, vì `secai/sinks.py`'s `sink_inventory` giờ tìm thấy 15 điểm trong `app.py`; 3 route mới - `/password-reset`, 2 route reviews - không có kiểm soát nào mà code tự dò (`control_present`) tìm thấy, nên phải gán `missing_control` cho đúng, không phải lựa chọn tuỳ ý). `/products/<id>/reviews` (GET, công khai theo thiết kế) vẫn bị `sink_inventory` xếp loại `authz-endpoint` chỉ vì có tham số đường dẫn kiểu số - đây là hạn chế có sẵn của bộ phân loại sink (không phân biệt tài nguyên riêng tư và công khai qua heuristic hiện tại), không phải lỗi mới; chưa sửa, ghi nhận để biết.
+
+Test nhanh: 976 qua, 14 bỏ qua (cần Docker, không có trên máy này - chưa đo lại các test module 5 end-to-end thật qua sandbox Docker cho vòng này).
+
+## Module 5: hai skill mới - WAF bypass và parameter pollution, viết bằng lời secai, 2026-11-14
+
+Tìm thấy `SnailSploit/Claude-Red` (MIT, ~10.700 sao, 78 file `SKILL.md`). Đối chiếu từng mục: 23 nhóm của nó phần lớn **đã trùng** với skill Strix đã vendor (SQLi, XSS, SSRF, SSTI, XXE, IDOR, file upload, RCE, deserialization, race condition, request smuggling, open redirect, GraphQL, business logic, JWT, OAuth, mass assignment), hoặc **ngoài phạm vi** agent module 5 (wireless, AD, mobile, IoT, exploit dev nhị phân, C2, kỹ nghệ xã hội - sandbox chỉ chạy HTTP, không có các target đó). Hai chủ đề thật sự mới: WAF bypass và parameter pollution.
+
+**Không chép nguyên văn** vì hai lý do: (1) khuôn dạng khác hẳn (`## Instructions for Claude` thay vì `## Testing Methodology`/`## Validation`/`## False Positives` mà `secai/skill_lib.py` tự đọc); (2) giọng văn ra lệnh hành động trực tiếp ("Load and apply the full methodology... Track which checklist items have been completed"), không hợp với kỷ luật "nền tảng, không phải lệnh vượt giới hạn sandbox" mà secai luôn kèm theo mọi skill.
+
+**Đã làm:** viết lại 2 file bằng lời secai, đúng khuôn mục Strix dùng, tại `policies/secai_skills/vulnerabilities/` (không để trong `third_party/`, vì đó là nơi dành riêng cho nội dung vendor nguyên văn):
+- `secai/skill_lib.py`: `sections()` giờ tìm cả `SECAI_SKILL_DIR` (dự phòng); `catalogue()` thêm nhóm `"secai"` riêng; `skill_text()` dùng câu dẫn khác cho nhóm này (`SECAI_SKILL_FRAMING`, không ghi "from Strix" - lỗi tôi mắc phải lúc đầu và tự bắt được).
+- `policies/scan_categories.yaml`: thêm `parameter_pollution` vào danh sách skill của `request_tampering` (hint tiếng Anh mô tả kỹ thuật này đã có sẵn từ trước, giờ mới có file skill đứng sau).
+- `waf_bypass` chỉ nằm trong catalogue chung (gọi qua `get_skill`), không nối vào `scan_categories.yaml`, vì đây là kỹ thuật đưa payload qua bộ lọc, không phải một lớp lỗ hổng để lập kế hoạch dò tìm.
+
+Test mới: `tests/test_skill_lib.py` (tìm thấy, đúng section, đúng nhóm, đúng câu dẫn, nối đúng vào `request_tampering`); sửa 1 test cũ (catalogue 75 → 77 mục). Test nhanh: 977 qua, 14 bỏ qua.
+## Module 5: chép đủ 79 skill của Claude-Red, nhưng để trong cây dữ liệu của secai thay vì tách riêng `third_party/`, 2026-11-14
+
+Bị hỏi lại hai lần: lần 1 "sao không chép hết" (so với tiền lệ vendor đủ bộ của Strix), lần 2 "đừng tách riêng vào `third_party/`, cho vào chính thống của secai luôn". Kết quả cuối, kết hợp cả hai:
+
+- **Nội dung thật** (79 file `SKILL.md`, commit ghim `fd81441`) nằm trong `policies/claude_red_skills/` - cây dữ liệu của chính secai, cùng chỗ với ASVS/OSPS/SSDF/MCSB đã có từ trước, **không phải** `third_party/claude-red/Skills/`.
+- **Văn bản giấy phép MIT** vẫn giữ ở `third_party/claude-red/LICENSE` - đây không phải lựa chọn phong cách mà là điều kiện bắt buộc của MIT (phải giữ bản quyền gốc); đúng khuôn dự án đã dùng cho `pr-agent`, `reviewdog`, `reviewbench` (chỉ `LICENSE` nằm dưới `third_party/`, nội dung thật nằm trong code/data của secai).
+- `secai/skill_lib.py` đọc cả hai khuôn dạng tồn tại song song trong chính repo Claude-Red (51 file dùng frontmatter gốc Claude Skills, 27 file dùng khuôn `# SKILL:`/`## Metadata`/`## Instructions for Claude` cũ hơn), khoá catalogue là tên thư mục (đã có tiền tố `offensive-`, không trùng Strix/secai).
+- Câu dẫn riêng (`CLAUDE_RED_FRAMING`) nói rõ đây là nội dung bên thứ ba, không phải lời secai, và vô hiệu hoá mục "Instructions for Claude: load and apply..." của khuôn cũ.
+
+Catalogue giờ **156 mục** (75 Strix + 2 secai tự viết + 79 Claude-Red). Hai skill `waf_bypass`/`parameter_pollution` vẫn giữ nguyên là bản viết lại bằng lời secai (không phải bản copy của Claude-Red), vì chúng cần tham gia cơ chế lập kế hoạch/chấm điểm mà bản copy nguyên văn không có mục `Validation`/`Testing Methodology`. Test nhanh: 977 qua, 14 bỏ qua.
+
+## Module 5: "chạy phát là phát huy full skill" - kích hoạt tự động thật sự, không chỉ gọi được, 2026-11-14
+
+Bị hỏi: "có học tất cả skill không". Câu trả lời lúc đó là **không** - gọi được qua `get_skill` không có nghĩa là được dùng, và chính dự án đã đo điều này rồi (model nhỏ gọi `get_skill()` một lần xem danh sách rồi dừng, không đọc skill nào). Bị yêu cầu làm cho skill thật sự kích hoạt khi chạy, "tất tần tật".
+
+**Giới hạn vật lý nói thẳng trước khi làm:** 79 file = 3,5MB ≈ hàng trăm nghìn token - không thể nhét nguyên văn tất cả vào một prompt. Làm tối đa trong giới hạn đó:
+
+1. **`skill_index()`** - bảng rút gọn tên + mô tả cắt ngắn của **toàn bộ 156 mục**, nhét thẳng vào task prompt mỗi khi `--skills` bật (không cần gọi tool để xem danh sách nữa) - vá đúng chỗ đo được model dừng lại.
+2. **Mở rộng `_STACK`** (phát hiện qua nội dung mã nguồn) thêm 5 mục Claude-Red: `offensive-ai-security`, `offensive-crypto-attacks`, `offensive-tls-attacks`, `offensive-cloud`, `offensive-k8s-attacks`.
+3. **`_FILE_MARKERS`** (mục mới) - phát hiện qua **sự tồn tại của file cấu hình**, không phải nội dung mã: `.github/workflows`, `Dockerfile`, `requirements.txt`... vì các file này được `secai/polyglot.py` tự xếp loại là "không phải code", nên `stack_hints` dựa trên `iter_source_files` không bao giờ thấy chúng. Phủ `offensive-cicd-pipeline`, `offensive-cicd-secrets`, `offensive-supply-chain`, `offensive-dependency-confusion`, `offensive-container-escape`.
+4. **`preload_notes` giờ chấp nhận file không có mục `Validation`/`False Positives`** - hầu hết 79 file Claude-Red không có các mục này (dùng tên khác: `Quick Workflow`, `Full Methodology`...); khi không tìm thấy, lấy nguyên phần đầu file đã cắt, thay vì im lặng bỏ qua.
+5. **`agent_scan` (module 5) lần đầu có cơ chế tự động** - trước đó chỉ chờ gọi tool, giờ tự nạp `stack_hints` + 2 skill API (`offensive-api-abuse`/`offensive-api-security`, luôn bật vì agent này luôn test một HTTP API) + `skill_index()`.
+
+**Phần không tự kích hoạt được, nói thẳng:** ~50/79 file (wireless, Active Directory, mobile, IoT, exploit dev nhị phân, fuzzing, C2, kỹ nghệ xã hội vật lý) không có tín hiệu nào trong sandbox HTTP để tự động kích hoạt - không có cách trung thực nào để code tự suy ra "target web này cần đánh giá wireless". Vẫn gọi được qua tên, và giờ dễ gọi hơn hẳn vì model thấy tên ngay từ đầu (mục 1), không cần đoán mù.
+
+Mỗi nhánh gắn nhãn nguồn (`[tên (nhóm)]`) để không ghi nhầm nội dung Claude-Red/secai là "from Strix" - sửa luôn 4 chỗ còn ghi cứng "Strix's playbooks" trong `secai/agents.py`/`secai/cli.py` (sai kể từ khi thêm Claude-Red, bắt được khi rà lại). Test mới: `tests/test_skill_lib.py` (9 test, phát hiện file-marker, `_STACK` mới, `skill_index`), `tests/test_agent.py` (cơ chế preload có gắn nhóm, và 1 test cần Docker cho `agent_scan --skills` - chưa chạy được trên máy này). Test nhanh: 981 qua, 15 bỏ qua (14 Docker cũ + 1 Docker mới).
