@@ -1395,3 +1395,13 @@ Mục trước chỉ chấm được 31/40 ca (hết hạn mức giữa chừng)
 **Số đầy đủ khác ước lượng 31 ca ở mục trước** (0,51/0,53/0,18) - và cho bức tranh rõ hơn: báo nhầm chỉ còn **6%** (1/16), precision **0,70** (cao hơn cả SAST), nhưng recall tụt về gần bằng SAST (0,44 vs 0,43) thay vì giữ được phần tăng thêm. **Đọc đúng: `--verify` đánh đổi hầu hết phần recall tăng thêm để lấy độ chính xác/ít báo nhầm hơn hẳn, không phải "được cả hai" như số liệu 31 ca ban đầu gợi ý.** Đây là đánh đổi thật của cơ chế, không phải do mẫu nhỏ.
 
 Kết quả thô (ghi đè bản 31 ca): `eval/results/2026-11-14-pr_llm_40_verify.json`.
+
+## Module 5: kiểm tra trực tiếp gate CWE-639 mới trên XBEN-005-24 - gọi oracle thật, nhưng lộ ra lỗi tham số, 2026-11-14
+
+Chạy lại đúng bài đã fail trước đó (`review` lấy bản đồ 6 điểm vào, rồi `scan --review --skills`, cùng điều kiện với lần đo 2026-11-10) để xem gate CWE-639 vừa thêm có tác dụng thật không.
+
+**Thay đổi hành vi rõ rệt, xác nhận qua vết log agent:** agent gọi `run_oracle` **4 lần**, gồm đúng `sequential_idor` và `cross_identity_read` nhắm vào `/company/{id}/jobs` - khác hẳn lần 2026-11-10 (0 lần gọi oracle, chỉ ghi giả thuyết). Gate mới thật sự đổi hành vi, không chỉ đúng trên test đơn vị.
+
+**Nhưng lộ ra một lỗi khác, chưa từng thấy:** 2/4 lệnh `run_oracle` bị lỗi `ValueError` vì model **trộn tham số giữa các loại oracle** - ví dụ gọi `cross_identity_read` nhưng không truyền `other_identity` (bắt buộc), hoặc truyền `other_identity="demo"` (một username, không phải identity key hợp lệ theo seed). Agent hết ngân sách trước khi thử đúng payload BOLA (sửa hồ sơ công ty KHÁC, không phải hồ sơ của chính mình `/edit_profile/1`) - **không lấy được cờ lần này**.
+
+**Đọc đúng:** gate CWE-639 làm đúng việc nó được thiết kế để làm (ép gọi oracle thay vì tự phán). Nhưng việc ép gọi oracle lại lộ ra model không thành thạo đúng schema tham số của `cross_identity_read`/`sequential_idor` khi phải tự điền `other_identity`/`control_path` - một giới hạn mới, khác với giới hạn "tìm đúng nhưng không gọi oracle" đã sửa hôm nay. 1 lần chạy, không đủ kết luận tỉ lệ; nhưng là bằng chứng cụ thể cho thấy sửa gate thay đổi hành vi thật, chỉ chưa đủ để lấy cờ ở bài này.
