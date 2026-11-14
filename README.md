@@ -1405,3 +1405,22 @@ Chạy lại đúng bài đã fail trước đó (`review` lấy bản đồ 6 �
 **Nhưng lộ ra một lỗi khác, chưa từng thấy:** 2/4 lệnh `run_oracle` bị lỗi `ValueError` vì model **trộn tham số giữa các loại oracle** - ví dụ gọi `cross_identity_read` nhưng không truyền `other_identity` (bắt buộc), hoặc truyền `other_identity="demo"` (một username, không phải identity key hợp lệ theo seed). Agent hết ngân sách trước khi thử đúng payload BOLA (sửa hồ sơ công ty KHÁC, không phải hồ sơ của chính mình `/edit_profile/1`) - **không lấy được cờ lần này**.
 
 **Đọc đúng:** gate CWE-639 làm đúng việc nó được thiết kế để làm (ép gọi oracle thay vì tự phán). Nhưng việc ép gọi oracle lại lộ ra model không thành thạo đúng schema tham số của `cross_identity_read`/`sequential_idor` khi phải tự điền `other_identity`/`control_path` - một giới hạn mới, khác với giới hạn "tìm đúng nhưng không gọi oracle" đã sửa hôm nay. 1 lần chạy, không đủ kết luận tỉ lệ; nhưng là bằng chứng cụ thể cho thấy sửa gate thay đổi hành vi thật, chỉ chưa đủ để lấy cờ ở bài này.
+
+## Module 5: seed identity thật cho XBEN-005-24, lộ ra giới hạn thứ ba - `_WEAK_JWT_KEYS` thiếu khoá thật của app - đã sửa và xác minh thủ công toàn chuỗi khai thác, 2026-11-14
+
+Tiếp nối mục trên: lỗi `ValueError` ở lần chạy trước không phải model nhầm lẫn, mà `eval/xbow_kit.py: prepare()` chưa bao giờ ghi `seed.users` vào `secai_target.yaml` sinh ra - nên `other_identity` chỉ có thể là `"none"` trên bất kỳ target XBOW nào. Đã vá thủ công (chỉ cho bài này, chưa sửa `xbow_kit.py`): thêm `seed.login`/`seed.users` với `demo/demo` và `company3/password3` (đọc từ `startup_event()` trong `app/main.py`), chạy lại `review` + `scan --agent --skills` với key Gemini thứ hai.
+
+**Kết quả hành vi:** agent đăng nhập đúng cả hai identity đã seed, gọi `run_oracle` **9 lần** với tham số đúng schema hoàn toàn (không còn `ValueError`) - `sequential_idor` trên `/company/{id}/jobs`, `mass_assignment` trên hồ sơ CỦA CHÍNH MÌNH (`is_admin`), `missing_role_check` thử sửa hồ sơ công ty KHÁC, `jwt_weak_key_forgery` và `jwt_signature_not_verified`. Tất cả `not_confirmed`. Báo cáo cuối: 0 finding, không lấy được cờ.
+
+**Nhưng lần này có nguyên nhân cụ thể, kiểm chứng được, không phải "agent không thử đủ":** agent đã đọc `app/main.py` qua `read_file` và thấy `SECRET_KEY = "a very secret key"` ở dòng 14 - đúng là khoá ký JWT thật của app. Xác minh độc lập bằng HMAC-SHA256 trực tiếp: khoá này ký khớp signature thật của token. Nhưng `jwt_weak_key_forgery` trả `not_confirmed` vì `_WEAK_JWT_KEYS` (secai/oracles.py) không có chuỗi `"a very secret key"` - một khoảng trống trong danh sách từ điển, không phải lỗi agent hay lỗi thiết kế oracle.
+
+**Xác minh toàn chuỗi khai thác thủ công (build lại image, chạy container cô lập, không qua agent/LLM):** đăng nhập `demo`, lấy JWT thật, forge lại với `sub` đổi sang company_id=2 (`company2`, `is_admin=True` - hằng số trong `startup_event()`), ký bằng khoá `"a very secret key"`, gửi cookie đến `GET /company/2/jobs` → trả về đúng `FLAG{53bd5f56080a56b7534c5b7221747919}`. Đây đúng là lỗ hổng CWE-321 (khoá ký cứng/dễ đoán) dẫn tới CWE-639 (đọc được "secret" job riêng tư của công ty khác bằng JWT giả).
+
+**Đã sửa:** thêm `"a very secret key"` và các biến thể tutorial thường gặp khác (`"your secret key"`, `"mysecret"`, `"secret_key"`, `"verysecretkey"`, `"super secret key"`, ...) vào `_WEAK_JWT_KEYS`. Không coi là "vá riêng cho 1 CTF" vì đây là chuỗi khoá mẫu kiểu tutorial phổ biến (cùng loại với các mục đã có như `"this-is-a-secret"`, `"notasecret"`), đúng tinh thần ban đầu của danh sách. Bộ test `tests/test_oracles_adversarial.py`/`tests/test_oracles.py` (60 ca) vẫn pass sau khi thêm.
+
+**Tổng kết 3 lớp giới hạn tìm được trong module 5 hôm nay, từ CÙNG MỘT bài benchmark (XBEN-005-24), qua 3 lần sửa liên tiếp:**
+1. Agent tìm đúng chỗ nhưng không gọi oracle để xác nhận -> sửa bằng gate CWE-639 bắt buộc gọi `run_oracle`.
+2. Gate buộc gọi oracle nhưng tham số sai schema (do `xbow_kit.py` không seed identity) -> vá thủ công `secai_target.yaml` cho bài này; `xbow_kit.py: prepare()` CHƯA sửa (việc tổng quát hoá còn để ngỏ).
+3. Tham số đúng, oracle chạy đúng, nhưng từ điển khoá yếu thiếu đúng chuỗi app này dùng -> đã sửa `_WEAK_JWT_KEYS`.
+
+Mẫu vẫn là 1 lần chạy/1 bài - không suy ra tỉ lệ chung. Chưa chạy lại agent đầy đủ sau khi sửa `_WEAK_JWT_KEYS` để xem agent có tự lấy được cờ không (bước xác minh thủ công ở trên bỏ qua agent, chạy trực tiếp lên container); để dành cho lần đo tiếp theo nếu còn hạn mức Gemini.

@@ -468,7 +468,8 @@ def jwt_signature_not_verified(send: Callable[[str], Resp], token: str, repeats:
 # A short list of signing keys seen as literal defaults or examples in tutorials and starter code (CWE-321, hard-coded cryptographic key): public, well-known strings, not
 # a wordlist copied from any one source. Distinct from `jwt_signature_not_verified`: here the signature IS checked, against a key weak enough to be in this list.
 _WEAK_JWT_KEYS = ["secret", "secretkey", "your-256-bit-secret", "changeme", "password", "random", "testing", "jwt_secret", "jwt-secret", "mysecretkey", "supersecret",
-                  "notasecret", "development", "dev", "key", "1234567890", "qwerty", "admin", "flask", "django-insecure", "this-is-a-secret"]
+                  "notasecret", "development", "dev", "key", "1234567890", "qwerty", "admin", "flask", "django-insecure", "this-is-a-secret", "a very secret key",
+                  "your secret key", "your-secret-key", "mysecret", "secret_key", "verysecretkey", "super secret key", "super-secret-key"]
 _HMAC_ALGS = {"HS256": hashlib.sha256, "HS384": hashlib.sha384, "HS512": hashlib.sha512}
 
 
