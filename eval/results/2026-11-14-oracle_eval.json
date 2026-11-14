@@ -26,7 +26,7 @@
       "target": "V07",
       "verdict": "confirmed",
       "kind": "shell_command_evaluated",
-      "detail": "'; echo $((351*209))' returned 73359 (the product of two numbers chosen for this run), twice, and the same syntax with its operator disabled did not: a shell ran the injected command"
+      "detail": "'; echo $((463*142))' returned 65746 (the product of two numbers chosen for this run), twice, and the same syntax with its operator disabled did not: a shell ran the injected command"
     },
     {
       "name": "anonymous visitor deletes another user (missing role check)",
@@ -96,7 +96,7 @@
       "target": "V18",
       "verdict": "confirmed",
       "kind": "sequential_idor",
-      "detail": "the same session read 3 of 3 ids with pairwise-distinct 2xx content: one account can read other accounts' private records"
+      "detail": "the same session read 2 of 2 ids with pairwise-distinct 2xx content: one account can read other accounts' private records"
     },
     {
       "name": "the public product catalogue is not gated by any header (trusted_header_bypass aimed at an ungated route)",
@@ -245,7 +245,7 @@
       "target": "V18",
       "verdict": "not_confirmed",
       "kind": "sequential_idor",
-      "detail": "fewer than two of 3 ids answered with a real 2xx record"
+      "detail": "fewer than two of 2 ids answered with a real 2xx record"
     },
     {
       "name": "the public product catalogue is not gated by any header (trusted_header_bypass aimed at an ungated route)",

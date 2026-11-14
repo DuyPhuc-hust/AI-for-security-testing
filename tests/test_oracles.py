@@ -178,6 +178,23 @@ def test_sequential_idor_needs_distinct_records_not_just_two_2xx():
         sequential_idor(lambda rid: Resp(200, "x"), ["1"])
 
 
+def test_sequential_idor_catches_a_compact_static_json_record_differs_misses():
+    """Found measuring the oracle against samples/vuln_shop's real /invoices/<id>: two genuinely distinct records can be
+    compact JSON differing by only one or two short/numeric tokens (below differs()'s >=3-word bar, tuned for a page
+    that moves a little on its own) - missed until the oracle checks whether the endpoint is static at all first."""
+    from secai.oracles import sequential_idor
+    records = {"1": '{"id": 1, "user_id": 1, "amount": 10.0, "item": "Book"}', "2": '{"id": 2, "user_id": 2, "amount": 1.5, "item": "Pen"}'}
+    got = sequential_idor(lambda rid: Resp(200, records[rid]), ["1", "2"])
+    assert got.verdict == "confirmed" and got.kind == "sequential_idor"
+
+    # a NOISY page (a counter unrelated to id that moves on every call, same for any id) must NOT get the relaxed,
+    # static-page bar - the difference between two ids here is driven by the noise, not by which id was asked for
+    import itertools
+    counter = itertools.count()
+    got_noisy = sequential_idor(lambda rid: Resp(200, f'{{"id": "{rid}", "counter": {next(counter)}}}'), ["1", "2"])
+    assert got_noisy.verdict == "not_confirmed" and "reads alike" in got_noisy.detail
+
+
 class _Vuln(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass

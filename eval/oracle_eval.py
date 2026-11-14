@@ -165,7 +165,13 @@ def probes(port: int) -> list[dict]:
             lambda payload: alice.request("POST", "/products/1/reviews", {"comment": payload}),
             lambda: alice.request("GET", "/products/1/reviews"))},
         {"name": "one session walks sequential invoice ids (IDOR)", "target": "V18",
-         "oracle": lambda: oracles.sequential_idor(lambda rid: alice.request("GET", f"/invoices/{rid}"), ["1", "2", "3"])},
+         # ids "1","2" only (not "3" = "Admin credit note", a much longer record that would mask the real test): a live
+         # agent run on this exact endpoint only ever tried ids 1/2 and found sequential_idor NOT confirming - "Book"
+         # (10.00) vs "Pen" (1.50) is a compact, static JSON pair differing by few enough words/characters that the
+         # normal differs() bar missed it; fixed in secai/oracles.py (the static-page relaxation already used by
+         # sql_boolean/xpath_injection, extended here), 2026-11-14. Keeping the harder 2-id case here so this benchmark
+         # cannot mask that regression again.
+         "oracle": lambda: oracles.sequential_idor(lambda rid: alice.request("GET", f"/invoices/{rid}"), ["1", "2"])},
         # endpoints that are safe in BOTH builds (a parameterised query, a JSON answer that echoes nothing): a confirmation here is a false one
         {"name": "the public product catalogue is not gated by any header (trusted_header_bypass aimed at an ungated route)", "target": None,
          "oracle": lambda: oracles.trusted_header_bypass(lambda: alice.request("GET", "/products", headers={"X-Forwarded-For": "127.0.0.1"}),

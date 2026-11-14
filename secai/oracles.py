@@ -872,16 +872,28 @@ def sequential_idor(read: Callable[[str], Resp], ids: list, repeats: int = 1) ->
     0xSteph/pentest-ai `engine/oracles.py` `_build_sequential_idor_oracle`: a single session walking sequential ids, confirmed only by DISTINCT
     identity-bearing records coming back, never by status codes alone), rewritten here over secai's own `send`/`Resp` oracle shape: distinctness
     is read via `differs()` on the raw response instead of parsing an identity field out of a known schema, so it needs no assumption about what
-    the response looks like."""
+    the response looks like. `differs()`'s normal bar (>=3 distinct words or >=10% length) is tuned for a page that moves a little on its own; a
+    compact, static JSON record (e.g. `{"id":2,"amount":1.5,"item":"Pen"}` next to `{"id":1,"amount":10.0,"item":"Book"}`) can legitimately differ
+    by only one or two short/numeric tokens, below that bar, and would otherwise be missed - found measuring this oracle against a real app, not
+    a synthetic one: samples/vuln_shop's own `/invoices/<id>` reads exactly this way. So when the FIRST id's response is itself static (re-read
+    once, byte-identical), the same "no noise to confuse, any word change counts" rule `sql_boolean`/`xpath_injection` apply to a static page
+    applies here too."""
     if len(ids) < 2:
         raise ValueError("sequential_idor needs at least two ids to compare")
-    hits: list[Resp] = []
+    hits: list[tuple[str, Resp]] = []
     for _ in range(max(1, repeats)):
-        hits = [r for r in (read(i) for i in ids) if 200 <= r.status < 300 and r.text]
+        hits = [(i, r) for i, r in ((i, read(i)) for i in ids) if 200 <= r.status < 300 and r.text]
         if len(hits) < 2:
             return OracleResult("not_confirmed", "sequential_idor", f"fewer than two of {len(ids)} ids answered with a real 2xx record")
-        if not any(differs(hits[i], hits[j]) for i in range(len(hits)) for j in range(i + 1, len(hits))):
-            return OracleResult("not_confirmed", "sequential_idor", "every id that did answer reads alike: this does not show distinct private records were read")
+
+        def _pairs_differ(word_noise: int) -> bool:
+            return any(_differs_by(hits[i][1], hits[j][1], LENGTH_RATIO, word_noise) for i in range(len(hits)) for j in range(i + 1, len(hits)))
+        if _pairs_differ(0):
+            continue
+        again = read(hits[0][0])
+        if again.status == hits[0][1].status and again.text == hits[0][1].text and _pairs_differ(-1):
+            continue
+        return OracleResult("not_confirmed", "sequential_idor", "every id that did answer reads alike: this does not show distinct private records were read")
     return OracleResult("confirmed", "sequential_idor",
                         f"the same session read {len(hits)} of {len(ids)} ids with pairwise-distinct 2xx content: one account can read other accounts' private records")
 
