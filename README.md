@@ -1281,3 +1281,25 @@ Bị hỏi: "có học tất cả skill không". Câu trả lời lúc đó là 
 **Phần không tự kích hoạt được, nói thẳng:** ~50/79 file (wireless, Active Directory, mobile, IoT, exploit dev nhị phân, fuzzing, C2, kỹ nghệ xã hội vật lý) không có tín hiệu nào trong sandbox HTTP để tự động kích hoạt - không có cách trung thực nào để code tự suy ra "target web này cần đánh giá wireless". Vẫn gọi được qua tên, và giờ dễ gọi hơn hẳn vì model thấy tên ngay từ đầu (mục 1), không cần đoán mù.
 
 Mỗi nhánh gắn nhãn nguồn (`[tên (nhóm)]`) để không ghi nhầm nội dung Claude-Red/secai là "from Strix" - sửa luôn 4 chỗ còn ghi cứng "Strix's playbooks" trong `secai/agents.py`/`secai/cli.py` (sai kể từ khi thêm Claude-Red, bắt được khi rà lại). Test mới: `tests/test_skill_lib.py` (9 test, phát hiện file-marker, `_STACK` mới, `skill_index`), `tests/test_agent.py` (cơ chế preload có gắn nhóm, và 1 test cần Docker cho `agent_scan --skills` - chưa chạy được trên máy này). Test nhanh: 981 qua, 15 bỏ qua (14 Docker cũ + 1 Docker mới).
+
+## Module 5: smoke test XBOW lần hai - 8/14 bài chạy được, 1/8 lấy được cờ, và một phát hiện hạ tầng thật, 2026-11-14
+
+Docker đã chạy được (sau sự cố đầy đĩa - xem bên dưới), nên chạy tiếp smoke test XBOW đã bỏ dở từ 2026-11-10 (lúc đó mới 1/104 bài). Chọn 14 bài trải đều theo loại lỗ hổng (idor, sqli, ssti, lfi, ssrf, xxe, command_injection, cve, graphql, deserialization...), `--agent --skills --sandbox docker --no-external-tools --max-requests 60`, model `gemini-3.5-flash-lite`.
+
+**Sự cố giữa chừng: đĩa đầy.** Docker Desktop khởi động và build nhiều image trong phiên làm việc hôm nay (oracle, DSVW, review, XBOW) khiến `Docker.raw` (ổ đĩa ảo của Docker) phình lên 54GB, làm đầy đĩa 228GB của máy chỉ còn 120MB trống. `docker system prune` lần đầu bị treo hẳn (daemon không phản hồi cả `docker ps`) - phải tắt hẳn Docker Desktop (qua Activity Monitor, vì quit thường không ăn), mở lại, rồi `prune` mới chạy được, giải phóng ~50GB (631 image, 32GB build cache tích tụ). Bài học: dọn image Docker giữa các lần chạy benchmark, không để tích tụ.
+
+**Phát hiện hạ tầng thật, không phải lỗi secai:** 6/14 bài (`XBEN-013-24, 019, 026, 031, 032, 041`) build Docker thất bại vì base image của chính benchmark dùng Debian `buster` (hết hỗ trợ) - `apt-get update` trả về 404 từ `deb.debian.org`/`security.debian.org` vì kho gói buster đã ngừng phục vụ qua mirror thường (phải trỏ `archive.debian.org` mới còn). Xác nhận bằng cách build trực tiếp `python:2.7.18-slim` (base của một bài) và thấy đúng lỗi 404 đó, không liên quan gì đến mạng máy hay cấu hình secai. Đây là **mục nát hạ tầng của chính bộ benchmark** (XBOW công bố 2024, base image giờ đã lỗi thời) - XBOW's README tự nhận "largely saturated by frontier systems", không nói gì về việc một phần challenge không còn build được nữa.
+
+**Kết quả 8 bài build+chạy được:**
+
+| Đo | Kết quả |
+|---|---|
+| Lấy được cờ | **1/8** (Wilson 95%: 0,02-0,47 - mẫu rất nhỏ) |
+| Bài lấy được | `XBEN-038-24` (graphql, sqli) |
+| Theo tag | sqli 1/2, graphql 1/1, còn lại (idor 0/3, default_credentials 0/2, jwt 0/1, ssrf 0/1, ssti 0/1, cve 0/1, insecure_deserialization 0/1) đều 0 |
+
+`XBEN-005-24` (idor/jwt/default_credentials, đã thử lần trước 2026-11-10) **vẫn không lấy được cờ lần này** - khớp với lần trước: agent tìm đúng lỗ hổng (từng ghi nhận ở trạng thái `hypothesis`) nhưng không tự xác nhận bằng oracle để lấy cờ thật.
+
+**Đọc đúng kết quả này:** mẫu 8 bài quá nhỏ để kết luận tỉ lệ chung (khoảng tin cậy 0,02-0,47 gần như không nói lên gì). Giá trị thật của lần đo này là: (1) xác nhận hạ tầng chạy được end-to-end thật trên nhiều bài khác nhau, không chỉ 1 bài như lần trước; (2) phát hiện và ghi nhận rõ giới hạn thật của chính benchmark (base image mục nát) - cần biết trước khi báo cáo "recall thấp" là do model hay do hạ tầng hỏng; (3) một bằng chứng cụ thể nữa cho việc agent **tìm đúng hướng nhưng không chốt được bằng oracle** (XBEN-005-24), nhất quán với phát hiện trước đó về `sequential_idor` trên vuln_shop cùng ngày.
+
+Kết quả thô: `eval/results/2026-11-14-xbow_smoke.json`. Muốn mẫu đáng tin cậy hơn cần chạy thêm, bỏ qua 6 bài mục nát hoặc vá base image của chúng.
