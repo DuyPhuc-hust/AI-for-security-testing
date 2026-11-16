@@ -47,6 +47,32 @@ def test_a_pass_or_fail_without_evidence_is_not_accepted(tmp_path):
     assert by["POL-02"].status == "fail" and by["POL-03"].status == "needs_review"
 
 
+# ---------------- _collect_code: a whole codebase is ONE request - it must not grow without bound ----------------
+# Found running review on a real 220-file external benchmark: the checklist step concatenates every file into a
+# single LLM call with no per-file checkpoint and no total size cap, so on a large enough codebase that one request
+# is too big to ever succeed (model context, or the account's own rate limit) and retries forever with nothing to
+# show for it - unlike code review's per-file loop, which is checkpointed and makes bounded progress.
+
+def test_collect_code_stops_adding_files_once_the_total_budget_is_spent(tmp_path, monkeypatch):
+    from secai import policy as policy_mod
+    monkeypatch.setattr(policy_mod, "MAX_TOTAL_CODE_CHARS", 1000)
+    (tmp_path / "a.py").write_text("a" * 600, encoding="utf-8")
+    (tmp_path / "b.py").write_text("b" * 600, encoding="utf-8")   # a+b > 1000: b must not fit
+    (tmp_path / "c.py").write_text("c" * 10, encoding="utf-8")    # small enough to still fit after b is skipped
+    code, skipped = policy_mod._collect_code(tmp_path)
+    assert "a.py" in code and "c.py" in code
+    assert "b.py" not in code
+    assert any("b.py" in s and "budget" in s for s in skipped)
+
+
+def test_collect_code_under_budget_skips_nothing(tmp_path):
+    from secai.policy import _collect_code
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text("y = 2\n", encoding="utf-8")
+    code, skipped = _collect_code(tmp_path)
+    assert "a.py" in code and "b.py" in code and skipped == []
+
+
 def test_agent_design_does_not_take_the_agents_word_for_a_requirement_without_criteria(tmp_path):
     """The single-shot review turns a pass/fail with no reviewed criteria into needs_review; the agent path used to keep it."""
     from secai.agents import agent_design

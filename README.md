@@ -559,7 +559,8 @@ Module 5 và các test Docker cần Docker Desktop (Mac) đang chạy. Model: ke
 | Thực nghiệm | Kết quả |
 |---|---|
 | SAST only (Semgrep + Bandit) | TP 7, FP 4, FN 3 — P 0.64, R 0.70, F1 0.67; báo nhầm 2/3 mẫu code an toàn nên **Youden = 0.03** (gần mức đoán mò); bỏ sót IDOR, admin không phân quyền, brute-force |
-| **SAST only, OWASP Benchmark for Python thật** (`scripts/fetch_targets.sh` + `eval/make_benchmark_truth.py`, mẫu 220 file/14 CWE, không cần API key) | TP 28, FP 17, FN 81 trên 109 test có lỗi + 111 test an toàn — P 0.62, R 0.26, F1 0.36, DecoyFPR 0.15, **Youden 0.10**; khi chạy thật phát hiện và vá luôn 1 bug: semgrep mặc định chỉ quét file được git track và tôn trọng `.gitignore` của repo bao ngoài — bất kỳ target nào nằm trong thư mục bị `.gitignore` (kể cả `data/` mặc định của web app!) từng bị semgrep âm thầm bỏ qua hoàn toàn, không cảnh báo (đã vá bằng `--no-git-ignore`, xem commit "Fix semgrep silently scanning zero files..."). Recall thấp hơn hẳn `vuln_shop` vì Benchmark trải trên 14 CWE đa dạng còn bộ rule cục bộ (`rules/python-security.yaml`) chỉ có 7 rule — đúng điểm yếu "chỉ test trên app của chính nhóm" đã ghi ở mục 4 của `related_work.md`, giờ có baseline ngoài để so sánh; **SAST+LLM trên benchmark này chưa chạy được, cần API key** |
+| **SAST only, OWASP Benchmark for Python thật** (`scripts/fetch_targets.sh` + `eval/make_benchmark_truth.py`, mẫu 220 file/14 CWE, không cần API key) | TP 28, FP 17, FN 81 trên 109 test có lỗi + 111 test an toàn — P 0.62, R 0.26, F1 0.36, DecoyFPR 0.15, **Youden 0.10**; khi chạy thật phát hiện và vá luôn 1 bug: semgrep mặc định chỉ quét file được git track và tôn trọng `.gitignore` của repo bao ngoài — bất kỳ target nào nằm trong thư mục bị `.gitignore` (kể cả `data/` mặc định của web app!) từng bị semgrep âm thầm bỏ qua hoàn toàn, không cảnh báo (đã vá bằng `--no-git-ignore`, xem commit "Fix semgrep silently scanning zero files..."). Recall thấp hơn hẳn `vuln_shop` vì Benchmark trải trên 14 CWE đa dạng còn bộ rule cục bộ (`rules/python-security.yaml`) chỉ có 7 rule — đúng điểm yếu "chỉ test trên app của chính nhóm" đã ghi ở mục 4 của `related_work.md`, giờ có baseline ngoài để so sánh |
+| **SAST + LLM (module 4), chạy thật trên cùng OWASP Benchmark 220 file, Gemini 3.5-flash-lite (2026-11-16)** | So trên đúng 1 bộ dữ liệu ngoài, cùng ngày, cùng rule set (luật ứng viên tự bật khi có LLM): **SAST only** recall 0.75, DecoyFPR 0.45, **Youden 0.30** → **SAST + LLM** recall **0.94** (102/109, 7 case sót), precision 0.66, F1 0.78, DecoyFPR 0.47, **Youden 0.47** — gần gấp rưỡi Youden của SAST đơn thuần trên dữ liệu LLM chưa từng thấy. DecoyFPR không giảm (LLM giữ lại nhiều báo động SAST đưa ra trên CWE-78/89/94 mà cú pháp không phân biệt được sạch/bẩn); 47/47 LLM-only issue trích đúng dòng có thật trong file. Lệnh: `secai review targets/benchmark_sample --resume` với `OPENAI_API_KEY`/`--provider openai --model gemini-3.5-flash-lite --base-url .../v1beta/openai`, chấm bằng `eval/evaluate.py ... --truth eval/ground_truth_benchmarkpython.yaml` |
 | **SAST + AI (module 4), chạy thật với Gemini 3.8-flash** | TP 9, FP 0, FN 1 — **P 1.00, R 0.90, F1 0.95, Youden 0.90**; bắt thêm IDOR và admin-không-phân-quyền mà SAST bỏ sót, khử sạch 4 false positive + toàn bộ decoy; chỉ sót V10 brute-force (lỗi *thiếu cơ chế*, không có dòng code để chỉ — thuộc phần module 5b bắt) |
 | Test tham chiếu (người viết, chế độ inprocess) | 7/7 lỗ hổng xác nhận trên `vuln_shop`; 8/8 pass trên `vuln_shop_fixed` |
 | Test tham chiếu, **chế độ http** (HTTP thật, container cô lập, chạy thật bằng Docker) | 2/2 lỗ hổng (SQLi, IDOR) xác nhận trên `vuln_shop`; cả 2 pass trên `vuln_shop_fixed`; mẫu an toàn không bị báo nhầm |
@@ -1486,6 +1487,25 @@ Sau khi pull về nhánh mang theo nhiều việc mới (thư viện skill Claud
 10. 1 test trong `test_oracles.py` dùng id/số quá ngắn (`"1"`, số đếm 1 chữ số) nên bị bộ lọc token (`[A-Za-z0-9_]{3,}`) bỏ qua hoàn toàn - test pass nhưng không vì lý do nó tuyên bố. Viết lại với token đủ dài, dựng đúng kịch bản "1 id tĩnh thật, 1 id có nhiễu chưa kiểm" để hồi quy đúng lỗi #4.
 
 Đo lại `eval/oracle_eval.py` sau khi sửa: vẫn 14/14, 0 xác nhận sai trên 28 phép thử an toàn - không có phát hiện nào ở trên làm giảm độ chính xác đo được. Test nhanh: 984 qua. Test Docker thật (toàn bộ): 15 qua.
+
+### Module 4: `check_policies` gộp cả codebase vào MỘT request, không có giới hạn tổng kích thước
+
+Phát hiện khi chạy `secai review` thật trên OWASP Benchmark 220 file (để đo SAST+LLM ở trên): bước sinh finding
+theo từng file (`scan_code`) có checkpoint (`--resume`) nên chạy xong đủ 220/220 không mất tiến trình dù bị
+rate-limit liên tục. Nhưng `secai review` còn một bước **sau đó, không nằm trong `--resume`**: `check_policies()`
+gộp *toàn bộ* mã nguồn (`_collect_code`) thành MỘT chuỗi duy nhất rồi gửi MỘT lần gọi LLM duy nhất để chấm checklist
+chính sách — không có giới hạn tổng kích thước (chỉ từng file > 60 000 ký tự mới bị bỏ qua, tổng thì không). Với
+220 file (~386 000 ký tự mã nguồn thô), request này lớn tới mức không bao giờ lọt qua nổi giới hạn token/phút của
+tài khoản free-tier: tiến trình bị 429 lặp lại vô hạn, không tiến triển, không có cách resume - khác hẳn bước
+triage theo file bên cạnh nó.
+
+Sửa: thêm `MAX_TOTAL_CODE_CHARS` (150 000 ký tự) trong `secai/policy.py` - `_collect_code` dừng thêm file một khi
+đã chạm ngân sách tổng, ghi các file còn lại vào `skipped` (giống cách một file đơn lẻ quá lớn đã bị bỏ qua từ
+trước), thay vì gộp vô hạn. `_review` (`secai/cli.py`) giờ cũng in số file bị bỏ qua ra `tool_errors` thay vì âm
+thầm vứt đi như trước (`check_policies(...)` trả về `skipped` nhưng cli cũ gán vào `_`). Đánh đổi có chủ ý: checklist
+chính sách không còn phủ hết codebase lớn, nhưng ít nhất **chạy xong** và báo rõ thiếu gì, thay vì treo vô thời hạn.
+2 test mới (`tests/test_modules123_review.py`) khoá hành vi cắt ngân sách và hành vi không đổi khi dưới ngân sách.
+Test nhanh: 990 qua.
 
 ### Module 5b: Coverage ledger có thể tự mâu thuẫn với chính finding đã confirm
 

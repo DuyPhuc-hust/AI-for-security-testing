@@ -188,7 +188,11 @@ def _review(args, llm, threats: ThreatModel | None = None) -> list[Finding]:
     policies = _policies(args)
     if llm is not None:
         try:
-            scan.checklist, _ = check_policies(policies, llm, code_root=args.target, findings=scan.findings)
+            scan.checklist, checklist_skipped = check_policies(policies, llm, code_root=args.target, findings=scan.findings)
+            if checklist_skipped:
+                scan.tool_errors.append(f"policy checklist: {len(checklist_skipped)} file(s) not included, "
+                                        f"over budget or too large - {', '.join(checklist_skipped[:5])}"
+                                        f"{' ...' if len(checklist_skipped) > 5 else ''}")
         except LLMRefusal as e:
             scan.tool_errors.append(f"policy checklist skipped: {e}")
     data = asdict(scan) | {"findings": [f.model_dump() for f in scan.findings],

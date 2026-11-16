@@ -35,14 +35,26 @@ def load_policies(path: Path) -> list[Policy]:
     return [Policy(**p) for p in data["policies"]]
 
 
+MAX_TOTAL_CODE_CHARS = 150_000  # the whole codebase goes into ONE request (unlike code review, which is one call
+                                 # per file); unbounded concatenation on a large repo means a request that can
+                                 # never succeed (too many tokens for the model or the account's rate limit) and
+                                 # retries forever with nothing to show for it - cut it off like a single oversized
+                                 # file already is, instead of growing it without limit
+
+
 def _collect_code(root: Path) -> tuple[str, list[str]]:
     parts, skipped = [], []
+    total = 0
     for p in iter_source_files(root):
         rel = str(p.relative_to(root))
         text = p.read_text(encoding="utf-8", errors="replace")
         if len(text) > MAX_FILE_CHARS:
             skipped.append(rel)
             continue
+        if total + len(text) > MAX_TOTAL_CODE_CHARS:
+            skipped.append(f"{rel} (over the {MAX_TOTAL_CODE_CHARS}-char total budget for the policy checklist)")
+            continue
+        total += len(text)
         numbered = "\n".join(f"{i:4d} | {l}" for i, l in enumerate(text.splitlines(), 1))
         parts.append(wrap_artifact(rel, numbered))
     return "\n\n".join(parts), skipped
