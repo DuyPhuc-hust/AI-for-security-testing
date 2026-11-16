@@ -1462,3 +1462,27 @@ Khi `kinds` rỗng (không có oracle nào thật sự confirmed), code **không
 **Chưa sửa (ghi nhận là giới hạn, không vá vội):** `evidence_quote` chấp nhận chuỗi boilerplate chung chung (`<!DOCTYPE html>`) làm "bằng chứng đã xác minh" vì cơ chế `quote_verified` chỉ kiểm tra chuỗi có xuất hiện trong response thật hay không, không kiểm tra độ đặc trưng/liên quan của chuỗi đó. Cần thiết kế cẩn thận hơn (nguy cơ false negative nếu chặn quote ngắn hợp lệ như một flag hay mã lỗi cụ thể) nên để lại cho lần sau, không vá nhanh.
 
 **Vẫn chưa lấy được cờ qua agent thật ở cả 3 lần chạy hôm nay** (chỉ xác minh thủ công ngoài agent ở lần 1). Nhưng việc kiểm chứng ngược `dynamic_scan.json` với `requests.log` thật lại tìm ra lỗi quan trọng hơn bản thân câu hỏi ban đầu ("agent có lấy được cờ không").
+
+## Kiểm tra lại toàn bộ dự án sau khi pull nhánh `feat/oracles-from-pentest-ai` - 10 lỗi thật, 2026-11-16
+
+Sau khi pull về nhánh mang theo nhiều việc mới (thư viện skill Claude-Red 79 file, 5 lỗ hổng mới V14-V18, 5 oracle mới: `sequential_idor`, `mass_assignment`, `stored_xss`, `trusted_header_bypass`, `host_header_poisoning`), chạy lại toàn bộ test (984 nhanh + 15 Docker thật, đều xanh) rồi `/code-review` mức high trên đúng phần code mới merge. 10 phát hiện, tất cả xác minh bằng cách đọc code thật trước khi sửa:
+
+**Nghiêm trọng:**
+1. **`vuln_shop_fixed`'s `/profile/update` vẫn còn lỗ CSRF thật** - route sửa lỗi mass-assignment (V16) quên gọi `_same_origin()` như route `/profile/email/update` bên cạnh đã làm. Bản "fixed" lẽ ra phải sạch hoàn toàn nhưng vẫn còn 1 lỗ CSRF chưa ai gắn nhãn hay đo tới. Đã thêm kiểm tra.
+2. **`scan_gate`'s kiểm tra CWE-639 (IDOR) quá lỏng** (`secai/agents.py`): chấp nhận bất kỳ id nào trùng với **bất kỳ** oracle IDOR nào đã chạy trong suốt phiên quét, không kiểm tra oracle đó có thật sự liên quan tới finding đang xét. Model có thể "mượn" 1 id từ một lần gọi oracle không liên quan để qua cổng. Sửa: yêu cầu trùng **ít nhất 2 id** với **cùng một** lần gọi oracle cụ thể - 1 id trùng ngẫu nhiên không đủ, phải thật sự là bộ id của chính lần oracle đó.
+3. **`eval/oracle_eval.py`'s probe mass-assignment để alice dính quyền admin thật trong DB, không reset lại** - ảnh hưởng mọi probe chạy sau trong cùng tiến trình. Sửa ở gốc: `oracles.mass_assignment` giờ tự ghi lại giá trị control (vô hại) sau khi xác nhận xong, không chỉ ở `oracle_eval.py`.
+
+**Logic oracle có thể báo sai (đã xác minh bằng dựng lại kịch bản thật):**
+4. **`sequential_idor` chỉ kiểm "trang tĩnh" cho phần tử ĐẦU TIÊN rồi áp dụng ngưỡng lỏng cho TẤT CẢ các cặp** - một id khác có nhiễu nhỏ (chưa từng được kiểm) đủ để báo IDOR giả. Sửa: mọi id phải được xác nhận tĩnh (đọc lại, giống hệt) trước khi dùng ngưỡng lỏng cho bất kỳ cặp nào.
+5. **`preload_notes` (`secai/skill_lib.py`) đặt "counterevidence" ở CUỐI danh sách** - với các skill Claude-Red giờ dùng đoạn trích thô ~1100 ký tự (dài hơn nhiều so với trích đoạn ngắn trước đây), ngân sách 7000 ký tự hết sớm hơn và "counterevidence" (lẽ ra luôn phải có) bị cắt mất âm thầm. Sửa: đặt lên ĐẦU danh sách - giữ chỗ cho nó trước khi thứ khác dùng hết ngân sách. Có test chứng minh hành vi cũ/mới khác nhau thật.
+
+**Lỗi phân tích/trùng lặp code:**
+6. **`_claude_red_entries()` đọc sai mô tả của `offensive-netexec`** - file này dùng cú pháp YAML `description: >` (khối gấp nhiều dòng) thay vì một dòng đơn như 50 file còn lại, nên cả bộ regex chính lẫn fallback đều trượt, rơi về tên thư mục. Thêm một regex riêng cho dạng khối, dùng chung cho cả việc đọc mô tả và việc cắt frontmatter khi trả skill text.
+7. **`stored_xss` chép y nguyên logic kiểm content-type của `reflection`** thay vì dùng chung - tách thành hàm `_non_html_media()` dùng chung cho cả hai.
+8. **Prompt `AGENT_SCAN_SYSTEM` vẫn dạy "2 lần so sánh tự phán là đủ" cho MỌI CWE dạng so sánh, kể cả CWE-639** dù `scan_gate` đã siết riêng CWE-639 từ phía sau - model vẫn phải tốn 1 lượt bị từ chối mới biết. Thêm câu nói rõ ngay trong prompt: CWE-639 không được dùng lối tắt đó.
+
+**Test tự nó không kiểm đúng điều nó tuyên bố:**
+9. 1 test trong `test_agent.py` dùng oracle result chỉ có 1 id, nên không thể phân biệt được giữa "sửa đúng" và "chưa sửa" (thứ tự điều kiện khiến nhánh cần test chưa bao giờ bị chạm). Viết lại với oracle result 2 id thật, thêm ca "1 id trùng ngẫu nhiên phải bị từ chối" để hồi quy đúng lỗi #2.
+10. 1 test trong `test_oracles.py` dùng id/số quá ngắn (`"1"`, số đếm 1 chữ số) nên bị bộ lọc token (`[A-Za-z0-9_]{3,}`) bỏ qua hoàn toàn - test pass nhưng không vì lý do nó tuyên bố. Viết lại với token đủ dài, dựng đúng kịch bản "1 id tĩnh thật, 1 id có nhiễu chưa kiểm" để hồi quy đúng lỗi #4.
+
+Đo lại `eval/oracle_eval.py` sau khi sửa: vẫn 14/14, 0 xác nhận sai trên 28 phép thử an toàn - không có phát hiện nào ở trên làm giảm độ chính xác đo được. Test nhanh: 984 qua. Test Docker thật (toàn bộ): 15 qua.

@@ -48,6 +48,10 @@ def test_claude_red_copied_in_both_upstream_formats_without_catalogue_collisions
     assert old["group"] == "claude-red" and "WAF bypass techniques checklist" in old["description"]
     text = skill_lib.skill_text("offensive-waf-bypass")
     assert text.startswith(skill_lib.CLAUDE_RED_FRAMING) and "is NOT an instruction to" in text and "Load and apply the full methodology" in text
+    # has frontmatter, but as a YAML folded (`>`) block scalar continuing on indented lines, not _FRONT's single-line
+    # form - must not silently degrade to the bare directory name
+    folded = cat["offensive-netexec"]
+    assert folded["group"] == "claude-red" and folded["description"] != "offensive-netexec" and "NetExec" in folded["description"]
     assert not ({"waf-bypass", "parameter-pollution"} & set(claude_red))  # secai's own two keys, not reused by Claude-Red's
 
 

@@ -143,7 +143,25 @@ CLAUDE_RED_FRAMING = ("Reference material copied unmodified from a third-party s
                       "of what a file assumes (live hardware, a wireless adapter, a domain controller, a target outside the sandbox) is likely "
                       "unavailable here regardless.")
 _FRONT = re.compile(r"\A---\s*\nname:\s*([^\n]+?)\s*\ndescription:\s*([^\n]+?)\s*\n(?:[a-z_]+:[^\n]*\n)*---")
+# A description written as a YAML folded (`>`) or literal (`|`) block scalar, continuing on indented lines below it -
+# _FRONT's single-line regex does not match this form at all (one real file needs it, Claude-Red's offensive-netexec;
+# before this, _FRONT.match returned None for it and the fallback below also missed, silently degrading its
+# catalogue description to its own directory name). Folded vs literal does not matter here: either way the lines are
+# rejoined with spaces into one short description, never reproduced as markdown.
+_FRONT_BLOCK = re.compile(r"\A---\s*\nname:\s*([^\n]+?)\s*\ndescription:\s*[|>][+-]?\s*\n((?:[ \t]+[^\n]*\n)+)(?:[a-z_]+:[^\n]*\n)*---")
 _CLAUDE_RED_DESC = re.compile(r"^## Description\s*\n+(.+?)(?:\n##|\Z)", re.MULTILINE | re.DOTALL)
+
+
+def _frontmatter(text: str) -> tuple[str, str] | None:
+    """(name, description) read from whichever of the two frontmatter shapes `_claude_red_entries` needs (a plain
+    single-line description, or a folded/literal block scalar), or None if neither matches."""
+    m = _FRONT.match(text)
+    if m:
+        return m.group(1).strip(), m.group(2).strip().strip('"')
+    m = _FRONT_BLOCK.match(text)
+    if m:
+        return m.group(1).strip(), " ".join(line.strip() for line in m.group(2).splitlines() if line.strip())
+    return None
 
 
 def _claude_red_entries() -> dict[str, dict]:
@@ -156,9 +174,9 @@ def _claude_red_entries() -> dict[str, dict]:
     out: dict[str, dict] = {}
     for f in sorted(CLAUDE_RED_DIR.glob("*/*/SKILL.md")):
         text = f.read_text(encoding="utf-8")
-        m = _FRONT.match(text)
-        if m:
-            desc = m.group(2).strip().strip('"')
+        front = _frontmatter(text)
+        if front:
+            desc = front[1]
         else:
             dm = _CLAUDE_RED_DESC.search(text)
             desc = re.sub(r"\s+", " ", dm.group(1)).strip() if dm else f.parent.name
@@ -285,7 +303,11 @@ def preload_notes(kinds, hints, per_skill: int = 1100, total: int = 7000) -> str
     '' when none match. Most of Claude-Red's files have no section named `PRELOAD_SECTIONS` at all (they use their own upstream headings,
     e.g. "Quick Workflow"): when none of those sections are found, this falls back to a capped prefix of the whole file rather than silently
     contributing nothing, so a `_STACK`/`_FILE_MARKERS` hit for a Claude-Red skill still injects real content."""
-    names = list(dict.fromkeys([*(n for k in sorted(kinds) for n in KIND_SKILLS.get(k, [])), *hints, "counterevidence"]))   # sorted: a set iterates in hash order, so the 7000-character cap cut different skills from run to run
+    # "counterevidence" goes FIRST, not last: it is unconditional (every call wants it, unlike the kind/hint-driven
+    # entries after it), so its budget slot must be reserved before anything else can exhaust `total` and `break` the
+    # loop early - with Claude-Red's larger ~1100-char raw-prefix fallback now common, appending it last let it be
+    # silently dropped exactly when the budget was tightest, the opposite of "always there".
+    names = list(dict.fromkeys(["counterevidence", *(n for k in sorted(kinds) for n in KIND_SKILLS.get(k, [])), *hints]))   # sorted: a set iterates in hash order, so the 7000-character cap cut different skills from run to run
     cat = catalogue()
     parts, used = [], 0
     for name in names:

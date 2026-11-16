@@ -741,7 +741,10 @@ effect that should have been rejected, an unauthenticated request succeeded wher
 must cite BOTH sides in `evidence_probe_ids`: the request that triggered the weakness AND the control it is
 judged against (the owner's own request, the state before the write, the same request with a valid role).
 One exchange alone does not show a comparison was made - send the control request too, even when you are
-confident of the answer.
+confident of the answer. For IDOR (CWE-639) specifically, citing two exchanges you judged "different enough"
+yourself is NOT enough on its own, however confident you are: call `run_oracle` with `cross_identity_read`
+(two identities, one object) or `sequential_idor` (one identity, several ids) and cite its request ids, even
+if the verdict comes back not_confirmed - your own reading of two responses is not proof for this one CWE.
 
 When done, submit the report. In it, `evidence_probe_ids` are the request ids (R01, R02...) returned by
 http_request - cite only ids you really received. A "probe" below means one of your requests.
@@ -807,7 +810,7 @@ def scan_gate(report: ScanReport, http: TargetHTTP) -> str | None:
     from .dynamic_scan import _squash
     problems = []
     confirmed = {rid for r in http.oracle_results if r.verdict == "confirmed" for rid in r.requests}
-    idor_oracle_touched = {rid for r in http.oracle_results if r.kind in _IDOR_ORACLE_KINDS for rid in r.requests}
+    idor_oracle_results = [r for r in http.oracle_results if r.kind in _IDOR_ORACLE_KINDS]
     for f in report.findings:
         unreal = [i for i in f.evidence_probe_ids if i not in http.texts]
         if unreal:
@@ -823,7 +826,13 @@ def scan_gate(report: ScanReport, http: TargetHTTP) -> str | None:
             continue
         cwe = (f.cwe or "").strip().upper()
         if cwe == "CWE-639":
-            if not (set(f.evidence_probe_ids) & confirmed) and not (set(f.evidence_probe_ids) & idor_oracle_touched):
+            cited = set(f.evidence_probe_ids)
+            # >=2 ids shared with the SAME individual oracle call, not just any one id that happens to appear somewhere
+            # across every IDOR oracle call made all scan long - one coincidental shared id (e.g. a login request an
+            # unrelated cross_identity_read call also used) must not let a finding about a different object borrow proof
+            # that was never run against it.
+            backed_by_oracle = any(len(cited & set(r.requests)) >= 2 for r in idor_oracle_results)
+            if not (cited & confirmed) and not backed_by_oracle:
                 problems.append(f"{f.id}: a CWE-639 (IDOR) finding cites {', '.join(f.evidence_probe_ids) or '(nothing)'}, none of them from "
                                 "run_oracle. Reading two responses yourself and judging them 'different enough' is not proof here - call "
                                 "run_oracle with kind cross_identity_read (two identities, one object) or sequential_idor (one identity, "

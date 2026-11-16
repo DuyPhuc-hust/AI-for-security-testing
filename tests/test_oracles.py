@@ -130,19 +130,20 @@ def test_mass_assignment_needs_the_privileged_vs_control_differential_on_reread(
         def write_then_read(value):
             state["role"] = value
             return Resp(200, json.dumps(state))
-        return before, write_then_read
+        return before, write_then_read, state
 
-    before, write_then_read = make_backend()
+    before, write_then_read, state = make_backend()
     got = mass_assignment(before, lambda: write_then_read("admin"), lambda: write_then_read("user"), '"role": "admin"')
     assert got.verdict == "confirmed" and got.kind == "mass_assignment"
+    assert state["role"] == "user"  # left as the harmless control value, not stuck on the privileged one the oracle just proved sticks
 
     def stripped_write(_value):
         return Resp(200, '{"role": "user"}')                           # the field never actually changes
-    before2, _ = make_backend()
+    before2, _, _ = make_backend()
     stripped = mass_assignment(before2, lambda: stripped_write("admin"), lambda: stripped_write("user"), '"role": "admin"')
     assert stripped.verdict == "not_confirmed" and "does not appear after the privileged write" in stripped.detail
 
-    already_admin_before, already_admin_write = make_backend(start="admin")
+    already_admin_before, already_admin_write, _ = make_backend(start="admin")
     already_admin = mass_assignment(already_admin_before, lambda: already_admin_write("admin"), lambda: already_admin_write("user"), '"role": "admin"')
     assert already_admin.verdict == "not_confirmed" and "no clean baseline" in already_admin.detail
 
@@ -202,11 +203,16 @@ def test_sequential_idor_catches_a_compact_static_json_record_differs_misses():
     got = sequential_idor(lambda rid: Resp(200, records[rid]), ["1", "2"])
     assert got.verdict == "confirmed" and got.kind == "sequential_idor"
 
-    # a NOISY page (a counter unrelated to id that moves on every call, same for any id) must NOT get the relaxed,
-    # static-page bar - the difference between two ids here is driven by the noise, not by which id was asked for
+    # id "1" is genuinely static; id "2" carries a real (3+ char, so _tokens() actually sees it) per-call noise token that keeps
+    # changing. The two FIRST reads look like a legitimate tiny difference (same shape as the compact-record case above), so the
+    # relaxed static-page bar is tempted - but it must re-verify EVERY id is static, not just the first one checked, or this noisy
+    # id alone would be enough to fake a "distinct record" and confirm an IDOR that was never shown.
     import itertools
     counter = itertools.count()
-    got_noisy = sequential_idor(lambda rid: Resp(200, f'{{"id": "{rid}", "counter": {next(counter)}}}'), ["1", "2"])
+
+    def flaky(rid: str) -> Resp:
+        return Resp(200, '{"id": "1", "token": "abc999"}') if rid == "1" else Resp(200, f'{{"id": "2", "token": "abc{next(counter):03d}"}}')
+    got_noisy = sequential_idor(flaky, ["1", "2"])
     assert got_noisy.verdict == "not_confirmed" and "reads alike" in got_noisy.detail
 
 

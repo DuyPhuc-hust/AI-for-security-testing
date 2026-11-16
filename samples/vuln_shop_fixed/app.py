@@ -227,6 +227,8 @@ def update_profile():
     # Only an explicit allowlist of client-editable fields is bound; "role" is never one of them.
     if current_user() is None:
         abort(401)
+    if not _same_origin():
+        abort(403)
     fields = {k: v for k, v in request.form.items() if k in ("username", "email")}
     if not fields:
         return "nothing to update", 400

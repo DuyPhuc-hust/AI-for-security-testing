@@ -686,6 +686,16 @@ def test_scan_gate_sends_back_an_idor_finding_with_no_control_exchange(server, t
     assert scan_gate(ScanReport(findings=[finding(["R01"], cwe="CWE-79")], secure_entry_points=[]), http) is None  # not a comparison-class CWE: no complaint
 
 
+def test_agent_scan_system_tells_the_model_the_cwe_639_escape_hatch_does_not_apply():
+    """scan_gate's extra CWE-639 strictness is pointless if the prompt still only teaches the general two-exchange
+    comparison rule and never says IDOR needs run_oracle specifically - the model would pay the gate's refusal cost
+    instead of avoiding it by being told upfront."""
+    from secai.agents import AGENT_SCAN_SYSTEM
+    assert "CWE-639" in AGENT_SCAN_SYSTEM and "run_oracle" in AGENT_SCAN_SYSTEM
+    idx = AGENT_SCAN_SYSTEM.index("CWE-639")
+    assert "not enough" in AGENT_SCAN_SYSTEM[idx:idx + 200].lower()
+
+
 def test_scan_gate_requires_an_idor_oracle_for_cwe_639_not_just_two_exchanges(server, tmp_path):
     """CWE-639 is tightened further than the other COMPARISON_CWES (2026-11-14, after the agent repeatedly cited two
     exchanges it judged "different enough" itself and never called run_oracle - XBEN-005-24 smoke test, twice):
@@ -693,10 +703,9 @@ def test_scan_gate_requires_an_idor_oracle_for_cwe_639_not_just_two_exchanges(se
     from secai.agents import scan_gate
     from secai.models import ScanFinding, ScanReport
     from secai.oracles import OracleResult
-    http = TargetHTTP(_local_transport(server), {}, budget=5, log_path=tmp_path / "r.log")
-    http.tool().handler({"method": "GET", "path": "/me"})                       # R01
-    http.tool().handler({"method": "GET", "path": "/me"})                       # R02
-    http.tool().handler({"method": "GET", "path": "/me"})                       # R03
+    http = TargetHTTP(_local_transport(server), {}, budget=6, log_path=tmp_path / "r.log")
+    for _ in range(5):
+        http.tool().handler({"method": "GET", "path": "/me"})                   # R01..R05
 
     def finding(ids):
         return ScanFinding(id="D01", title="IDOR", cwe="CWE-639", severity="high", entry_point="/me", evidence_probe_ids=list(ids),
@@ -704,18 +713,23 @@ def test_scan_gate_requires_an_idor_oracle_for_cwe_639_not_just_two_exchanges(se
     two_plain = scan_gate(ScanReport(findings=[finding(["R01", "R02"])], secure_entry_points=[]), http)
     assert two_plain and "D01" in two_plain and "run_oracle" in two_plain and "CWE-639" in two_plain
 
-    # the oracle was attempted (even not_confirmed) and R02 is one of the ids it touched: now accepted
-    http.oracle_results.append(OracleResult("not_confirmed", "cross_identity_read", "the other identity got a different object", ["R02"]))
-    assert scan_gate(ScanReport(findings=[finding(["R02"])], secure_entry_points=[]), http) is None
+    # the oracle was attempted (even not_confirmed) and at least two of ITS OWN ids are cited: now accepted
+    http.oracle_results.append(OracleResult("not_confirmed", "cross_identity_read", "the other identity got a different object", ["R01", "R02"]))
+    assert scan_gate(ScanReport(findings=[finding(["R01", "R02"])], secure_entry_points=[]), http) is None
 
     # sequential_idor counts too
-    http.oracle_results.append(OracleResult("confirmed", "sequential_idor", "distinct records", ["R01"]))
-    assert scan_gate(ScanReport(findings=[finding(["R01"])], secure_entry_points=[]), http) is None
+    http.oracle_results.append(OracleResult("confirmed", "sequential_idor", "distinct records", ["R03", "R04"]))
+    assert scan_gate(ScanReport(findings=[finding(["R03", "R04"])], secure_entry_points=[]), http) is None
+
+    # one id that merely happens to also appear in an IDOR oracle call made for a DIFFERENT object is not enough on
+    # its own - a single coincidental shared id must not let an unrelated finding borrow proof it never ran itself
+    # (the bug this regression-tests: the gate used to accept ANY id from the union of every IDOR call all scan long)
+    one_shared_id = scan_gate(ScanReport(findings=[finding(["R02"])], secure_entry_points=[]), http)
+    assert one_shared_id and "run_oracle" in one_shared_id
 
     # a request only a DIFFERENT oracle kind touched does not count - must be one of the two IDOR-shaped oracles
-    # (not_confirmed, so this also is not reachable through the separate "confirmed" escape the other branches use)
-    http.oracle_results.append(OracleResult("not_confirmed", "missing_role_check", "unrelated oracle kind", ["R03"]))
-    only_other_kind = scan_gate(ScanReport(findings=[finding(["R03"])], secure_entry_points=[]), http)
+    http.oracle_results.append(OracleResult("not_confirmed", "missing_role_check", "unrelated oracle kind", ["R05"]))
+    only_other_kind = scan_gate(ScanReport(findings=[finding(["R05"])], secure_entry_points=[]), http)
     assert only_other_kind and "run_oracle" in only_other_kind
 
 
@@ -1166,6 +1180,12 @@ def test_playbook_notes_are_preloaded_for_the_sites_found_and_capped():
     # a Claude-Red hint falls back to a capped prefix of the whole file (no Validation/False Positives section to find)
     cr = preload_notes(set(), ["offensive-waf-bypass"])
     assert "[offensive-waf-bypass (claude-red)]" in cr and "WAF Bypass Techniques" in cr
+    # agent_scan's real hint set (stack_hints() plus the two always-appended API-abuse skills, each a ~1100-char
+    # Claude-Red raw-file fallback): counterevidence must still survive the budget even when earlier entries are
+    # the larger Claude-Red fallback chunks, not just when the hint list is empty or short
+    real_hints = ["offensive-api-abuse", "offensive-api-security", "fastapi", "offensive-jwt", "offensive-business-logic"]
+    stressed = preload_notes({"authz-endpoint", "sql", "command"}, real_hints)
+    assert "[counterevidence (analysis)]" in stressed
     ep = {"route": "/x", "methods": ["GET"], "handler": "h", "line": 1, "auth": "none", "inputs": [], "sinks": [], "file": "app.py"}
     out = {"entry_points": [ep], "verdicts": [], "new_issues": [], "sink_dispositions": SINKS}
     script = lambda: [*_read_all(SAMPLE), [("get_lens", {"name": "missing-controls"})], [("submit_result", out)]]

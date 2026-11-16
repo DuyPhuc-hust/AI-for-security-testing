@@ -79,6 +79,17 @@ def differs(a: Resp, b: Resp) -> bool:
     return _differs_by(a, b, LENGTH_RATIO)
 
 
+_HTML_MEDIA = ("text/html", "application/xhtml+xml")
+
+
+def _non_html_media(resp: Resp) -> str | None:
+    """The response's declared Content-Type (lowercased, parameters stripped) if it is one a browser does NOT render as HTML -
+    None when there is no Content-Type at all, or it is text/html or application/xhtml+xml. Shared by `reflection` and
+    `stored_xss`: a raw tag sitting in a JSON or plain-text body is not rendered by a browser, whatever request produced it."""
+    media = resp.headers.get("content-type", "").split(";")[0].strip().lower()
+    return media if media and media not in _HTML_MEDIA else None
+
+
 def reflection(send: Callable[[str], Resp], repeats: int = REPEATS) -> OracleResult:
     """`send(value)` puts `value` in the parameter under test and returns the response. Twin: a raw tag around a fresh canary, and the canary
     alone. Confirmed only if the control shows the value is reflected at all and the tag comes back RAW (not as `&lt;`) every time."""
@@ -91,8 +102,8 @@ def reflection(send: Callable[[str], Resp], repeats: int = REPEATS) -> OracleRes
         if tag not in a.text:
             how = "HTML-escaped" if f"&lt;{c}" in a.text else "removed or altered"
             return OracleResult("not_confirmed", "unescaped_reflection", f"the value is reflected but the tag comes back {how}")
-        media = a.headers.get("content-type", "").split(";")[0].strip().lower()
-        if media and media not in ("text/html", "application/xhtml+xml"):
+        media = _non_html_media(a)
+        if media:
             return OracleResult("not_confirmed", "unescaped_reflection",
                                 f"the tag comes back raw but the response is `{media}`, which a browser does not render as HTML (a page that inserts it later is a different finding)")
     return OracleResult("confirmed", "unescaped_reflection",
@@ -827,6 +838,7 @@ def mass_assignment(before: Callable[[], Resp], privileged_write: Callable[[], R
         hit = privileged_write()
         if marker not in hit.text:
             return OracleResult("not_confirmed", "mass_assignment", f"{marker!r} does not appear after the privileged write: the field was likely stripped or ignored")
+    control_write()     # leave the record as the harmless control value left it, not the privileged one the last repeat just proved sticks
     return OracleResult("confirmed", "mass_assignment",
                         f"{marker!r} is absent before any write and after an ordinary write of the same field, but present after writing the privileged "
                         f"value, {repeats}/{repeats} times: the client controls a field it should not")
@@ -854,8 +866,8 @@ def stored_xss(store: Callable[[str], Resp], read: Callable[[], Resp], repeats: 
             if escaped in r.text:
                 return OracleResult("not_confirmed", "stored_xss", "the value is stored and rendered back, but HTML-escaped: the raw tag never survives")
             return OracleResult("not_confirmed", "stored_xss", "the canary does not appear at all on read-back: nothing shows it was stored, or this read does not show this field")
-        media = r.headers.get("content-type", "").split(";")[0].strip().lower()
-        if media and media not in ("text/html", "application/xhtml+xml"):
+        media = _non_html_media(r)
+        if media:
             return OracleResult("not_confirmed", "stored_xss",
                                 f"the raw tag comes back on read-back but the response is `{media}`, which a browser does not render as HTML "
                                 "(a page that inserts it later is a different finding)")
@@ -876,9 +888,10 @@ def sequential_idor(read: Callable[[str], Resp], ids: list, repeats: int = 1) ->
     the response looks like. `differs()`'s normal bar (>=3 distinct words or >=10% length) is tuned for a page that moves a little on its own; a
     compact, static JSON record (e.g. `{"id":2,"amount":1.5,"item":"Pen"}` next to `{"id":1,"amount":10.0,"item":"Book"}`) can legitimately differ
     by only one or two short/numeric tokens, below that bar, and would otherwise be missed - found measuring this oracle against a real app, not
-    a synthetic one: samples/vuln_shop's own `/invoices/<id>` reads exactly this way. So when the FIRST id's response is itself static (re-read
-    once, byte-identical), the same "no noise to confuse, any word change counts" rule `sql_boolean`/`xpath_injection` apply to a static page
-    applies here too."""
+    a synthetic one: samples/vuln_shop's own `/invoices/<id>` reads exactly this way. So when EVERY id's response is itself static (each re-read
+    once, byte-identical to its first read), the same "no noise to confuse, any word change counts" rule `sql_boolean`/`xpath_injection` apply to
+    a static page applies here too - checked for every id, not just one representative, since a page that happens to be static for one id and
+    noisy for another would otherwise make an unverified pair look like distinct records by chance."""
     if len(ids) < 2:
         raise ValueError("sequential_idor needs at least two ids to compare")
     hits: list[tuple[str, Resp]] = []
@@ -889,10 +902,12 @@ def sequential_idor(read: Callable[[str], Resp], ids: list, repeats: int = 1) ->
 
         def _pairs_differ(word_noise: int) -> bool:
             return any(_differs_by(hits[i][1], hits[j][1], LENGTH_RATIO, word_noise) for i in range(len(hits)) for j in range(i + 1, len(hits)))
+
+        def _all_static() -> bool:
+            return all(again.status == r.status and again.text == r.text for i, r in hits for again in (read(i),))
         if _pairs_differ(0):
             continue
-        again = read(hits[0][0])
-        if again.status == hits[0][1].status and again.text == hits[0][1].text and _pairs_differ(-1):
+        if _all_static() and _pairs_differ(-1):
             continue
         return OracleResult("not_confirmed", "sequential_idor", "every id that did answer reads alike: this does not show distinct private records were read")
     return OracleResult("confirmed", "sequential_idor",
