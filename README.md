@@ -274,6 +274,22 @@ không - đây chính là lý do module 5 (dò quét động, có HTTP thật) v
 toàn repo tìm kiểm soát vắng mặt) tồn tại song song với triage theo file. Không có mẫu an toàn ở cả 4 dự án nên không đo
 được FPR/Youden, chỉ đo được recall. Lệnh và chấm điểm giống hệt phần OWASP Benchmark ở trên, đổi `--truth` cho từng dự án.
 
+**`--agent` trên đúng 4 dự án này, cùng ngày: KHÔNG tốt hơn triage từng file, một ca còn tệ hơn.** Giả thuyết ban đầu là
+agent đọc được nhiều file nên vá được đúng chỗ triage từng file bỏ sót (IDOR, lỗi cần so route khác) - đo thật thì
+ngược lại: dvpwa/DSVW/Vulnerable-Flask-App recall **không đổi** (0,80/0,69/0,78, y hệt cả 2 chế độ), còn **DVNA recall
+tụt từ 0,80 xuống 0,60** - agent bỏ sót đúng DN06 và DN09 (hai lỗi phân quyền mà triage từng file vừa bắt được ở trên).
+Không tìm thấy nguyên nhân nào trong chính findings (đã đọc JSON): có thể chỉ là agent dùng ngân sách bước đi khám phá
+chỗ khác thay vì soi kỹ file đó, không có bằng chứng nào khác. Có 1 thứ khác, không liên quan tới việc mất 2 finding
+này nhưng đáng ghi: cơ chế `keep_coverage_cited`-kiểu validate của coverage ledger (`secai/ledger.py`) bắt đúng một
+route JS bị chính model viết hỏng (`'/admin/users\to'` - có ký tự tab lẫn trong tên route, đọc trực tiếp từ
+`code_review.json`) và báo warning thay vì âm thầm tin - đúng việc nó phải làm, không phải bug của secai, chỉ là chất
+lượng structured output của model trên ca này kém. **Chi phí token** (first report, in): dvna 297k→596k (x2,0),
+dvpwa 67k→328k (x4,9), dsvw 75k→395k (x5,3), VFA 27k→494k (x18,3) - agent luôn tốn hơn hẳn, không có trường hợp nào rẻ
+hơn. Kết luận cho đồ án: trên 4 benchmark nhỏ này, `--agent` không phải "chắc chắn tốt hơn" - tốn nhiều token hơn
+đáng kể để đổi lấy recall bằng hoặc kém hơn, nên quyết định dùng `--agent` phải dựa trên loại lỗi cần tìm (cross-file/
+IDOR), không phải mặc định bật cho mọi trường hợp. Trùng với số đo trước đó trên dvpwa (recall 0,80, cũng không hơn
+SAST+LLM) - không phải một lần đo lẻ.
+
 Module 5, thêm 4 oracle tất định cho `run_oracle` (2026-11-05, kiểm bằng máy chủ giả có lỗi và máy chủ an toàn, **chưa chạy trên đích thật hay với mô hình**): `xxe` (tài liệu XML khai báo thực thể ngoài tới `/etc/passwd`, phải trả nội dung tệp hai lần còn đối chứng tới tệp không tồn tại thì không), `xpath_injection` (chênh lệch ĐÚNG/SAI như `sql_boolean`, hoặc lỗi XPath chỉ xuất hiện khi có tấn công), `ssrf` (URL loopback tới cổng của chính đích phải trả lại trang chủ của đích hai lần, URL tới host không phân giải thì không; chỉ đích tự lấy URL trong mạng cô lập, không hướng request tới host khác; cần tham số `port`, `agent_scan` tự gắn `http.port`) và `jwt_signature_not_verified` (token thật phải được nhận, token rác phải khác; xác nhận khi một trong ba token giả (alg none, chữ ký hỏng, đổi payload giữ chữ ký cũ) được trả lời như token thật hai lần). Nay có 10 loại oracle. Một kết quả không xác nhận không phải bằng chứng an toàn.
 
 Rule taint ứng viên (`rules-candidates/`, chạy khi có mô hình hoặc `review --candidate-rules on`), 2026-11-05: nguồn dữ liệu mở rộng từ Flask sang Django (`request.GET/POST/COOKIES/META/body/FILES`), aiohttp/Starlette/FastAPI (`request.query`, `rel_url.query`, `match_info`, `query_params`, `path_params`, `post()/json()/text()/read()`), `http.server` (`self.path`, `self.headers`, `self.rfile.read`) và tham số của hàm route (`@app.get(...) def f(x)`), cho cả 8 rule Python; thêm `rules-candidates/javascript-taint.yaml` (8 rule Express: SQL, lệnh, code, chuyển hướng, đường dẫn, XSS, SSRF, NoSQL). Đo với `--candidate-rules on`: OWASP Benchmark mẫu dev Youden 0,42 → 0,50, mẫu holdout 0,38 → 0,42 (recall 0,69, FP 26; trước đó 29); bốn dự án nhỏ, vulpy, NodeGoat không đổi (rule JS tìm đúng SQLi, lệnh và chuyển hướng của DVNA nhưng các lỗi đó đã được rule mặc định bắt; kèm một số cảnh báo NoSQL có thể nhầm trên Sequelize, nên đây là gợi ý cho bước triage). vuln_shop với rule ứng viên: FP 6 → 7, precision 0,54 → 0,50 (so với 0,88 khi tắt rule ứng viên; mô hình lọc ở bước triage). Không có phép đo nào của rule mới giúp tìm lỗi mới trên bốn dự án nhỏ: XSS của DSVW (dữ liệu đi qua comprehension và ghi bằng `content +=`), phân quyền và lộ dữ liệu vẫn sót.
