@@ -1486,3 +1486,19 @@ Sau khi pull về nhánh mang theo nhiều việc mới (thư viện skill Claud
 10. 1 test trong `test_oracles.py` dùng id/số quá ngắn (`"1"`, số đếm 1 chữ số) nên bị bộ lọc token (`[A-Za-z0-9_]{3,}`) bỏ qua hoàn toàn - test pass nhưng không vì lý do nó tuyên bố. Viết lại với token đủ dài, dựng đúng kịch bản "1 id tĩnh thật, 1 id có nhiễu chưa kiểm" để hồi quy đúng lỗi #4.
 
 Đo lại `eval/oracle_eval.py` sau khi sửa: vẫn 14/14, 0 xác nhận sai trên 28 phép thử an toàn - không có phát hiện nào ở trên làm giảm độ chính xác đo được. Test nhanh: 984 qua. Test Docker thật (toàn bộ): 15 qua.
+
+### Module 5b: Coverage ledger có thể tự mâu thuẫn với chính finding đã confirm
+
+Phát hiện khi chạy thật module 5b ở chế độ `--agent` (không phải test giả lập): một Coverage row báo `no_issue_found`
+cho IDOR tại `/orders/<id>`, trích `evidence_probe_ids` là id request **thật** (qua được `keep_coverage_cited` vì
+id có thật) - nhưng chính những id đó lại là bằng chứng của một `ScanFinding` IDOR đã được xác nhận (`status: exploited`)
+tại cùng entry point đó. `keep_coverage_cited` chỉ kiểm "id có phải request thật không", chưa kiểm "outcome có khớp với
+finding thật đã có không" - nên báo cáo cùng lúc nói "đã kiểm, sạch" và "đã xác nhận có lỗi" về cùng một bằng chứng.
+
+Sửa: thêm `keep_coverage_consistent()` (`secai/dynamic_scan.py`) - sau khi finding có `status` cuối cùng (sau xác nhận
+oracle và `replay_check`, ở chế độ agent), hạ bất kỳ Coverage row nào `no_issue_found`/`ruled_out` xuống `needs_follow_up`
+nếu nó dùng chung ít nhất 1 `evidence_probe_id` với một finding `exploited` tại cùng entry point - cùng kiểu giữ lại
+claim gốc trong evidence (không xoá) như cách `keep_coverage_cited` đã làm. Gọi trong `keep_traceable` (đường pipeline)
+và ngay trước `enforce_entry_point_coverage` trong `agent_scan` (đường agent, sau `replay_check` - đặt sai chỗ, ví dụ
+ngay sau `keep_coverage_cited`, sẽ bỏ sót finding chỉ được xác nhận bởi oracle chứ không phải quote). 4 test mới
+(`tests/test_dynamic_scan.py`), gồm 1 test khoá đúng thứ tự gọi trong `agent_scan`. Test nhanh: 988 qua.

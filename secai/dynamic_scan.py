@@ -549,6 +549,7 @@ def keep_traceable(report: ScanReport, runs: list[ProbeRun], scenario_runs: list
     texts = _evidence_texts(runs, scenario_runs)
     keep_cited(report, texts)
     keep_coverage_cited(report, texts)
+    keep_coverage_consistent(report)
 
 
 def keep_cited(report: ScanReport, texts: dict[str, str]) -> None:
@@ -577,6 +578,24 @@ def keep_coverage_cited(report: ScanReport, texts: dict[str, str]) -> None:
                 reason = f"demoted from {c.outcome}: no real probe id backs this claim"
                 c.evidence = f"{reason} (was: {c.evidence})" if c.evidence else reason
                 c.outcome = "needs_follow_up"
+
+
+def keep_coverage_consistent(report: ScanReport) -> None:
+    """`keep_coverage_cited` only checks that a `no_issue_found`/`ruled_out` row's probe ids are real - it does not check that the
+    *outcome* agrees with what those ids actually show. A row can legitimately cite real, already-confirmed evidence while still
+    claiming `no_issue_found`/`ruled_out`, if that same entry point has an `exploited` finding resting on (some of) the very same
+    probe ids: the row and the finding cannot both be right about the same requests. Demotes such a row to `needs_follow_up`, same
+    style as `keep_coverage_cited`'s demotion, instead of trusting the model's own label over a finding the tool already confirmed.
+    Call after findings have their final `status` (after oracle confirmation and replay, in agent mode)."""
+    for c in report.coverage:
+        if c.outcome not in ("no_issue_found", "ruled_out") or not c.evidence_probe_ids:
+            continue
+        clash = next((f for f in report.findings if f.status == "exploited" and f.entry_point == c.entry_point
+                      and set(f.evidence_probe_ids) & set(c.evidence_probe_ids)), None)
+        if clash is not None:
+            reason = f"demoted from {c.outcome}: contradicts confirmed finding {clash.id}, which cites the same evidence"
+            c.evidence = f"{reason} (was: {c.evidence})" if c.evidence else reason
+            c.outcome = "needs_follow_up"
 
 
 def _mentioned(route: str, text: str) -> bool:

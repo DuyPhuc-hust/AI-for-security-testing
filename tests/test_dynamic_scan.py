@@ -332,6 +332,56 @@ def test_keep_traceable_also_runs_keep_coverage_cited():
     assert "keep_coverage_cited" in inspect.getsource(keep_traceable)
 
 
+# ---------------- keep_coverage_consistent: outcome must agree with a confirmed finding on the same evidence ----------------
+# A real agent run produced exactly this: a Coverage row said "no_issue_found" at /orders/<id> citing P1/P2, while a
+# confirmed IDOR finding at the same entry point cited P1 as its proof - keep_coverage_cited let it through because
+# P1 is a real id, but the outcome contradicted the finding it was sitting right next to.
+
+def test_keep_coverage_consistent_demotes_a_row_that_contradicts_a_confirmed_finding():
+    from secai.dynamic_scan import keep_coverage_consistent
+    from secai.models import CoverageEntry
+    finding = ScanFinding(id="D1", title="IDOR on orders", cwe="CWE-639", severity="critical", entry_point="/orders/<id>",
+                          evidence_probe_ids=["P1"], reproduction="r", remediation="m", confidence=0.9, status="exploited")
+    row = CoverageEntry(entry_point="/orders/<id>", risk_area="IDOR via order id", outcome="no_issue_found",
+                        evidence="ownership check rejected the cross-identity request", evidence_probe_ids=["P1", "P2"])
+    report = ScanReport(findings=[finding], secure_entry_points=[], not_probed=[], coverage=[row])
+    keep_coverage_consistent(report)
+    assert report.coverage[0].outcome == "needs_follow_up"
+    assert "contradicts confirmed finding D1" in report.coverage[0].evidence
+    assert "ownership check rejected" in report.coverage[0].evidence   # original claim kept, not erased
+
+
+def test_keep_coverage_consistent_leaves_a_row_alone_when_no_finding_shares_its_evidence():
+    from secai.dynamic_scan import keep_coverage_consistent
+    from secai.models import CoverageEntry
+    finding = ScanFinding(id="D1", title="IDOR elsewhere", cwe="CWE-639", severity="critical", entry_point="/other",
+                          evidence_probe_ids=["P9"], reproduction="r", remediation="m", confidence=0.9, status="exploited")
+    same_entry_point_but_different_evidence = CoverageEntry(
+        entry_point="/orders/<id>", risk_area="IDOR via order id", outcome="ruled_out",
+        evidence="ownership check held", evidence_probe_ids=["P1"])
+    hypothesis_only = ScanFinding(id="D2", title="unconfirmed", cwe="CWE-639", severity="low", entry_point="/orders/<id>",
+                                  evidence_probe_ids=["P1"], reproduction="r", remediation="m", confidence=0.3)   # status stays "hypothesis"
+    report = ScanReport(findings=[finding, hypothesis_only], secure_entry_points=[], not_probed=[],
+                        coverage=[same_entry_point_but_different_evidence])
+    keep_coverage_consistent(report)
+    assert report.coverage[0].outcome == "ruled_out"   # neither a different entry point nor an unconfirmed finding can demote it
+
+
+def test_keep_traceable_also_runs_keep_coverage_consistent():
+    import inspect
+    from secai.dynamic_scan import keep_traceable
+    assert "keep_coverage_consistent" in inspect.getsource(keep_traceable)
+
+
+def test_agent_scan_runs_keep_coverage_consistent_after_oracle_confirmation_and_replay():
+    # must run after oracle confirmation / replay set the finding's final status, not right after keep_coverage_cited,
+    # or an oracle-confirmed (not quote-confirmed) finding's contradiction would be missed
+    import inspect
+    from secai import agents
+    src = inspect.getsource(agents.agent_scan)
+    assert src.index("keep_coverage_consistent(report)") > src.index("replay_check(report, http.replay)")
+
+
 # ---------------- end-to-end: real Docker, real HTTP, judged from real responses ----------------
 
 @pytest.mark.skipif(not docker_ready(), reason="docker not available")
