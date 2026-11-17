@@ -1761,3 +1761,60 @@ dự án thì **treo không phản hồi** - không phải lỗi, không phải 
 TCP thành công nhưng server không bao giờ gửi response, xác nhận lại bằng `curl` trực tiếp (`HTTP 000` sau 20s).
 Dừng sau 15+ phút không có kết quả. **Kết luận: GLM free tier không đáng tin cho request lớn như các module thật
 của secai**, dù API đơn giản hoạt động tốt - không dùng để đo số liệu nào.
+
+## Module 4: RQ2 đo ở quy mô full 222 PR, lần đầu tiên - báo nhầm cao hơn hẳn số liệu mẫu 40 ca, 2026-11-17
+
+Các lần đo trước của RQ2 (PR review bằng LLM) đều dừng ở mẫu `--sample 40` vì quota. Hôm nay chạy thử full 222 ca
+(không `--sample`) với cấu hình tốt nhất đã biết (`--tiered --verify --exclusions default`), dùng 2 key Gemini free
+tier khác nhau nối tiếp nhau (mỗi key 500 request/ngày).
+
+**Quá trình chạy (nhiều lần vấp quota, bài học về cách đo):**
+- Lần đầu chạy 2 key **song song** cùng `--work` mặc định (`/tmp/secai_pr_eval_work`) → **lỗi tự gây ra**: hai
+  tiến trình materialize/dọn cùng một thư mục tạm, ca đầu tiên lỗi `git diff failed: No such file or directory`.
+  Sửa: chạy tuần tự, mỗi key một `--work` riêng.
+- Key 1 chạy 1 mình: chỉ 1/23 ca thật trước khi hết quota - té ra key này đã gần cạn sẵn từ các lần thử nghiệm
+  trước đó trong phiên.
+- Chuyển sang key 2: chạy tới ca 61/222 thì cũng hết quota (500 request/ngày của free tier không nhiều khi
+  `--tiered --verify` tốn vài lượt gọi mỗi ca).
+- **Vá tạm (không commit, đã revert sau khi dùng xong)** một cờ `--resume` cho `eval/run_pr_eval.py`: bỏ qua ca
+  đã có kết quả `ok`, chỉ làm lại ca `error`/ca chưa làm - để không phải tốn quota làm lại từ ca 1 mỗi lần đổi key.
+  Quyết định của người dùng: cờ này **chỉ dùng tạm cho lần đo này, không đưa vào dự án chính** (eval script này
+  chỉ cần cho lúc đo bằng key free, không phải thứ người dùng thật của `secai` cần).
+- Quay lại key 1 sau ~1 tiếng (quota Gemini free tier reset theo ngày, không phải theo tuần như từng nghĩ sai ở
+  một phiên trước - thông báo lỗi `429` của chính Google ghi rõ "500 requests per day... clears in about Xm") +
+  `--resume`: chạy tiếp từ ca 62, được thêm ~80 ca nữa trước khi **chính key 1 cũng hết quota lần hai** (lần này
+  thông báo "clears in about 23h" - tức đã dùng hết đúng 1 ngày quota thật, không phải quota "còn sót" từ lần hết
+  hạn trước).
+
+**Kết quả, 142/222 ca chấm được (80 ca còn lại là lỗi quota, không tính là "không tìm thấy gì" theo đúng thiết kế
+của `run_pr_eval.py`), so với SAST-only chạy full 222/222 cùng ngày (chạy lại từ đầu vì rule SAST đã đổi từ lần đo
+cũ):**
+
+| | SAST không LLM (222/222) | SAST + LLM (142/222) |
+|---|---|---|
+| Recall | 0,54 (0,45-0,62) | 0,57 (0,48-0,65) |
+| Precision grounded | 0,53 (0,45-0,62) | 0,60 (0,51-0,68) |
+| PR sạch bị báo | 0,21 (0,15-0,30) | 0,32 (0,19-0,49) |
+| Verdict chấp nhận được | 0,75 | 0,74 |
+| Finding đã vá nhận ra | 0,83 (15/18) | 1,00 (18/18) |
+| Token | - | 3 520 091 vào, 203 037 ra, ~24s/ca |
+
+**Đọc đúng, không tô hồng:** mẫu 40 ca hôm 2026-11-14 với `--verify` từng cho báo nhầm 0,06-0,18 - ở quy mô 142 ca
+(gần gấp 4), con số thật là **0,32**, cao hơn hẳn. Đây không phải `--verify` hỏng hay bị tắt nhầm (đúng config
+được dùng cả 2 lần), mà là **bằng chứng rõ ràng cho đúng bài học phương pháp dự án đã tự cảnh báo nhiều lần**:
+mẫu nhỏ (40, hay tệ hơn là 10 ở lần đo đầu) luôn có nguy cơ cho một con số lạc quan hơn thực tế của quần thể đầy
+đủ, kể cả khi dùng đúng kỹ thuật ước lượng khoảng tin cậy (CI của 2 phép đo không chồng nhau hoàn toàn: 142 ca
+0,19-0,49 so với 40 ca 31/40 từng đo 0,06-xấp xỉ 0,18 - chênh lệch thật, không phải nhiễu ngẫu nhiên do mẫu nhỏ).
+Phần recall tăng thêm so với SAST (0,54→0,57) vẫn giữ được nguyên vẹn ở quy mô lớn hơn, nên đó là kết luận vững;
+phần "báo nhầm giảm mạnh nhờ `--verify`" ở mẫu 40 ca thì **không giữ được** ở quy mô lớn hơn - phải rút lại.
+
+**Chưa xong:** còn 80/222 ca (chủ yếu các PR an toàn `benchmark-safe`, do thứ tự liệt kê case) chưa đo được vì
+quota. Lệnh để đo nốt khi có quota (dùng `--resume` đã revert, phải vá tạm lại hoặc đợi `run_pr_eval.py` có cờ này
+chính thức nếu sau này quyết định giữ):
+```
+python eval/run_pr_eval.py --reviewer llm --benchmark --out reports/pr_llm_full --work /tmp/secai_pr_eval_llm \
+  --global-args="--provider openai --base-url https://generativelanguage.googleapis.com/v1beta/openai --model gemini-3.5-flash-lite" \
+  --pr-args="--tiered --verify --exclusions default"
+python eval/evaluate_pr.py reports/pr_llm_full --benchmark
+```
+Kết quả thô: `reports/pr_sast_full/`, `reports/pr_llm_full/` (142 ca).
