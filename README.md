@@ -1468,6 +1468,35 @@ Chạy lại từ đầu (`prepare` sinh target mới, flag khác, vá tay `seed
 
 **Đọc đúng:** không phải mọi lần sửa một giới hạn lại lộ ra đúng 1 giới hạn mới sạch sẽ - lần này lộ ra 2 thứ khác nhau cùng lúc (crack khóa đã hoạt động + oracle có lỗi logic thật). Vẫn n=1, chưa chạy lại để xác nhận agent có tự hoàn thành chuỗi khai thác khi gặp đúng oracle call lần nữa hay không.
 
+## `/code-review` trên chính các sửa đổi hôm 2026-11-16 - 2 lỗ hổng thật trong 2 cơ chế chống tự-mâu-thuẫn mới thêm, 2026-11-17
+
+Tự chạy `/code-review` mức cao (không cần key Gemini - review bằng chính Claude Code) trên diff từ `837a75e` đến
+`HEAD`, tức đúng những thứ vừa thêm hôm trước (`keep_coverage_consistent`, `MAX_TOTAL_CODE_CHARS`). 7 phát hiện,
+2 cái đáng sửa ngay vì làm hỏng đúng mục đích của bản vá trước đó:
+
+1. **`_collect_code` đếm sai kích thước thật gửi lên model.** Ngân sách `MAX_TOTAL_CODE_CHARS` cộng dồn
+   `len(text)` (văn bản thô của file), nhưng thứ thực sự được ghép vào request là `wrap_artifact(rel, numbered)` -
+   `numbered` thêm tiền tố số dòng `"NNNN | "` (7 ký tự/dòng) và `wrap_artifact` thêm thẻ bọc. Với file nhiều dòng
+   ngắn, phần thêm vào có thể lớn hơn văn bản gốc 50-100%, nên request thật vẫn có thể vượt ngân sách dù mã kiểm
+   tra tưởng là còn dư - đúng lỗi mà bản vá hôm qua được viết ra để chặn. Sửa: tính `artifact = wrap_artifact(...)`
+   trước, so ngân sách bằng `len(artifact)` thật, không phải `len(text)` thô. Test mới dựng file 500 dòng 1 ký tự
+   (999 ký tự thô nhưng ~4500 ký tự sau khi đánh số) để phân biệt rõ hành vi cũ/mới.
+
+2. **`secure_entry_points` có thể tự mâu thuẫn với finding đã confirm, giống hệt lỗ hổng `keep_coverage_consistent`
+   vừa sửa hôm qua, nhưng ở một trường khác.** `report.secure_entry_points` chỉ là một danh sách chuỗi route (model
+   tự khai "đã kiểm, sạch"), không có `evidence_probe_ids` nên `keep_coverage_consistent` (chỉ nhìn `report.coverage`)
+   không thấy được nó. Một route vẫn có thể vừa nằm trong `secure_entry_points` vừa là entry_point của một
+   `ScanFinding` đã `exploited`. Sửa: thêm `keep_secure_entry_points_consistent()` (`secai/dynamic_scan.py`) - bỏ
+   route đó khỏi `secure_entry_points` (không có trường evidence để "hạ cấp" như Coverage) và thêm một Coverage row
+   `needs_follow_up` ghi lại lý do, gọi ở đúng 2 chỗ `keep_coverage_consistent` đang được gọi (`keep_traceable` và
+   `agent_scan`, sau `replay_check`). 4 test mới, gồm 1 test khoá thứ tự gọi sau `keep_coverage_consistent` trong
+   `agent_scan`.
+
+5 phát hiện còn lại (ưu tiên hóa file theo rủi ro khi cắt ngân sách, trùng lặp logic "hạ cấp" giữa hai hàm demote,
+thông báo CLI gộp chung hai nguyên nhân khác nhau, đọc hết file trước khi biết đã hết ngân sách, thiếu test tích
+hợp cho `cli.py`) ghi nhận là cải tiến nhỏ, chưa sửa - không phải lỗi làm sai kết quả. Test nhanh: 995 qua (từ 990,
++5 test mới).
+
 ## Module 5: chạy lại lần 3 (build mới, flag mới) - lộ ra lỗi nghiêm trọng nhất trong ngày: trường `oracle` của finding bị mô hình tự ghi, code không xóa khi không có oracle thật xác nhận, 2026-11-14
 
 Chạy lại từ đầu (prepare -> vá seed -> review -> scan --agent --skills), tăng `--max-steps 40 --max-requests 80` để agent có nhiều cơ hội hơn.

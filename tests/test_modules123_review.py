@@ -73,6 +73,20 @@ def test_collect_code_under_budget_skips_nothing(tmp_path):
     assert "a.py" in code and "b.py" in code and skipped == []
 
 
+def test_collect_code_counts_what_it_actually_appends_not_the_raw_file_text(tmp_path, monkeypatch):
+    """The line-number prefix (`"NNNN | "`, 7 chars/line) and the <artifact> wrapper are real overhead the request
+    pays for; a budget that only counts raw file text undercounts the request it is supposed to bound. Many short
+    lines make the gap large: 500 one-char lines is 500 raw chars but ~4000 chars once numbered."""
+    from secai import policy as policy_mod
+    monkeypatch.setattr(policy_mod, "MAX_TOTAL_CODE_CHARS", 3000)
+    (tmp_path / "many_short_lines.py").write_text("\n".join("x" for _ in range(500)), encoding="utf-8")   # 999 raw chars
+    (tmp_path / "b.py").write_text("y = 2\n", encoding="utf-8")
+    code, skipped = policy_mod._collect_code(tmp_path)
+    assert "many_short_lines.py" not in code
+    assert any("many_short_lines.py" in s and "budget" in s for s in skipped)
+    assert "b.py" in code
+
+
 def test_agent_design_does_not_take_the_agents_word_for_a_requirement_without_criteria(tmp_path):
     """The single-shot review turns a pass/fail with no reviewed criteria into needs_review; the agent path used to keep it."""
     from secai.agents import agent_design

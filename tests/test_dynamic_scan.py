@@ -382,6 +382,45 @@ def test_agent_scan_runs_keep_coverage_consistent_after_oracle_confirmation_and_
     assert src.index("keep_coverage_consistent(report)") > src.index("replay_check(report, http.replay)")
 
 
+# ------- keep_secure_entry_points_consistent: secure_entry_points is the same claim as no_issue_found, with no evidence field -------
+# secure_entry_points is a bare route string with no evidence_probe_ids, so keep_coverage_consistent (which only looks at
+# report.coverage) cannot see a route that is both "clean" there and the entry_point of a confirmed, exploited finding.
+
+def test_keep_secure_entry_points_consistent_drops_a_route_that_has_a_confirmed_finding():
+    from secai.dynamic_scan import keep_secure_entry_points_consistent
+    finding = ScanFinding(id="D1", title="IDOR on orders", cwe="CWE-639", severity="critical", entry_point="/orders/<id>",
+                          evidence_probe_ids=["P1"], reproduction="r", remediation="m", confidence=0.9, status="exploited")
+    report = ScanReport(findings=[finding], secure_entry_points=["/orders/<id>", "/products"], not_probed=[], coverage=[])
+    keep_secure_entry_points_consistent(report)
+    assert report.secure_entry_points == ["/products"]                 # the contradicting route is gone, the other is untouched
+    (row,) = report.coverage
+    assert row.entry_point == "/orders/<id>" and row.outcome == "needs_follow_up"
+    assert "demoted from secure_entry_points" in row.evidence and "D1" not in row.evidence     # no finding id to cite here, unlike keep_coverage_consistent
+
+
+def test_keep_secure_entry_points_consistent_leaves_the_list_alone_when_nothing_clashes():
+    from secai.dynamic_scan import keep_secure_entry_points_consistent
+    hypothesis_only = ScanFinding(id="D2", title="unconfirmed", cwe="CWE-639", severity="low", entry_point="/orders/<id>",
+                                  evidence_probe_ids=["P1"], reproduction="r", remediation="m", confidence=0.3)   # status stays "hypothesis"
+    report = ScanReport(findings=[hypothesis_only], secure_entry_points=["/orders/<id>"], not_probed=[], coverage=[])
+    keep_secure_entry_points_consistent(report)
+    assert report.secure_entry_points == ["/orders/<id>"]   # an unconfirmed finding cannot demote it
+    assert report.coverage == []
+
+
+def test_keep_traceable_also_runs_keep_secure_entry_points_consistent():
+    import inspect
+    from secai.dynamic_scan import keep_traceable
+    assert "keep_secure_entry_points_consistent" in inspect.getsource(keep_traceable)
+
+
+def test_agent_scan_runs_keep_secure_entry_points_consistent_after_keep_coverage_consistent():
+    import inspect
+    from secai import agents
+    src = inspect.getsource(agents.agent_scan)
+    assert src.index("keep_secure_entry_points_consistent(report)") > src.index("keep_coverage_consistent(report)")
+
+
 # ---------------- end-to-end: real Docker, real HTTP, judged from real responses ----------------
 
 @pytest.mark.skipif(not docker_ready(), reason="docker not available")

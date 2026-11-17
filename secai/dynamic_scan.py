@@ -550,6 +550,7 @@ def keep_traceable(report: ScanReport, runs: list[ProbeRun], scenario_runs: list
     keep_cited(report, texts)
     keep_coverage_cited(report, texts)
     keep_coverage_consistent(report)
+    keep_secure_entry_points_consistent(report)
 
 
 def keep_cited(report: ScanReport, texts: dict[str, str]) -> None:
@@ -596,6 +597,25 @@ def keep_coverage_consistent(report: ScanReport) -> None:
             reason = f"demoted from {c.outcome}: contradicts confirmed finding {clash.id}, which cites the same evidence"
             c.evidence = f"{reason} (was: {c.evidence})" if c.evidence else reason
             c.outcome = "needs_follow_up"
+
+
+def keep_secure_entry_points_consistent(report: ScanReport) -> None:
+    """`secure_entry_points` is the same kind of claim as a coverage row's `no_issue_found`/`ruled_out` - "this entry
+    point was looked at and is clean" - but it is a bare route string with no evidence_probe_ids of its own, so
+    `keep_coverage_consistent` cannot see it. The same contradiction is possible here: a route can sit in
+    `secure_entry_points` while an `exploited` finding exists at that exact route. Drops the route from
+    `secure_entry_points` (nothing to demote it to - there is no evidence field on a bare string) and adds a coverage
+    row recording why, so the gap stays visible instead of a route being silently called both clean and exploited.
+    Call wherever `keep_coverage_consistent` is called, right after it."""
+    exploited = {f.entry_point for f in report.findings if f.status == "exploited"}
+    clashing = [ep for ep in report.secure_entry_points if ep in exploited]
+    if not clashing:
+        return
+    report.secure_entry_points = [ep for ep in report.secure_entry_points if ep not in exploited]
+    for ep in clashing:
+        report.coverage.append(CoverageEntry(
+            entry_point=ep, risk_area="overall", outcome="needs_follow_up",
+            evidence=f"demoted from secure_entry_points: a confirmed, exploited finding exists at this entry point"))
 
 
 def _mentioned(route: str, text: str) -> bool:

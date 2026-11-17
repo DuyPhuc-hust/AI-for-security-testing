@@ -51,12 +51,16 @@ def _collect_code(root: Path) -> tuple[str, list[str]]:
         if len(text) > MAX_FILE_CHARS:
             skipped.append(rel)
             continue
-        if total + len(text) > MAX_TOTAL_CODE_CHARS:
+        numbered = "\n".join(f"{i:4d} | {l}" for i, l in enumerate(text.splitlines(), 1))
+        artifact = wrap_artifact(rel, numbered)
+        # the budget must track what is actually appended (artifact + line-number prefixes), not the raw file
+        # text - those add real, non-trivial overhead per line and per file, so counting raw text undercounts
+        # the request actually sent and lets it grow past MAX_TOTAL_CODE_CHARS anyway
+        if total + len(artifact) > MAX_TOTAL_CODE_CHARS:
             skipped.append(f"{rel} (over the {MAX_TOTAL_CODE_CHARS}-char total budget for the policy checklist)")
             continue
-        total += len(text)
-        numbered = "\n".join(f"{i:4d} | {l}" for i, l in enumerate(text.splitlines(), 1))
-        parts.append(wrap_artifact(rel, numbered))
+        total += len(artifact)
+        parts.append(artifact)
     return "\n\n".join(parts), skipped
 
 
