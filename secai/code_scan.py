@@ -363,9 +363,12 @@ def triage_checkpointed(rel: str, source: str, findings: list[Finding], llm: Str
     input; a refusal or any error is not cached."""
     if checkpoint is None:
         return triage_file(rel, source, findings, llm, threats)
-    material = json.dumps([rel, source, [(f.id, f.line, f.cwe, f.rule_id, f.message) for f in findings],
-                           [t.id for t in threats.threats] if threats else [], getattr(llm, "model", ""),
-                           TRIAGE_SYSTEM], ensure_ascii=False)
+    # every field that actually reaches the prompt (tool_findings includes f.source; threats_block includes
+    # stride/component/title/description, not just the id) has to be in the key, or a changed threat/finding
+    # with the same id and line replays a stale answer instead of asking the model again
+    material = json.dumps([rel, source, [(f.id, f.line, f.cwe, f.rule_id, f.message, f.source) for f in findings],
+                           [(t.id, t.stride, t.component, t.title, t.description[:300]) for t in threats.threats] if threats else [],
+                           getattr(llm, "model", ""), TRIAGE_SYSTEM], ensure_ascii=False)
     path = checkpoint / f"{hashlib.sha256(material.encode()).hexdigest()[:32]}.json"
     try:
         return TriageBatch.model_validate_json(path.read_text(encoding="utf-8"))

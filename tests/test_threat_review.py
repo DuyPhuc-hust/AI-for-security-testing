@@ -4,8 +4,8 @@ from pathlib import Path
 
 from secai import report
 from secai.agents import agent_review
-from secai.code_scan import THREAT_NOTE, summarize_threat_checks, scan_code
-from secai.models import Component, Threat, ThreatCheck, ThreatModel, TriageBatch
+from secai.code_scan import THREAT_NOTE, summarize_threat_checks, scan_code, triage_checkpointed
+from secai.models import Component, Finding, Threat, ThreatCheck, ThreatModel, TriageBatch
 
 from test_agent import ScriptedLLM  # noqa: E402  (same-directory test helper)
 
@@ -67,6 +67,43 @@ def test_report_has_a_threat_coverage_section():
     md = report.code_markdown(scan)
     assert "## Threat coverage" in md and "1 realised in code, 1 mitigated, 1 not tied to any code" in md
     assert "**not_found_in_code**" in md and "not proof of safety" in md
+
+
+# ---------------- triage_checkpointed: the cache key must cover everything the prompt actually shows ----------------
+# Found by review (2026-11-17): the key hashed only threat ids and (id, line, cwe, rule_id, message) per finding,
+# while the prompt itself (threats_block/tool_findings) also shows each threat's stride/component/title/description
+# and each finding's tool name - so a change to any of those, with the id/line unchanged, used to replay a stale answer.
+
+class _CountingLLM:
+    def __init__(self, batch):
+        self.batch, self.calls = batch, 0
+
+    def structured(self, system, user, schema):
+        self.calls += 1
+        return self.batch
+
+
+def test_triage_checkpointed_cache_key_changes_when_a_threats_description_changes(tmp_path):
+    batch = TriageBatch(entry_points=[], verdicts=[], new_issues=[], threat_checks=[])
+    threat = _threat("T01")
+    before = triage_checkpointed("a.py", "x = 1\n", [], _CountingLLM(batch), ThreatModel(
+        system_summary="s", components=[], assumptions=[], threats=[threat]), tmp_path)
+    threat.description = "a completely different attack path"       # same id, different content shown in the prompt
+    llm = _CountingLLM(batch)
+    triage_checkpointed("a.py", "x = 1\n", [], llm, ThreatModel(
+        system_summary="s", components=[], assumptions=[], threats=[threat]), tmp_path)
+    assert llm.calls == 1                                             # must ask again, not replay the first threat's cached answer
+    assert before == batch
+
+
+def test_triage_checkpointed_cache_key_changes_when_a_findings_tool_changes(tmp_path):
+    batch = TriageBatch(entry_points=[], verdicts=[], new_issues=[], threat_checks=[])
+    finding = Finding(id="F1", source="semgrep", rule_id="r1", file="a.py", line=5, severity="high", message="m")
+    triage_checkpointed("a.py", "x = 1\n", [finding], _CountingLLM(batch), None, tmp_path)
+    finding.source = "bandit"      # same id/line/cwe/rule_id/message - only the tool that found it changed
+    llm = _CountingLLM(batch)
+    triage_checkpointed("a.py", "x = 1\n", [finding], llm, None, tmp_path)
+    assert llm.calls == 1
 
 
 def test_agent_review_takes_threats_too():

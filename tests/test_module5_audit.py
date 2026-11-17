@@ -53,7 +53,8 @@ def test_an_ordinary_http_test_is_still_accepted():
 def _junit(tmp_path: Path, failing: bool, requests: int) -> Path:
     body = '<failure message="AssertionError: IDOR confirmed">AssertionError</failure>' if failing else ""
     (tmp_path / "results.xml").write_text(f'<testsuites><testsuite><testcase name="test_a">{body}</testcase></testsuite></testsuites>')
-    (tmp_path / "requests.log").write_text("".join(json.dumps({"n": i, "method": "GET", "url": "u", "status": 200}) + "\n" for i in range(requests)))
+    (tmp_path / "requests.log").write_text("".join(
+        json.dumps({"n": i, "method": "GET", "url": "u", "status": 200, "test": "test_a"}) + "\n" for i in range(requests)))
     return tmp_path / "results.xml"
 
 
@@ -66,6 +67,23 @@ def test_a_test_that_sent_no_request_cannot_be_vulnerable_or_secure(tmp_path):
     assert parse_junit(_junit(tmp_path, False, 0), _result(), "", "http")[0].status == "error"
     assert parse_junit(_junit(tmp_path, True, 2), _result(), "", "http")[0].status == "vulnerable"
     assert parse_junit(_junit(tmp_path, False, 2), _result(), "", "http")[0].status == "secure"
+
+
+def test_a_test_with_no_requests_is_not_credited_with_an_earlier_tests_requests(tmp_path):
+    """requests.log is one shared file for the whole session-scoped client; found by review (2026-11-17): an
+    earlier test's real request must not count as evidence for a LATER test that sent none of its own, just
+    because the shared log is no longer empty by the time that later test runs."""
+    (tmp_path / "results.xml").write_text(
+        '<testsuites><testsuite>'
+        '<testcase name="test_a"></testcase>'
+        '<testcase name="test_b"><failure message="AssertionError: IDOR confirmed">AssertionError</failure></testcase>'
+        '</testsuite></testsuites>')
+    (tmp_path / "requests.log").write_text(json.dumps({"n": 1, "method": "GET", "url": "u", "status": 200, "test": "test_a"}) + "\n")
+    results = [SecurityTestResult(name="test_a", title="t", cwe="CWE-1", targets=["F1"], status="error", detail=""),
+              SecurityTestResult(name="test_b", title="t", cwe="CWE-1", targets=["F1"], status="error", detail="")]
+    got = {r.name: r for r in parse_junit(tmp_path / "results.xml", results, "", "http")}
+    assert got["test_a"].status == "secure"                                                        # test_a really did send a request
+    assert got["test_b"].status == "error" and "no request from this test" in got["test_b"].detail  # test_b sent none, log being non-empty doesn't count
 
 
 def test_the_budgeted_client_takes_paths_on_the_target_only_and_never_follows_a_redirect(tmp_path):

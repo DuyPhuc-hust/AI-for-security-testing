@@ -30,6 +30,9 @@ class BudgetedClient:
         self.budget = budget
         self.timeout = timeout
         self.count = 0
+        self.current_test: str | None = None  # set by the conftest's autouse fixture before each test; tags every
+        # logged request with the test that made it, so "did a request happen" can be asked per test, not just
+        # for the whole (session-scoped, shared) run
         self._session = requests.Session()
         self._requests = requests
         self._log_path = Path(log_path)
@@ -58,7 +61,7 @@ class BudgetedClient:
 
     def _log(self, entry: dict) -> None:
         with open(self._log_path, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(entry) + "\n")
+            fh.write(json.dumps({**entry, "test": self.current_test}) + "\n")
 
     def __getattr__(self, name: str):
         if name in METHODS:

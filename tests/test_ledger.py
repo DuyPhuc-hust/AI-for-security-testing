@@ -63,6 +63,20 @@ def test_deferred_files_say_why(project):
     assert cov.validate(units, project) == []
 
 
+def test_a_file_deferred_before_any_entry_point_was_found_still_shows_up_in_the_ledger(project):
+    """seed() only makes units from entry points the triage pass recorded; a file deferred BEFORE triage ever
+    ran on it (too large on the very first run, refused, truncated) has none yet. Without a fallback it would
+    be entirely absent from the ledger instead of listed as deferred - found by review, 2026-11-17."""
+    units = cov.seed([], project)          # no entry points at all - "util.py" never got triaged
+    assert units == []
+    cov.defer_file(units, "util.py", "the model declined to analyse this file")
+    assert len(units) == 1
+    (u,) = units
+    assert u.file == "util.py" and u.status == "deferred" and u.unresolved == "the model declined to analyse this file"
+    assert cov.validate(units, project) == []
+    assert "**Deferred (not reviewed):**" in "\n".join(cov.ledger_markdown(units))
+
+
 def _unit(**kw):
     base = dict(surface="app.py#GET /a", file="app.py", attack_class="general")
     base |= kw
@@ -176,7 +190,9 @@ def test_a_file_the_model_cannot_read_whole_is_deferred_in_the_ledger(project, m
     import secai.code_scan as cs
     monkeypatch.setattr(cs, "MAX_FILE_CHARS", 30)
     scan = scan_code(project, llm=Reviewer(), use_semgrep=False, use_bandit=False, use_secrets=False)
-    assert scan.skipped_files and scan.ledger == []                      # no triage, so no entry points were recorded
+    assert scan.skipped_files                                            # no triage ran on app.py, it was too large
+    (unit,) = scan.ledger            # no entry point was ever recorded for it either - defer_file's fallback unit
+    assert unit["file"] == "app.py" and unit["status"] == "deferred" and "over the 30" in unit["unresolved"]
     units = cov.seed([ep("/a")], project, classes=["general"])
     cov.defer_file(units, "app.py", "too large")
     assert report.code_markdown(ScanResult("t", [], ["app.py"], ledger=[u.model_dump() for u in units])).count("⚠") >= 2

@@ -18,10 +18,12 @@ In both modes:
 2. Generated code is statically checked (AST allow-list) before it is run. This is a screen for mistakes and obvious abuse, NOT
    a security boundary (Python cannot be sandboxed from inside Python); the boundary is item 3.
 3. Tests run in a throw-away Docker container: no host mounts (code is copied in), dropped capabilities and resource limits.
-   inprocess mode has no network at all and runs as a non-root user; http mode can reach only the one target container, on a
-   network with no egress to anything else, but its runner container is NOT non-root (it must write the request log; open item
-   in chapter 4). `sandbox=none` runs generated code on the host with a minimal environment and is for trusted code only.
-4. In HTTP mode a verdict needs execution evidence: the request log must show a request (see parse_junit).
+   Both modes run as a non-root user (the request log in http mode is written to the world-writable /tmp, so dropping root
+   does not block it). http mode can reach only the one target container, on a network with no egress to anything else.
+   `sandbox=none` runs generated code on the host with a minimal environment and is for trusted code only.
+4. In HTTP mode a verdict needs execution evidence: the request log must show a request made BY THAT TEST (see parse_junit) -
+   the client is session-scoped (one budget, one log, for the whole suite), so each logged request is tagged with the test
+   that made it; otherwise an early test's real request would count as evidence for every later test too.
 """
 
 from __future__ import annotations
@@ -276,6 +278,16 @@ def client():
 def env():
     with open(os.path.join(os.environ.get("SECAI_TESTS_DIR", "/tests"), "seed.json")) as fh:
         return json.load(fh)
+
+
+@pytest.fixture(autouse=True)
+def _secai_tag_requests(request, client):
+    """client is session-scoped (one budget, one log for the whole suite) - tag each logged request with
+    the test that made it, so the log shows which test actually sent something, not just whether anything
+    in the suite has sent anything yet."""
+    client.current_test = request.node.name
+    yield
+    client.current_test = None
 '''
 
 
@@ -427,8 +439,8 @@ def parse_junit(junit: Path, results: list[SecurityTestResult], output: str, mod
             r.detail = "test was not collected"
             continue
         failure, error, skipped = case.find("failure"), case.find("error"), case.find("skipped")
-        if mode == "http" and failure is not None and not _requests_made(junit):
-            r.status, r.detail = "error", "no request reached the target (the request log is empty): a verdict needs execution evidence"
+        if mode == "http" and failure is not None and not _requests_made(junit, r.name):
+            r.status, r.detail = "error", "no request from this test reached the target (the request log has none tagged with it): a verdict needs execution evidence"
         elif failure is not None and "AssertionError" in (failure.get("message", "") + (failure.text or "")):
             r.status, r.detail = "vulnerable", failure.get("message", "")[:400]
         elif failure is not None or error is not None:
@@ -436,17 +448,19 @@ def parse_junit(junit: Path, results: list[SecurityTestResult], output: str, mod
             r.status, r.detail = "error", (node.get("message", "") or "")[:400]
         elif skipped is not None:
             r.status, r.detail = "error", "skipped: " + skipped.get("message", "")
-        elif mode == "http" and not _requests_made(junit):
+        elif mode == "http" and not _requests_made(junit, r.name):
             r.status, r.detail = "error", "the test passed without sending a request, so it shows nothing about the target"
         else:
             r.status, r.detail = "secure", "secure behaviour observed - weakness not reproduced"
     return results
 
 
-def _requests_made(junit: Path) -> bool:
+def _requests_made(junit: Path, name: str) -> bool:
+    """Whether THIS test (by name) logged a request - not whether the shared, session-wide log has anything
+    in it at all, which would make one early test's real request count as evidence for every later test too."""
     from ._http_client import read_log
     try:
-        return bool(read_log(junit.parent / "requests.log"))
+        return any(e.get("test") == name for e in read_log(junit.parent / "requests.log"))
     except (OSError, ValueError):
         return False
 

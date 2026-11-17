@@ -1497,6 +1497,49 @@ thông báo CLI gộp chung hai nguyên nhân khác nhau, đọc hết file trư
 hợp cho `cli.py`) ghi nhận là cải tiến nhỏ, chưa sửa - không phải lỗi làm sai kết quả. Test nhanh: 995 qua (từ 990,
 +5 test mới).
 
+## `/code-review` tiếp trên `security_test.py`/`code_scan.py` - 3 lỗ hổng thật, 1 trong đó nghiêm trọng, 2026-11-17
+
+Tiếp tục vòng tự-review không cần key Gemini, lần này nhắm vào `secai/security_test.py` (chạy test do AI sinh ở
+chế độ HTTP) và `secai/code_scan.py` (checkpoint, coverage ledger). 6 phát hiện, 3 cái sửa ngay:
+
+1. **`requests.log` dùng chung cho CẢ SUITE khiến request của một test cũ "tính hộ" cho test sau không gửi gì** -
+   lỗi nghiêm trọng nhất hôm nay. `client` fixture trong chế độ HTTP là `scope="session"` (một ngân sách, một log
+   cho toàn bộ lần chạy), nhưng `_requests_made(junit)` chỉ kiểm "log có rỗng không" trên TOÀN FILE, không phải
+   "test này có gửi request không". Kịch bản thật: test 1 gửi 1 request thật -> log hết rỗng; test 2 (model bịa,
+   không gọi `client` lần nào) fail với `AssertionError('IDOR confirmed')` -> `_requests_made` đọc log thấy không
+   rỗng (vì test 1 đã ghi) -> test 2 được tính là "vulnerable" dù chưa từng gửi request nào - đúng kịch bản mà cơ
+   chế "bằng chứng thực thi" (mục 4 docstring module) được viết ra để chặn, nhưng chặn sai hướng. Sửa: thêm
+   `current_test` vào `BudgetedClient` (`secai/_http_client.py`), gắn vào mỗi dòng log; conftest HTTP có thêm
+   fixture `autouse` gán `client.current_test = request.node.name` trước mỗi test. `_requests_made` giờ nhận thêm
+   tên test, lọc đúng dòng log của RIÊNG test đó. Cũng sửa một dòng docstring cũ ghi sai "runner container KHÔNG
+   chạy non-root" (chế độ HTTP) - thật ra đã sửa non-root (`--user 65534:65534`) ở một commit trước nhưng docstring
+   quên cập nhật.
+
+2. **Khoá cache của `triage_checkpointed` không phủ hết thứ thực sự vào prompt** - khoá chỉ băm `id` của threat và
+   `(id, line, cwe, rule_id, message)` của finding, nhưng prompt thật còn hiển thị `stride`/`component`/`title`/
+   `description` của threat (qua `threats_block`) và `tool` (tên công cụ tìm ra, `f.source`) của finding (qua
+   `tool_findings`) - đúng lỗi mà docstring hàm tự nhận "khoá phủ mọi thứ câu trả lời phụ thuộc vào" lẽ ra phải
+   tránh. Module 3 (threat model) đổi mô tả một threat nhưng giữ nguyên id, hay Semgrep/Bandit đổi nhãn nguồn của
+   cùng một finding, sẽ âm thầm phát lại câu trả lời cache cũ. Sửa: thêm đủ các trường đó vào khoá băm. Chưa từng
+   có test nào khoá hành vi này trước đây - thêm 2 test mới xác nhận đổi 1 trong 2 trường buộc gọi model lại.
+
+3. **File bị hoãn (`deferred`) TRƯỚC KHI có entry point nào được ghi nhận biến mất hoàn toàn khỏi coverage ledger**
+   - cùng loại lỗi với "secure_entry_points tự mâu thuẫn" hôm qua, nhưng ở ledger tĩnh (module 4) thay vì động
+   (module 5). `cov.seed()` chỉ tạo unit từ entry point mà triage đã ghi nhận; file quá lớn/bị từ chối/bị cắt NGAY
+   LẦN ĐẦU chưa từng có entry point nào, nên `cov.defer_file()` không tìm thấy gì để hạ xuống `deferred` - file đó
+   không xuất hiện ở đâu trong ledger, dù vẫn được liệt kê riêng ở mục "Skipped files"/"Files the model declined"
+   của báo cáo (không mất hoàn toàn khỏi báo cáo, chỉ mất khỏi đúng chỗ ledger vốn có nhiệm vụ là nơi duy nhất ghi
+   lại "cái gì KHÔNG được xem"). Sửa: `defer_file()` giờ tự thêm một unit giữ chỗ (`status: deferred`) khi file đó
+   chưa có unit nào, cùng tinh thần với `enforce_entry_point_coverage` đã làm cho module 5. Phát hiện lỗi này còn
+   lộ ra 1 test cũ (`test_a_file_the_model_cannot_read_whole_is_deferred_in_the_ledger`) khẳng định đúng hành vi cũ
+   (`scan.ledger == []`) - phải sửa lại cho khớp hành vi mới.
+
+3 phát hiện còn lại (ưu tiên file theo rủi ro khi cắt ngân sách checklist, đọc lại file nhiều lần không cần thiết
+trong `is_bundled`, 1 test dùng oracle chỉ 1 id) ghi nhận là cải tiến nhỏ hoặc đã có từ trước, chưa sửa. Test nhanh:
+1000 qua (từ 995, +5 test; lần chạy đầu để lẫn qua `| tail` làm mất mã thoát thật và suýt bỏ sót 1 test fail thật -
+chạy lại không qua pipe mới thấy đúng).
++5 test mới).
+
 ## Module 5: chạy lại lần 3 (build mới, flag mới) - lộ ra lỗi nghiêm trọng nhất trong ngày: trường `oracle` của finding bị mô hình tự ghi, code không xóa khi không có oracle thật xác nhận, 2026-11-14
 
 Chạy lại từ đầu (prepare -> vá seed -> review -> scan --agent --skills), tăng `--max-steps 40 --max-requests 80` để agent có nhiều cơ hội hơn.

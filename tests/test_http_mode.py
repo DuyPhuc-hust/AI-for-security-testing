@@ -98,6 +98,20 @@ def test_budgeted_client_logs_every_request(echo_server, tmp_path):
     assert entries[0]["method"] == "GET" and entries[0]["url"] == echo_server + "/orders/2"
 
 
+def test_budgeted_client_tags_each_logged_request_with_the_current_test(echo_server, tmp_path):
+    """The client is session-scoped (one budget, one log, for the whole suite); the conftest's autouse fixture
+    sets current_test before each test so parse_junit can tell which test made which request, instead of just
+    whether the shared log has anything in it at all."""
+    log = tmp_path / "requests.log"
+    client = BudgetedClient(echo_server, budget=10, log_path=log)
+    client.current_test = "test_a"
+    client.get("/orders/2")
+    client.current_test = "test_b"
+    client.get("/orders/3")
+    entries = read_log(log)
+    assert [e["test"] for e in entries] == ["test_a", "test_b"]
+
+
 def test_budgeted_client_enforces_the_cap(echo_server, tmp_path):
     client = BudgetedClient(echo_server, budget=2, log_path=tmp_path / "requests.log")
     client.get("/a")

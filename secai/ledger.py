@@ -155,10 +155,19 @@ def close(units: list[Unit], file: str, attack_class: str, kind: Literal["triage
 
 
 def defer_file(units: list[Unit], file: str, reason: str) -> None:
-    """The file could not be reviewed (too large, the model declined): its units are `deferred` with the reason."""
-    for u in units:
-        if u.file == file and u.status == "planned":
+    """The file could not be reviewed (too large, the model declined): its units are `deferred` with the reason.
+    `seed()` only makes units from entry points the triage pass found, so a file deferred before triage ever ran
+    on it (too large, refused, truncated) has no units yet to demote - without a fallback it would simply be
+    absent from the ledger, the same kind of silent omission enforce_entry_point_coverage exists to catch for the
+    dynamic scan's coverage, just here for the static one. Adds one placeholder unit for it in that case."""
+    mine = [u for u in units if u.file == file]
+    for u in mine:
+        if u.status == "planned":
             u.status, u.unresolved = "deferred", reason
+    if not mine:
+        surface = f"{file}#(not reviewed)"
+        units.append(Unit(coverage_id=coverage_id(surface, "general"), surface=surface, file=file,
+                          attack_class="general", status="deferred", unresolved=reason))
 
 
 def validate(units: list[Unit], root: Path) -> list[str]:
