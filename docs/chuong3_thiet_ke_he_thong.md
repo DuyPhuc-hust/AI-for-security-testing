@@ -62,8 +62,10 @@ thành `status="error"` kèm thông điệp đã redact key).
 3. **Kết luận quan trọng luôn được kiểm chứng bằng code xác định, không tin lời model.** Đoạn code model trích
   dẫn phải có thật gần dòng đã nêu (`verify_evidence`); một finding gọi là `confirmed` phải có trace nguồn→sink
   khớp file thật (`trace_check.py`); mọi tuyên bố "đã xét" phải có một lượt đọc thật đứng sau
-  (`ledger.py`); request id, finding id, đường dẫn do model nêu mà không có thật đều bị loại. Nhóm kiểm tra này
-  không tốn token và không phụ thuộc vào model nào đang chạy.
+  (`ledger.py`); request id, finding id, đường dẫn do model nêu mà không có thật đều bị loại. Ở module 5b, bất
+  biến này đi xa nhất: với các lớp lỗi có cách xác nhận tất định, `run_oracle` (`secai/oracles.py`, mục 3.1.1 và
+  3.7) tự gửi request và tự so sánh response bằng code — model không được tự tuyên bố "đã xác nhận", chỉ chọn
+  loại oracle và tham số. Nhóm kiểm tra này không tốn token và không phụ thuộc vào model nào đang chạy.
 
 ### 3.1.1. Chế độ agent (`secai/agent.py`, `secai/agents.py`)
 
@@ -88,6 +90,14 @@ thêm một **vết từng bước** (`*_agent_trace.md/json`).
   port cố định bởi kênh truyền), có ngân sách request cứng, cookie giữ riêng theo từng định danh, không theo
   redirect, mỗi request có id `R01…`. Request đi vào bằng `docker exec` **bên trong container target** trên mạng
   `--internal`, vì Docker không cho publish port của mạng nội bộ ra host.
+- **`run_oracle`** (`secai/oracles.py`, chỉ module 5b): công cụ thứ ba, riêng cho việc **xác nhận lỗ hổng bằng code
+  xác định** thay vì để model tự phán. 24 loại oracle (`KINDS`): reflection, sql_boolean, cross_identity_read,
+  sequential_idor, missing_role_check, csrf_missing, race_condition, mass_assignment, stored_xss,
+  trusted_header_bypass, host_header_poisoning, jwt_weak_key_forgery, ssrf, xxe, command_injection… Mỗi loại tự
+  gửi một cặp (hoặc chuỗi) request payload + control rồi so sánh response bằng code, trả `confirmed`/
+  `not_confirmed`/lỗi tham số — model không tự quyết "đã xác nhận", chỉ chọn loại oracle và tham số. `scan_gate`
+  (mục 3.1.1, cổng `gate` của vòng lặp) **ép buộc** mọi finding CWE-639 (IDOR) phải trích ít nhất 2 id của cùng
+  một lần gọi `run_oracle` IDOR mới được chấp nhận nộp — không cho mượn id từ một lần gọi không liên quan.
 - **Chặn tài nguyên**: `max_steps` (30), `max_tokens` (600k), `timeout` (1800s). Chạm trần thì lượt cuối chỉ nhận
   `submit_result`, kết quả đánh dấu rõ lý do dừng.
 - **Chịu lỗi nhà cung cấp** (tất cả đều rút ra từ lần chạy thật với Gemini và Groq): lỗi tạm thời (429 theo
@@ -148,6 +158,16 @@ sách (`Policy` trong `models.py`) có `id`, `title`, `requirement`, `applies_to
   phải đi qua bảng chuyển đổi *be → 5.0.0*). File chép nguyên văn yêu cầu nên mang giấy phép **CC BY-SA 4.0**
   (ghi ở đầu file); phần còn lại của secai không bị ràng buộc ShareAlike. Dùng: `--requirements
   policies/asvs_5.0.yaml --preset asvs-l1`.
+- **Bốn cờ CLI khác, không qua LLM, cũng thuộc module 1** (`cli.py`): `--audit` (kiểm tra máy móc file chính
+  sách: câu chữ có mùi mơ hồ, thiếu tham chiếu, gần trùng nhau, và mức phủ so với `--standard`, mặc định ASVS
+  5.0); `--flaw-coverage` (đối chiếu chính sách đã chọn với 19 "security design flaw" của Tuma et al., xem lỗ
+  hổng catalog nào đã kiểm, có chạm tới, hay còn là khoảng trống); `--overlap` (gộp trùng giữa nhiều catalog
+  theo id NIST/CWE/ASVS/OpenCRE dùng chung, cho nhiều file hoặc `all`); `--oscal` (xuất tập chính sách đã chọn
+  ra định dạng OSCAL catalog/profile của NIST). Module 2/3 cũng có cờ riêng ngoài phạm vi §3.3: design có
+  `--knowledge` (thêm control tham chiếu của Microsoft cloud security benchmark, tắt mặc định vì hiệu quả chưa
+  đo); threats có `--runs` (hỏi model tối đa 5 lần, hợp các threat lại, mỗi threat vẫn bị code kiểm riêng - tốn
+  gấp số lần đó) và `--no-knowledge` (bỏ hướng dẫn hiệu chỉnh/ví dụ/threat tham khảo GenAI chép từ
+  awslabs/threat-designer và threat-composer, để đo tác dụng của chúng).
 
 ## 3.3. Module 2 & 3 — Design review và Threat model (`secai/design_review.py`)
 
@@ -340,7 +360,10 @@ kể cả phần chưa có finding nào. Kiến trúc ba bước, không có bư
 **Chế độ agent** (`--agent`): thay ba bước cố định bằng một vòng lặp agent tự chọn request kế tiếp dựa trên response
 trước (qua công cụ `http_request`, mục 3.1.1); báo cáo cuối vẫn là `ScanReport`, mỗi finding phải trích id request
 (`R01…`) có thật hoặc bị loại. Bất biến "AI không viết hay chạy code ở bước này" vẫn đúng: agent chỉ chọn dữ liệu của
-request tiếp theo.
+request tiếp theo. **Chỉ ở chế độ agent** agent còn có công cụ thứ ba `run_oracle` (mục 3.1.1, `secai/oracles.py`):
+với các lớp lỗi có cách xác nhận tất định (IDOR, SQLi boolean, CSRF thiếu, JWT khoá yếu…), `scan_gate` buộc agent
+gọi oracle đúng loại thay vì tự phán từ việc so sánh hai response bằng mắt — đường PLAN/RUN/JUDGE một lượt (3 bước
+ở trên) chưa dùng oracle, chỉ dựa vào JUDGE đọc response thật.
 
 **`--rounds` (mặc định 3, tối đa 8)**: vòng lặp đào sâu thật — mỗi vòng sau chỉ nhắm vào entry point còn khả
 nghi, dùng định danh/tham số khác để xác nhận thêm quy mô (`scale`), tự dừng sớm khi không còn gì để thử dù
@@ -350,18 +373,43 @@ giá trị từ response trước, hoặc một chuỗi lặp có giới hạn) 
 secai, không có nhánh `eval`/`exec` nào. Đã chứng minh được **vulnerability chain xuyên nhiều route** (rò rỉ
 ID qua IDOR ở route A, dùng ngay ở route B để thực hiện hành động có đặc quyền) bằng Docker thật.
 
-## 3.8. Playbook Strix trong module 5b (`secai/skill_lib.py`)
+## 3.8. Thư viện skill trong module 5b (`secai/skill_lib.py`)
 
 Thay vì chạy Strix như một tool tách rời (đã gỡ module 5c `secai strix`: một tiến trình ngoài vừa có LLM key riêng
-vừa cần publish cổng ra host, làm yếu cách ly), secai **học trực tiếp** từ Strix: 29 skill theo từng loại lỗi của
-Strix (Apache-2.0, nguyên văn trong `third_party/strix/`) được đưa vào chính 5b.
+vừa cần publish cổng ra host, làm yếu cách ly), secai **học trực tiếp** từ playbook của agent tấn công khác: không
+chỉ Strix, mà **ba nguồn**, đều đọc theo cùng cách chung, giữ trong `policies/` (chỉ phần văn bản giấy phép nằm ở
+`third_party/`):
 
-- `policies/scan_categories.yaml` gán danh sách `skills` cho từng loại lỗi; `skill_lib.py` tách mỗi skill theo mục.
-- Chế độ một lượt (`scan --skills`): planner nhận mục *Testing Methodology / Key Vulnerabilities* của đúng các loại
-  đang test; judge nhận *Validation / False Positives*. Có khung `FRAMING` nhắc rằng đó là tài liệu của một agent tấn
-  công, secai chỉ dùng để chọn/đánh giá probe HTTP vô hại trong giới hạn của mình.
-- Chế độ agent (`scan --agent --skills`): agent có thêm công cụ `get_playbook(category)`, chỉ tốn token khi gọi.
-- Mọi finding vẫn phải dẫn tới request id thật và qua cùng kỷ luật `ScanReport`; không có năng lực thực thi mới.
+- `third_party/strix/skills/vulnerabilities/*.md` — thư viện gốc của usestrix/strix, 29 skill theo loại lỗi
+  (Apache-2.0, chép nguyên văn).
+- `policies/claude_red_skills/*/*/SKILL.md` — thư viện của SnailSploit/Claude-Red (MIT), chép nguyên văn ở commit
+  `fd81441`, 79 file ở hai định dạng thượng nguồn khác nhau (frontmatter Claude-Skills chuẩn, và định dạng cũ hơn
+  `# SKILL:`/`## Metadata` không có frontmatter) — thư viện lớn hơn Strix nhiều lần.
+- `policies/secai_skills/vulnerabilities/*.md` — 2 skill secai tự viết (không vay mượn), bù cho hai kỹ thuật
+  không nguồn nào ở trên có (`waf-bypass`, `parameter-pollution`).
+
+Bốn cách nội dung tới được model (không phải một), rút ra từ việc đo thật thấy mô hình nhỏ được cấp công cụ
+`get_skill` nhưng gọi đúng 1 lần không tên rồi không đọc skill nào nữa — "có thể gọi" không có nghĩa là "sẽ gọi":
+
+1. **Tự chèn theo loại lỗi đang test** (`policies/scan_categories.yaml` gán skill cho từng loại; chỉ nhóm
+   `vulnerabilities` của Strix và 2 skill của secai có đúng tiêu đề mục *Testing Methodology/Key Vulnerabilities*
+   (planner) và *Validation/False Positives* (judge) nên chỉ hai nguồn này tự chèn được theo cách này - skill của
+   Claude-Red không bao giờ chèn theo đường này).
+2. **Tự chèn theo tín hiệu phát hiện được** (`preload_notes`, dựa trên stack/framework của target, loại sink
+   `sinks.py` tìm thấy, và luôn thêm skill lạm dụng API cho `agent_scan`): phủ được cả skill không có tiêu đề mục
+   chuẩn (phần lớn skill của Claude-Red) bằng cách lấy một đoạn đầu file làm nội dung dự phòng.
+3. **Luôn có mặt, không ép dùng** (`skill_index`): một chỉ mục một-dòng-một-skill của TOÀN BỘ danh mục (156 tên,
+   gộp theo nguồn) đưa thẳng vào task khi `skills=True` — model không cần tốn một lượt gọi chỉ để biết có gì.
+4. **Đọc theo tên khi cần** (tool `get_skill`/`get_playbook`, chỉ tốn token khi gọi): đường DUY NHẤT tới ~50 skill
+   của Claude-Red không có tín hiệu tự động nào trong sandbox chỉ-HTTP (wireless, Active Directory, mobile,
+   IoT/phần cứng, phát triển exploit nhị phân, fuzzing, C2, social engineering) — không có tín hiệu thật nào cho
+   "target HTTP này cần đánh giá wireless", nên các skill đó chỉ tới được qua lời gọi `get_skill(name)` chủ động.
+
+Mọi finding vẫn phải dẫn tới request id thật và qua cùng kỷ luật `ScanReport`; không có năng lực thực thi mới. Văn
+bản skill chỉ là tài liệu nền cho model, không phải chỉ thị vượt khỏi ranh giới secai: Strix và Claude-Red đều viết
+cho một agent tấn công trực tiếp hệ thống thật, nên mỗi skill kèm một dòng khung (`FRAMING`) nói rõ đây chỉ dùng để
+chọn/đánh giá probe HTTP vô hại, có ghi đè cả câu "Instructions for Claude: ..." mà một số file cũ của Claude-Red
+tự chèn.
 
 ## 3.9. Web app (`secai/web.py`, `secai/service.py`, `secai/store.py`, `secai/uploads.py`)
 

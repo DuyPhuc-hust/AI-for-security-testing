@@ -1623,3 +1623,23 @@ claim gốc trong evidence (không xoá) như cách `keep_coverage_cited` đã l
 và ngay trước `enforce_entry_point_coverage` trong `agent_scan` (đường agent, sau `replay_check` - đặt sai chỗ, ví dụ
 ngay sau `keep_coverage_cited`, sẽ bỏ sót finding chỉ được xác nhận bởi oracle chứ không phải quote). 4 test mới
 (`tests/test_dynamic_scan.py`), gồm 1 test khoá đúng thứ tự gọi trong `agent_scan`. Test nhanh: 988 qua.
+
+## Kiểm tra `docs/chuong3_thiet_ke_he_thong.md` so với code thật, 2026-11-17
+
+Theo yêu cầu "kiểm tra toàn bộ dự án về kiến trúc, luồng xử lý, cấu trúc, đầu vào/đầu ra", đối chiếu tài liệu
+chương 3 (mô tả kiến trúc cho báo cáo đồ án) với `secai/cli.py` (danh sách lệnh thật), `secai/models.py` (schema
+đầu vào/ra thật) và `secai/agents.py`/`secai/oracles.py`/`secai/skill_lib.py`. 5 chỗ tài liệu lỗi thời so với code,
+đã cập nhật:
+
+1. **`secai/oracles.py` (1145 dòng, dài hơn cả `dynamic_scan.py`) hoàn toàn không có trong tài liệu** - đây là
+   công cụ thứ ba của agent module 5b (`run_oracle`, 24 loại xác nhận tất định: reflection, sql_boolean,
+   cross_identity_read, sequential_idor, jwt_weak_key_forgery...), và `scan_gate` ép buộc CWE-639 phải gọi đúng
+   oracle đó. Đáng chú ý vì đây đúng là hiện thực mạnh nhất cho bất biến thiết kế #3 mà tài liệu tự đề ra ("kết
+   luận quan trọng luôn được kiểm chứng bằng code xác định"). Đã thêm vào mục 3.1.1, 3.1 (bất biến #3) và 3.7.
+2. Module 1 thiếu 4 cờ CLI thật không qua LLM: `--audit`, `--flaw-coverage` (19 design flaw của Tuma et al.),
+   `--overlap`, `--oscal`; module 2/3 thiếu `--knowledge`/`--no-knowledge`/`--runs`. Đã thêm vào mục 3.2.
+3. Mục 3.8 ghi "Strix, 29 skill" nhưng thực tế là **ba nguồn** (Strix 29 + Claude-Red/SnailSploit 79 file + 2
+   skill secai tự viết) và **bốn cách** nội dung tới được model, không phải hai như tài liệu mô tả. Viết lại
+   toàn bộ mục 3.8 theo đúng docstring của `secai/skill_lib.py`.
+
+Đây là sửa tài liệu, không sửa code - không chạy lại test suite (không file `.py` nào đổi).
