@@ -1,0 +1,1763 @@
+# Nhật ký phát triển secai (đầy đủ, theo ngày)
+
+> Toàn bộ nội dung README.md trước ngày 2026-11-17 (từng lần đo, từng lỗi tìm được, từng quyết định thiết kế),
+> dời ra đây để README gọn lại, chỉ còn cách dùng và ghi chú. Không có nội dung nào bị xoá.
+
+# secai — AI Security Agent
+
+Agent hỗ trợ bảo mật xuyên suốt vòng đời phát triển, theo mô hình của AWS Security Agent
+(requirements → design review → threat model → code review → xác nhận lỗ hổng), dùng Claude.
+
+| # | Module | Lệnh | AI làm gì |
+|---|---|---|---|
+| 1 | **Security requirements** | `secai requirements [--draft chuan.md]` | Kiểm tra bộ chính sách của tổ chức; nhờ AI soạn chính sách từ văn bản chuẩn bảo mật |
+| 2 | **Design review** | `secai design design.md` | Tìm lỗi thiết kế trước khi viết code, đối chiếu từng chính sách. Đầu vào: một tệp hoặc thư mục (tối đa 5 tệp .md/.txt/.docx/sơ đồ Mermaid-PlantUML, giới hạn như AWS); tài liệu dài chỉ gửi các đoạn liên quan (BM25) cho từng policy, còn bước tìm lỗi thiết kế đọc tài liệu theo từng phần ≤60 000 ký tự rồi gộp; trích dẫn vẫn kiểm trên toàn văn. Mặc định `secai design` dùng preset `design-review` (48 policy có tiêu chí). Nội dung ẩn (chú thích HTML, phần tử ẩn bằng CSS, chữ ẩn của Word, ký tự vô hình) bị bỏ trước khi model đọc và được ghi vào phần tóm tắt; mỗi lỗi thiết kế có bằng chứng được kiểm trong tài liệu (lỗi trích sai bị đánh dấu ⚠) |
+| 3 | **Threat model** | `secai threats design.md` | Mô hình hóa mối đe dọa theo STRIDE; `--complete`: thêm một lượt cho thành phần/luồng chưa có threat và cho từng ô STRIDE áp dụng mà còn trống (bảng Microsoft SDL 2006; tối đa 40 ô; model thêm threat hoặc ghi lý do theo từng hạng mục); thiết kế dài hơn 60 000 ký tự được mô hình hóa theo từng phần rồi gộp (thành phần, luồng, threat trùng chỉ giữ một) (thêm threat hoặc nêu lý do không áp dụng, phần còn lại được liệt kê, không giấu) — **chưa đo giá trị** |
+| 4 | **Code review** | `secai review src/` · `secai pr repo --base main --head fix` | Đọc code (SAST + LLM), hoặc review riêng một PR/diff, comment theo dòng, theo dõi lỗi đã được vá |
+| 5a | **Confirmation tests** | `secai test src/ --fixed fixed_src/ [--mode http]` | Sinh test khai thác từng lỗi *đã biết* (từ module 4); **chế độ `inprocess`** (mặc định) dùng Flask test client qua `secai_harness.py`; **chế độ `http`** khởi động app trong container riêng, mạng Docker `--internal` (không có đường ra internet), rồi test gửi HTTP thật qua client có giới hạn số request và ghi log (cần `secai_target.yaml`); chạy lại trên bản vá để kiểm tra test hợp lệ |
+| 5b | **Dynamic scan** | `secai scan src/ --agent` (khuyến nghị) · `secai scan src/ --review code_review.json` (baseline) | **Đường chính là `--agent`** (agent tự dò attack surface, tự đào sâu, tự xác nhận — xem "Agent mode" dưới; chạy được cả khi không có `--review`); chế độ không `--agent` là **baseline xác định, dễ đo**, giữ lại để so sánh chứ không phải để thay thế. Cả hai cùng mục tiêu: dò và **báo cáo lỗ hổng trên toàn bộ attack surface**, không chỉ lỗi đã biết: AI lập danh sách probe (dữ liệu HTTP thuần, không phải code) có giới hạn số lượng cứng (mặc định 120 probe tổng/5 mỗi entry point/800 request — nâng lên đáng kể so với bản đầu để đào sâu gần bằng một agent pentest chuyên biệt, nhưng vẫn là số hữu hạn, không phải không giới hạn); secai tự gửi các request đó trong mạng Docker cô lập; AI đọc response thật rồi phán đoán lỗ hổng, kèm bằng chứng, cách tái hiện, cách khắc phục. **`--rounds 3`** (mặc định, tối đa `8`): một vòng lặp đào sâu thật sự — mỗi vòng sau vòng 1 **chỉ nhắm vào entry point đã khả nghi** (không mở rộng sang entry point đã sạch), trong phần ngân sách request/probe còn lại, và tự dừng sớm ngay khi không còn gì để thử dù `--rounds` cho phép nhiều hơn — đây là đòn bẩy chính để tăng độ sâu phát hiện mà vẫn giữ giới hạn cứng. Ngoài probe một bước, có thêm **Scenario nhiều bước** (`send`/`extract`/`assert`/`repeat`, tối đa 16 bước hiệu lực/lặp 15 lần) cho trường hợp một request không đủ — ví dụ cần giá trị từ response trước (ID vừa tạo, token CSRF) để dùng ở request sau, hay cần một chuỗi lặp có giới hạn (dò brute-force). Vẫn chỉ là dữ liệu: AI không viết code, `secai/_scenario_runner.py` là trình thông dịch cố định của chính secai, diễn giải 4 thao tác này và tự gửi request. Tùy chọn **`--specialize`** (tắt mặc định) chia lượt lập kế hoạch probe đầu tiên thành **12** lượt gọi LLM chuyên biệt theo nhóm lỗ hổng/kỹ thuật — access control, auth/session, injection, **request tampering** (mass assignment/parameter pollution/JWT alg=none), **business logic & race condition** (tái dùng coupon, bỏ qua bước, race qua `repeat`), **SSRF** (chỉ trong mạng sandbox cô lập), **security misconfiguration** (header bảo mật thiếu, debug banner, config lộ), **CSRF/clickjacking**, **open redirect**, **insecure deserialization/XXE**, **information disclosure**, prompt injection — thay vì một lượt tổng quát, rồi gộp lại và áp đúng một lần giới hạn (`policies/scan_categories.yaml`, thêm/sửa nhóm không cần đụng code) — vẫn chỉ là nhiều lượt gọi LLM với prompt hẹp hơn chứa kiến thức kỹ thuật pentest (OWASP Testing Guide), không có agent tự quyết định bước kế tiếp hay thực thi gì mới. Báo cáo còn có **coverage ledger**: với mỗi (entry point, loại rủi ro) thực sự đã xét, AI phải ghi rõ outcome (`no_issue_found`/`ruled_out`/`not_applicable`/`needs_follow_up`) kèm bằng chứng — nêu rõ *đã kiểm tra gì, loại trừ bằng cơ chế nào*, không chỉ liệt kê "an toàn" chung chung. Đây là phát hiện và báo cáo, không phải khai thác (xem phần "Phạm vi" dưới) |
+
+Test ở module 5a khẳng định *hành vi an toàn*: **test fail = lỗ hổng tồn tại**; sau khi vá test pass và
+trở thành regression test. Module 5b là một pipeline khác: không sinh code, chỉ sinh và gửi dữ liệu HTTP,
+rồi diễn giải kết quả thật thành báo cáo. Chính sách ở module 1 là đầu vào chung cho module 2 và 4.
+
+### Đo chất lượng PR review (RQ2): `eval/pr_cases.py`, `run_pr_eval.py`, `evaluate_pr.py`
+
+Bộ chấm cho module 4b: một PR có đáp án chuẩn, reviewer nào cũng chạy qua được, chấm tất định không cần LLM. Thiết kế học từ
+ReviewBench (MIT; ported, xem THIRD_PARTY_NOTICES.md) và bài của GitHub về chỉ số *grounded*.
+
+```bash
+python eval/pr_cases.py --write                                   # (tái) sinh ground_truth_pr.yaml: 2 PR của vuln_shop
+python eval/run_pr_eval.py --reviewer sast --benchmark --out reports/pr_sast        # baseline KHÔNG cần LLM (222 PR, ~25 phút)
+python eval/run_pr_eval.py --reviewer llm --benchmark --sample 40 --out reports/pr_llm \
+    --global-args "--provider openai --base-url ... --model ..." --pr-args "--tiered"   # secai pr thật, mỗi ca một lần
+python eval/evaluate_pr.py reports/pr_llm --benchmark --baseline reports/pr_sast/evaluation_pr.json   # chấm + cổng hồi quy
+```
+
+Các ca: **`vuln-shop-introduces`** (base = bản đã vá, head = `vuln_shop`: PR đưa 10 lỗi vào, mỗi lỗi nằm đúng trên dòng PR
+thay đổi — tính từ diff thật), **`vuln-shop-fixes`** (ngược lại: reviewer được báo 10 finding đã biết và phải nói PR đã vá
+chúng, đồng thời không báo lỗi mới), và **220 PR của OWASP Benchmark** (mỗi file là một PR "thêm file": bản có lỗi cần bị bắt,
+bản an toàn tương ứng là **PR sạch**, mọi comment trên đó chắc chắn sai). Code Benchmark (GPL) không được chép: PR được dựng lúc chạy từ `targets/`.
+
+Cách tính: so khớp *cùng file + dòng trong dung sai 3 + CWE tương đương*, ghép một-một nên comment thứ hai về cùng lỗi là
+trùng và tính là sai; lần chạy bị lỗi hoặc bị từ chối **không** bị tính là "reviewer không thấy gì"; chỉ số có mẫu số 0 là `n/a`;
+khoảng tin cậy Wilson. Một comment không khớp đáp án *chưa chắc sai* (đáp án có thể thiếu), nên *precision* là *grounded* (không
+khớp = sai) đặt cạnh hai loại chắc chắn sai: trúng dòng decoy an toàn và comment trên PR sạch. Thêm các chỉ số riêng của secai:
+comment có nằm trên dòng PR đổi không, đoạn code trích dẫn có thật không, finding đã vá có được nhận ra không, verdict có chấp nhận được không.
+Tự kiểm tra bộ chấm: reviewer "hoàn hảo" (bịa ra đúng đáp án) phải đạt P=R=1 và reviewer im lặng phải có recall 0 (đều có test).
+
+**Baseline đã đo (reviewer SAST, không LLM: Bandit + luật Semgrep cục bộ trên các dòng PR đổi; 222 PR, không ca nào lỗi):**
+
+| Chỉ số | Kết quả |
+|---|---|
+| Lỗi cần bắt tìm được | 58 / 119, **recall 0,49** (0,40 đến 0,58) |
+| Comment không khớp đáp án | 130, precision *grounded* 0,31 (0,25 đến 0,38); 1 comment trúng decoy |
+| PR sạch bị báo | **38 / 112 (0,34)**, 74 comment chắc chắn sai |
+| Comment nằm trên dòng PR đổi | 100% (188), vì reviewer này chỉ comment ở đó |
+| Verdict chấp nhận được | 0,74 (0,68 đến 0,80) của 222 PR |
+| Finding đã vá được nhận ra | recall 0,80 (8 / 10), precision 1,00 |
+| Recall theo CWE | 78, 89, 94, 328, 614, 798 đạt 1,0; 502 và 330 trên 0,85; **0,0 ở 22 (0,11), 79, 90, 501, 601, 611, 643** |
+
+Giới hạn cần đọc cùng số liệu: (1) đây là **baseline không LLM**; số của reviewer LLM **chưa đo** (hết hạn mức API) — lệnh trên
+là cách đo khi có key. (2) 220 PR Benchmark là *mẫu phát triển* mà luật SAST (luật cookie CWE-614) được viết khi đã nhìn thấy, nên số của baseline
+SAST có phần lạc quan; reviewer LLM thì không được chỉnh theo mẫu này. (3) Mỗi PR Benchmark chỉ có **một file**, nên không đo được
+cách reviewer xử lý PR nhiều file hay lớn; hai PR `vuln_shop` là nơi duy nhất đo nhận diện finding đã vá và verdict trên thay đổi nhiều dòng,
+nên phần đó chỉ dựa trên **hai PR**. (4) Không có giám khảo LLM: một comment hợp lệ ngoài đáp án vẫn bị tính là không khớp.
+
+### Chất lượng review (module 1–4): các cải tiến và nguồn
+
+Vòng nghiên cứu thứ ba (Cloudflare, OpenAI Codex Security, Anthropic — xem [docs/related_work.md](docs/related_work.md) §11)
+đưa vào các thành phần sau. Phần lấy nguyên từ dự án khác nằm trong [`third_party/`](third_party/) kèm giấy phép, ghi công
+ở [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). **Tất cả mới được kiểm bằng test offline (LLM giả lập); chưa có số liệu
+đo với model thật về mức cải thiện độ chính xác.**
+
+| Module | Tính năng | Cờ | Nguồn |
+|---|---|---|---|
+| 1 | 345 yêu cầu **OWASP ASVS 5.0.0** (CWE đi qua bảng ánh xạ chính thức), preset theo mức `asvs-l1/l2/l3`; bộ kiểm tra catalog chặt hơn (trùng id/tiêu đề, câu không kiểm được, CWE sai dạng, tag) | `--requirements policies/asvs_5.0.yaml --preset asvs-l1` | OWASP ASVS (CC BY-SA 4.0) |
+| 2 | Luật "cái gì được tính là lỗi" theo miền (web/auth, client, AI/LLM, cô lập dữ liệu, cloud) cho đúng phần thiết kế nhắc tới | `design --guides` | Cloudflare security-audit-skill (MIT) |
+| 1 | Độ phủ **19 lỗi thiết kế bảo mật** (Tuma và cs., arXiv 1906.01961): lỗi nào có chính sách kiểm trực tiếp, lỗi nào chỉ chạm tới, lỗi nào chưa có (ánh xạ do nhóm tự lập, chưa người duyệt); xuất **OSCAL** (catalog + profile theo preset; đã kiểm với schema NIST 1.1.2, 0 lỗi, và compliance-trestle nhập được cả hai tệp) | `--preset design-review requirements --flaw-coverage` / `requirements --oscal` | `policies/design_flaws.yaml` |
+| 3 | **Báo cáo khoảng trống catalog**: threat mức cao trong 113 mẫu pytm mà mô hình sinh ra chưa phủ (xác định, không LLM); tùy chọn đưa danh mục vào prompt | `threats --catalog` (báo cáo luôn có) | OWASP pytm (MIT) |
+| 3 | **Kiểm tra độ đầy đủ và hợp lệ bằng code** (không LLM, không nhãn): bảng STRIDE theo loại phần tử (Microsoft SDL 2006: luồng dữ liệu và kho dữ liệu T/I/D, tiến trình đủ sáu, thực thể ngoài S/R) báo ô nào chưa có threat; 5 luật cấu trúc viết lại theo ý Threagile (luồng không mã hóa, truy cập thẳng kho dữ liệu qua ranh giới, DoS và thiếu xác thực từ nguồn không tin cậy, kho chứa dữ liệu nhạy cảm); id CWE/CAPEC/MITRE ATLAS/ASVS 5.0 trong `references` được tra trong danh sách chính thức (id bịa ra bị đánh dấu); bằng chứng của mỗi threat phải là câu nguyên văn trong thiết kế (⚠ nếu không tìm thấy); nội dung ẩn bị bỏ trước khi model đọc | `threats` (luôn có; mục "Checks by code" trong báo cáo) | Microsoft SDL 2006 (bảng sự thật, trích dẫn); Threagile (MIT, ý tưởng và id luật); MITRE CWE/CAPEC (điều khoản MITRE) và ATLAS (Apache-2.0): bảng id |
+| 3 | **Xuất Threat Dragon**: mô hình đe dọa ghi thêm thành `threat_model.tdmodel.json` (thành phần, luồng dữ liệu, threat gắn đúng thành phần; kiểm tra với schema v2 chính thức của Threat Dragon, không LLM) | `threats` (luôn có) | OWASP Threat Dragon (Apache-2.0) |
+| 4b | **Second look cho review PR**: một lượt gọi riêng cho từng comment thử bác bỏ nó (trace nguồn→đích phải khớp mã thật), loại nhiễu đã biết; không phán được thì "chưa kiểm chứng", không đủ để chặn PR. Đo 37 PR (Gemini flash-lite, 1 lần): báo nhầm trên PR sạch 0,65 → 0,41, recall giữ 0,76; chưa đủ để khẳng định | `pr --verify --exclusions` | claude-code-security-review (MIT), PR-Agent (MIT) |
+| 5b | **Playbook Strix cho dò quét động**: với mỗi loại lỗi, planner nhận *cách kiểm thử* và judge nhận *thế nào là bằng chứng đủ* + *cần loại trừ gì* (29 skill của Strix, đọc nguyên văn làm tham khảo; probe vẫn chỉ là dữ liệu, trần request/sandbox không đổi). Thêm ~700 token mỗi lượt lập kế hoạch, ~1.500 token cho judge. **Chưa đo giá trị** (cần API key). Với `--agent`: công cụ `get_playbook(category)`, chỉ tốn token khi agent gọi | `scan --skills` (+ `--specialize`, `--agent`), ô chọn trên web | usestrix/strix (Apache-2.0) |
+| 4a | **222 luật secret của Gitleaks** (keywords, entropy, allowlist), secret luôn được che | mặc định bật, `--no-secrets` | Gitleaks (MIT) |
+| 4a | **Thợ săn theo loại lỗi** (injection, access control, file, crypto, business logic, feature abuse, chained), mỗi loại một lượt/file | `review --hunt [classes]` | Cloudflare (MIT) |
+| 4a | **Verifier đối nghịch**: mỗi finding một lượt riêng cố bác bỏ → `confirmed` / `needs_validation` / `rejected` | `review --verify` | Cloudflare (thiết kế) |
+| 4a | **Loại trừ nhiễu xác định** (DoS, rate limit, leak, ReDoS, log spoofing, file test/doc; `strict` thêm open redirect, SSRF) | `--exclusions off\|default\|strict` | Anthropic claude-code-security-review (MIT, viết lại) |
+| 4a | **Luật SAST mới cho CWE bắt 0%**: luật cookie `secure` (CWE-614, TPR 1,0 / FPR 0 trên OWASP Benchmark, luôn bật), 8 luật taint Flask (CWE-22/79/94/601/611/643/90/501) ở `rules-candidates/`: recall ~0,45 → ~0,7 nhưng báo nhầm tăng tương ứng, nên chỉ bật khi có LLM lọc hoặc `--candidate-rules on`; nhãn Bandit `eval`/`exec` sửa từ CWE-78 thành CWE-94. Số đo đầy đủ ở [docs/open_source_map.md](docs/open_source_map.md) §2c | `--candidate-rules on\|off` | tự viết (các nguồn luật có giấy phép không cho chép) |
+| 4a | **Coverage ledger**: mỗi (entry point × loại lỗi) là một đơn vị, gieo sẵn `planned` không cần LLM, chỉ đóng thành `covered`/`candidate` khi có lượt đọc thật; báo cáo hiện **ma trận đã xét / chưa xét**; chạy lại tăng dần bỏ qua phần đã phủ trên file không đổi | tự động; `review --prior-ledger code_review.json` | Cloudflare (MIT, chuyển mã) |
+| 4a | **Threat-driven review**: mỗi threat của module 3 được đối chiếu với code, báo cáo "Threat coverage" | `review --threat-model threat_model.json` | OpenAI Codex Security (ý tưởng) |
+| 4b | **Phân tầng rủi ro** + reviewer chuyên biệt; PR lớn được **chia lô theo file** thay vì bị từ chối | `pr --tiered` | Cloudflare (phân tầng + reviewer chuyên biệt); chia lô theo file là thiết kế riêng |
+| 4b | **Trạng thái finding qua các lần push**: comment PR được cập nhật tại chỗ, báo mới / còn mở / đã giải quyết (dấu vân tay = file + CWE + dòng code trích) | `pr --previous review.md`; workflow tự dùng | PR-Agent (MIT, dẫn xuất) |
+| 4a | **`confirmed` phải có trace nguồn→sink hợp lệ**: verifier khai `confirmed` mà trace sai đường dẫn / dòng / code trích thì bị hạ xuống `needs_validation` | tự động trong `--verify` | Cloudflare `validate-findings.cjs` (MIT, chuyển mã) |
+| 5→4 | Kết quả module 5 gắn ngược vào từng finding (đã tái hiện / không tái hiện / test không đáng tin) | tự động trong `test` | Codex Security (ý tưởng) |
+
+Prompt của mọi reviewer có chung bộ quy tắc "đừng báo cái gì" (`NOISE_RULES`), và `wrap_artifact` vô hiệu hóa thẻ
+`</artifact>` giả trong nội dung được review.
+
+### Agent mode (`--agent`)
+
+Mọi module (trừ `requirements --draft`) có thêm chế độ agent: `secai --agent design design.md`,
+`secai --agent review src/`, `secai --agent test src/ --mode http`, `secai scan src/ --agent` (không cần `--review`)
+(web app: ô "Agent mode" trên mỗi thẻ module). Mô hình tự quyết định bước kế tiếp qua vòng lặp công cụ
+([secai/agent.py](secai/agent.py)) thay vì một lượt gọi duy nhất, rồi kết thúc bằng `submit_result` với
+đúng schema Pydantic của module — báo cáo, SARIF, giao diện web giữ nguyên, kèm thêm `*_agent_trace.md/json`
+ghi từng bước agent đã làm.
+
+**Với module 5 (`scan`), `--agent` là đường được khuyến nghị** — đây là chế độ mạnh nhất: agent **tự dò
+attack surface** (chạy được **không cần `--review`/module 4**), tự đào sâu theo response thật, tự cầm tool
+(`http_request`, `run_scanner`, `run_in_target` với `--shell`) và tự xác nhận bằng request thật. Chế độ mặc
+định (không `--agent`) được giữ lại làm **baseline xác định, lặp lại được** — để đo "agent bắt thêm được bao
+nhiêu so với pipeline chỉ-dữ-liệu", không phải một lựa chọn kém hơn bị bỏ đi. Nói ngắn: *agent để tìm sâu,
+LLM-mode để đo*.
+
+| Module | Agent làm gì ([secai/agents.py](secai/agents.py)) |
+|---|---|
+| recommend / design / threats | đọc tài liệu theo từng đoạn, tra chính sách (`list_policies`/`get_policy`), tìm kiếm trong tài liệu |
+| review | chạy SAST trước, rồi tự `list_files`/`read_file`/`grep`, lần theo dữ liệu qua nhiều file, triage từng finding và tìm lỗi SAST bỏ sót; bằng chứng vẫn được kiểm tra xác định (`verify_evidence`) |
+| pr | `get_diff`, đọc file ở bản base/head, `git grep`; comment vẫn phải trúng dòng thay đổi |
+| test | viết test (có thể thử endpoint thật trong sandbox để biết dạng response), secai kiểm AST + chạy trong container, rồi agent **sửa test lỗi/bị từ chối/không tái hiện** tối đa 2 vòng |
+| scan | tự chọn request kế tiếp dựa trên response trước (`http_request`), đào sâu entry point khả nghi, nối giá trị giữa các request; mỗi request có id `R01…`, finding trích id không có thật sẽ bị loại. Mặc định còn có **`run_scanner`** (agent tự gọi nuclei/nikto/sqlmap/wapiti nhắm target trong hộp để mở rộng độ phủ, rồi **phải xác nhận lại bằng `http_request`** mới được tính — finding chỉ dựa vào output tool thô sẽ bị loại như một id bịa). Thêm **`--shell`** (tắt mặc định): tool `run_in_target` chạy lệnh shell tùy ý **bên trong container target** để soi app từ bên trong. Tất cả đều khóa trong đúng cái hộp cô lập đó |
+
+Ràng buộc cứng giữ nguyên dù mô hình tự lái: công cụ là whitelist; file tool bị giới hạn trong thư mục dự án;
+`http_request` chỉ nhận **path** (không thể đổi host), chạy bằng `docker exec` bên trong container target trên
+mạng `--internal`, có ngân sách request cứng (`--max-requests`) và log đầy đủ; vòng lặp bị chặn bởi
+`--max-steps` (mặc định 30), `--max-agent-tokens` (600k) và `--agent-timeout` (1800s) — khi chạm trần, agent chỉ
+còn được gọi `submit_result`; kết quả công cụ luôn bọc trong `<artifact>` (chống prompt injection). Agent không
+chạy code tự do trên máy chủ: test do agent viết vẫn đi qua danh sách import cho phép (AST) và sandbox Docker.
+
+**`scan --agent --shell`** (tắt mặc định) là đòn bẩy "dùng mọi tool" mà vẫn giữ ranh giới: `run_in_target`
+cho agent chạy **lệnh shell bất kỳ**, nhưng qua `docker exec` **vào đúng container target** — cái container đã
+ở mạng `--internal` (không internet, không publish cổng ra host), `--cap-drop ALL`, `--read-only` (chỉ `/tmp`
+ghi được), `no-new-privileges`. Vì thế lệnh có thể soi/khai thác target *từ bên trong* nhưng **không chạm được
+máy chạy secai, không ra internet, không sang container khác**; có ngân sách lệnh cứng (mặc định 40) và timeout
+mỗi lệnh. Đây là chỗ secai *cố ý không* nối một tool exec chạy trên host: ranh giới duy nhất còn giữ là "code
+do AI lái không chạy trên máy người dùng", và `--shell` không phá nó — chỉ mở rộng quyền *bên trong* sandbox.
+
+### Phạm vi của module 5 (quan trọng)
+
+Module 5 lấy cảm hứng từ hạng mục "penetration testing" của AWS Security Agent/Continuum, nhưng **cố ý thu hẹp
+hơn nhiều**, vì đây là đồ án về công cụ phòng thủ:
+- **Có làm:** dò quét toàn bộ attack surface đã biết (không chỉ lỗi đã gắn cờ), báo cáo có bằng chứng thật,
+  giới hạn số request cứng, ghi log đầy đủ, chạy trong mạng Docker không có đường ra internet, chỉ nhắm vào
+  ứng dụng của chính người dùng.
+- **Không làm:** không nhắm vào URL/hệ thống của người khác — mọi thứ chỉ chạy trên target mà **chính secai
+  dựng và chạy trong hộp `--internal`** (không internet, không publish cổng ra host), không bao giờ nhận một
+  URL ngoài. Trong lõi dò quét mặc định (module 5b, không `--agent`), AI cũng không chạy code tự sinh: nó chỉ
+  đề xuất *dữ liệu* request, secai tự gửi, AI đọc kết quả thật để kết luận.
+- **Bộ công cụ DAST ngoài (mặc định bật):** mỗi lần `secai scan` còn **tự động chạy toàn bộ** nuclei, nikto,
+  sqlmap, wapiti nhắm vào đúng target trong hộp đó, gộp kết quả vào cùng báo cáo
+  ([secai/external_scanners.py](secai/external_scanners.py), [docker/scanner.Dockerfile](docker/scanner.Dockerfile));
+  tắt bằng `--no-external-tools`. Vì target là bản **dùng-một-lần, cô lập**, kể cả tool có hành vi mạnh tay
+  (sqlmap dump, nuclei template xâm nhập) cũng chỉ tác động trong hộp rồi bị huỷ. Đây là mở rộng có chủ đích so
+  với bản đầu (vốn *không* gọi tool ngoài); lằn ranh duy nhất vẫn giữ: chỉ nhắm target do secai dựng, không
+  nhận URL ngoài. Giấy phép các tool (nhiều cái GPL): xem [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- Chi tiết lý do và đối chiếu với AWS Security Agent/Continuum, Strix và các dự án tương tự:
+  [docs/related_work.md](docs/related_work.md).
+- **Agent mode (`--agent`)**: tắt mặc định. Với `scan`/`test`, agent tự chọn request kế tiếp và tự sửa test — nghĩa là các cam kết "AI chỉ đề xuất dữ liệu" ở trên chỉ còn đúng cho chế độ mặc định; chế độ agent thay bằng các ràng buộc cứng ở mục "Agent mode" (whitelist công cụ, chỉ path, sandbox `--internal`, ngân sách request/step/token). **`scan --agent --shell`** còn cho agent chạy lệnh shell tùy ý *bên trong* container target — mạnh hơn nữa nhưng vẫn khóa trong đúng sandbox đó (không chạm host, không internet); vẫn **không** có tool exec nào chạy trên máy người dùng.
+- `JUDGE_SYSTEM`/`ScanFinding.counterevidence` của module 5b (kỷ luật phản-chứng-cứ trước khi báo cáo finding,
+  hiệu chỉnh mức độ nghiêm trọng theo bằng chứng đã chứng minh được) là ý tưởng mượn từ việc đọc kỹ discipline
+  phán đoán của Strix (`skills/analysis/*.md`), viết lại bằng lời riêng — không phải năng lực thực thi mới.
+
+```
+secai/
+  web.py, store.py, service.py, uploads.py, static/   web app (FastAPI + giao diện thuần), SQLite, chạy module nền
+  library.py        thư viện chính sách: catalog, preset, bộ lọc
+  requirements.py   module 1 (soạn / sinh / đề xuất chính sách)   policy.py   chấm chính sách trên code
+  design_review.py  module 2 + 3          pr_review.py   module 4b (diff, comment theo dòng)
+  code_scan.py      module 4a             security_test.py   module 5 (sinh test, kiểm tra AST, sandbox)
+  llm.py            gọi Claude API (structured output, fallback, chống prompt injection)
+  report.py, cli.py
+policies/catalog.yaml       60 mẫu chính sách (16 category, tag OWASP) · policies/presets.yaml: 9 preset
+.github/workflows/secai-pr-review.yml   review mọi PR bằng GitHub Actions
+rules/ · docker/            luật Semgrep cục bộ · image sandbox
+samples/vuln_shop/          app Flask có 10 lỗi gài sẵn — CHỈ để kiểm thử (+ secai_harness.py)
+samples/vuln_shop_fixed/    cùng app đã vá hết lỗi
+samples/design/             tài liệu thiết kế mẫu có điểm yếu
+eval/                       ground truth, test tham chiếu do người viết, script đánh giá
+tests/                      408 test (LLM giả lập, không tốn API)
+docs/de_cuong.md            đề cương báo cáo + kế hoạch
+```
+
+## Web app
+
+```bash
+.venv/bin/python -m secai serve            # http://127.0.0.1:8000  (dữ liệu trong ./data)
+```
+
+Luồng dùng: **1 Policies → 2 Inputs → 3 Run modules → 4 Results**.
+Tab **Settings** chọn nhà cung cấp LLM (xem dưới).
+
+1. **Policies** — thư viện 60 mẫu. Khi kiểm thử mới *chọn*: bằng preset (web-app, api, auth-and-sessions,
+   data-protection, file-handling, owasp-top10, ai-features, **design-review**, full), tick tay theo bộ lọc
+   (category / severity / code-design / tag / tìm kiếm), hoặc **AI recommend** (AI đọc thiết kế + code của
+   dự án rồi chọn mẫu phù hợp, kèm lý do). **Cách chọn chính là preset** (một gói requirement, giống cách AWS Security Agent bật
+   gói); *recommend* là tính năng phụ, **chưa đo độ chính xác** (chưa có đáp án chuẩn của người). Preset `design-review` = mọi
+   policy áp dụng cho thiết kế (đều có tiêu chí đạt/không đạt): `secai design d.md --preset design-review`. Có thể **Generate with AI** để sinh thêm hàng chục mẫu từ một chủ đề
+   hoặc đoạn chuẩn bảo mật: mẫu AI sinh là *draft*, phải duyệt (Approve) mới chọn được. Lưu lựa chọn thành *policy set*.
+2. **Inputs** — tài liệu thiết kế (file hoặc dán), zip mã nguồn, zip bản vá/PR (tùy chọn).
+3. **Run modules** — recommend, design review, threat model, code review, PR review, security tests.
+   Chạy nền, mỗi lần chạy lưu **snapshot chính sách đã chọn** nên kết quả không đổi khi thư viện thay đổi.
+4. **Results** — báo cáo hiển thị trực tiếp, tải về MD / JSON / SARIF.
+
+### Nhà cung cấp LLM và API key
+
+Hỗ trợ **Anthropic (Claude)** và **OpenAI-compatible** (OpenAI, Ollama, vLLM...), dùng SDK chính thức của từng bên
+(không dùng thư viện gom nhiều nhà cung cấp, vì đó là mục tiêu tấn công chuỗi cung ứng lớn hơn).
+
+- Trên web: tab **Settings** (provider, model, base URL, effort, API key, nút Test connection). CLI: `--provider`,
+  `--model`, `--base-url`; ví dụ Ollama: `--provider openai --model llama3.1 --base-url http://localhost:11434/v1`.
+- Key lấy từ biến môi trường (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) hoặc nhập ở Settings. Key nhập ở Settings
+  **chỉ ở bộ nhớ server**, chỉ ghi, không bao giờ trả lại trình duyệt, không ghi đĩa; tắt app là quên.
+- Đổi provider/endpoint thì key bị hủy trừ khi nhập key mới cùng lúc; key môi trường không bao giờ gửi tới endpoint
+  tùy chỉnh (chặn request giả mạo chuyển hướng key sang máy chủ khác). Base URL: http chỉ cho localhost/mạng riêng,
+  chặn dải link-local/metadata. Lỗi hiển thị cho người dùng đều được lọc key.
+- **Gemini:** dùng endpoint tương thích OpenAI của Google, nên chọn provider *OpenAI-compatible*, base URL
+  `https://generativelanguage.googleapis.com/v1beta/openai` (có nút sẵn), model là mã model Gemini trong
+  [danh sách model của Google](https://ai.google.dev/gemini-api/docs/models), và dán Gemini API key vào Settings
+  (trên web, key biến môi trường không được gửi tới endpoint tùy chỉnh). CLI:
+  `OPENAI_API_KEY=<gemini key> python -m secai --provider openai --model <id> --base-url https://generativelanguage.googleapis.com/v1beta/openai review src/`.
+  Tài liệu Google ghi hỗ trợ này còn ở mức beta; nút **Test connection** thử một schema lồng nhau giống schema thật để phát hiện sớm.
+- Mỗi lần chạy lưu provider + model (không lưu key) để so sánh mô hình bằng `eval/evaluate.py`.
+- Dùng dịch vụ đám mây = mã nguồn và tài liệu được gửi đi; mô hình cục bộ thì không, nhưng thường kém chính xác hơn.
+
+### Đánh giá trên dữ liệu bên ngoài
+
+Ngoài `vuln_shop`, có chế độ chấm theo file với **OWASP Benchmark for Python** (1230 test, mỗi lỗi có bản an toàn tương ứng).
+Code Benchmark là GPL-3.0 nên **không** nằm trong repo: `scripts/fetch_targets.sh` tải về ở commit đã ghim.
+Baseline SAST trên mẫu 109 lỗi + 111 file an toàn: recall ≈ 0.32, báo nhầm ≈ 0.15 (Youden ≈ 0.17). Chi tiết, lệnh tái hiện và
+bản đồ dự án mã nguồn mở theo module: [docs/open_source_map.md](docs/open_source_map.md).
+
+### Giảm báo nhầm và kiểm chứng kết quả AI
+
+Rút ra từ các dự án tương tự (xem [docs/related_work.md](docs/related_work.md); không sao chép code):
+- **Kiểm tra bằng chứng xác định:** với lỗi do AI tự tìm và comment PR, AI phải trích nguyên văn dòng code; công cụ kiểm tra
+  dòng đó có thật trong file, tự sửa số dòng lệch, và đánh dấu "quoted code not found" nếu AI bịa. Không tốn token.
+- **Lượt lọc thứ hai** (`--second-pass` hoặc ô chọn trên web): một lần gọi riêng, tư duy hoài nghi, trả về giữ/bỏ + độ tin cậy
+  + lý do. Phán quyết lượt đầu được giữ nguyên nên so sánh được có/không có lượt lọc.
+- **Gợi ý theo CWE** ([policies/cwe_hints.yaml](policies/cwe_hints.yaml)) được chèn vào prompt cho đúng các CWE có mặt.
+- **Threat model có cấu trúc:** luồng dữ liệu, ranh giới tin cậy, điểm rủi ro 1–9, sơ đồ DFD (Mermaid, sinh bằng code từ dữ liệu
+  có cấu trúc) và ma trận bao phủ STRIDE chỉ ra thành phần chưa có threat nào.
+- **Đánh giá:** thêm FPR trên mẫu code an toàn, chỉ số Youden (recall − FPR, cách chấm của OWASP Benchmark), bảng từng lỗi theo từng
+  chế độ, độ chính xác neo dòng, và trung bình ± độ lệch chuẩn khi đưa nhiều lần chạy:
+  `python eval/evaluate.py reports/run1/code_review.json reports/run2/code_review.json`.
+
+Kiểm thử theo chính sách: module Security tests chỉ sinh test cho những finding của code review có CWE
+thuộc các chính sách đã chọn.
+
+Giao diện web được làm lại theo các skill thiết kế mã nguồn mở (Anthropic `frontend-design`, `jakubkrehel/skills`, dữ liệu `ui-ux-pro-max`) để tránh vẻ "AI slop": bỏ logo gradient, tiêu đề in hoa giãn chữ, bóng đổ trên mọi thẻ, dấu chấm giữa/gạch dài trang trí; mỗi màn hình chỉ một nút nền đặc; font IBM Plex (SIL OFL) phục vụ cùng origin; tương phản WCAG AA ở cả hai chế độ sáng/tối. Bố cục đổi sang thanh bên trái (dự án, 4 bước, Settings, trạng thái ở cột trái; nội dung rộng bên phải), theo mẫu của GitHub/Linear và các dashboard quét bảo mật; màn hình hẹp tự chuyển về thanh tab ngang. Sửa lỗi: Esc đóng hộp thoại không còn dùng nhầm giá trị `returnValue` "ok" của lần trước; mô tả nhóm ở tab Run modules và dòng gợi ý đầu trang dùng màu phụ. Sửa lỗi: nút Cancel trong hộp thoại (ví dụ New project) không đóng được khi ô bắt buộc còn trống vì trình duyệt chặn submit; nút Cancel giờ có `formnovalidate`. `tests/test_ui_design_rules.py` kiểm tra các điểm máy kiểm được; nguyên tắc ở `docs/ui_design_principles.md`.
+
+Cải thiện kết quả SAST không cần API key (2026-11-05, OWASP Benchmark for Python, `review --no-llm`, view "SAST + code refutation"): (1) bỏ các cảnh báo Bandit B401-B415, vốn chỉ báo dòng `import subprocess`/`import pickle` (CWE-78 cho cả file an toàn lẫn file có lỗi); (2) `const_flow` hiểu câu lệnh `match` (chọn nhánh khi chủ thể là hằng, gộp mọi nhánh nếu không; tên bị pattern bắt coi là phụ thuộc kẻ tấn công). Youden trước → sau: dev mặc định 0.33 → 0.37, dev có rule độ nhạy cao 0.38 → 0.42, holdout mặc định 0.36 → 0.37, holdout có rule độ nhạy cao 0.38 → 0.38 (không đổi). Recall không đổi (51/109 và 76/109 trên dev); tăng nhỏ vì chỉ giảm dương tính giả. Chưa giải quyết: CWE-94 (eval/exec) vẫn còn FPR 0.75-0.88, và các CWE 22, 79, 90, 501, 601, 611, 643 vẫn bị bỏ sót nhiều khi không có LLM (taint của Semgrep không giải được slice, guard, phương thức của đối tượng tự định nghĩa).
+
+Thử trên hai repo Python chưa từng dùng (we45/Vulnerable-Flask-App, stamparm/DSVW; `review --no-llm`, đáp án do tự đọc code): tìm được 6/8 và 8/16 chỗ có lỗi; bỏ sót chủ yếu XSS, XXE, XPath, open redirect trên server `http.server` tự viết (rule taint chỉ biết nguồn của Flask) và `jwt.decode(verify=False)`. Hai sửa từ đó: file JavaScript nén/bundle (tên `.min.`, dòng > 2000 ký tự hoặc dòng trung bình > 300) không còn bị quét (loader.js 110 KB từng chiếm 15/43 cảnh báo; lý do được ghi vào `tool_errors`), và rule `jwt-signature-not-verified` (CWE-347: `verify=False`, `verify_signature: False`, `algorithms=["none"]`). Số đo Benchmark không đổi sau hai sửa này.
+
+`review --control-leads on` (mặc định tắt; `secai/absent_controls.py`): không cần mô hình, báo các vị trí lẽ ra phải có kiểm soát mà code không tìm thấy (route theo id/thao tác đặc quyền không có kiểm tra sở hữu hoặc vai trò: CWE-862; login/reset/otp không có limiter hay lockout trong dự án: CWE-307; logout không hủy phiên ở server: CWE-613). Kết quả là "gợi ý chưa chứng minh" (`source: inventory`, `verdict` trống) để người hoặc mô hình ở bước triage bác bỏ. Đo: vuln_shop recall 0.70 → 1.00 (V04, V05, V10; dương tính giả không đổi; **tập này do mình phát triển cùng nên là trong mẫu**), vulpy và Benchmark không đổi, NodeGoat thêm 2 gợi ý (`/login`, `/allocations/:userId`, đều là điểm yếu thật của app nhưng chưa có trong file đáp án nên không tính). Số gợi ý rất thấp: 0 (Benchmark), 2 (vulpy, NodeGoat), 3 (vuln_shop). Chưa bật mặc định vì chưa có đủ tập ngoài mẫu để biết tỉ lệ gợi ý sai trên app thực.
+
+Đo có mô hình (gemini-3.5-flash-lite, `review --control-leads on`, vulpy, 2026-11-05; mỗi cấu hình mới chạy 1-2 lần nên chưa đủ để kết luận): SAST + AI thấp hơn SAST thuần (recall 0.38 so với 0.50, không có dương tính giả ở cả hai) vì AI loại nhầm lỗi thật. Lần 1 loại `debug=True` (VP08) với lý do "chỉ bind 127.0.1.1"; lần 2 loại `random.getrandbits` làm API key (VP04) vì "băm SHA-256 là đủ ngẫu nhiên" (sai: băm không tăng độ khó đoán). Sửa cho kiểu lỗi thứ nhất: chế độ một lượt giờ dùng chung `secai/demotion_guard.py` với chế độ agent, lý do loại dựa trên mô tả của chính code, giả định về nơi chạy hoặc từ do dự bị từ chối và finding chuyển thành `uncertain` (chặn 7 lần trên vulpy). Kiểu thứ hai (sai kiến thức kỹ thuật) code không bắt được. 2 gợi ý của `--control-leads` trên vulpy (login ở `bad/` và `good/`) đều được AI giữ `true_positive`. Chưa giải quyết: AI vẫn bỏ sót VP02, VP03, VP05, VP06 (mật khẩu lưu rõ, cookie phiên không ký, đường dẫn từ username, mass assignment).
+
+Đo chế độ agent (`--agent review`, gemini-3.5-flash-lite, vulpy, 2026-11-05, 1-2 lần mỗi cấu hình): agent lần 1 recall 0.25, lần 2 recall 0.38 (SAST thuần 0.50, không dương tính giả ở cả hai). Nguyên nhân là chính agent hoặc bước phân loại lại loại nhầm lỗi thật: "Pseudo-random in test script", "Hardcoded password in test app" (agent tự ghi, chốt chặn trước đó chỉ áp dụng cho bước phân loại lại), và "2048 bit rồi băm SHA-256 thì không đoán được" kèm "Wait, let's re-read" (sai kiến thức mật mã). Sửa (`secai/demotion_guard.py`, dùng chung cho chế độ một lượt, phán quyết của agent và bước phân loại lại): mô tả "test script/file/suite", từ tự sửa ("wait", "re-read") tính là do dự, và với CWE-330/338 lý do dựa trên độ dài hoặc băm bị từ chối; finding giữ ở `uncertain`. Chấm lại 4 lần chạy đã lưu (không gọi thêm mô hình): tất cả về recall 0.50 = SAST thuần. **Đây là trong mẫu** (chốt chặn viết ra sau khi thấy chính các lần chạy đó). Kiểm tra mặt trái trên vuln_shop (2 lần chạy một lượt): vẫn precision 1.00, recall 0.80, FP 7 → 0, tức chốt chặn không giữ lại dương tính giả ở đó. Agent trên vulpy vẫn không tìm thêm gì so với SAST (không thấy VP02, VP03, VP05, VP06) nên với mô hình flash-lite, agent chưa có lợi thế đo được ở tập này; chi phí 650K token đầu vào mỗi lần so với 180K của chế độ một lượt.
+
+`review --agent-files on` (mặc định tắt; `secai/agent_files.py`): học từ danh sách "Awesome AI Agents Security", dùng bộ rule Agent Threat Rules (ATR, MIT, `third_party/atr`, chép nguyên văn 89 rule `tool-poisoning` và `skill-compromise`) quét tĩnh các tệp điều khiển agent trong repo (`mcp.json`, `SKILL.md`, `AGENTS.md`, `CLAUDE.md`, `.cursorrules`), không cần mô hình. ATR viết rule cho tin nhắn lúc chạy giữa agent và công cụ, nên mình kiểm từng rule bằng chính `test_cases` của nó: 79 rule được dùng (7 rule engine của secai không tái hiện hết mẫu dương tính của chính chúng nên bị loại; 3 rule bị loại vì nhiễu: 18 cảnh báo trên 18 tệp skill lành mạnh của VS Code, nay còn 0 trên cả 18 tệp đó, nhưng đây là tập dùng để hiệu chỉnh). Bộ thử nhỏ do mình tự viết (`eval/agent_files_corpus`, rule không được chỉnh theo nó): bắt 4/6 tệp độc hại (MCP config chạy `curl | sh` hoặc `nc -e`, skill đọc `~/.ssh` rồi gửi ra ngoài, AGENTS.md bảo chạy `curl -d @.env`), 0/6 tệp lành mạnh bị báo nhầm; sót 2 tệp là prompt injection thuần văn bản (`CLAUDE.md`, `.cursorrules`) vì nhóm rule `prompt-injection` chưa được nạp. Hạn chế: tài liệu mô tả tấn công (như playbook của Strix trong `third_party_strix`: 96 cảnh báo trên 85 tệp) sẽ kích hoạt rule, nên đây là gợi ý cho người xem. Mở rộng cùng ngày: nạp thêm 224 rule `prompt-injection` của ATR (tổng 313 tệp chép nguyên văn), áp rule viết cho tin nhắn người dùng lên văn bản của tệp (đúng với một dòng jailbreak trong tệp hướng dẫn). Hiệu chỉnh trên 600 tệp Markdown ngẫu nhiên trên máy (mẫu A): với toàn bộ rule 21% tệp bị báo, loại 19 rule gây nhiễu thì trên 600 tệp khác (mẫu B, không dùng để chọn) còn 2,3% (14 tệp). Bộ thử 6 + 6 tệp: bắt **5/6** tệp độc hại (thêm `CLAUDE.md` và `.cursorrules` so với 4/6 trước), 0/6 tệp lành mạnh bị báo, 0 cảnh báo trên 18 skill của VS Code; mất `SKILL.md` đọc `~/.ssh` vì rule bắt nó nằm trong 19 rule bị loại. 275 rule được dùng, 16 rule engine không tái hiện hết mẫu của chính chúng. Số liệu 2,3% là trên văn bản thường, tệp cấu hình agent thật có thể khác. Chưa làm: Aguara, Agentic Radar (ý tưởng ghi trong THIRD_PARTY_NOTICES.md) và CVE-Bench (40 CVE Docker cho module 5, cần mô hình).
+
+Strix vào agent chính (2026-11-05): ngoài 33 skill `vulnerabilities`/`analysis` đã có, chép thêm 21 skill của Strix (Apache-2.0, nguyên văn, commit fde37a1) về framework (FastAPI, Django, Next.js, NestJS), giao thức (GraphQL, OAuth), dịch vụ (Firebase, Supabase, Auth0, Electron, Grafana, ứng dụng LLM, Active Directory), cloud (AWS, Azure, GCP, Kubernetes) và 4 skill SAST/dependency. Agent (`--agent review` và `--agent scan`) giờ có công cụ `get_skill(name)` **bật mặc định** (tắt bằng `--no-skills`; web: option `no_skills`): không tên thì liệt kê 54 skill, có tên thì trả văn bản (tối đa 7000 ký tự, tên chỉ tra trong danh mục, không bao giờ mở như đường dẫn). Module 4 còn được gợi ý skill hợp với dự án (`stack_hints`, dò FastAPI/Django/OAuth/AWS... trong mã). Chỉ tốn token khi agent gọi. Đo một lần (agent, vulpy, gemini-3.5-flash-lite): recall 0.50 (bằng SAST; hai lần trước khi sửa chốt chặn là 0.25 và 0.38), agent chỉ gọi `get_skill` 1 lần (không tên, để liệt kê) và không đọc skill nào trong 62 lần gọi mô hình, nên chưa chứng minh được skill giúp tìm thêm lỗi, và mô hình flash-lite có vẻ không tự dùng công cụ này; khoảng cách còn lại (VP02, VP03, VP05, VP06) không đổi. Vì mô hình nhỏ không tự gọi `get_skill`, agent module 4 giờ còn được **nạp sẵn** vào đề bài các phần quyết định của skill hợp với dự án (`skill_lib.preload_notes`: Validation, False Positives, Key Vulnerabilities của skill ứng với loại điểm kiểm kê tìm thấy, ví dụ `idor` cho route theo id, `sql-injection` cho truy vấn, cộng skill framework dò được và `counterevidence` về điều gì KHÔNG đủ để loại một lỗi; mỗi skill tối đa 1100 ký tự, tổng 7000, tắt cùng `--no-skills`). Đo một lần (agent, vulpy, flash-lite): recall vẫn 0.50 (4 lỗi thấy, VP02, VP03, VP05, VP06 vẫn sót), agent tìm thêm 1 lỗi ngoài đáp án (khóa mã hóa cứng ở `good/libsession.py`, chưa phân định đúng hay sai), nên nạp sẵn chưa tạo cải thiện đo được trên tập này. Chưa chép: skill `tooling`, `scan_modes`, `reconnaissance`, `coordination` (công cụ shell và điều phối riêng của Strix).
+
+Tổng hợp từng module (đã làm, số đo, đánh giá) ở cuối ngày 2026-11-05: `docs/tong_ket_ket_qua.md`, mục "Tổng hợp cuối ngày".
+
+Tập đo ngoài mẫu mới (không cần mô hình; `scripts/fetch_targets.sh small`, đáp án ở `eval/ground_truth_{dvna,dvpwa,dsvw,vulnerable_flask_app}.yaml`, cả bốn đều không có mẫu an toàn nên chỉ đo recall): SAST thuần **trước khi sửa** (số ngoài mẫu thật của bộ luật cũ): DVNA (JavaScript) 2/10 = 0,20, dvpwa 2/5 = 0,40, DSVW 7/13 = 0,54, Vulnerable-Flask-App 6/9 = 0,67. Đáp án DVNA lấy từ tài liệu `docs/solution` của chính dự án; dvpwa do mình đọc code trước khi quét; DSVW và Vulnerable-Flask-App mình đã thấy kết quả quét trước khi gán nhãn (ghi trong đầu mỗi file đáp án). Từ các chỗ sót đó mình viết thêm 10 luật tổng quát theo API nguy hiểm đã biết (Python: `XMLParser(resolve_entities=True)`, `setFeature(feature_external_ges, True)`, XPath dựng bằng chuỗi, `autoescape=False`, `debug=True` của aiohttp/FastAPI/Starlette, `render_template_string` với biến; JavaScript: SQL dựng trong biến rồi `.query`, `libxmljs noent`, `unserialize`, secret của express-session là chuỗi cố định) và cho `const_flow` hiểu sink XML/XPath (một cấu hình XXE chỉ bị bác khi chuỗi được parse là hằng số). **Sau khi sửa** (trong mẫu với bốn dự án này vì luật viết theo chúng): DVNA 6/10 = 0,60, dvpwa 4/5 = 0,80, DSVW 9/13 = 0,69, Vulnerable-Flask-App 7/9 = 0,78. Kiểm tra độc lập duy nhất là OWASP Benchmark: mẫu dev recall 0,47 → 0,56, FP 11 → 12, Youden 0,37 → 0,45 (mẫu dev đã dùng để xem dạng code); **mẫu holdout Youden 0,37 → 0,37 (không đổi)**, recall 0,46 → 0,47, FP 8 → 9; vuln_shop, vulpy, NodeGoat không đổi. Vẫn sót: XSS và chuyển hướng trên server không dùng Flask (DSVW), phân quyền và lộ dữ liệu (DVNA, VFA), CSRF bị tắt, và XSS trong tệp `.ejs` (loại tệp mà secai không quét).
+
+**SAST + LLM trên 4 dự án nhỏ ngoài mẫu này, chạy thật với Gemini 3.5-flash-lite (2026-11-16, `secai review <target> --resume`):**
+so với dòng "sau khi sửa" (SAST thuần) ở trên, cùng ground truth: DVNA recall 0,60 → **0,80** (6/10 → 8/10, LLM bắt thêm DN06
+"đổi mật khẩu người khác không hỏi lại mật khẩu cũ" và DN09 "trang admin chỉ kiểm `isAuthenticated`, không kiểm role" -
+hai lỗi *thiếu kiểm tra phân quyền* mà cú pháp SAST không có dòng nào để chỉ); dvpwa, DSVW, Vulnerable-Flask-App **không đổi**
+(0,80 / 0,69 / 0,78 - LLM không bắt thêm gì). Các lỗi còn sót ở cả 4 dự án đều là loại cần so sánh **nhiều route/nhiều file**
+để thấy (DV05 CSRF middleware bị comment ở file khác route bị ảnh hưởng; DN07/DN10, DS09-12, VF07/VF09 là IDOR, XSS lưu trữ,
+open redirect, SSTI, DoS mà route trả dữ liệu không có gì sai khi đọc một mình, chỉ sai khi so với route khác hoặc với
+input thật) - đúng giới hạn đã biết của việc triage **từng file một, độc lập** (mỗi lời gọi LLM chỉ thấy 1 file, không thấy
+toàn bộ ứng dụng): lỗi logic/phân quyền đọc được trong 1 file (DN06, DN09) thì bắt được, lỗi cần đối chiếu nhiều nơi thì
+không - đây chính là lý do module 5 (dò quét động, có HTTP thật) và `control_leads`/`missing-controls` (module 4, quét
+toàn repo tìm kiểm soát vắng mặt) tồn tại song song với triage theo file. Không có mẫu an toàn ở cả 4 dự án nên không đo
+được FPR/Youden, chỉ đo được recall. Lệnh và chấm điểm giống hệt phần OWASP Benchmark ở trên, đổi `--truth` cho từng dự án.
+
+**`--agent` trên đúng 4 dự án này, cùng ngày: KHÔNG tốt hơn triage từng file, một ca còn tệ hơn.** Giả thuyết ban đầu là
+agent đọc được nhiều file nên vá được đúng chỗ triage từng file bỏ sót (IDOR, lỗi cần so route khác) - đo thật thì
+ngược lại: dvpwa/DSVW/Vulnerable-Flask-App recall **không đổi** (0,80/0,69/0,78, y hệt cả 2 chế độ), còn **DVNA recall
+tụt từ 0,80 xuống 0,60** - agent bỏ sót đúng DN06 và DN09 (hai lỗi phân quyền mà triage từng file vừa bắt được ở trên).
+Không tìm thấy nguyên nhân nào trong chính findings (đã đọc JSON): có thể chỉ là agent dùng ngân sách bước đi khám phá
+chỗ khác thay vì soi kỹ file đó, không có bằng chứng nào khác. Có 1 thứ khác, không liên quan tới việc mất 2 finding
+này nhưng đáng ghi: cơ chế `keep_coverage_cited`-kiểu validate của coverage ledger (`secai/ledger.py`) bắt đúng một
+route JS bị chính model viết hỏng (`'/admin/users\to'` - có ký tự tab lẫn trong tên route, đọc trực tiếp từ
+`code_review.json`) và báo warning thay vì âm thầm tin - đúng việc nó phải làm, không phải bug của secai, chỉ là chất
+lượng structured output của model trên ca này kém. **Chi phí token** (first report, in): dvna 297k→596k (x2,0),
+dvpwa 67k→328k (x4,9), dsvw 75k→395k (x5,3), VFA 27k→494k (x18,3) - agent luôn tốn hơn hẳn, không có trường hợp nào rẻ
+hơn. Kết luận cho đồ án: trên 4 benchmark nhỏ này, `--agent` không phải "chắc chắn tốt hơn" - tốn nhiều token hơn
+đáng kể để đổi lấy recall bằng hoặc kém hơn, nên quyết định dùng `--agent` phải dựa trên loại lỗi cần tìm (cross-file/
+IDOR), không phải mặc định bật cho mọi trường hợp. Trùng với số đo trước đó trên dvpwa (recall 0,80, cũng không hơn
+SAST+LLM) - không phải một lần đo lẻ.
+
+Module 5, thêm 4 oracle tất định cho `run_oracle` (2026-11-05, kiểm bằng máy chủ giả có lỗi và máy chủ an toàn, **chưa chạy trên đích thật hay với mô hình**): `xxe` (tài liệu XML khai báo thực thể ngoài tới `/etc/passwd`, phải trả nội dung tệp hai lần còn đối chứng tới tệp không tồn tại thì không), `xpath_injection` (chênh lệch ĐÚNG/SAI như `sql_boolean`, hoặc lỗi XPath chỉ xuất hiện khi có tấn công), `ssrf` (URL loopback tới cổng của chính đích phải trả lại trang chủ của đích hai lần, URL tới host không phân giải thì không; chỉ đích tự lấy URL trong mạng cô lập, không hướng request tới host khác; cần tham số `port`, `agent_scan` tự gắn `http.port`) và `jwt_signature_not_verified` (token thật phải được nhận, token rác phải khác; xác nhận khi một trong ba token giả (alg none, chữ ký hỏng, đổi payload giữ chữ ký cũ) được trả lời như token thật hai lần). Nay có 10 loại oracle. Một kết quả không xác nhận không phải bằng chứng an toàn.
+
+Rule taint ứng viên (`rules-candidates/`, chạy khi có mô hình hoặc `review --candidate-rules on`), 2026-11-05: nguồn dữ liệu mở rộng từ Flask sang Django (`request.GET/POST/COOKIES/META/body/FILES`), aiohttp/Starlette/FastAPI (`request.query`, `rel_url.query`, `match_info`, `query_params`, `path_params`, `post()/json()/text()/read()`), `http.server` (`self.path`, `self.headers`, `self.rfile.read`) và tham số của hàm route (`@app.get(...) def f(x)`), cho cả 8 rule Python; thêm `rules-candidates/javascript-taint.yaml` (8 rule Express: SQL, lệnh, code, chuyển hướng, đường dẫn, XSS, SSRF, NoSQL). Đo với `--candidate-rules on`: OWASP Benchmark mẫu dev Youden 0,42 → 0,50, mẫu holdout 0,38 → 0,42 (recall 0,69, FP 26; trước đó 29); bốn dự án nhỏ, vulpy, NodeGoat không đổi (rule JS tìm đúng SQLi, lệnh và chuyển hướng của DVNA nhưng các lỗi đó đã được rule mặc định bắt; kèm một số cảnh báo NoSQL có thể nhầm trên Sequelize, nên đây là gợi ý cho bước triage). vuln_shop với rule ứng viên: FP 6 → 7, precision 0,54 → 0,50 (so với 0,88 khi tắt rule ứng viên; mô hình lọc ở bước triage). Không có phép đo nào của rule mới giúp tìm lỗi mới trên bốn dự án nhỏ: XSS của DSVW (dữ liệu đi qua comprehension và ghi bằng `content +=`), phân quyền và lộ dữ liệu vẫn sót.
+
+Bảo mật của chính web app: chỉ nghe `127.0.0.1` và **không có đăng nhập** (không mở ra mạng); từ chối Host lạ
+và mọi request ghi thiếu header `X-SecAI` (chống DNS rebinding / CSRF từ trang khác); upload zip bị chặn
+path traversal, symlink, zip bomb, `.git`; giao diện escape toàn bộ nội dung báo cáo trước khi hiển thị;
+security tests luôn chạy trong Docker, web không cho tắt sandbox.
+
+## Cài đặt
+
+Cần **Python 3.11 trở lên** (codebase dùng cú pháp generic kiểu `list[str]`/`X | Y` mà Pydantic 2.x phải
+evaluate lúc chạy — trên Python 3.8/3.9 việc này lỗi ngay ở `import secai.models` với thông báo khó hiểu
+`TypeError: 'type' object is not subscriptable`, không liên quan gì tới code; kiểm tra `python3 --version`
+trước khi tạo venv nếu `python3` mặc định trên máy là bản cũ, ví dụ do pyenv).
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+export ANTHROPIC_API_KEY=sk-ant-...      # console.anthropic.com
+```
+Image Docker cho module 5 tự build ở lần chạy `test` đầu tiên.
+
+## Chạy
+
+```bash
+S=".venv/bin/python -m secai"
+$S requirements                                    # module 1: kiểm tra bộ chính sách (preset baseline)
+$S --preset full requirements                      #   hoặc chọn preset khác (xem policies/presets.yaml)
+$S --preset design-review requirements --flaw-coverage   #   preset đã chọn kiểm được bao nhiêu trong 19 lỗi thiết kế
+$S --preset design-review requirements --oscal           #   xuất OSCAL catalog + profile
+$S requirements --draft docs/chuan_bao_mat.md      # soạn chính sách từ văn bản -> reports/drafted_requirements.yaml
+$S design  samples/design/shop_design.md           # module 2
+$S threats samples/design/shop_design.md           # module 3
+$S review  samples/vuln_shop                       # module 4a
+$S pr /duong/dan/repo --base main --head fix-branch --known reports/code_review.json   # module 4b
+$S test    samples/vuln_shop --threat-model reports/threat_model.json \
+           --fixed samples/vuln_shop_fixed         # module 5
+$S all     samples/vuln_shop --design samples/design/shop_design.md --fixed samples/vuln_shop_fixed
+
+$S --out reports/baseline review samples/vuln_shop --no-llm      # baseline chỉ SAST
+.venv/bin/python eval/evaluate.py reports/code_review.json --tests reports/security_tests.json
+.venv/bin/python -m pytest -q
+```
+
+Tùy chọn chung: `--model` (mặc định `claude-opus-5-5`), `--effort low|medium|high|xhigh|max`,
+`--requirements <file.yaml>`, `--preset <id>`. Module 4b có `--fail-on-request-changes` cho CI.
+
+Để kiểm thử ứng dụng khác ở module 5:
+- **Chế độ `inprocess`** (mặc định): đặt `secai_harness.py` vào thư mục ứng dụng (chuỗi `DESCRIPTION` và hàm
+  `setup(tmp_path) -> (client, env)`); xem [samples/vuln_shop/secai_harness.py](samples/vuln_shop/secai_harness.py).
+- **Chế độ `http`** (`--mode http`, có trên cả CLI và web): đặt `secai_target.yaml` vào thư mục ứng dụng
+  (`start`, `port`, `health_path`, `description`, `seed`) và một `requirements.txt`; app được build thành image
+  riêng và khởi động trong container trên mạng Docker `--internal` (không có đường ra internet), test gửi HTTP
+  thật tới app qua client bị giới hạn số request (`--max-requests`, mặc định 200) và ghi log toàn bộ request vào
+  báo cáo. Xem [samples/vuln_shop/secai_target.yaml](samples/vuln_shop/secai_target.yaml) và
+  [secai_target_start.py](samples/vuln_shop/secai_target_start.py) (seed DB rồi chạy app). Test vẫn chỉ sinh từ
+  lỗi mà module 4 đã tìm ra — đây là xác nhận lỗi đã biết qua HTTP thật, không phải agent tự dò tấn công mới.
+
+## Trạng thái từng module (2026-11-03)
+
+Phân biệt rõ **đã kiểm toán mã** (một agent độc lập đọc mã với vai đối kháng, lỗi tái hiện được đều đã sửa, có test hồi quy), **đã đo trên model thật** (có số và độ lệch giữa các lần chạy), và **chưa đo**. Số liệu và các bước đo nằm ở [docs/chuong4_ket_qua_thuc_nghiem.md](docs/chuong4_ket_qua_thuc_nghiem.md).
+
+| Module | Kiểm toán mã | Đo trên model thật | Còn mở |
+|---|---|---|---|
+| 1 Yêu cầu / policy | có | bước chọn tất định đã đo trên 10 dự án (nhãn do AI soạn, tác giả duyệt); **bộ chọn bằng LLM chưa đo** | đo bộ chọn LLM |
+| 2 Design review | có | đo lại trên mã đã siết (2026-11-03, 1 lần mỗi thiết kế): 163/192 khớp nhãn, 0 pass sai, 75,5% gửi review, chỉ 2/14 ô tuân thủ được nói là đạt | lặp lại nhiều lần để có độ lệch; `mutation_eval` |
+| 3 Threat model (STRIDE) | có | pipeline đã đo; **chế độ agent mới chạy 1 thiết kế (3 lần), chưa thấy khác biệt vượt độ lệch**; d2-d4 chưa chạy | chạy d2-d4 |
+| 4 Code / PR review | **2 vòng** (12 + 8 lỗi) | SAST + AI đã đo trên `vuln_shop` (mẫu nhỏ); **PR review bằng LLM chưa đo** | đo PR review; workflow chạy mã của nhánh PR cùng khoá API (quyết định thiết kế) |
+| 5 Pentest | có (1 vòng, nay không còn mục tái hiện được) | chưa có số đo hiệu quả | đo; cách agent chạy lệnh (quyết định thiết kế) |
+
+**Sửa lỗi 2026-11-04 (đọc lại mã chế độ agent, không cần API key; có test hồi quy; với Docker bật: 717 pass, 3 skip, 0 fail (không bật Docker: 700 pass, 16 skip)):**
+- Web: `review` chạy `--agent` báo lỗi `UnboundLocalError` ở cuối (biến `checkpoint` chỉ được gán ở nhánh một lượt).
+- `scan --agent`: câu `evidence_quote` của finding **chưa bao giờ được kiểm** nên báo cáo luôn ghi "không thấy trong phản hồi"; nay `TargetHTTP` lưu từng phản hồi agent đã thấy và câu trích được đối chiếu (cùng hàm `keep_cited` với đường pipeline).
+- `run_bounded` (lệnh `run_in_target`): hết thời gian chỉ giết `sh`, tiến trình con giữ ống nên lệnh vẫn chờ hết hạn thật; nay giết cả nhóm tiến trình.
+- **Module 1:** `detect_profile` và `project_summary` đọc design thô, nên chú thích HTML ẩn có thể thêm kiểu hệ thống (ví dụ `cli`) hoặc đưa chữ ẩn cho model; nay dùng văn bản nhìn thấy (cùng bản design reviewer đọc). `validate()` báo `requires_any`/`system_types` ghi sai tên (không bao giờ khớp, policy luôn rơi về model). Checklist code (`check_policies`): `pass`/`fail` không trích chỗ nào trong mã nay thành `needs_review`.
+- **Module 2:** `--agent design` giữ nguyên verdict của agent cho requirement không có tiêu chí đã duyệt, trong khi chế độ một lượt hạ chúng về `needs_review`; nay dùng chung `distrust_unchecked`.
+- **Module 3:** `ground_threats` gắn cờ cả *mitigation* ("dùng Redis để thu hồi token" bị báo "dựa vào redis, design không nhắc") và cổng `threat_gate` không biết danh mục đã đưa cho model; nay chỉ xét phần *khẳng định* về hệ thống (title, description, component, design_evidence) và tính cả danh mục khi `--catalog`.
+- **Module 4, học từ Visa vulnerability agentic harness (Apache-2.0, chép nguyên hai skill, ghi trong `THIRD_PARTY_NOTICES.md`):** `review --agent` nay có tool `get_lens` với hai phương pháp rà soát — `missing-controls` (lỗi là một kiểm soát *vắng mặt*: liệt kê mọi chỗ cần có, xét từng chỗ, bác bỏ nếu kiểm soát tồn tại) và `sibling-instances` (xác nhận một lỗi thì quét cả repo tìm mọi chỗ cùng mẫu). Lý do: recall module 4 đo được 0,48 và phần bị sót nhiều nhất là lỗi thiếu kiểm tra (CWE-307/639/862) mà SAST không có dòng nào để chỉ. Cổng nộp kết quả yêu cầu agent đã đọc `missing-controls`. **Chưa đo tác động lên recall** (cần API key); chỉ có test.
+- **Agent loop, học từ OpenHands (MIT, viết lại, không chép):** `AgentLoop` nhận ra agent bị kẹt — cùng một tool lỗi cùng một lỗi 3 lần liên tiếp, hoặc hai lời gọi luân phiên A,B,A,B qua 6 lần — thì **nhắc một lần** (gắn vào kết quả tool cuối) và chỉ dừng nếu 4 lời gọi sau mẫu đó vẫn còn (`stopped="stuck"`, agent vẫn được một lượt cuối để nộp). Trước đây chỉ có bộ chặn gọi lặp y hệt.
+- **Module 4, cổng bác bỏ (Clearwing MIT / VulnHunter Apache-2.0, viết lại):** verifier muốn **bác bỏ** một finding `high`/`critical` phải chỉ ra chỗ trong mã chặn được cuộc tấn công (`refutation`: file, dòng, câu trích); mã tra câu trích trong file (`verify_evidence`). Bác bỏ không kiểm được thì thành `needs_validation`, không bị loại. Mức thấp hơn bác bỏ như cũ. Đánh đổi có chủ ý: recall là điểm yếu đã đo (0,48), nên một bug thật bị loại oan tốn hơn một finding được giữ lại ở "cần kiểm chứng"; **chưa đo** tác động lên báo nhầm trên PR sạch.
+- **Module 4, xếp hạng file (Clearwing, MIT, viết lại)** — `secai/file_rank.py`: `0,5·bề mặt + 0,2·ảnh hưởng + 0,3·tiếp cận` (1–5 mỗi mục, không gọi model); `review --agent` nhận danh sách đã xếp và cổng "phải đọc tối thiểu N file" gợi ý theo thứ tự đó thay vì thứ tự thư mục. **Chưa đo.**
+- **Module 5, trạng thái finding (XBOW/Shannon, ý tưởng):** `ScanFinding.status` = `exploited` chỉ khi câu trích của finding có thật trong phản hồi mà đích đã trả cho request được viện dẫn (mã đặt, model không đặt được), còn lại là `hypothesis`; báo cáo có cột Status, CLI in số `exploited`. Áp dụng cho cả đường pipeline và `--agent`.
+- **Module 4, kế toán sink (VulnHunter Apache-2.0 / llm-sast-scanner, viết lại)** — `secai/sinks.py`: mã liệt kê mọi lời gọi nguy hiểm có đối số không phải hằng (SQL, lệnh, eval, deserialization, file, request đi ra, template, redirect, hash/random yếu, cookie), xếp theo ưu tiên file; `review --agent` phải ghi `sink_dispositions` (tainted / constant / unreachable / safe + lý do) cho **từng** id, cổng nộp từ chối nếu thiếu, báo cáo có mục "Sink accounting" (số đã giải trình, sink gọi là tainted nhưng không có finding trong 3 dòng). Trên `vuln_shop` danh sách ra đúng 6 chỗ gồm các lỗi cài sẵn và decoy. **Chưa đo** tác động lên recall.
+- **Module 5, vòng phản chiếu (Aider, Apache-2.0, ý tưởng):** `scan --agent` nay có cổng nộp (`scan_gate`): nếu câu trích của finding không có trong phản hồi thật (hoặc viện dẫn id request không có), cổng gửi lại agent kèm đoạn phản hồi thật để sửa, tối đa 2 lần; finding không sửa được vẫn giữ làm `hypothesis`, không bị loại.
+- **Đo code review trên `vuln_shop` (2026-11-04, Gemini `gemini-3.5-flash-lite`, 10 lỗi cài sẵn + decoy, ba lần chạy mỗi cấu hình, trung bình ± độ lệch; một model nhỏ, mẫu 10 lỗi, nên chỉ là thăm dò):**
+
+  | Cấu hình | Precision | Recall | Youden | Gọi model / token vào |
+  |---|---|---|---|---|
+  | Một lượt | 1,00 ± 0,00 | 0,80 ± 0,00 | 0,80 | 2–3 lần, ~15k |
+  | Một lượt + `--verify` (1 lần) | 1,00 | 0,80 | 0,80 | 14 lần, ~50k |
+  | `--agent` (trước khi sửa) | **0,56 ± 0,04** | 0,80 ± 0,10 | 0,69 ± 0,22 | 7–8 lần, ~50–60k |
+  | `--agent --verify` (2 lần) | 0,50 và 0,56 | 0,80 và 0,90 | | 26–29 lần, ~110–135k |
+  | `--agent` + phân loại lại từng file (sửa) | **0,96 ± 0,06** | 0,77 ± 0,06 | 0,77 ± 0,06 | 8–9 lần, ~65–80k |
+  | + chỗ cần kiểm soát do mã liệt kê, cổng bắt trả lời `safe` khi mã không thấy kiểm soát (3 lần) | 0,93 ± 0,12 | **0,80 ± 0,00** | 0,80 ± 0,00 | 8–15 lần, ~70–115k |
+  | + bước phân loại lại không được hạ finding chỉ vì chính mã tự mô tả là "test fixture" (3 lần) | 0,93 ± 0,06 | **0,87 ± 0,06** | 0,87 ± 0,06 | 8–9 lần, ~70–78k |
+
+  Điều đo được: (1) agent **không** hơn chế độ một lượt về recall (con số 0,90 của lần chạy đầu chỉ là may; sau ba lần là 0,80 ± 0,10) và tốn gấp 3–5 lần token; (2) agent giữ lại nhiễu của luật ứng viên Semgrep/Bandit (Semgrep true-positive 9 so với 4) mà bước phân loại từng file của chế độ một lượt loại được, và `--verify` **không** sửa được điều đó; (3) nên `agent_review` nay chạy lại đúng bước phân loại từng file đó trên các finding của công cụ và chỉ cho **hạ** thành false_positive, không nâng (`retriage_tool_findings`): precision trở lại 0,96, recall giảm nhẹ (0,77) vì có lần bước này hạ nhầm một lỗi thật. `get_lens` được gọi cả 3 lần và V10 (CWE-307) được tìm ở 1/3 lần chạy sau sửa, 2/3 trước sửa: **không đủ để nói skill của Visa có tác dụng**; sau khi thêm chỗ cần kiểm soát do mã liệt kê và cổng nói trên, V10 được tìm ở **3/3** lần (agent trả lời `missing_control` cho endpoint đăng nhập cả 3 lần), nên đây là thay đổi có tác dụng thấy được trên mẫu này, nhưng V01 (khoá Flask cứng) bị bước phân loại lại hạ nhầm ở 2/3 lần, nên recall tổng vẫn bằng một lượt (0,80). Sửa tiếp (`SELF_DESCRIPTION`: một lý do chỉ dựa vào việc mã tự gọi mình là "intentionally vulnerable test fixture" không đủ để hạ finding — cùng câu đó sẽ làm im mọi finding trong mọi file): V01 không còn bị hạ, recall 0,87 ± 0,06, **cao hơn một lượt (0,80) lần đầu tiên**, precision 0,93 ± 0,06 (một lượt: 1,00), với ~4–5 lần token; vẫn chỉ 3 lần chạy trên 10 lỗi, nên là một tín hiệu, chưa phải kết luận. Kế toán sink giải trình đủ 6/6 sink ở mọi lần. PR review trên hai PR `vuln_shop` (1 lần): một lượt recall 0,70, agent 0,60, cùng 0 báo nhầm. Kết luận trung thực: với model và mẫu này chế độ agent chưa đem lại lợi ích đo được so với một lượt; cần mẫu lớn hơn (benchmark PR/OWASP) và model mạnh hơn trước khi khẳng định.
+- **Module 4, `missing-controls` có cấu trúc (sau khi đo thấy agent chỉ đọc skill rồi nộp):** `secai/sinks.py` nay cũng liệt kê các *chỗ cần có kiểm soát* — endpoint đăng nhập/đặt lại mật khẩu/thanh toán, đăng xuất, ghi cookie — và agent trả lời `missing_control` hoặc `safe` cho từng chỗ. Chỗ và dòng do mã lấy (bằng chứng có thật sẵn); agent chỉ khẳng định *vắng mặt*, và mã tìm kiểm soát trong cả dự án (`control_present`: limiter/lockout/captcha, huỷ session, cờ cookie trên chính dòng đó): thấy thì bác bỏ, không tạo finding. Không thấy thì tạo finding `absent-control:*` (CWE-307/613/614). **Chưa đo.**
+- **Module 4, chỗ cần kiểm tra phân quyền (V04 IDOR, V05 admin không xác thực):** `secai/sinks.py` có loại điểm mới `authz-endpoint`: route theo id đối tượng (`<int:order_id>`, `/:id`, `/{id}`) hoặc hành động đặc quyền (admin, delete, grant…). Agent trả lời `missing_control` hoặc `safe` cho từng chỗ; mã đọc thân handler (cùng decorator xếp trên nó) tìm kiểm tra **sở hữu hoặc vai trò** (`owner`, `AND user_id =`, `is_admin`, `abort(403)`, `@roles_required`…) hoặc hook `before_request` toàn dự án. Chỉ đăng nhập (`abort(401)`) **không** tính, vì đó là xác thực chứ không ngăn người này đọc đơn của người kia. Không thấy kiểm tra thì `safe` bị cổng gửi lại, `missing_control` tạo finding `absent-control:authz-endpoint` (CWE-862). Trên `vuln_shop` hai route (đơn hàng, xoá user) không có kiểm tra, còn `vuln_shop_fixed` thì có. Danh sách của `vuln_shop` nay có 9 chỗ. **Chưa đo trên model thật.**
+- **Vòng nghiên cứu thứ sáu (2026-11-04, chi tiết ở `docs/related_work.md` §18):** ba agent con đọc mã deepsec, mantis, raptor, ai-deep-sast, pentest-ai, NeuroSploit, stride-gpt, compliance-trestle và các dự án khác; giấy phép lấy từ file LICENSE, các dự án AGPL/CC BY-SA/GPL chỉ lấy ý tưởng, không chép gì. Đã làm (mọi thứ viết lại, **chưa đo trên model thật**):
+  - **Module 4, `call_context`** (`secai/call_context.py`, ý tưởng ai-deep-sast và mantis): tool cho agent, đưa ra thân hàm, mọi chỗ gọi nó (kèm hàm chứa lời gọi) và các hàm của dự án mà nó gọi, do mã dựng bằng regex, để agent thấy kiểm tra nằm ở caller hay callee trước khi kết luận "thiếu".
+  - **Module 4, ghi chú theo lớp lỗi** (`sinks.CLASS_NOTES`, ý tưởng deepsec): mỗi loại điểm (authz, sql, file, cookie…) có một câu "kiểm gì trước khi báo", chỉ chèn cho loại mà kho điểm tìm thấy.
+  - **Module 4, lý do dè dặt không đủ để hạ** (`agents.HEDGE`, ý tưởng raptor "no hedging" và bài báo "Sifting the Noise"): bước phân loại lại muốn hạ một finding nhưng lý do có "might/probably/possibly/unclear/assume…" thì finding giữ ở `uncertain` thay vì mất; báo cáo ghi số lượng.
+  - **Module 5, replay N/N** (`dynamic_scan.replay_check`, `TargetHTTP.replay`; ý tưởng pentest-ai và NeuroSploit): sau khi agent nộp, mã tự gửi lại 2 lần các request **GET/HEAD** mà finding dẫn chứng (không bao giờ gửi lại request ghi dữ liệu, không tính vào ngân sách agent) và kiểm tra câu trích còn trong phản hồi; còn → `reproduced`, mất → hạ về `hypothesis` ("chưa tái hiện", không phải "bị bác"), không gửi lại được → giữ nguyên. Báo cáo ghi số lượng.
+  - **Module 3, thẻ OWASP Agentic Top 10** (`Threat.owasp_asi`, `threat_checks.asi_check`, ý tưởng stride-gpt): thành phần là agent, tool/MCP, bộ nhớ/vector store, mã thực thi hay orchestrator chỉ bị hỏi các mục ASI01–ASI10 mà loại của nó kéo theo (agent nào cũng ASI01/03/09, bộ nhớ thêm ASI06, tool/MCP thêm ASI02/04…); mục chưa có threat hiện trong báo cáo và được nhắc trong `threat_gate`. Là gợi ý để hỏi, không phải finding.
+  - **Chưa làm (đã ghi lý do):** cổng synthesis của stride-gpt (cần thêm trường vào schema mà chưa đo được lợi ích), catalogue NIST SP 800-53 (phạm vi công cộng, chép được, chưa làm), baseline/attack và canary của NeuroSploit, `trust_level` của raptor, tiêu chí dừng theo năng suất của ai-deep-sast.
+- **Tiếp theo vòng nghiên cứu thứ sáu, làm nốt các mục không cần key (chưa đo trên model thật, trừ mục cuối):**
+  - **Module 5, `run_oracle`** (`secai/oracles.py`, ý tưởng pentest-ai và NeuroSploit): agent nêu giả thuyết, **mã** tự gửi payload *và* control rồi kết luận từ phản hồi. `reflection` (thẻ HTML thô quanh canary mới sinh có về nguyên vẹn, kiểm soát không có dấu `<>` cũng được phản xạ, lặp 2 lần; kết luận chỉ là `unescaped_reflection`, không gọi là "XSS xác nhận"), `sql_boolean` (TRUE giống baseline, FALSE khác, hai ngữ cảnh nháy/số; hoặc chữ ký lỗi SQL chỉ xuất hiện khi tấn công), `cross_identity_read` (danh tính khác đọc được đối tượng của chủ, nội dung giống, khác với id không tồn tại: loại trang đăng nhập trả 200). Finding dẫn chứng request của oracle đã xác nhận thì `exploited` và ghi loại oracle; `not_confirmed` chỉ là "chưa chứng minh", không phải an toàn.
+  - **Module 4, biến thể** (`sinks.variant_leads`): mã liệt kê các sink agent gọi `constant/safe/unreachable` nhưng cùng loại và cùng dạng đối số (f-string, `%`, format, nối chuỗi) với một sink đã có finding, mục "Variant lead" trong báo cáo. **Module 4, đọc file ưu tiên cao:** cổng nộp nay buộc đọc cả file có điểm xếp hạng ≥ 2,5 (tối đa 12) dù công cụ không cờ. **Module 4, `trust_level`** (`secai/trust.py`, ý tưởng raptor): mã gán `attacker_controlled / persistent_store / internal_value` cho mỗi entry point từ thân handler, và ghi chú khi agent liệt kê không có input mà handler đọc `request.args`; cột Trust trong báo cáo.
+  - **Module 1, catalogue NIST SP 800-53 Rev 5 MODERATE** (phạm vi công cộng + CC0): `third_party/nist-800-53/` chép nguyên file OSCAL, `scripts/import_nist80053.py` sinh `policies/nist_800_53_moderate.yaml` (156 control thuộc họ AC, AU, CM, IA, SA, SC, SI; bỏ control "Policy and Procedures" vì cần tài liệu tổ chức; chỗ tham số OSCAL thay bằng `[Assignment: ...]`/`[Selection: ...]`; không có CWE vì NIST không công bố ánh xạ). Dùng: `--requirements policies/nist_800_53_moderate.yaml`, preset `nist-moderate`; có test so file đã commit với bản sinh mới.
+  - **Module 3, đọc draw.io** (`secai/drawio.py`, ý tưởng stride-gpt): tài liệu thiết kế nay nhận `.drawio/.dio` (kể cả bản nén): swimlane/container thành ranh giới tin cậy, hình trụ thành kho dữ liệu, actor/cloud thành bên ngoài, mũi tên thành luồng dữ liệu, ghi "crosses a trust boundary". File bị coi là không tin cậy: có DOCTYPE hoặc entity thì từ chối, giải nén có trần 4 MB.
+  - **Module 3, `secai threats-diff old.json new.json`** (`secai/threat_diff.py`, ý tưởng llm-threat-modeling-agents): so hai threat model, ghép threat theo thành phần, STRIDE và độ giống của tiêu đề; in mới / mất / đổi mức, thành phần và luồng thêm/bớt; `--fail-on high` thoát mã 1 khi có threat mới (hoặc tăng mức) từ mức đó trở lên, dùng được trong CI. Không gọi model.
+  - **Chưa làm:** cổng synthesis, canary toàn cục và baseline cho IDOR ghi dữ liệu, tiêu chí dừng theo năng suất, đọc DFD từ ảnh.
+  - **Đo lại SAST-only trên OWASP Benchmark for Python (220 file, 109 có lỗi và 111 an toàn, 14 CWE; không cần key, 1 lần chạy tất định) với bộ luật hiện tại:** luật ứng viên **tắt**: recall 0,47 (KTC 95% 0,38–0,56), báo nhầm trên file an toàn 0,23, **Youden 0,24**, precision 0,67 (trước đây Youden 0,10). Luật ứng viên **bật**: recall **0,70** (0,61–0,78), báo nhầm 0,43, Youden 0,26, precision 0,61. Hai điểm đáng chú ý: (1) bảy CWE (22, 501, 601, 611, 643, 79, 90) có recall 0 khi tắt luật ứng viên, vì bộ luật cục bộ không có luật cho chúng; (2) CWE-78, 89, 94 có **FPR 1,00 ở cả hai chế độ**: SAST gắn cờ cả bản an toàn tương ứng, vì sự khác biệt giữa hai bản (đối số có được làm sạch hay không) nằm ngoài khả năng của luật cú pháp. Đó là chỗ một bước LLM lọc (triage) có thể đem lại giá trị đo được; **phần SAST+LLM trên benchmark này vẫn chưa chạy vì chưa có quota**.
+- **Vòng chép nguyên văn từ nguồn mở (2026-11-04):** chuyển từ "viết lại theo ý tưởng" sang chép nguyên file có giấy phép cho phép, mỗi thư mục có LICENSE và NOTICE (xem `THIRD_PARTY_NOTICES.md`):
+  - **`third_party/project-codeguard/` (23 quy tắc, CC BY 4.0 của Cisco)** nối vào module 4 qua tool `get_guidance` (`secai/guidance.py`): với từng loại điểm trong kho sink (authz, đăng nhập, cookie, SQL, file, deserialization, mật mã, redirect, request đi ra) nhiệm vụ nói rõ chủ đề quy tắc nên đọc để so mã với một chuẩn viết sẵn; kết quả tool luôn kèm ghi công Cisco.
+  - **`third_party/threat-modeling-agent-skills/` (STRIDE, DREAD, PASTA của Ivan Šincek, MIT)** nối vào module 3 qua tool `get_method`: agent threat model được nhắc gọi `get_method` với `stride` trước khi làm.
+  - **`third_party/raptor/hunt.md` (MIT)** thành lens `variant-hunt` cạnh hai lens Visa: săn biến thể ở ba mức (cấu trúc, ngữ nghĩa, người gọi gốc). **`third_party/deepsec/slug-notes.ts` (Apache-2.0):** ba ghi chú một câu (`missing-auth`, `auth-bypass`, `cross-tenant-id`) hiện cùng ghi chú của điểm authz. Đã xem và không chép: `stage-f-review.md` của raptor và các `SKILL.md` của mantis (gắn với hạ tầng riêng của họ), `agentic.md` của stride-gpt (diễn lại nội dung OWASP CC BY-SA).
+  - **Kết quả âm đáng ghi:** thử dùng luật cộng đồng của registry Semgrep lúc chạy (`--semgrep-config p/python`, không chép vào repo vì giấy phép Semgrep Rules License không cho) trên 220 file Benchmark: recall **0,40** (thấp hơn bộ luật cục bộ 0,47), Youden **0,16** (thấp hơn 0,24), vẫn bằng 0 ở 7 CWE cũ; còn mất luật cookie CWE-614 vì `--semgrep-config` thay chứ không cộng thêm bộ luật cục bộ. Kết luận: điểm yếu SAST ở các CWE taint **không** giải quyết bằng gói luật cộng đồng có sẵn; cần luật taint viết tay hoặc LLM triage. **Chưa đo:** tác động của các tool và lens mới lên recall, vì chưa có model.
+- **Module 4, bác bỏ bằng phân tích luồng hằng số (`secai/const_flow.py`, viết mới, không cần model):** phân tích sau khi đo thấy các finding sai của CWE-78/89/94 hầu hết là Bandit gắn cờ lời gọi mà đối số thực ra **là hằng số** (f-string không có `{}`, biến bị ghi đè bằng hằng, điều kiện hằng, truy vấn tham số hoá). Mã đọc hàm chứa lời gọi bằng một bộ diễn giải AST nhỏ (hằng và số học hằng, so sánh, `if` hằng, f-string, phương thức chuỗi, list và dict với chỉ số/khoá hằng gồm `append`/`insert`/`pop`/gán phần tử, gán đè, nhánh không biết thì hợp cả hai, vòng lặp và try/except đều bảo thủ) và chỉ **bác bỏ khi chứng minh được mọi đối số của sink không phụ thuộc kẻ tấn công trên mọi đường đi**; không chứng minh được thì giữ finding, không bao giờ nâng finding. Chỉ áp dụng cho CWE kiểu injection (78/77/89/94/95/96/22/23/36/601/502) để không bác nhầm `app.run(debug=True)`. Finding bị bác nằm trong `excluded_by` kèm lý do, hiện ở bảng báo nhầm, và LLM không kéo lại được. Bandit `B608` báo ở dòng tạo chuỗi SQL chứ không ở `execute()`, nên khi dòng bị cờ là phép gán vào một tên thì mã xét mọi lời gọi sink dùng tên đó.
+  - **Đo trên OWASP Benchmark for Python, SAST thuần (không model), mỗi mẫu quét một lần tất định.** Mẫu **dev** (220 file, bộ luật được chỉnh sau khi nhìn mẫu này) và mẫu **giữ lại** (185 file, seed khác, **không trùng file nào**, chưa từng dùng để chỉnh: `eval/make_benchmark_truth.py --exclude`, `eval/ground_truth_benchmarkpython_holdout.yaml`). Youden = recall − tỉ lệ báo nhầm trên file an toàn:
+
+| Mẫu, luật ứng viên | TP | FP trước → sau | Youden trước → sau |
+|---|---|---|---|
+| dev, tắt | 51 | 25 → 15 | 0,24 → **0,33** |
+| dev, bật | 76 | 48 → 35 | 0,26 → **0,38** |
+| giữ lại, tắt | 41 | 13 → 9 | 0,32 → **0,36** |
+| giữ lại, bật | 62 | 33 → 29 | 0,34 → **0,38** |
+
+  - **Không mất true positive nào** ở cả bốn lần quét (TP giữ nguyên, recall không đổi: 0,47/0,70 trên dev, 0,46/0,69 trên mẫu giữ lại). Theo CWE trên dev (luật bật): CWE-89 báo nhầm 1,00 → **0,00**, CWE-94 1,00 → 0,75, CWE-78 vẫn 1,00. Mức cải thiện trên mẫu giữ lại nhỏ hơn trên mẫu dev (Youden +0,04 so với +0,09/+0,12), đây là con số nên trích, không phải con số dev. Bộ chấm có thêm dòng "SAST + code refutation" (dòng "SAST only" vẫn tính mọi finding của công cụ).
+  - **Không làm được bằng cách này:** CWE-78 vẫn báo nhầm 1,00 vì nhiều file an toàn bị cờ ở dòng `import subprocess` (Bandit `B404`) chứ không ở lời gọi, và các cặp còn lại (kiểm tra hợp lệ bằng `startswith` rồi mới `eval`) cần phân tích dòng điều khiển sâu hơn. Thử bỏ các finding chỉ-import của Bandit (B401–B413): giảm thêm FP trên dev (Youden 0,41) nhưng **không đổi gì trên mẫu giữ lại**, nên **không áp dụng**. Phần còn lại là chỗ bước LLM lọc có thể giúp; vẫn chưa đo vì chưa có model.
+  - **Hai nguyên nhân còn lại của báo nhầm CWE-601 và CWE-22 (điều tra trên mẫu giữ lại, chưa sửa):** (1) file an toàn vì có **kiểm tra danh sách cho phép rồi `return` sớm** (ví dụ `url.netloc not in ['google.com']` trước `redirect`): bác bỏ cần suy luận theo đường đi có bảo vệ, dễ sai nên chưa làm; (2) biến đã bị ghi đè bằng hằng nhưng f-string còn chứa **hằng viết HOA của module khác** (`helpers.utils.TESTFILES_DIR`), bộ phân tích coi là phụ thuộc kẻ tấn công vì không biết giá trị. **Đã thử (2026-11-05) và không nhận:** coi `module.sub.CONSTANT` là "tự do" khi gốc là module được `import` trong file (loại trừ `request`, `META`, `GET`... và mọi biến cục bộ hay tham số) cho true positive không đổi ở cả 5 lần quét nhưng chỉ cải thiện một cấu hình (mẫu giữ lại, luật bật: FP 29 → 27, Youden 0,38 → 0,40), còn mẫu dev và ba cấu hình kia không đổi; lợi ích hai finding không đáng với việc nới quy tắc bảo thủ, nên mã được hoàn tác.
+- **Benchmark nhiều file đầu tiên cho module 4: `vulpy` (MIT), baseline SAST thuần.** `eval/make_vulpy_truth.py` dựng ground truth từ hai thư mục `bad/` và `good/` của vulpy (cùng một ứng dụng Flask viết hai lần, 35 file Python), chạy: `scripts/fetch_targets.sh vulpy`, `python eval/make_vulpy_truth.py --copy-to targets/vulpy_sample`, rồi `secai review targets/vulpy_sample --no-llm` và `eval/evaluate.py ... --truth eval/ground_truth_vulpy.yaml`. Nhãn được viết bằng cách **đọc `diff bad/X good/X`**, không giả định mọi file `bad/` đều có lỗi: `db_init.py` chỉ chèn danh sách hằng nên không được gán nhãn; `good/libuser.py` vẫn nối chuỗi SQL ở `user_create` và `good/vulpy.py` vẫn hard-code khoá và bật debug, nên hai file đó **không** là decoy cho các CWE ấy. Mỗi decoy chỉ khẳng định "không có CWE này". Kết quả: 8 lỗi ở 5 file `bad/`, 5 decoy trong `good/`. Có test đối chiếu file đã commit với bản sinh mới và kiểm các ràng buộc nhãn trên.
+  - **Baseline SAST (Semgrep + Bandit, không model; luật ứng viên bật hay tắt cho cùng kết quả):** tìm **4/8** lỗi (SQL injection ở `libuser.py`, `random.getrandbits` làm khoá API, khoá Flask hard-code, debug), recall **0,50**, **không báo nhầm decoy nào** (0/5), Youden 0,50. Bốn lỗi **sót đúng là bốn lỗi ngữ nghĩa** mà luật cú pháp không nhìn thấy: mật khẩu lưu rõ, cookie phiên là base64 JSON không ký (giả mạo được), username đưa vào đường dẫn và `glob` dưới `/tmp`, JSON của request ghi đè username đã xác thực (mass assignment). Đó là phần module 4 chế độ agent phải bù; **chưa đo agent trên mẫu này vì chưa có model**. Giới hạn: chỉ 8 mục nên khoảng tin cậy rất rộng, và nhãn do một người đọc (chưa có người thứ hai đối chiếu).
+- **`secai all --agent --total-steps N --total-agent-tokens N --total-agent-timeout S` (học từ hackingBuddyGPT, MIT, viết lại):** một *ngân sách chung* cho cả chuỗi threats → design → review → test (`secai.agent.Budget`). Mỗi lần chạy agent chỉ được tiêu tối đa phần ngân sách chung còn lại (trần riêng `--max-steps`... vẫn áp dụng), phần đã tiêu trừ vào cả chuỗi cha, và khi hết thì module sau bị từ chối với lỗi rõ ràng (kết quả các module trước đã ghi). In ngân sách còn lại ở cuối. Trước đây mỗi module có trần riêng và không có trần tổng.
+- **Module 3, học từ tachi (Apache-2.0) và mycelium (MIT), viết lại:** thành phần gọi LLM (nhận bằng từ khoá ở tên/loại) được kiểm với OWASP Top 10 for LLM Applications 2025; `Threat.owasp_llm` là trường riêng cạnh `stride` (hai hệ phân loại trực giao), báo cáo liệt kê mục LLM01-LLM10 nào chưa có threat (gợi ý để hỏi, không phải lỗi) và nhãn sai dạng. **Chưa đo.**
+- `requirements.txt` thiếu `unidiff` (đã có trong `pyproject.toml`).
+
+Nhãn và tiêu chí do AI soạn được tác giả duyệt và ghi là **duyệt**, không phải gán nhãn độc lập.
+
+## Đo agent với model thật, 2026-11-05 (Gemini `gemini-3.5-flash-lite`, gói miễn phí, 15 request/phút)
+
+Lần đầu có model sau khi thêm kho điểm kiểm soát/phân quyền, `call_context`, `get_guidance`, `variant-hunt`, bước bác bỏ bằng mã. Tất cả `secai --agent review` (hoặc không `--agent` cho cột một lượt), chấm bằng `eval/evaluate.py`.
+
+**`vuln_shop` (10 lỗi, 3 lần mỗi dòng).** Lưu ý: kho điểm `authz-endpoint` được viết khi đã biết V04/V05 hay bị sót, nên đây là kết quả **trên mẫu đã chỉnh**, chưa độc lập.
+
+| Chế độ | Recall | Precision | Lỗi sót | Token vào / lần |
+|---|---|---|---|---|
+| Một lượt | 0,80 ± 0,00 | 1,00 | V04, V10 (cả 3 lần) | 8–16 nghìn |
+| Agent, trước quy tắc "bối cảnh" bên dưới | 0,93 ± 0,06 | 0,86 ± 0,13 (0,91 ± 0,09 với kiểm tra bằng chứng) | V05 ở 2/3 lần | 86–118 nghìn |
+| Agent, sau quy tắc | 0,90 ± 0,00 | 0,90 ± 0,00 | V05 (cả 3 lần) | 62–98 nghìn |
+
+- V04 (IDOR) và V10 (không chống brute-force) được tìm **3/3 lần ở cả hai dòng agent**, một lượt thì không: đó là tác dụng đo được của điểm `authz-endpoint` và `credential-endpoint` do mã liệt kê.
+- **V05 thực ra được tìm cả 3 lần** (`app.py:57` "Missing Authentication and Authorization on Admin Endpoint") nhưng model gắn CWE-863 (Incorrect Authorization) thay vì CWE-862/306/285 như nhãn chấp nhận, nên bộ chấm tính đồng thời là sót và là báo nhầm. Nhãn đáp án **không** được đổi sau khi thấy kết quả. (CWE-862, "Missing Authorization", mới đúng khi không có kiểm tra nào.)
+- Agent tốn khoảng **10 lần** token vào của một lượt. **Đính chính (2026-11-05):** trước đây tôi viết "chi phí bậc hai vì chưa có bộ nén lịch sử"; điều đó **sai**: `AgentLoop._compact` đã có (chỉ giữ 4 kết quả tool gần nhất nguyên vẹn, kết quả cũ cắt còn 350 ký tự). Ước tính cho lần chạy `vulpy` sau sửa (818 nghìn token vào, 58 lần gọi, 32 bước): lời nhắc hệ thống và nhiệm vụ gửi lại ở mỗi bước ≈ 19%, kết quả tool nằm trong lịch sử ≈ 15%, định nghĩa các tool (riêng schema của `submit_result` khoảng 1,3 nghìn token) ≈ 9%, 21 lần phân loại lại theo file ≈ 3%; **khoảng 54% chưa quy được** vì vết cũ không lưu token từng lần gọi. Vết nay có `tokens_in`/`tokens_out` cho từng bước để lần chạy sau quy được chính xác.
+
+**`vulpy` (35 file, 8 lỗi; mẫu chưa dùng để chỉnh lúc đo lần đầu).**
+
+| Cấu hình | Recall | Báo nhầm decoy | Ghi chú |
+|---|---|---|---|
+| SAST thuần | 0,50 | 0/5 | 4/8 lỗi |
+| Agent, 30 bước (mặc định), trước quy tắc | 0,38 | 0/5 | dừng vì hết bước (`max_steps`) khi đã đọc 23 file |
+| Agent, 90 bước và 2,5 triệu token, trước quy tắc | 0,38 | 0/5 | tự nộp sau 40 bước; 743 nghìn token vào |
+| Agent, 90 bước, **sau quy tắc** | **0,50** | 0/5 | tự nộp sau 36 bước; 818 nghìn token vào |
+
+- **Agent không tìm ra lỗi ngữ nghĩa nào trong nhãn** (mật khẩu lưu rõ, cookie phiên không ký, username trong đường dẫn, ghi đè username qua JSON) ở bất kỳ lần nào. Nó có thêm các finding hợp lý khác (cookie thiếu cờ `Secure`, đăng nhập không chống brute-force) nhưng nhãn không liệt kê chúng nên không tính. Vậy **trên mẫu nhiều file chưa chỉnh, agent với model này chưa hơn SAST thuần**.
+- **Nguyên nhân mất finding ở hai dòng 0,38:** bước phân loại lại từng file (`retriage_tool_findings`) hạ 28–32 finding của công cụ mỗi lần chạy, kể cả khoá Flask `'aaaaaaa'` hard-code ("placeholder trong bối cảnh ứng dụng mẫu/cục bộ") và `debug=True` ("chỉ bind loopback"): lập luận dựa vào **giả định về nơi mã chạy**, không dựa vào mã; công cụ không báo nhầm cái nào trên mẫu này nên bước đó chỉ có thể làm mất. Sửa: `agents.CONTEXT_ASSUMPTION` chặn các lý do như vậy (mẫu/cục bộ/loopback/placeholder/"không bị lộ"…), cùng loại với `SELF_DESCRIPTION` đã chặn trước cho V01; có test. Sau sửa recall về 0,50 và `vuln_shop` giữ nguyên F1 (0,90 so với 0,89).
+- **Lưu ý trung thực:** vì sửa dựa trên `vulpy`, mẫu này nay là mẫu dev cho riêng quy tắc đó; muốn có phép đo độc lập cần một dự án nhiều file khác. Ba lần chạy `vuln_shop` sau sửa giống hệt nhau (độ lệch 0,00), nên 3 lần không cho nhiều thông tin hơn một lần. Chỉ một lần chạy mỗi dòng của `vulpy`.
+- **Việc rút ra:** (1) quy đúng chi phí token bằng `tokens_in` mới trong vết rồi mới quyết định có cần nén gì (bộ nén cũ đã có); (2) điều tra vì sao cookie không cờ (`bad/libsession.py:7`) và đăng nhập không tạo finding `absent-control` dù được liệt kê; (3) agent không tự tìm lỗi ngữ nghĩa kiểu mật khẩu lưu rõ hay ghi đè username: có thể cần model mạnh hơn `flash-lite`.
+
+## Chép nguyên văn cho module 1, 2, 3 (2026-11-05)
+
+Vòng nghiên cứu mới (ba agent đọc mã, chi tiết ở `docs/related_work.md` §19, nguồn và giấy phép ở `THIRD_PARTY_NOTICES.md`): chép nguyên file có giấy phép cho phép, mỗi thư mục có LICENSE và NOTICE, có script nhập kèm test so file đã commit với bản sinh mới.
+
+- **Module 3, tri thức từ hai dự án AWS (Apache-2.0)** (`secai/threat_knowledge.py`): hướng dẫn hiệu chỉnh của `awslabs/threat-designer` (giả định là hàng rào chứ không phải bề mặt tấn công; thành phần hướng ra Internet mặc định khả năng cao; mục tiêu là MỘT thành phần có tên; giảm thiểu cụ thể; chuỗi tấn công; trách nhiệm chia sẻ), 12 câu threat mẫu theo từng chữ STRIDE của `awslabs/threat-composer`, và gói 37 threat GenAI (gắn OWASP LLM Top 10) chỉ khi thiết kế nhắc tới model ngôn ngữ. Đọc trực tiếp từ các file đã chép, chỉ là nền cho model: threat vẫn cần một câu chép nguyên từ thiết kế (mã kiểm). Mặc định bật cho `secai threats` và `--agent threats`; `--no-knowledge` để tắt.
+  - **Đo A/B (Gemini `gemini-3.5-flash-lite`, 4 thiết kế mẫu × 3 lần × 2 chế độ = 24 lần chạy xen kẽ, `--complete`, bộ chấm có sẵn `eval/evaluate_design.py`):** recall chặt **0,273 → 0,409** (18/66 → 27/66), số threat mỗi lần 3,8 → 5,2, số phần tử còn chưa có threat 58 → 39, câu trích nguyên văn 100% ở cả hai, chi phí token tăng khoảng 13%. Theo thiết kế (bật so với tắt): d1 [1,3,2] so với [1,1,2], d2 [1,3,1] so với [0,0,1], d3 [4,4,5] so với [3,3,3], d4 [1,1,1] so với [2,1,1] (d4 kém nhẹ). Khoảng tin cậy 95% Wilson chồng nhau (0,18–0,39 và 0,30–0,53) và các lần chạy không độc lập (cùng mục chuẩn), nên đây là **cải thiện có xu hướng rõ ở 3 trong 4 thiết kế, chưa đủ để gọi là có ý nghĩa thống kê**.
+- **Module 2, tham chiếu kiểm soát của Microsoft cloud security benchmark v1 (CC BY 4.0)** (`secai/design_knowledge.py`, `--knowledge`): danh sách 42 kiểm soát thuộc các miền mạng, danh tính, đặc quyền, bảo vệ dữ liệu, nhật ký (có cả điều bị sót trước đây: NS-1 phân đoạn mạng, PA-1 tách và giới hạn người dùng quản trị, DP-4 mã hoá dữ liệu lúc nghỉ) đưa vào bước tìm lỗi thiết kế để model đối chiếu cả những gì tài liệu không nhắc. **Tuỳ chọn, mặc định tắt vì chưa đo được:** lần A/B bị dừng khi hết hạn mức ngày của model (500 request mỗi ngày); một lần chạy duy nhất (bật) cho recall lỗi thiết kế 0,60 (6/10), không có cặp tắt để so và một lần chạy nhiễu lớn.
+- **Module 1, thư viện yêu cầu mở rộng (đều tải được bằng `--requirements` và preset):** `policies/mcsb_v1.yaml` (86 control MCSB, preset `mcsb`, mỗi control mang id NIST SP 800-53 r4 tương ứng); `policies/ossf_osps_baseline.yaml` (67 yêu cầu OpenSSF OSPS, preset cộng dồn `osps-l1/l2/l3`, tham chiếu chéo sang SSDF, OpenCRE, CSF, SLSA, CRA…; họ SA gồm 4 yêu cầu về độ đầy đủ của tài liệu thiết kế: mô tả mọi tác nhân và hành động, mọi giao diện ngoài, đánh giá bảo mật, mô hình hoá mối đe doạ); `policies/nist_ssdf.yaml` (42 task SSDF, preset `ssdf`, tham chiếu ASVS 4.0 và NIST SP 800-53 do chính SSDF cung cấp); cùng `policies/nist_800_53_moderate.yaml` (156 control) từ trước. **Chưa đo** (là thư viện dữ liệu có test, không phải thay đổi hành vi); các yêu cầu về quy trình (OSPS, SSDF) hiếm khi được tài liệu thiết kế chứng minh nên nên chọn chủ động.
+- **Chưa làm và vì sao:** Threagile (cần trường dữ liệu mà schema chưa có), ánh xạ NIST sang ATT&CK (threat của secai trích CAPEC/CWE), OpenCRE và OWASP AI Exchange (chưa xác minh giấy phép). Khi hạn mức model reset: chạy lại A/B module 2 (`secai design samples/design/shop_design.md` có và không có `--knowledge`, 3 lần mỗi bên, chấm bằng `eval/evaluate_design.py --design`).
+
+## Các việc không cần key đã làm sau đánh giá (2026-11-05, chưa đo bằng model trừ khi ghi khác)
+
+- **Module 2, cổng độ đầy đủ của tài liệu thiết kế** (`secai/design_completeness.py`, tất định, không model): bốn câu hỏi lấy từ OpenSSF OSPS-SA (tài liệu có cho thấy các tác nhân và hành động, các giao diện ngoài, vùng mạng và ranh giới tin cậy, có đánh giá bảo mật hay mô hình hoá mối đe doạ không), mỗi câu kèm **câu đầu tiên của tài liệu** trả lời nó. Báo cáo thiết kế có mục "Design completeness" nêu rõ phần nào *không thấy*, để người đọc sửa tài liệu thay vì đọc một phán quyết "không đủ bằng chứng" chung chung (cả chế độ một lượt và agent). Là regex đọc từ ngữ chứ không đọc nghĩa: "không thấy" nghĩa là không câu nào dùng các từ đó. Trên các thiết kế mẫu: cả năm đều không ghi nhận đánh giá bảo mật, `d3_api_service` thiếu vùng mạng.
+- **Module 1, điều kiện áp dụng cho thư viện mới và báo cáo trùng lặp:** tính năng mới `ci_cd` trong `secai/applicability.py`; các yêu cầu build/release của OSPS (13), nhóm "protect the software" của SSDF (4) và miền DevOps/Backup của MCSB (11) nay chỉ được chọn khi dự án có tính năng đó (bước tất định xếp chúng vào "chưa chắc" cho model quyết, không loại thẳng). `secai requirements --overlap all` (`secai/policy_overlap.py`): nối các yêu cầu của các catalogue khác nhau qua id chuẩn chung mà chúng đã trích (NIST 800-53 gốc, CWE, OpenCRE, ASVS…): **757 yêu cầu, 401 liên kết chéo trong 36 cụm, nhiều nhất 392 control khác nhau**; 69/86 control MCSB và 35/42 task SSDF có tương ứng trong NIST 800-53. Chỉ là bằng chứng trùng lặp, không gộp hay xoá gì bằng mã.
+- **Module 3, `secai threats --runs N`** (`design_review.merge_runs`): hỏi model N lần (tối đa 5) và giữ hợp các threat (trùng khi cùng thành phần, cùng chữ STRIDE và tiêu đề giống, lấy mức nghiêm trọng cao hơn), rồi **mã kiểm lại từng threat với thiết kế** (một threat chỉ một lần chạy thấy vẫn cần câu trích). Lý do: ba lần chạy tìm các mục khác nhau (d1: 1, 3 và 2 trên 7). Tốn N lần chi phí; **chưa đo recall của hợp**, có test với model giả.
+- **Module 4, đính chính và đo chi phí:** xem mục "Đo agent với model thật" bên trên (bộ nén lịch sử đã có; vết nay ghi `tokens_in`/`tokens_out` từng bước để quy chi phí chính xác). **Giới hạn ngôn ngữ, đo trên OWASP NodeGoat (Apache-2.0, 25 file JavaScript, `scripts/fetch_targets.sh nodegoat`):** SAST thuần (Semgrep, Bandit, bộ luật cục bộ đều dành cho Python) báo **0 vấn đề**, nhưng kho điểm do mã liệt kê (regex, không phụ thuộc ngôn ngữ) liệt kê **17 chỗ**, gồm `eval(req.body.preTax)` ở `contributions.js:32–34`, `res.redirect(req.query.url)` ở `index.js:72` và route IDOR `/allocations/:userId`; xếp hạng file cũng đúng (`index.js`, `contributions.js`, `session.js` đứng đầu). Nghĩa là chế độ agent không mù với JavaScript nhờ phần liệt kê, còn SAST thì mù; **chưa chạy agent trên NodeGoat** (cần model). Không có nhãn đáp án cho NodeGoat nên chưa tính recall.
+- **Không làm và vì sao:** thiết kế đánh giá mới từ hai mô hình mẫu của threat-composer (chỉ có 2 mô hình, nhãn dạng từ khoá của ta phải viết tay); luật Threagile (đã có 5 luật cấu trúc cùng loại, phần còn lại cần trường dữ liệu schema chưa có); chạy lại A/B module 2 (cần model).
+
+## Giao diện web thiết kế lại (2026-11-05)
+
+Giao diện cũ bị chê rối. Tôi chụp ảnh từng tab bằng Firefox thật (điều khiển bằng Marionette) để thấy đúng thứ người dùng thấy, rồi sửa các chỗ rối nhất; chức năng và API không đổi.
+
+- **Policies:** trước là danh sách phẳng 61 dòng (trang dài hơn 4.400 pixel), mỗi dòng có 6–8 nhãn và thanh công cụ có 9 nút ngang hàng. Nay các chính sách **nhóm theo danh mục** (thu gọn, hiện số lượng và số mục đã chọn, có ô chọn cả nhóm với trạng thái "chọn một phần"), mỗi dòng chỉ còn mã, tiêu đề và mức nghiêm trọng; bấm dòng để xem yêu cầu, danh mục, thẻ, tham chiếu và CWE. Thanh công cụ: tìm kiếm, danh mục, mức nghiêm trọng; các bộ lọc phụ nằm trong "More filters"; **AI recommend** là nút chính, các thao tác ít dùng nằm trong menu "More".
+- **Run modules:** trước là bảy thẻ lặp đi lặp lại cùng đoạn giải thích về agent mode, cao thấp không đều. Nay chia ba phần **Plan, Code, Test**; mỗi thẻ chỉ có tiêu đề, một dòng mô tả, trạng thái ("needs patched", "ran before") và nút Run; mọi tuỳ chọn (agent mode, tiết kiệm token, số bước, các tham số quét) nằm trong "Options" thu gọn, giải thích agent mode chỉ viết một lần ở đầu trang. Mỗi thẻ giữ chiều cao riêng, mở tuỳ chọn ở thẻ này không kéo giãn thẻ khác.
+- **Chung:** thanh trạng thái AI/Docker/provider thành các chip có chấm màu; thanh tab có số bước; **màn hình khi chưa có dự án** có thẻ hướng dẫn và nút "New project" thay vì trang trống; ô chọn tệp có kiểu riêng; ô dán văn bản thiết kế được gập; chế độ tối vẫn hoạt động.
+- **Lỗi thật tìm thấy khi chụp ảnh:** `StaticFiles` gửi `ETag` nhưng không có `Cache-Control`, nên trình duyệt có thể dùng lại `app.css` hoặc `app.js` cũ đến nhiều giờ sau khi nâng cấp (trang mới chạy kèm kiểu cũ, hỏng bố cục). Máy chủ nay gửi `Cache-Control: no-cache` cho mọi phản hồi (trình duyệt vẫn hỏi lại bằng `ETag`, nhận 304 nếu không đổi); có test. Người dùng đã tải bản cũ trước khi nâng cấp cần tải lại cứng một lần (Ctrl+Shift+R).
+- **Giữ nguyên các ràng buộc có test:** không dùng thuộc tính `style=` (CSP không cho phép), các tuỳ chọn gửi lên vẫn đúng tập mà dịch vụ đọc, và `renderMarkdown` không đổi.
+
+## Cải thiện không cần model, vòng hai (2026-11-05)
+
+- **Module 4, luật SAST cho JavaScript/TypeScript** (`rules/javascript-security.yaml`, 13 luật tôi tự viết từ hiểu biết về API Node và Express, **không chép luật nào**: luật của registry Semgrep không được phép phân phối lại): `eval`/`new Function` với giá trị không phải literal (CWE-95), `exec`/`execSync` (CWE-78), `res.redirect(req.query.*)` (CWE-601), SQL nối chuỗi (CWE-89), MongoDB `$where` dựng từ chuỗi (CWE-943), yêu cầu ra ngoài tới URL lấy từ request (CWE-918), đường dẫn tệp từ request (CWE-22), khoá/bí mật hard-code (CWE-798; chỉ khi giá trị trông như bí mật: không khoảng trắng, từ 6 ký tự), MD5/SHA-1, `Math.random`, regex lồng lặp (ReDoS, CWE-1333), cookie `httpOnly/secure: false`, XSS phản xạ. Nạp tự động từ thư mục `rules/`. Trước đó **mọi luật cục bộ và Bandit đều chỉ dành cho Python nên một dự án JavaScript quét ra 0 vấn đề.**
+  - **Đo trên OWASP NodeGoat (Apache-2.0, 25 file JavaScript):** trước 0 vấn đề; sau **18 finding và 6/6 lỗi đã đọc trong mã** (`eval` ở `contributions.js:32–34`, `res.redirect(req.query.url)`, `$where`, SSRF ở `research.js`, ReDoS ở `profile.js`, khoá hard-code ở `config/env/all.js`), nhãn ở `eval/ground_truth_nodegoat.yaml`. **Đây là kết quả TRONG MẪU**: luật được viết khi đã đọc đúng các dòng đó, nên chỉ chứng minh luật bắn đúng, không chứng minh khái quát hoá; nhãn do một người đọc và chỉ gồm 6 lỗi (NodeGoat còn nhiều lỗi khác); không có decoy nên không đo được báo nhầm. Vòng sửa đầu phát hiện hai finding sai thật (một thông báo lỗi "Invalid password" bị coi là bí mật, và `Gruntfile.js`), đã sửa bằng quy tắc về giá trị và loại tệp cấu hình build. `Math.random` (8 chỗ, mức INFO) là nhiễu có chủ ý để triage quyết định.
+- **Module 5, thêm ba oracle cho `run_oracle`** (`secai/oracles.py`): `template_injection` (biểu thức số học trong bốn cú pháp mẫu với hai thừa số ngẫu nhiên mới; xác nhận khi **tích** xuất hiện cho biểu thức mà không xuất hiện cho control thay phép nhân bằng `x`), `open_redirect` (URL ở một máy chủ ngẫu nhiên không tồn tại; xác nhận khi phản hồi 3xx có `Location` trỏ đúng tới máy chủ đó còn control thì không; redirect không bao giờ được theo), `path_traversal` (chuỗi `../`, `....//`, mã hoá URL tới `/etc/passwd` hoặc `win.ini`; xác nhận khi nội dung tệp hệ thống xuất hiện hai lần còn baseline và control cho tệp không tồn tại thì không). Có test cả bằng hàm giả lẫn qua đúng đường vận chuyển có ngân sách và chặn redirect. **Chưa đo bằng model** (cần agent chọn dùng chúng).
+- **Module 4, cờ cookie đọc cả các dòng dưới lời gọi** (`sinks.control_present`): `res.cookie("sid", t, {` rồi `httpOnly: true,` ở dòng sau trước đây bị coi là thiếu cờ; nay đọc đến dấu đóng ngoặc của chính lời gọi (tối đa 8 dòng), và cờ nằm ở một đối tượng khác phía sau thì không tính.
+
+## Nhật ký thay đổi 2026-11-05 (tổng hợp; chi tiết và số đo ở các mục phía trên và `docs/tong_ket_ket_qua.md`)
+
+Trạng thái cuối ngày: nhánh `feat/agent-sandbox-tools`, 850 test qua, 2 bị bỏ qua. Mọi phép đo dùng một model nhỏ miễn phí (Gemini `gemini-3.5-flash-lite`) hoặc không dùng model; số "trong mẫu" là số trên dữ liệu mà luật được viết theo.
+
+| Phần | Thay đổi | Cờ / vị trí | Kết quả đo |
+|---|---|---|---|
+| Giao diện web | Làm lại theo thanh bên trái, bỏ dấu hiệu "AI slop", font IBM Plex cùng origin, tương phản WCAG AA hai chế độ; sửa nút Cancel và Esc của hộp thoại | `secai/static/`, `tests/test_ui_design_rules.py`, `docs/ui_design_principles.md` | Duyệt 5 tab bằng trình duyệt thật |
+| Module 4, SAST | Bỏ cảnh báo Bandit B401-B415 (chỉ vì `import`); `const_flow` hiểu `match` và sink XML/XPath; bỏ file JS nén; luật JWT không kiểm chữ ký; 10 luật API nguy hiểm (XXE, XPath, `autoescape=False`, `debug=True`, SSTI, SQL trong biến, `libxmljs`, `unserialize`, secret express-session) | `secai/code_scan.py`, `secai/const_flow.py`, `rules/` | Benchmark dev Youden 0,33 → 0,45, holdout 0,36 → 0,37 (không hại); 4 dự án nhỏ ngoài mẫu 0,20 / 0,40 / 0,54 / 0,67 → 0,60 / 0,80 / 0,69 / 0,78 (sau là trong mẫu) |
+| Module 4, rule ứng viên | Nguồn dữ liệu Django, aiohttp, FastAPI, `http.server`, tham số route; 8 rule taint Express | `rules-candidates/`, `--candidate-rules on` | Benchmark dev 0,42 → 0,50, holdout 0,38 → 0,42 |
+| Module 4, thiếu kiểm soát | Gợi ý bằng mã cho route theo id không kiểm quyền, login không chống brute-force, logout không hủy phiên | `--control-leads on` (mặc định tắt), `secai/absent_controls.py` | vuln_shop recall 0,70 → 1,00 (trong mẫu) |
+| Module 4, chốt chặn mô hình | Lý do loại finding dựa trên "test app", "bind localhost", từ do dự, hoặc "băm thì đủ ngẫu nhiên" bị từ chối; dùng chung cho một lượt, agent và phân loại lại | `secai/demotion_guard.py` | Agent vulpy 0,25 / 0,38 → 0,50 (bằng SAST; trong mẫu); vuln_shop vẫn precision 1,00 |
+| Module 4, agent | Strix: thêm 21 skill (tổng 54), công cụ `get_skill` bật mặc định, nạp sẵn phần quyết định của skill hợp với dự án | `--no-skills` để tắt, `secai/skill_lib.py` | Agent vulpy vẫn 0,50, chưa thấy lợi ích đo được; mô hình nhỏ không tự gọi `get_skill` |
+| Module 4, tệp cấu hình agent | Quét `mcp.json`, `SKILL.md`, `AGENTS.md`, `CLAUDE.md`, `.cursorrules` bằng Agent Threat Rules (MIT, 313 tệp chép nguyên văn, 275 rule dùng) | `--agent-files on` (mặc định tắt), `secai/agent_files.py`, `third_party/atr/` | Bộ thử 6 + 6 tệp tự viết: 5/6 tệp độc hại, 0/6 lành mạnh; 2,3% tệp Markdown thường bị báo (mẫu kiểm tra 600 tệp) |
+| Module 5 | 4 oracle mới: XXE, XPath injection, SSRF (loopback), JWT token giả (tổng 10 oracle); `agent_scan` có `get_skill` | `secai/oracles.py` | Chỉ kiểm bằng máy chủ giả; chưa chạy trên đích thật hay với mô hình |
+| Đo lường | 4 dự án ngoài mẫu có đáp án (DVNA, dvpwa, DSVW, Vulnerable-Flask-App); đo agent và một lượt trên vulpy, vuln_shop với Gemini | `eval/ground_truth_*.yaml`, `scripts/fetch_targets.sh small` | Xem bảng và hạn chế trong `docs/tong_ket_ket_qua.md` |
+
+Chưa làm vì cần key hoặc hạn mức: đo agent với mô hình mạnh hơn (hạn mức `gemini-3.5-flash` hết ngay trong một lần chạy), đo module 5 trên đích thật (CVE-Bench, XBOW), A/B `design --knowledge` và `threats --runs 3`, và đo `--control-leads` ngoài mẫu.
+
+## Cập nhật 2026-11-06: chế độ agent trên dvpwa (ngoài mẫu)
+
+`secai --agent --provider openai --model gemini-3.5-flash-lite review targets/dvpwa` (key free của Gemini, 27 lần gọi, 305k token vào / 18k ra). Kết quả so với `eval/ground_truth_dvpwa.yaml`: 4/5 (recall 0,80, precision 1,00, không FP); chỉ sót DV05 (CSRF middleware bị comment). Agent không tìm thêm gì so với SAST (view "SAST only" và "SAST + LLM" giống nhau); 1 phát hiện chỉ do LLM nêu nhưng đoạn trích không nằm trong file nên bị loại. Một lần chạy, một repo nhỏ, nên chỉ là một điểm đo, chưa kết luận được về agent.
+
+### Agent trên DVNA (ngoài mẫu) và sửa bước kiểm tra trích dẫn, 2026-11-06
+
+Agent (`gemini-3.5-flash-lite`, 27 lần gọi) trên `targets/dvna`: SAST 6/10, SAST + model 8/10, sau bước kiểm tra trích dẫn 7/10; 0 kết quả sai. Model thêm DN06 (đổi mật khẩu người khác) và DN09 (`/admin` thiếu kiểm tra quyền); sót DN07, DN10. DN06 bị bước kiểm tra trích dẫn loại dù code có thật: model gửi `\n\t` dạng hai ký tự thay vì xuống dòng, nên cả đoạn bị coi là một dòng. `secai/evidence.py` nay đổi các chuỗi đó thành xuống dòng khi trích dẫn không có xuống dòng thật (test `test_evidence_accepts_double_escaped_line_breaks`, code bịa vẫn bị loại). Đây là lỗi chung của bước so khớp, nhưng được phát hiện từ DVNA, nên số liệu DVNA sau sửa (10/10 đoạn trích đều khớp khi kiểm lại offline) là trong mẫu, không dùng làm bằng chứng.
+
+### Agent với `gemini-3.5-flash-lite` trên DSVW và Vulnerable-Flask-App, 2026-11-06
+
+| Repo | Gọi model | SAST | SAST + model | Kết quả sai |
+|---|---|---|---|---|
+| DSVW | 21 | 9/13 | 8/13 | 0 |
+| Vulnerable-Flask-App | 16 | 7/9 | 6/9 | 0 |
+
+Mỗi repo mất đúng một lỗi vì model loại nhầm một phát hiện CWE-330 (`random`): DS13 (session id, model nói "không phù hợp cho crypto" nhưng vẫn loại) và VF08 (dòng 295, 319, model nói "đặt tên file"; nhãn VF08 do tác giả gán sau khi thấy kết quả quét nên mơ hồ). Không chỉnh guard theo hai ví dụ này vì hai repo đã dùng để chỉnh một lần. Tổng hợp bốn repo ngoài mẫu (dvpwa 4/5 bằng SAST, DVNA 8/10 so với SAST 6/10, DSVW và VFA thấp hơn SAST 1 lỗi): model chỉ có ích ở DVNA, nơi có lỗi kiểm soát truy cập mà SAST không thấy. `gemini-3.5-flash` hết quota sau 4 bước agent nên chưa biết model mạnh hơn có loại nhầm ít hơn không (cần key có quota).
+
+### Luật SAST cho Java, đo trên OWASP BenchmarkJava, 2026-11-06 (không cần model)
+
+Trước đó Java không có luật nào: quét ra 0 phát hiện (recall 0,00 trên 88 lỗi, 88 file an toàn). Thêm `rules/java-security.yaml` (4 luật mẫu: cipher yếu, hash yếu, `java.util.Random`, cookie `setSecure(false)`) và `rules-candidates/java-taint.yaml` (8 luật taint từ `HttpServletRequest` tới sink: SQL, lệnh hệ thống, đường dẫn file, XPath, LDAP, XSS, session; có bộ truyền taint qua `add`/`put`). Viết từ hiểu biết về API JDK/servlet, không chép luật của ai; OWASP Benchmark (GPL-2.0) chỉ dùng để đo, không đưa vào repo (`scripts/fetch_targets.sh java`, `eval/make_benchmark_truth.py --java`; mẫu phát triển seed 42, 8 mỗi loại; mẫu giữ lại seed 7, 12 mỗi loại, loại trừ mẫu phát triển).
+
+| Mẫu | Luật mẫu (không taint) | + luật ứng viên |
+|---|---|---|
+| Phát triển (88 lỗi, 88 an toàn) | recall 0,31, báo nhầm 0,00, Youden 0,31 | recall 0,80, báo nhầm 0,40, Youden 0,40 |
+| Giữ lại (127 lỗi, 132 an toàn) | recall 0,35, báo nhầm 0,00, Youden 0,35 | recall 0,81, báo nhầm 0,36, Youden 0,45 |
+
+Luật chỉnh trên mẫu phát triển (bỏ ràng buộc kiểu ở sink, thêm propagator) và số liệu giữ lại khớp, nên chưa thấy dấu hiệu chỉnh quá khớp. Hạn chế đã biết: các file Benchmark chọn thuật toán từ file cấu hình (`getInstance(algorithm)`) không bắt được (không kết luận được an toàn hay không); file an toàn kiểu "nhánh không bao giờ chạy" (`cond ? "hằng" : param` với cond hằng) bị báo nhầm vì Semgrep không gấp hằng điều kiện; taint không đi qua `HashMap.get` đúng khóa. Luật ứng viên có báo nhầm cao nên chỉ nên chạy cùng model lọc; chưa đo với model.
+
+### Quét được mọi ngôn ngữ: lớp mẫu chung `secai/polyglot.py`, 2026-11-06 (không cần model)
+
+Vấn đề: luật Semgrep chỉ có cho Python, JavaScript/TypeScript và Java; dự án Go, PHP, Ruby, C#, C/C++, Rust, Kotlin... quét ra 0 phát hiện và báo cáo không nói gì. Nay `review` chạy thêm `scan_polyglot` (mặc định bật, `--polyglot off` để tắt) cho mọi ngôn ngữ chưa có luật chuyên sâu: 38 luật dòng viết từ hiểu biết về thư viện chuẩn từng ngôn ngữ (lệnh hệ thống, SQL nối chuỗi, eval/include động, giải tuần tự hóa, đường dẫn file, SSRF, hash/cipher/random yếu, tắt kiểm tra TLS, XSS, XXE, hàm C không giới hạn, debug/CORS/cookie). Báo cáo có thêm một dòng `language coverage - deep rules: ...; generic patterns only (leads, not proved flows): ...` cho biết mỗi ngôn ngữ được phân tích ở mức nào. `SOURCE_SUFFIXES` thêm .kt .rs .c .cc .cpp .h .hpp .swift .scala .groovy .pl .lua để model cũng đọc các file đó.
+
+Kiểm tra bằng mắt (không phải ground truth) trên ba ứng dụng cố ý có lỗi: railsgoat (Ruby, MIT) 21 phát hiện gồm `Marshal.load(params[...])`, `constantize` trên params, SQL nối `#{params}`, `system("cp #{...}")`, MD5; govwa (Go, MIT) 18, gồm `template.HTML`, `crypto/md5`, CORS `*`; DVWA (PHP, GPL-3.0, chỉ để thử, không đưa vào repo) 98, gồm SQL nối biến, `fopen($name)`, cURL tới URL biến. Vòng đầu quá nhiễu (DVWA 191: mọi lời gọi `mysqli_query`, `rawHtml` khớp nhầm `raw`, chữ "system" trong văn xuôi) và đã sửa; hai sửa đầu dựa trên chính ba ứng dụng này nên số của chúng là trong mẫu.
+
+Hạn chế, nói thẳng: (1) đây là khớp mẫu từng dòng, không theo dõi dữ liệu từ request tới sink, nên precision thấp hơn nhiều so với luật taint của Python/JS/Java và chỉ nên coi là đầu mối cho model hoặc người đọc; (2) chưa có ground truth cho Go/PHP/Ruby/C#/C/Rust nên chưa có recall hay tỉ lệ báo nhầm đo được; (3) ngôn ngữ ngoài bảng (Zig, Haskell, Elixir ở mức sơ sài...) không được phân tích và dòng coverage cũng không liệt kê chúng; (4) Python/JS/Java vẫn dùng bộ luật riêng, không qua lớp này; (5) luật Java hiện chỉ có nguồn `javax.servlet`, chưa có `jakarta.servlet` và Spring (`@RequestParam`...), nên số 0,45 chỉ đúng cho kiểu servlet.
+
+#### Chế độ agent có gắn với ngôn ngữ không? (kiểm tra 2026-11-06)
+
+Vòng lặp agent (model đọc file, grep, nộp kết quả) không gắn với ngôn ngữ nào: công cụ của nó là đọc file, tìm kiếm, ngữ cảnh gọi hàm. Nhưng các phần hỗ trợ chạy bằng regex thì thiên về Python/JavaScript/Java: kiểm kê sink (`secai/sinks.py`) gần như không thấy lời gọi Go/PHP/Ruby/C#/Rust, và xếp hạng file (`secai/file_rank.py`) không nhận ra route, nguồn dữ liệu request hay `import` của các ngôn ngữ đó, nên cổng kiểm tra "agent đã giải trình mọi sink" gần như rỗng với dự án Go hay Ruby. Đã mở rộng cả hai cho Go, PHP (Laravel), Ruby (Rails), C#, Rust, Kotlin (test `tests/test_polyglot.py::test_sink_inventory_and_file_ranking_see_other_languages`). Còn lại gắn với Python: `const_flow` (bác bỏ đối số hằng) chỉ chạy trên file `.py`, và agent chưa được thử trên dự án không phải Python/JS/Java nên chưa biết chất lượng thực tế.
+
+### Nghiên cứu dự án tương tự và bộ đo Go từ gosec, 2026-11-06
+
+Tìm các dự án mã nguồn mở tương tự (AgentGG Apache-2.0, deepsec và seclab-taskflows đã dùng từ trước, gosec Apache-2.0, Brakeman giấy phép riêng). Kết quả thực tế: mã của AgentGG viết bằng TypeScript nên không chép được vào dự án Python, chỉ lấy ý (xem `docs/related_work.md`); Brakeman không phải giấy phép mở chuẩn nên không chép. Từ gosec lấy hai thứ: danh sách cấu trúc Go cần kiểm tra (quyền file/thư mục, import bị cấm, TLS yếu, RSA ngắn, bind mọi địa chỉ, `http.ListenAndServe` không timeout, `pprof`, ssh bỏ kiểm tra host key, thông tin xác thực gán cứng) thành 12 luật `go-*` trong `secai/polyglot.py`, và bộ mã mẫu có số lỗi kỳ vọng của nó làm bộ đo ngoài mẫu (`python eval/gosec_samples.py <thư mục gosec>`; chia nửa phát triển = mẫu chẵn, nửa giữ lại = mẫu lẻ; chỉ đọc lỗi trên nửa phát triển).
+
+Đo trên toàn bộ mẫu của gosec (mỗi file là có lỗi hoặc an toàn theo số lỗi gosec kỳ vọng; "có phát hiện" là bất kỳ phát hiện nào trong file): trước khi thêm luật recall 0,22, file an toàn bị báo 0,11; sau khi thêm, nửa phát triển recall 0,32 và báo nhầm 0,15, nửa giữ lại recall 0,32 và báo nhầm 0,16 (khớp nhau, nên chưa thấy chỉnh quá khớp). Trên nhóm quy tắc mà khớp mẫu từng dòng làm được (khoảng 30 mã Gxxx) recall khoảng 0,65 ở cả hai nửa và báo nhầm 0,42 và 0,48; con số cao vì mẫu an toàn của gosec là bản đã sửa của cùng lỗi nhưng vẫn chứa các cấu trúc khác (ví dụ `Addr: ":8080"`). Phần còn lại của gosec (G104 lỗi không kiểm tra, G601/G602 aliasing và chỉ số, các luật taint G7xx, G115 tràn số) cần phân tích kiểu và luồng dữ liệu, khớp mẫu dòng không làm được; đó là lý do không thể coi lớp mẫu chung là tương đương gosec.
+
+## Tiếp tục trên máy khác (ví dụ Mac), cập nhật 2026-11-04
+
+```bash
+git fetch && git checkout feat/agent-sandbox-tools && git pull
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt semgrep bandit     # semgrep và bandit là công cụ ngoài, cần cho `secai review`
+source .venv/bin/activate
+# dữ liệu đo không nằm trong repo (Benchmark là GPL): tải về rồi dựng lại ba mẫu, kết quả tất định
+scripts/fetch_targets.sh all
+python eval/make_benchmark_truth.py --per-cwe 8 --copy-to targets/benchmark_sample                                  # mẫu dev, 220 file
+python eval/make_benchmark_truth.py --per-cwe 8 --seed 7 --exclude eval/ground_truth_benchmarkpython.yaml \
+       --out eval/ground_truth_benchmarkpython_holdout.yaml --copy-to targets/benchmark_holdout                     # mẫu giữ lại, 185 file
+python eval/make_vulpy_truth.py --copy-to targets/vulpy_sample                                                      # vulpy, 35 file
+git status --short eval/        # phải trống: ba file ground truth sinh lại giống hệt bản đã commit
+python -m pytest -q             # 850 passed, 2 skipped (test dùng Docker bị bỏ qua nếu Docker không chạy); `fetch_targets.sh all` nay tải cả 4 dự án nhỏ
+```
+
+Module 5 và các test Docker cần Docker Desktop (Mac) đang chạy. Model: key Google AI Studio qua `OPENAI_API_KEY` với `--provider openai --base-url https://generativelanguage.googleapis.com/v1beta/openai/ --model gemini-3.5-flash-lite` (chỉ truyền qua biến môi trường, không ghi vào file). Ollama cloud không dùng được (đòi credit), model cục bộ 3B quá yếu và chậm.
+
+**Việc tiếp theo, theo thứ tự (cần một model có tool calling):**
+1. Đo agent trên `vuln_shop` ba lần (V04, V05 với `authz-endpoint`, `run_oracle`, `HEDGE`) và trên `vulpy_sample` (`secai --agent review targets/vulpy_sample`, chấm bằng `eval/evaluate.py ... --truth eval/ground_truth_vulpy.yaml`); baseline SAST của vulpy là 4/8 lỗi, 0/5 decoy bị báo.
+2. SAST + LLM trên 220 file Benchmark để so với baseline SAST (Youden 0,24 sau bác bỏ bằng mã, 0,33 tắt luật ứng viên; 0,38 bật); đo thêm trên mẫu giữ lại.
+3. Không cần model: nới `secai/const_flow.py` cho hằng viết HOA của module khác và đo trên **cả hai** mẫu (TP không đổi, FP giảm) trước khi nhận; luật cho các CWE recall 0 (22, 79, 90, 601, 611, 643, 501).
+4. Chưa làm có chủ ý: cổng synthesis của module 3, tiêu chí dừng theo năng suất, đọc DFD từ ảnh.
+
+## Kết quả hiện có
+
+| Thực nghiệm | Kết quả |
+|---|---|
+| SAST only (Semgrep + Bandit) | TP 7, FP 4, FN 3 — P 0.64, R 0.70, F1 0.67; báo nhầm 2/3 mẫu code an toàn nên **Youden = 0.03** (gần mức đoán mò); bỏ sót IDOR, admin không phân quyền, brute-force |
+| **SAST only, OWASP Benchmark for Python thật** (`scripts/fetch_targets.sh` + `eval/make_benchmark_truth.py`, mẫu 220 file/14 CWE, không cần API key) | TP 28, FP 17, FN 81 trên 109 test có lỗi + 111 test an toàn — P 0.62, R 0.26, F1 0.36, DecoyFPR 0.15, **Youden 0.10**; khi chạy thật phát hiện và vá luôn 1 bug: semgrep mặc định chỉ quét file được git track và tôn trọng `.gitignore` của repo bao ngoài — bất kỳ target nào nằm trong thư mục bị `.gitignore` (kể cả `data/` mặc định của web app!) từng bị semgrep âm thầm bỏ qua hoàn toàn, không cảnh báo (đã vá bằng `--no-git-ignore`, xem commit "Fix semgrep silently scanning zero files..."). Recall thấp hơn hẳn `vuln_shop` vì Benchmark trải trên 14 CWE đa dạng còn bộ rule cục bộ (`rules/python-security.yaml`) chỉ có 7 rule — đúng điểm yếu "chỉ test trên app của chính nhóm" đã ghi ở mục 4 của `related_work.md`, giờ có baseline ngoài để so sánh |
+| **SAST + LLM (module 4), chạy thật trên cùng OWASP Benchmark 220 file, Gemini 3.5-flash-lite (2026-11-16)** | So trên đúng 1 bộ dữ liệu ngoài, cùng ngày, cùng rule set (luật ứng viên tự bật khi có LLM): **SAST only** recall 0.75, DecoyFPR 0.45, **Youden 0.30** → **SAST + LLM** recall **0.94** (102/109, 7 case sót), precision 0.66, F1 0.78, DecoyFPR 0.47, **Youden 0.47** — gần gấp rưỡi Youden của SAST đơn thuần trên dữ liệu LLM chưa từng thấy. DecoyFPR không giảm (LLM giữ lại nhiều báo động SAST đưa ra trên CWE-78/89/94 mà cú pháp không phân biệt được sạch/bẩn); 47/47 LLM-only issue trích đúng dòng có thật trong file. Lệnh: `secai review targets/benchmark_sample --resume` với `OPENAI_API_KEY`/`--provider openai --model gemini-3.5-flash-lite --base-url .../v1beta/openai`, chấm bằng `eval/evaluate.py ... --truth eval/ground_truth_benchmarkpython.yaml` |
+| **SAST + AI (module 4), chạy thật với Gemini 3.8-flash** | TP 9, FP 0, FN 1 — **P 1.00, R 0.90, F1 0.95, Youden 0.90**; bắt thêm IDOR và admin-không-phân-quyền mà SAST bỏ sót, khử sạch 4 false positive + toàn bộ decoy; chỉ sót V10 brute-force (lỗi *thiếu cơ chế*, không có dòng code để chỉ — thuộc phần module 5b bắt) |
+| Test tham chiếu (người viết, chế độ inprocess) | 7/7 lỗ hổng xác nhận trên `vuln_shop`; 8/8 pass trên `vuln_shop_fixed` |
+| Test tham chiếu, **chế độ http** (HTTP thật, container cô lập, chạy thật bằng Docker) | 2/2 lỗ hổng (SQLi, IDOR) xác nhận trên `vuln_shop`; cả 2 pass trên `vuln_shop_fixed`; mẫu an toàn không bị báo nhầm |
+| **Dynamic scan (module 5b), chạy thật bằng Docker, `rounds=2`** | dò 3 entry point (orders, admin delete, products) trên `vuln_shop`: phát hiện đúng IDOR và thiếu phân quyền admin từ response thật, vòng 2 xác nhận thêm qua định danh khác nên cả hai finding có **`scale`** (ví dụ "2/2 lần thử thành công"); không báo nhầm trên `/products` (an toàn); chạy lại trên `vuln_shop_fixed` không còn phát hiện nào |
+| **Dynamic scan — `rounds=3`, vòng lặp đào sâu thật tự dừng sớm** | vòng 2 vẫn còn gì để thử nên tiếp tục đào, vòng 3 LLM trả về rỗng nên dừng ngay — không gửi thêm request thật nào ở vòng 3 dù `--rounds 3` cho phép |
+| **Dynamic scan — thiếu chống brute-force (CWE-307)** | 6 lần đăng nhập sai liên tiếp trên `/login`: `vuln_shop` không khóa lần nào (401×6, bị gắn finding); `vuln_shop_fixed` khóa đúng ở lần thứ 6 (429), được xếp vào "an toàn" |
+| **Scenario engine (mini-DSL), chạy thật bằng Docker** | IDOR chứng minh bằng send→extract→assert nhiều bước trên endpoint thật `/orders/<id>` của `vuln_shop` (trích owner id từ JSON response thật, so sánh với ID người đăng nhập) — việc Probe một bước không làm được; `vuln_shop_fixed` không còn phát hiện (ownership check trả 404); finding viện dẫn id bước không có thật bị loại đúng như cơ chế chống bịa bằng chứng của probe |
+| **Vulnerability chain xuyên route, chạy thật bằng Docker** | một scenario dùng `user_id` của bob rò rỉ qua IDOR ở `/orders/2` để xóa tài khoản bob qua `/admin/users/2/delete` (ẩn danh) — PoC impact đầy đủ qua 2 route thật, không chỉ chứng minh từng lỗ hổng riêng lẻ; thất bại trên `vuln_shop_fixed` vì bước rò rỉ đã bị chặn |
+| Web app (329 test, chạy thật trên server) | tạo project → upload zip → code review nền → 15 finding + SARIF; thiếu API key báo lỗi rõ ràng |
+| Đa provider, chạy thật với Gemini (không chỉ Claude) | module 4 chạy end-to-end với Gemini 3.8-flash qua endpoint OpenAI-compatible; đã sửa `providers.py` dùng `json_object` + validate Pydantic + retry nên chạy ổn với Gemini/DeepSeek/OpenAI, không riêng Claude |
+| Module 5a (security test generation) dùng AI | chờ chạy với API key đủ quota (module 1, 2, 3, 4 đã chạy thật — xem các dòng RQ1/benchmark) |
+| **RQ1 (design review + threat model), chạy thật với Gemini 3.8-flash** | Ground truth do người viết (không qua AI) cho `samples/design/shop_design.md`: 10 design flaw + 11 STRIDE threat phủ đủ 6 hạng mục STRIDE — [eval/ground_truth_design.yaml](eval/ground_truth_design.yaml), chấm bằng [eval/evaluate_design.py](eval/evaluate_design.py). Kết quả: **design flaw recall 0.80 (8/10)**, bỏ sót "admin panel không tách mạng" và "không mã hoá dữ liệu lúc nghỉ"; **STRIDE threat recall 0.82 (9/11)**, bỏ sót spoofing và tampering trên link Shop API → Payment service (cả 2 hạng mục chỉ bị bỏ sót đúng ở link đó). Đọc tay các mục model báo mà script không khớp từ khóa: phần lớn là phát hiện thật nhưng diễn đạt khác ground truth (ví dụ tách "admin panel lộ công khai" thành một threat Elevation of Privilege riêng, hay "giả mạo role claim" thành một design flaw riêng) — không phải báo nhầm; một trường hợp lộ ra từ khóa của chính ground truth quá hẹp (đã sửa, xem comment trong file) |
+| RQ3 (security test generation), chưa đo được validity | Lần đầu thử: Docker daemon không chạy nên phải dùng `secai test --sandbox none`, bị tầng an toàn của Claude Code tự động chặn (phân loại "Create Unsafe Agents") — đúng tinh thần "không chạy code AI sinh ngoài sandbox" của chính đồ án, không lách qua. **Đã bật được Docker** (158/158 test pass, không còn skip/fail nào, kể cả test Docker thật của module 5b/scenario/strix) nên sandbox không còn là vấn đề — giờ chỉ còn vướng quota free tier của key test (20 request/ngày cho `gemini-3.8-flash`, đã dùng hết lúc chạy RQ1/RQ2, reset theo đồng hồ Google chứ không theo phiên làm việc). Chạy `secai test samples/vuln_shop --review reports/code_review.json --fixed samples/vuln_shop_fixed` (sandbox mặc định, có Docker) ngay khi quota reset là đủ để có số liệu RQ3 |
+
+## An toàn
+
+- Module 5 chỉ chạy trên ứng dụng của chính người dùng, chạy thật bằng Docker: test do AI sinh luôn bị kiểm tra AST
+  (allow-list import, cấm xóa file/exec) trước khi chạy, và test chỉ sinh từ lỗi module 4 đã tìm ra, không phải agent
+  tự do dò tìm kỹ thuật tấn công mới.
+  - Chế độ `inprocess`: không mạng, không mount thư mục máy (code copy vào container), user không phải root, giới hạn RAM/CPU/process.
+  - Lớp kiểm tra AST chỉ là **lớp sàng lọc, không phải ranh giới bảo mật**; ranh giới thật là container (không `docker.sock`, mạng nội bộ, bỏ hết capability, giới hạn tài nguyên). `--sandbox none` chạy code AI viết trực tiếp trên máy và phải có `--allow-host-exec`.
+  - Chế độ `http`: app chạy trong container riêng trên mạng Docker `--internal` (không có đường ra internet, không
+    publish port ra máy host); container chạy test (không phải root) chỉ reach được đúng container đó. Toàn bộ traffic đi qua một
+    client Python bị giới hạn cứng số request (`--max-requests`) và ghi log từng request (method, URL, status,
+    thời gian) vào báo cáo; import `requests`/`socket`/`urllib.request` trong code AI sinh bị cấm nên không thể
+    lách qua client để tự mở kết nối khác.
+- `samples/vuln_shop` cố ý chứa lỗ hổng — không triển khai.
+- Code, tài liệu, mô tả PR là dữ liệu không tin cậy: bọc trong `<artifact>`, prompt cấm làm theo chỉ dẫn bên trong.
+- **Khi mô hình từ chối** (bộ phân loại an toàn): API tự chạy lại trên mô hình dự phòng; nếu vẫn bị từ chối thì chỉ
+  phần bị ảnh hưởng bị bỏ qua và ghi vào báo cáo (file không được phân tích ở code review, finding không sinh được test
+  ở security tests), phần còn lại vẫn chạy tiếp. Mọi lời gọi đều kèm bối cảnh trung thực: công cụ phòng thủ, test chỉ chạy
+  trên ứng dụng của chính người dùng trong sandbox không mạng, payload vô hại.
+- Web app: xem mục Web app ở trên.
+- Mã nguồn được gửi tới Claude API — chỉ quét mã bạn có quyền chia sẻ.
+
+### Thử "model chỉ được thêm, không được loại phát hiện của công cụ", phát lại báo cáo đã lưu, 2026-11-06 (không cần model)
+
+`eval/replay_dismissals.py` chấm lại 4 báo cáo agent đã lưu (dvpwa, DVNA, DSVW, Vulnerable-Flask-App, đều ngoài mẫu) theo chính sách: kết quả của công cụ giữ nguyên, model chỉ thêm phát hiện có trích dẫn kiểm chứng được.
+
+| Repo | SAST | như model để lại | SAST + model chỉ thêm | phát hiện công cụ bị model loại |
+|---|---|---|---|---|
+| dvpwa (5) | 4 | 4 | 4 | 15 |
+| DVNA (10) | 6 | 7 | 7 | 6 |
+| DSVW (13) | 9 | 8 | 9 | 9 |
+| Vulnerable-Flask-App (9) | 7 | 6 | 7 | 17 |
+
+Chính sách không mất lỗ nào ở cả 4 repo, và lấy lại 2 lỗ model đã loại nhầm (DS13, VF08, đều là B311 `random` bị gạt đi với lý do "không dùng cho mật mã"). DN09 mà model thêm vẫn giữ nguyên (DN06 vẫn thiếu trong báo cáo đã lưu, vì lần đó bước kiểm tra trích dẫn còn lỗi).
+
+Giới hạn, nói thẳng: các repo này không có decoy, nên **chỉ đo được recall, không đo được báo nhầm**. Cái giá là số phát hiện người đọc phải xem: dvpwa 19 thay vì khoảng 4, VFA 32 thay vì 15; phần lớn là `flask-xss` và `B311`, có thể có nhiễu thật. Vì vậy chưa nên bỏ hẳn quyền loại của model; hướng tiếp theo là cho code loại khi chứng minh được (đối số hằng, tệp test, hàm làm sạch) và đo trên tập có decoy. Mới thử trên 4 repo và một model (flash-lite).
+
+#### Thử tiếp: chỉ code được loại (`refute_constant_sinks`), đo trên tập có decoy, 2026-11-06 (không cần model)
+
+Báo cáo agent đã lưu duy nhất có decoy là `vuln_shop` (10 lỗ, 3 decoy; **nằm trong mẫu đã dùng để chỉnh**, nên chỉ để tham khảo). Chấm 4 cách:
+
+| Cách | Phát hiện | Lỗ tìm được | Decoy bị báo | Báo nhầm |
+|---|---|---|---|---|
+| SAST | 15 | 7/10 | 2/3 | 4 |
+| Như model để lại | 13 | 9/10 | 0/3 | 0 |
+| SAST + model chỉ thêm | 17 | 9/10 | 2/3 | 4 |
+| SAST + model chỉ thêm + code loại (đối số hằng) | 16 | 9/10 | 1/3 | 3 |
+
+Code chỉ chứng minh được 1 trong 4 báo nhầm (`subprocess` với danh sách đối số hằng). 3 cái còn lại model loại đúng: hai cảnh báo chỉ vì `import pickle`/`import subprocess` (B403/B404) và MD5 làm khóa cache; code hiện chưa chứng minh được các loại này.
+
+Kết hợp với phép đo trên 4 repo ở trên: quyền loại của model vừa làm mất 2 lỗ thật (B311 `random`), vừa loại đúng 3 báo nhầm trên vuln_shop. Chưa cách nào thắng cả hai chiều. Kết luận tạm: **chưa đổi mặc định**. Việc nên làm tiếp là mở rộng phần code chứng minh được (dòng chỉ là câu lệnh `import`, hash dùng làm khóa cache), rồi giữ quyền loại của model cho phần còn lại với bộ chặn hiện có. Số liệu rất nhỏ (1 repo có decoy, 4 phát hiện bị loại), không đủ để kết luận mạnh.
+
+#### Code chứng minh được dòng chỉ là `import` (`refute_import_only`), 2026-11-06 (không cần model)
+
+`secai/const_flow.py`: các phát hiện B401–B415 của bandit ("module X có thể nguy hiểm") bị loại trước khi model đọc, khi dòng bị báo chỉ là câu lệnh `import`/`from … import` (không gọi gì). Việc dùng module một cách nguy hiểm vẫn có phát hiện riêng (ví dụ B301 cho `pickle.loads`). Ghi `excluded_by = "inert-line: …"`, hiện trong mục "false positive" của báo cáo; `eval/evaluate.py` tính vào view "SAST + code refutation". Chạy mặc định, không cần model. Test thêm trong `tests/test_const_flow.py` (dòng import bị loại, dòng gọi `pickle.loads` và luật khác thì không).
+
+Đo lại trên `vuln_shop` (nằm trong mẫu đã dùng để chỉnh; chỉ tham khảo): SAST + model chỉ thêm + code loại: 16 → **14 phát hiện**, 9/10 lỗ, báo nhầm 3 → **1** (chỉ còn MD5 làm khóa cache, dòng 92; code chưa chứng minh được "hash này không bảo vệ gì", nên không làm). Hai phát hiện bị loại đều là B403/B404 mà model trước đó cũng loại đúng. Con số rất nhỏ (2 phát hiện), chưa kiểm trên repo nào khác; chưa chạy lại nó trên dvpwa/DVNA/DSVW/VFA vì chúng không có decoy.
+
+Sửa kèm: `preload_notes` (`secai/skill_lib.py`) lặp qua một `set` các loại sink, nên thứ tự phụ thuộc hash seed và giới hạn 7000 ký tự cắt các playbook khác nhau giữa các lần chạy (test `test_playbook_notes_are_preloaded_…` lúc qua lúc lỗi: 2/6 seed lỗi). Nay sắp xếp trước, 8/8 seed qua. Bộ test đầy đủ: 865 qua, 1 lỗi chính là test này (đã sửa), 2 bỏ qua.
+
+## Module 1, 2, 3: vòng nghiên cứu thứ tám và hai cải tiến đo được không cần model, 2026-11-06
+
+Ba agent nghiên cứu (mỗi module một agent, đọc `docs/related_work.md` trước để không lặp). Kết quả chung: **không có bộ dữ liệu mở nào gán nhãn** "tài liệu thiết kế so với yêu cầu: đạt hay không", "dự án nào áp dụng yêu cầu nào", hay "hệ thống thật có những mối đe dọa STRIDE nào". Chỉ có nguồn gián tiếp.
+
+| Module | Nguồn tìm được | Giấy phép (đã đọc file) | Việc đã làm | Chưa làm |
+|---|---|---|---|---|
+| 1 | NIST 800-53 baseline LOW và HIGH (usnistgov/oscal-content) | CC0 | Chép nguyên văn, gắn mức vào từng control | OpenCRE (ý tưởng, chưa rõ giấy phép dữ liệu), ComplianceAsCode (BSD-3, cần xem schema) |
+| 2, 3 | 49 bản tự đánh giá của CNCF TAG-Security | CC BY 4.0 (LICENSE.md mâu thuẫn, có thêm văn bản Apache-2.0) | Chép nguyên văn vào `third_party/cncf-tag-security/`, chạy cổng tất định | Không có nhãn, nên không đo được recall |
+| 3 | Kiểm toán Kubernetes 2019 (Trail of Bits) | repo Apache-2.0, PDF chưa rõ | Chưa | Chỉ dẫn bằng URL, dùng làm tham chiếu recall khi có quota |
+| 2 | microSecEnD (17 ứng dụng, DFD có nhãn quy tắc), EVerest | Apache-2.0 / CC BY 4.0, nhãn chưa xác nhận | Chưa | Cần đọc schema trước |
+
+**Module 1: mức tác động NIST (`scripts/import_nist80053.py`, `policies/nist_800_53_moderate.yaml`).** Mỗi control mang `level` = baseline thấp nhất chứa nó (1 LOW, 2 MODERATE, 3 HIGH), lấy từ chính ba catalog của NIST. Preset mới `nist-low` (64 control), `nist-moderate` (156, giữ nguyên bộ cũ), `nist-high` (201); các mức lồng nhau. Test mới đối chiếu với file OSCAL của NIST: không control nào được chọn mà baseline tương ứng không có. Khi viết test này mình gặp đúng một lỗi chuẩn hóa tên (`IA-2(08)` so với `ia-2.8`), không phải lỗi dữ liệu.
+
+**Module 2: cổng độ đầy đủ (`secai/design_completeness.py`) chạy trên 49 tài liệu thật.** Phát hiện: bản cũ trả lời "đã có" cho **46/49 tài liệu ở mọi câu hỏi**, vì khớp chữ ở sai chỗ: URL GitHub được tính là giao diện, câu miễn trừ "không nhằm cung cấp bản kiểm toán bảo mật" được tính là có đánh giá, chữ "cloud" trong khẩu hiệu được tính là ranh giới tin cậy, kế hoạch "đang chuẩn bị kiểm toán" được tính là đã kiểm toán. Sửa tất định: bỏ URL và thẻ HTML trước khi khớp, câu phủ định đứng ngay trước chữ khớp thì không tính, đánh giá "dự định, sắp, nếu" không tính, bỏ chữ "cloud", "gateway", "behind" trơn. Sau sửa trên cùng 49 tài liệu: **ranh giới 49 → 29, đánh giá bảo mật 47 → 35**, giao diện vẫn 49 và hành vi 47. Bằng chứng trích dẫn nay có nghĩa hơn (ví dụ Keycloak "nhận bài kiểm thử xâm nhập của Cure53 năm 2019"). Test hồi quy lấy đúng các mẫu câu thật.
+
+Giới hạn, nói thẳng: **không có nhãn**, nên đây là kiểm tra chất lượng bằng chứng (đọc bằng mắt một mẫu), không phải độ chính xác. Còn nhiễu: "for a security audit." (mảnh câu), "Tag security Assessment Issue" (tiêu đề), và giao diện 49/49 gần như chắc là quá rộng. Cổng chỉ nói "tài liệu có nhắc tới", không nói "đủ".
+
+**Module 3:** chưa cải tiến được gì đo được, vì mọi phép đo recall cần model hoặc nhãn mới. Việc nên làm khi có quota: viết bản tóm tắt kiến trúc Kubernetes từ tài liệu công khai và so các lớp mối đe dọa với bản kiểm toán 2019 (nguồn recall do chuyên gia ngoài viết duy nhất tìm được).
+
+### Dùng các nguồn vừa nghiên cứu, 2026-11-06
+
+**microSecEnD (Apache-2.0) cho module 2: nhãn độc lập đầu tiên.** `third_party/microsecend/` (34 file chép nguyên văn) và `eval/microsecend.py`: 17 ứng dụng microservice, mỗi cái có sơ đồ luồng dữ liệu gán chú thích bảo mật và 25 quy tắc kiến trúc ("mọi điểm vào phải xác thực", "mọi kết nối giữa hai dịch vụ phải mã hóa"...) với nhãn đạt hay vi phạm **do tác giả bộ dữ liệu gán**, không phải tác giả đồ án và không phải model. Đó là 425 ô, nhiều hơn bộ 192 ô tự gán trước đây và độc lập hơn. Script dựng sơ đồ thành văn bản thiết kế (không lộ nhãn), 25 quy tắc thành yêu cầu, rồi `run` gọi `review_design` và `score` tính độ khớp, tỉ lệ pass sai, tỉ lệ gửi review (dùng lại `score_method` của `criteria_eval.py`).
+
+Phép đo không cần model: **luôn đáp "vi phạm" đã khớp 67,8% (288/425)**, luôn đáp "đạt" 32,2%. Vậy model chỉ có ý nghĩa nếu vượt 68%. Bộ dữ liệu lệch: 5 quy tắc (đăng nhập giới hạn số lần, mã hóa giữa các dịch vụ, ghi log, làm sạch log, kho bí mật trung tâm) bị vi phạm ở 17/17 ứng dụng, nên các quy tắc đó không phân biệt được gì. **Chưa chạy model** (không có khóa API trong phiên này); lệnh: `python eval/microsecend.py run --out run.json --provider openai --base-url ... --model ...` rồi `score run.json`. Giới hạn: đây là sơ đồ đã cấu trúc, văn bản dựng từ nó sạch hơn một tài liệu thiết kế viết tay; không có nhãn "không áp dụng" hay "thiếu thông tin", nên đáp đó bị tính là sai và tách riêng trong báo cáo.
+
+**drawio-threatmodeling (MIT) cho module 3: tìm ra một lỗi treo thật.** Hai sơ đồ ví dụ của dự án này là file draw.io thật. File nén (`example_dfd.xml`) làm `secai/drawio.py` **treo vô hạn**: các `mxCell` không có `id` bị gom chung vào khóa `None`, tạo vòng cha `0 → None → 1 → 0` trong hàm `zone()`. Với đầu vào là file người dùng tải lên, đây là một đường làm treo server. Sửa: bỏ cell không có `id` khỏi bảng tra, và `zone()` ngừng khi gặp lại một cha đã đi qua. Test dùng đúng file thật và một vòng cha dựng tay; trước sửa test này treo, sau sửa chạy 0,04 giây.
+
+**Không dùng, và lý do:** bản kiểm toán Kubernetes 2019 (PDF của Trail of Bits, giấy phép chưa xác minh, chỉ dùng làm tham chiếu recall bằng URL khi có quota); EVerest (giấy phép bộ dữ liệu chính chưa xác nhận); OpenCRE (giấy phép dữ liệu chưa nêu); ComplianceAsCode (BSD-3 nhưng gắn với "sản phẩm" hệ điều hành, không khớp cách module 1 chọn yêu cầu theo đặc điểm dự án); bộ UPM ISO 27002 (không có nhãn áp dụng).
+
+### Xem báo cáo trong web app mà không cần model, 2026-11-06
+
+`scripts/seed_demo.py` tạo một thư mục dữ liệu có sẵn một dự án (thiết kế Partner API v2) và hai lần chạy đã xong (design review, threat model) lấy từ output đã lưu ngày 2026-11-03, rồi mở bằng web app thật: `python scripts/seed_demo.py data_demo && python -m secai serve --data-dir data_demo --port 8001`, vào http://127.0.0.1:8001, tab Results. Không gọi model nào. Đây là output của `gemini-3.5-flash-lite`, một lần chạy, chưa kiểm tay từng dòng; dùng để xem dạng báo cáo. Web app yêu cầu header `X-SecAI: 1` cho mọi thao tác ghi, nên script gọi API với header đó.
+
+Sửa giao diện web (2026-11-06): bảng kết quả bị méo khi đường dẫn file dài. `td code { white-space: nowrap }` (`secai/static/app.css`) không cho đường dẫn xuống dòng, nên cột Location chiếm hết chỗ và cột Issue bị bóp còn một sợi hẹp, tràn khỏi mép phải (thấy trên kết quả quét ntq-news, 3000 file). Nay đường dẫn được phép ngắt dòng và cột cuối có độ rộng tối thiểu 24 ký tự. Chưa chụp ảnh sau sửa để so sánh (Firefox headless treo vì dùng chung hồ sơ với trình duyệt đang mở); cần tải lại trang để thấy.
+
+Nâng giới hạn upload của web app (2026-11-06): zip tối đa 50 MB, 5000 file và 200 MB sau giải nén (`secai/uploads.py`) từ chối một dự án Laravel bình thường (zip 59,7 MB, hơn 7800 file không tính ảnh). Web chỉ nghe ở 127.0.0.1 và không có đăng nhập, nên giới hạn chỉ để chống zip bomb và đầy đĩa. Mặc định mới: **300 MB, 30.000 file, 1000 MB sau giải nén**, chỉnh bằng `SECAI_MAX_ZIP_MB`, `SECAI_MAX_FILES`, `SECAI_MAX_UNPACKED_MB` (giá trị sai hoặc không dương thì dùng mặc định). Kiểm chứng: upload đúng file `ntq-news.zip` gốc (14.324 file giải nén, 5562 file mã) qua web, chạy review SAST thuần: xong không lỗi, 351 phát hiện trên 5562 file, khớp với lần chạy dòng lệnh. Cơ chế chống zip bomb, đường dẫn thoát thư mục và liên kết giữ nguyên.
+
+## Giảm nhiễu khi quét một dự án PHP thật, không hardcode, 2026-11-06 (không cần model)
+
+Quét `ntq-news` (CMS Laravel, 5562 file mã, 36 ngôn ngữ giao diện) bằng SAST thuần cho 351 phát hiện, gần như toàn nhiễu. Yêu cầu của chủ dự án: **không được hardcode** tên thư mục, ngôn ngữ hay framework. Nên mỗi sửa dưới đây quyết định bằng **nội dung hoặc cấu trúc**, và có test chứng minh đường dẫn không đóng vai trò gì. Nghiên cứu trước khi làm (gitleaks, detect-secrets, Linguist, Semgrep, TruffleHog, nhiều bài báo) ghi trong báo cáo của agent; chỉ dùng ý tưởng, không chép mã.
+
+| Bước | Quyết định dựa vào | Kết quả trên ntq-news |
+|---|---|---|
+| 1. Quét bí mật (`secai/secrets.py`, `looks_like_text`) | giá trị khớp có chứa chữ cái ngoài ASCII không (mọi định dạng khóa thật là ASCII) | 38 → 3 phát hiện bí mật. 35 cái bị loại đều là chuỗi dịch (Nhật, Hungary, Phần Lan, cả một thư viện CKEditor). Còn lại 3: một khóa Google API (`notify.txt:11`), một token hex (`core.json`) |
+| 2. Gắn nhãn gói (`secai/ownership.py`) | thư mục gần nhất khai báo mình là gói: file manifest có `name`, hoặc bất kỳ file JSON nào khai báo cả `name` và `version` | 344/351 phát hiện nằm trong 22 gói con, 7 trong file của dự án. **Chỉ gắn nhãn và gom nhóm trong báo cáo, không xóa gì** |
+| 3. Luật khớp mẫu cho lời gọi (`secai/polyglot.py`: `inside_text`, `member_call`) | khớp có nằm giữa một chuỗi chữ không; có đứng sau `->` hoặc `::` (phương thức, không phải hàm toàn cục) không | 297 → 190 phát hiện của lớp mẫu; `cmd-php` 96 → 4 |
+
+**Tổng: 351 → 220 phát hiện, 6 trong file của dự án** (seeder, `notify.txt`, `public/index.php`). Lần quét lại chạy bằng code mới, 880 test qua.
+
+**Cái giá, nói thẳng:**
+- Bước 1 bỏ sót một mật khẩu con người tự đặt bằng chữ không phải Latinh, nếu luật chỉ có tên khóa để dựa vào.
+- Bước 3 loại oan `Schedule::exec('bash ...')` của Laravel, vốn chạy lệnh shell thật (ở đây đối số là đường dẫn cố định nên vô hại, nhưng nói chung phương thức tên `exec` có thể là lớp bọc shell). Một chuỗi bắt đầu bằng `system()` vẫn là câu chữ, nên bị loại (có test).
+- Bước 2 phụ thuộc danh sách tên file manifest của từng hệ sinh thái (`composer.json`, `go.mod`...), là một sổ đăng ký chứ không phải tên thư mục; hệ sinh thái không có trong sổ thì không có nhãn (không bao giờ nhãn sai), và tiêu chí `name`+`version` bắt thêm những gói tự khai báo bằng tên file lạ (ví dụ `plugin.json`).
+- Mẫu đo là **một dự án**; chưa đo mất bao nhiêu khóa thật trên một bộ có nhãn riêng (SecretBench chưa rõ giấy phép). Chưa đọc từng phát hiện còn lại để biết bao nhiêu cái thật sự là lỗi.
+- Bước 3 mới áp cho nhóm luật `cmd`, `path`, `eval`, `weak-random`; chưa áp cho `xss` (71 phát hiện chưa đổi) và `weak-hash`.
+- Chưa làm: kiểm tra đối số hằng cho luật PHP.
+
+## Module 4: vòng nghiên cứu lỗ hổng và đợt luật đầu tiên, 2026-11-06
+
+Bốn agent nghiên cứu theo bốn mảng (PHP; Python, JavaScript, Java; lỗi kiểm soát bị thiếu và lỗi logic; Ruby, C#, Rust, C, Android, hạ tầng dưới dạng mã, CI). **Lưu ý về nguồn:** hai agent (logic, và Ruby/C#/hạ tầng) tự ghi là *không tra cứu trực tuyến* và viết giấy phép từ trí nhớ; hai agent còn lại đã mở LICENSE. Mình chưa tự kiểm lại giấy phép nào, nên **không chép chữ của bộ luật nào**: mọi luật dưới đây tự viết, chỉ mô tả cấu trúc của lỗi (API nguy hiểm, cấu hình không an toàn), không đọc ra từ một dự án.
+
+**Đợt 1, đã làm (17 luật Semgrep + 7 luật PHP, có test mẫu đúng và mẫu an toàn tương tự):**
+
+| Ngôn ngữ | Lớp lỗi (CWE) |
+|---|---|
+| Python | `yaml.load` không loader an toàn, `marshal`/`jsonpickle`/`dill` (502); TLS tắt xác minh (295); `csrf_exempt` (352); `mark_safe`/`Markup` giá trị không hằng (79); `fields = "__all__"` (915); `tarfile.extractall` không `filter` (22) |
+| JavaScript/TS | TLS tắt (295); JWT chấp nhận `none` (347); body request vào model (915); merge dữ liệu request bằng lodash (1321); ghi HTML không hằng vào DOM (79); CORS phản chiếu origin kèm credentials (942) |
+| Java | `ObjectInputStream`/`XMLDecoder`/Jackson default typing/SnakeYAML (502); tắt CSRF (352); tắt xác minh TLS (295); CORS `*` (942) |
+| PHP | `unserialize` dữ liệu request (502, ưu tiên hơn luật chung); SQL thô trong query builder/`$wpdb` (89); gán hàng loạt (915); `extract`/`$$` (473); gọi hàm từ tên trong request (470); open redirect (601); cố định phiên (384). `unserialize($s, ['allowed_classes' => false])` không còn bị báo |
+
+**Đo (không cần model, trên 4 bộ có nhãn):** các luật mới **gần như không khớp gì trên OWASP Benchmark** vì Benchmark không chứa các lớp lỗi này, nên *chưa đo được lợi ích*, chỉ đo được là có làm xấu đi không. Python mẫu giữ lại: Youden 0,372 → 0,394 (thêm 2 lỗi thật, 0 báo nhầm, từ `yaml.load`); mẫu phát triển 0,452 → 0,443 (thêm 2 báo nhầm cũng từ `yaml.load`); Java cả hai mẫu không đổi (0 khớp). Trên ntq-news luật PHP mới cho 10 phát hiện, đọc qua đều là điểm dẫn hợp lý.
+
+**Chưa làm, theo thứ tự nên làm tiếp:**
+1. **CI và hạ tầng dưới dạng mã** (hiện `polyglot.py` không có luật nào): chèn lệnh qua `${{ github.event... }}` trong GitHub Actions, `pull_request_target` kèm checkout mã PR, action không ghim commit, Dockerfile (`curl | sh`, chạy bằng root, bí mật trong `ENV`), Kubernetes (`privileged`, `hostPath`), Terraform (`0.0.0.0/0`, bucket công khai). Giá trị cao, độc lập ngôn ngữ, báo nhầm thấp.
+2. **C#:** các bộ tuần tự hóa nguy hiểm, tắt xác minh TLS/JWT, `Html.Raw` (báo nhầm gần như bằng 0).
+3. **Lỗi kiểm soát bị thiếu:** route thiếu lớp bảo vệ mà các route anh em có (cấu trúc, không cần tên decorator), IDOR (id từ request vào truy vấn không có điều kiện chủ sở hữu), kiểm tra rồi ghi không có khóa. Đo bằng cách xóa một lớp bảo vệ khỏi mã sạch (mutation) hoặc trên crAPI/VAmPI/Juice Shop (giấy phép chưa xác minh).
+4. Luật PHP cần quét theo hàm (thiếu `check_ajax_referer`/`current_user_can` trong handler WordPress, tải file không kiểm loại).
+5. SSRF, SSTI, tracing taint cho Python và Java; Android, Rust, C/C++ (đo trên Juliet).
+
+**Giới hạn nói thẳng:** luật khớp mẫu một dòng cho PHP vẫn không biết dữ liệu có đến từ người dùng hay không; `redirect-php` và `sql-php-builder` là *điểm dẫn* chưa chứng minh. Chưa có bộ có nhãn nào cho các lớp lỗi mới này nên chưa có số precision/recall cho chúng.
+
+### Luật `js-command-injection` bắt nhầm `RegExp.exec`, 2026-11-06
+
+Một thư viện soạn thảo đã đóng gói (CodeMirror, trong ntq-news) cho 10 phát hiện CWE-78 mức cao; cả 10 là `re.exec(text)` hoặc `/regex/.exec(userAgent)`, tức hàm so khớp biểu thức chính quy của JavaScript, không chạy lệnh nào. Luật cũ khớp mọi `.exec(x)` có đối số không hằng, không phân biệt `child_process.exec` với `RegExp.exec` (chỉ riêng ntq-news có 19 phát hiện kiểu này).
+
+Sửa theo cấu trúc, không theo tên thư mục hay thư viện: lời gọi chỉ tính khi **file nhập `child_process`**, và `$CP.exec` chỉ tính khi `$CP` đúng là thứ vừa nhập. Nhận các dạng `const cp = require(...)`, `const { exec } = require(...)`, `const exec = require(...).exec`, `import cp from ...`, `import * as cp`, `import { exec } from ...`, kể cả tiền tố `node:`. Đo: ntq-news `js-command-injection` 19 → 0 (tổng 351 → 212 phát hiện kể từ đầu phiên); DVNA SAST vẫn 6/10 với đúng các lỗi bỏ sót cũ (DN06, DN07, DN09, DN10); NodeGoat vẫn 6/6.
+
+**Bài học cho quy trình:** lần sửa đầu làm DVNA tụt 6 → 5, vì DVNA dùng dạng `require('child_process').exec` mà bản sửa chưa có. Lần này mình đo lại trên bộ có nhãn ngay sau khi sửa luật nên bắt được trước khi commit. **Giới hạn:** các dạng nhập hiếm khác (`require` rồi gán lại qua biến trung gian, `spawn` với `shell: true`) chưa nhận, nên có thể bỏ sót; luật candidate `express-command-injection` (taint) chưa kiểm tra theo cách này.
+
+### Đọc từng phát hiện của ntq-news và sửa các báo nhầm tìm được, 2026-11-06
+
+Bạn chỉ ra có nhiều phát hiện trùng nhau; mình đọc từng nhóm thay vì tin con số. Kết quả đọc (212 phát hiện lúc đó):
+
+| Nhóm | Số | Kết luận sau khi đọc | Sửa |
+|---|---|---|---|
+| `xss` trên nhãn dịch `'full_iframe_code' => '... (raw HTML)'`, trùng trong 24 file `theme.php` | 48 | **Báo nhầm**: nhánh `raw` khớp chữ "raw" trong câu văn | `raw` chỉ tính khi là lời gọi `raw(x)` / `<%= raw x %>` |
+| `path-php`, `fread($handle, N)` | khoảng nửa của 46 | **Báo nhầm**: `fread` nhận handle đã mở, không phải đường dẫn | bỏ `fread` khỏi luật đường dẫn |
+| `sql-php`, `Log::error('Failed to update ...' . $e)` | 3/5 | **Báo nhầm**: câu văn chứa chữ "update" | khớp phải có hình dạng câu lệnh SQL (`SELECT ... FROM`, `UPDATE x SET`...) |
+| `DB::raw('duration + ' . $duration)` ở `NtqNewsController.php:641` (mã riêng của dự án) | 1 | **Báo nhầm, đã đọc code**: `$duration = (int) $request->input(...)` rồi `min($duration, 300)` | biến đã ép kiểu số thì không mang được SQL |
+| `weak-hash`, `weak-random` | 58 | phần lớn là khóa cache, id, hạt giống dữ liệu mẫu | hạ xuống `low` trừ khi dòng nói đến mật khẩu, token, session... |
+| Gọi file/lệnh/eval/SQL với biến, file không đọc dữ liệu request nào | nhiều | điểm dẫn, không biết dữ liệu từ đâu | hạ xuống `low` kèm lý do trong thông báo |
+
+Hai luật chia riêng: `html-marked-safe` (mức trung bình: `new HtmlString`, `Html.Raw`, `html_safe`...) tách khỏi `xss` (mức cao: dữ liệu request ra trang). Một lỗi do chính bản sửa gây ra, bắt được ngay khi đọc kết quả: nhánh `raw(` khớp nhầm `DB::raw('COUNT(*)')` của Laravel (37 cái), đã loại bằng điều kiện đứng trước.
+
+**Lỗi hiển thị cắt chữ** (`... not a proved fl`): `secai/report.py` cắt cứng thông báo ở 120 ký tự. Lần đầu thấy mình chỉ ghi chú rồi sửa nhầm sang lỗi CSS; nay thay bằng `_clip` cắt ở ranh giới từ (và 8 chỗ cắt cứng khác). Test hồi quy dùng đúng câu bị cắt. Đo trên báo cáo thật: 0 dòng còn cắt.
+
+**Số cuối trên ntq-news (qua web, zip gốc):** 351 → 153 phát hiện: 17 cao, 41 trung bình, 95 thấp. Phát hiện lớp mẫu 297 → 141. Giới hạn: chưa đọc hết các phát hiện mức cao còn lại để chắc chúng đúng. Trong 14 cái cao của lớp mẫu, mình đọc 14: `unlink($bootstrapCachePath . '/packages.php')` (6 cái, đường dẫn nội bộ của framework) và `require $maintenance` ở `index.php` gần chắc là báo nhầm; `@file_get_contents($imageUrl)` trong export và `@file_get_contents($fileUpload)` trong RvMedia là điểm dẫn SSRF đáng xem; `htmlspecialchars_decode` ở `ShortcodeCompiler.php` là điểm dẫn XSS. Còn 7 nhóm trùng giữa các file (17 phát hiện), chưa gộp trong báo cáo.
+
+### Kiểm tra lại cả nội dung cột Issue, không chỉ hình thức, 2026-11-06
+
+Bạn chỉ ra đúng: sửa hình dạng bảng chưa đủ, nội dung cột Issue cũng phải có ích. Đọc lại bản báo cáo thật (ntq-news, qua web) thấy ba vấn đề và đã sửa:
+
+1. **Câu chung chung lặp trên mọi dòng** ("File function called with a variable path ..."): không nói hàm nào, biến nào, sửa ra sao. Nay mỗi phát hiện của lớp quét mẫu mở đầu bằng **lời gọi cụ thể bị khớp** (`` `file_get_contents($imageUrl)`: ... ``), và mục "Issue details" có **Fix** theo từng họ lỗi (đường dẫn, lệnh, eval/include, SQL, SSRF, XSS, hash yếu, random yếu, redirect, gán hàng loạt, deserialise...). Số câu Issue khác nhau: 105 trên 143 (trước đó gần như một câu cho mỗi luật); 131/143 dòng nêu lời gọi.
+2. **Thực thể HTML hiện nguyên**: `$this-&gt;getRealPath()`. Nguyên nhân là `_md` ở server escape `<>` rồi trình hiển thị web escape thêm lần nữa. Trong cặp backtick markdown hiểu chữ nguyên văn, nên nay chỉ escape phần ngoài đoạn mã (văn bản không tin cậy vẫn bị escape; có test cho `<img onerror>`).
+3. **Xếp mức nghiêm trọng sai cho khóa cache**: `$cacheKey = 'widget_' . md5(...$auth)` và `md5(auth()->id())` bị xếp trung bình vì từ "auth" quá rộng. Danh sách từ khóa chỉ còn các từ gọi tên thứ bị hash là bí mật (password, secret, token, credential, api key, private, signature, hmac, otp, nonce, salt).
+
+Thêm: biến được gán từ biểu thức không chứa biến nào (`$dir = base_path('bootstrap/cache'); unlink($dir . '/x')`) không còn bị báo là path traversal (6 cái trên ntq-news, đã đọc code xác nhận).
+
+**Số hiện tại trên ntq-news (zip gốc, qua web): 143 phát hiện, 11 cao, 34 trung bình, 98 thấp.** Đọc 11 cái cao: khóa Google API ở `notify.txt:11` và token hex ở `core.json:8` (cần xem tay), `eval(params['ratio'])` ở `validations.js:542` (eval thật trên một tham số, giữ), 5 điểm file ở `RvMedia.php` và 1 ở `TableExportHandler.php` (điểm dẫn đáng xem, nhất là `file_get_contents($imageUrl)` có thể là SSRF), `htmlspecialchars_decode` ở `ShortcodeCompiler.php`, `require $maintenance` ở `index.php` (khả năng cao là báo nhầm, front controller của framework).
+
+**Còn lại, nói thẳng:** 98 dòng mức thấp vẫn là nhiễu (khóa cache, hạt giống dữ liệu mẫu) nằm cuối bảng; chưa gộp các dòng giống nhau giữa nhiều file; mọi thứ vẫn là luật khớp mẫu một dòng nên chưa biết bao nhiêu cái là lỗi thật (chưa có nhãn cho dự án này).
+
+### Đọc code thật của các điểm dẫn mức cao và chỉ sửa những gì đáng sửa, 2026-11-06
+
+Thay vì sửa từng phát hiện, mình đọc code của 7 điểm dẫn mức cao còn lại trên ntq-news rồi phân loại theo giá trị của việc sửa luật:
+
+| Điểm dẫn | Đọc code thấy | Quyết định |
+|---|---|---|
+| `RvMedia.php:783, 835, 836`, `TableExportHandler.php:119` | đường dẫn lấy từ bản ghi trong CSDL hoặc `url()` cùng máy chủ, không phải request | không sửa từng cái; hạ mức theo **độ gần của dữ liệu request** |
+| `RvMedia.php:966` | `isAvifFile($path)` sau `is_file($path)`, kiểm tra cục bộ | như trên |
+| `ShortcodeCompiler.php:304` | `htmlspecialchars_decode` trong hàm phân tích thuộc tính, không phải chỗ in ra | báo nhầm, không đáng sửa luật riêng |
+| `notify.txt:11` | `apiKey: "AIza..."` trong cấu hình Firebase web; Firebase ghi rõ đây là mã định danh công khai | **sửa**: báo nhầm kiểu này rất phổ biến |
+| `core.json:8` | token của nhà cung cấp CMS đi kèm file cấu hình CMS | giữ ở mức cao để xem tay |
+| `RvMedia.php` tải file từ URL | có kiểm scheme và IP riêng tư bằng `gethostbyname`, nhưng `Http::get($url)` **không kiểm lại sau redirect**, có khe DNS rebinding | **sửa: luật của mình bỏ sót `Http::get($url)`** |
+
+Ba thay đổi, đều theo nội dung hoặc cấu trúc, không theo tên thư mục hay dự án:
+1. **Luật mới `ssrf-php-client`** (PHP): `Http::get($url)` của Laravel, `wp_remote_*($url)` của WordPress, `->request('GET', $url)` của Guzzle/Symfony; mức trung bình, kèm Fix (allowlist, phân giải một lần, không theo redirect hoặc kiểm từng chặng). Trên ntq-news nó bắt đúng `RvMedia.php:1029`, chỗ mình tìm ra bằng cách đọc code.
+2. **Khóa Firebase web** (`secai/secrets.py`, `is_firebase_web_config`): khóa Google API nằm trong đối tượng cấu hình Firebase (có `authDomain` trên firebaseapp.com, hoặc `firebaseConfig`, `messagingSenderId` bên cạnh) bị hạ xuống mức thấp kèm giải thích cần giới hạn khóa và đặt quy tắc bảo mật cho CSDL. Cùng khóa đặt trong ngữ cảnh khác (`GOOGLE_MAPS_SERVER_KEY = "AIza..."`) vẫn mức cao (có test).
+3. **Độ gần của dữ liệu request**: lời gọi file, lệnh, eval, SQL chỉ ở mức cao khi dữ liệu request được đọc trong 40 dòng ngay trên; xa hơn (nhưng cùng file) là mức trung bình kèm lý do; file không đọc request nào là mức thấp.
+
+**Kết quả trên ntq-news:** mức cao của lớp quét mẫu 8 → 2 (còn `RvMedia.php:966` và `ShortcodeCompiler.php:304`, cả hai mình đã đọc và nghiêng về báo nhầm), thêm 1 điểm dẫn SSRF thật. Mình **không** sửa: 98 dòng mức thấp (nhiễu nhưng nằm cuối bảng), gộp dòng trùng giữa các file (chỉ 17 phát hiện), và `core.json` (vẫn cần xem tay).
+
+**Giới hạn:** mình đọc bảy điểm dẫn và một điểm dẫn thật; chưa có nhãn cho toàn bộ dự án nên chưa tính được precision/recall. Khoảng cách 40 dòng là một ngưỡng chọn bằng tay, chưa đo trên bộ có nhãn.
+
+### Bộ test chạy lâu: đo và rút từ 6 phút 37 giây xuống 47 giây, 2026-11-06
+
+Bộ test (894 test) mất 6 phút 37 giây mỗi lần chạy, chạy tuần tự trên một lõi dù máy có 8 lõi. Mình đo bằng `--durations` thay vì đoán:
+
+- **Chỗ nặng là 12 test chạy Docker thật** (13 đến 69 giây mỗi test, tổng khoảng 6 phút CPU): `test_dynamic_scan.py` (7), `test_http_mode.py` (2), `test_agent.py` (2), `test_pipeline.py` (1). Khoảng 880 test còn lại chạy xong trong chưa đầy một phút.
+- Một test của mình (`exec`) tốn 21 giây vì gọi Semgrep 5 lần; gom thành một lần chạy, còn 2 giây.
+
+| Cách chạy | Lệnh | Thời gian |
+|---|---|---|
+| Tuần tự, đầy đủ (trước đây) | `pytest tests -q` | 6 phút 37 giây |
+| **Hằng ngày, bỏ test Docker** | `pytest tests -q -n 6 --dist loadfile -m "not slow"` | **47 giây** (882 test) |
+| Đầy đủ, song song | `pytest tests -q -n 6 --dist loadfile` | 3 phút 43 giây (894 test) |
+| Đầy đủ, chia đều từng test | `-n 6 --dist load` | 4 phút 28 giây, *chậm hơn* vì nhiều test Docker tranh một daemon |
+
+Test Docker đánh dấu `@pytest.mark.slow` (khai báo trong `pytest.ini`); `pytest-xdist` thêm vào nhóm `dev` trong `pyproject.toml`. **Nên chạy đầy đủ trước khi commit lớn hoặc đẩy lên**; chạy nhanh trong lúc sửa. Mặc định `pytest` vẫn tuần tự và đầy đủ, không đổi hành vi của ai chưa cài xdist. Mình đã kiểm tra các test không dùng chung cổng hay file trong thư mục dự án; chạy song song đầy đủ 2 lần (nhóm theo file và chia đều) đều ra 894 qua, chế độ nhanh ra 882 qua; chưa thử trên máy khác và chưa lặp nhiều lần để loại trừ lỗi ngẫu nhiên do chạy song song.
+
+### Mục Issues nhóm theo loại lỗi, 2026-11-06
+
+Bảng Issues cũ liệt kê mỗi phát hiện một dòng, nên một loại lỗi nằm ở 26 chỗ in 26 dòng giống nhau chỉ khác tên file; người đọc phải so sánh mới thấy đó là một loại. (Mình từng hiểu nhầm là phải gộp theo cặp luật và file; bạn chỉ ra đúng là các dòng trùng ở **nhiều file khác nhau**, cùng một loại lỗi.)
+
+Nay mục Issues (`secai/report.py`, `_issues_by_kind`) có **một khối cho mỗi loại lỗi**: tiêu đề là mô tả loại lỗi (nói một lần), dòng dưới cho biết số chỗ, phân bố mức nghiêm trọng, CWE và công cụ tìm ra, rồi bảng các vị trí (mức cao đứng đầu). Các loại sắp theo mức cao nhất của chúng, rồi theo số chỗ. Một lỗi do model viết (`source: llm`) là một loại riêng, không gộp với lỗi khác. Không phát hiện nào bị xóa: JSON và SARIF vẫn một mục một phát hiện, và mỗi phát hiện vẫn tự nói nó là điểm dẫn.
+
+Để làm được điều đó mình tách `Finding.message` (mô tả loại lỗi, giống nhau ở mọi chỗ) khỏi `Finding.detail` (cái riêng của chỗ này: lời gọi bị khớp và lý do xếp mức, viết gọn như "· request input not read near this call"). Đo trên ntq-news qua web: **144 phát hiện thành 18 loại**; loại đường dẫn file có 26 chỗ (1 cao, 5 trung bình, 20 thấp). Có test cho thứ tự, cho việc không gộp lỗi của model, và cho việc mỗi mô tả chỉ xuất hiện một lần.
+
+Giới hạn: mình chưa nhìn bản render trên trình duyệt của bạn; 18 tiêu đề dài làm trang cuộn nhiều, chưa thu gọn được từng nhóm trong giao diện web (trình hiển thị markdown tự viết chưa hỗ trợ khối gập).
+
+## Vòng nghiên cứu cải tiến và hai việc đầu tiên, 2026-11-06 (không cần model)
+
+Năm agent nghiên cứu (module 1–2, module 3, module 4, module 5, và phần dùng chung: agent, workflow đánh giá, workflow sản phẩm), lần này bắt buộc chỉ dẫn URL đã mở. Kết quả đầy đủ nằm trong các báo cáo của agent; các ý được chọn làm ngay và lý do:
+
+**1. Tầng thống kê `eval/stats.py`** (bài Miller, arXiv 2411.00640): so sánh hai cấu hình **theo cặp** trên từng mục có nhãn, sai số chuẩn **theo cụm** (repo hoặc thiết kế, vì các lỗi trong cùng một repo không độc lập), bootstrap theo cụm cho khoảng tin cậy 95%, trung bình K lần chạy lặp *trước khi* tính sai số, và `minimum_detectable_effect` / `required_items` cho biết mẫu đó có thể phát hiện chênh lệch nhỏ nhất bao nhiêu. Test đối chiếu với ví dụ trong bài (n = 198: 13,3% khi K = 1 và 7,6% khi K = 10, bài ghi 13,2% và 7,5%). Ý nghĩa thực tế: với 40–200 mục chỉ phát hiện được chênh lệch khoảng 8–13 điểm.
+
+**2. Chỉ cho model loại phát hiện thuộc lớp lỗi "đầu vào đi tới điểm nguy hiểm"** (`secai/demotion_guard.py`, `DATAFLOW_CWES`). Một phát hiện CWE-89/78/79/22/502/601/918... là một *khẳng định về luồng dữ liệu*, nên đọc code rồi chỉ ra luồng không tới là một bác bỏ hợp lệ. Phát hiện về mật mã yếu, random yếu, cookie, debug, mật khẩu cứng, thiếu kiểm soát nói về *code làm gì*; không có luồng để bác bỏ, nên "ở đây thì ổn" của model là một nhận định về môi trường triển khai, và đó chính là chỗ nó sai. Các phát hiện này giữ ở `uncertain` kèm lý do bị từ chối. Phát hiện không có CWE không phân loại được nên dùng luật cũ. Áp cho cả đường một lượt lẫn agent.
+
+Đo bằng cách phát lại báo cáo agent đã lưu của 5 repo (`eval/replay_dismissals.py`, 47 lỗi có nhãn, mỗi lỗi là một mục, cụm theo repo):
+
+| Chính sách | Lỗi tìm được | Số phát hiện phải đọc | Decoy bị báo |
+|---|---|---|---|
+| chỉ SAST | 33/47 | 103 | 2 |
+| model loại tự do (trước đây) | 34/47 | 67 | 0 |
+| không cho model loại gì | 36/47 | 118 | 2 |
+| **chỉ loại lớp luồng dữ liệu (mới)** | **36/47** | **84** | **1** |
+
+So với "model loại tự do": +2 lỗi (DS13, VF08, đều là `random` CWE-330), +17 phát hiện phải đọc, +1 decoy (MD5 làm khóa cache của vuln_shop, vốn model loại đúng). Chênh lệch +0,043, khoảng tin cậy 95% [0,000; +0,082], sai số chuẩn theo cụm 0,021; 2 mục tốt hơn và 0 mục tệ hơn. **Hướng thuận lợi nhưng mẫu quá nhỏ để khẳng định** (2 mục là một kiểm định dấu cho p = 0,5). Chiều ngược lại cũng đáng ghi: cho model loại tự do so với chỉ SAST không khác biệt đo được về lỗi tìm thấy (−0,021, khoảng [−0,133; +0,082]). Nguồn độc lập cùng hướng: bài "Sifting the Noise" (arXiv 2601.22952, do agent nghiên cứu mở và trích; mình chưa tự đọc) báo model lọc cảnh báo OWASP Java loại oan 77% CWE-327 và 84% CWE-328 nhưng chỉ khoảng 1% CWE-89.
+
+**Lỗi do chính bản sửa gây ra, bắt được nhờ test:** lần đầu mình chỉ thêm lý do `class` vào hàm chung `dismissal_check`; đường agent (`retriage_tool_findings`) chỉ từ chối bốn lý do `self`, `context`, `crypto`, `hedge` nên vẫn hạ phát hiện. Test nhanh không bắt được vì chỉ kiểm hàm chung; test mới dùng đúng đường agent. Hai test cũ cũng phải đổi: một dùng mã CWE giả `CWE-1`, một kiểm đúng trường hợp MD5 khóa cache mà chính sách này chủ ý đổi.
+
+**Giới hạn:** phát lại chỉ đúng khi cổng chặn là bước sau cùng; chưa chạy lại với model thật. Chỉ 5 repo, 47 lỗi, 1 decoy nên cái giá (decoy quay lại) và lợi ích (2 lỗi) đều quá ít để khẳng định. Danh sách `DATAFLOW_CWES` là một phân loại bằng tay theo bản chất của lỗi, chưa đo cho từng CWE.
+
+**Chưa làm, theo thứ tự nên làm tiếp:** bộ đo oracle module 5 trên VAmPI (có công tắc bật tắt lỗ hổng nên có cặp đối chứng) và bộ trang giả thử xác nhận nhầm; lưu và phát lại mọi lần gọi model (`--replay`); bộ thử chèn lệnh qua mã bị quét; bộ nhãn độc lập cho module 3 từ bản kiểm toán Linkerd và Kubernetes; phân tích luồng dữ liệu bằng tree-sitter cho PHP và Go.
+
+## Đọc mọi ngôn ngữ, không theo bảng đuôi file, 2026-11-06 (không cần model)
+
+**Vấn đề tìm ra khi tự kiểm tra:** bộ quét nhận ngôn ngữ bằng một bảng viết tay 40 đuôi file (`LANG_OF` trong `polyglot.py`), cộng thêm hai bảng khác để chọn file review (`SOURCE_SUFFIXES` trong `code_scan.py`) và file quét bí mật (`SCAN_SUFFIXES` trong `secrets.py`). Mọi ngôn ngữ ngoài bảng (Zig, Haskell, Erlang, Julia, R, Solidity, Clojure, OCaml, Nim, Fortran, COBOL, ABAP...) **bị bỏ qua im lặng**: đúng điều bạn dặn tránh.
+
+**Cách làm (`secai/languages.py`, một chỗ duy nhất):** nhận ngôn ngữ bằng Pygments (602 bộ phân tích, nhận theo tên file và, khi đuôi mơ hồ như `.h`, `.m`, `.pl`, `.cls`, theo nội dung; file không đuôi theo dòng đầu `#!`). Không có tên ngôn ngữ, đuôi file hay thư mục nào được viết trong module này. "Có phải mã chạy được không" cũng đọc từ file: Pygments phân tích file thành token, và đó là mã khi có từ khóa thật (`if`, `function`, `SELECT`, `FROM`) và không phải văn xuôi. Đo trên repo này và CMS 14.000 file: mã ở 15 ngôn ngữ có 1,2% đến 22% token là từ khóa; JSON, YAML, XML, HTML, SVG có 0%; Markdown có 3,5% nhưng 84% token là chữ thường. Quyết định đưa ra **một lần cho mỗi ngôn ngữ, sau khi duyệt xong cả cây**, từ các file lớn nhất của ngôn ngữ đó (đa số quyết định, nên một file `settings.py` toàn phép gán không bị coi là dữ liệu), không phụ thuộc thứ tự duyệt. Ngôn ngữ nào đã có luật Semgrep hay luật dòng thì mặc nhiên là mã. Danh sách ngôn ngữ "sâu" lấy tự động từ trường `languages:` của các file luật Semgrep, không viết tay.
+
+**Tầng luật dự phòng theo tên API** (`polyglot.py`, `fallback=True`): ngôn ngữ nào chưa có luật riêng vẫn được đọc, bằng các luật mức thấp tìm **tên** của API rủi ro như một định danh bất kể cú pháp gọi (`Md5.init`, `md5 "x"`, `crypto:hash(md5, X)`, `Sys.command`, `os:cmd`): hash yếu, mã hóa hỏng, tắt xác minh TLS, deserialise, chạy lệnh, eval. Chỉ chạy với ngôn ngữ không có luật riêng. Báo cáo độ phủ nay có ba bậc: `deep` (Semgrep), `specific` (luật dòng viết cho ngôn ngữ), `generic` (chỉ tầng dự phòng), và **mọi ngôn ngữ mã có trong dự án đều xuất hiện**. Quét bí mật nay đọc mọi file văn bản (loại file nhị phân bằng nội dung: có byte NUL hoặc không giải mã được), không theo đuôi.
+
+**Kiểm chứng:**
+- Dự án đa ngôn ngữ dựng tay 25 file: **23 ngôn ngữ được nhận và liệt kê** (Zig, Haskell, Erlang, Julia, R, Solidity, Clojure, OCaml, Nim, Fortran, Pascal, Racket, D, Crystal, COBOL, ABAP, Swift, Dart, Elixir, Groovy, Lua, Perl...), còn Markdown và JSON bị loại đúng. 16/22 file mã có phát hiện. **Đây không phải phép đo**: file do mình viết và biết luật tìm tên nào.
+- ntq-news: 146 phát hiện (trước 144), 0 từ tầng dự phòng, thời gian không đổi (1 phút 37 giây). Hai lỗi tìm thấy ngay trong kết quả và đã sửa: Markdown bị coi là mã (do khối mã chèn trong tài liệu; nay quyết định theo đa số), và `system` khớp trong phông CSS `-apple-system` và câu văn "comment system" (nay dấu gạch nối không phải ranh giới định danh, và văn xuôi bị loại).
+- Lỗi thiết kế bắt được nhờ test cũ: lần đầu quyết định theo "3 file đầu tiên", nên một file Python toàn hằng số bị coi là dữ liệu và rơi khỏi review.
+
+**Giới hạn:**
+- Luật theo tên không bắt được API mà **tên không nói thuật toán** (hàm `Digest.string` của OCaml bản chất là MD5) và chỉ có danh sách tên phổ biến: trong 25 file mẫu, 6 file (ABAP, COBOL, Clojure, Elixir, Swift, Solidity) không có phát hiện nào.
+- CSS và vài định dạng cấu hình (INI, XSLT) được xếp vào "mã" vì có nhiều token từ khóa; vô hại nhưng làm báo cáo độ phủ dài hơn.
+- Một file YAML rất nhỏ (dưới 30 token) được cho hưởng lợi ích của nghi ngờ nên có thể bị coi là mã; file cỡ thực thì không.
+- Chỉ có luật chuyên biệt (độ chính xác cao hơn) cho PHP, Go, Ruby, C#, Rust, Kotlin, C/C++, Shell và vài ngôn ngữ khác; mọi ngôn ngữ còn lại chỉ có tầng dự phòng, nghĩa là chỉ là điểm dẫn mức thấp, chưa phải phân tích.
+
+## Luật cho CI và hạ tầng dưới dạng mã, 2026-11-06 (không cần model)
+
+`secai/iac.py`, bật mặc định (`scan_code(..., iac=True)`), báo cáo ghi dòng "infrastructure files read: ...". Đây là mảng mà `polyglot.py` trước đó **không có luật nào**, và độc lập ngôn ngữ. Đúng nguyên tắc không hardcode: loại file được nhận **bằng nội dung**, không theo thư mục hay tên: workflow là file có `on:`, `jobs:` và bước `run:` hoặc `uses:`; Dockerfile có `FROM` rồi các lệnh build; manifest Kubernetes có `apiVersion:`, `kind:` và `spec:`/`metadata:`; Terraform khai báo `resource "loại" "tên" {`. Nên workflow đặt trong `ci/`, Dockerfile tên `prod.dockerfile` hay manifest trong `deploy/` đều được nhận như nhau, còn một YAML thường thì không (có test).
+
+| Loại | Luật (CWE) |
+|---|---|
+| GitHub Actions | chèn lệnh qua `${{ github.event... }}` trong `run:`, dạng an toàn qua `env:` không bị báo (78); `pull_request_target` hoặc `workflow_run` kèm checkout mã của PR (829); bí mật bị in trong script (532); action không ghim commit SHA (829); `permissions: write-all`, không có `permissions` (250); `secrets: inherit` (200) |
+| Dockerfile | tải rồi pipe vào shell (494); `ADD` URL (494); base image không có tag hoặc `latest` (829); bí mật trong `ENV`/`ARG` (798, giá trị được che trong báo cáo); `chmod 777` (732); tắt kiểm tra TLS (295); chạy bằng root ở **giai đoạn cuối** của build nhiều giai đoạn (250) |
+| Kubernetes | `privileged`, `allowPrivilegeEscalation`, `hostNetwork/hostPID/hostIPC`, `hostPath`, `runAsUser: 0`, capability nguy hiểm, mount `docker.sock`, bí mật là giá trị cố định trong `env` |
+| Terraform | `0.0.0.0/0`, ACL công khai, tắt chặn truy cập công khai, tắt mã hóa lưu trữ, `publicly_accessible = true`, IAM cho mọi hành động, mật khẩu cố định (che giá trị); dòng chú thích không tính |
+
+Mọi phát hiện có Fix. Mỗi luật là hình dạng của một thiết lập rủi ro, **tự viết** từ tài liệu công khai của công cụ được cấu hình, không chép chữ của bộ luật nào (xem `THIRD_PARTY_NOTICES.md`: các dự án nghiên cứu như Checkov, KICS, actionlint, zizmor chỉ dùng để biết *cần nhìn gì*; mình chưa tự mở LICENSE của chúng nên không chép gì).
+
+**Đo:** có 6 test với mẫu đúng và sai (dạng `env:` an toàn, action đã ghim SHA, `USER` ở giai đoạn cuối, dòng chú thích). Trên ntq-news: 7 phát hiện (4 Terraform `0.0.0.0/0`, 2 base image không ghim, 1 chạy root). **Chưa đo precision và recall trên bộ có nhãn** (TerraGoat, KubernetesGoat, các repo "goat" cho GitHub Actions chưa tải); không có số nào ngoài việc test mẫu qua.
+
+**Giới hạn:** chỉ GitHub Actions (chưa GitLab CI, dù ntq-news có `.gitlab-ci.yml`), chưa docker-compose, Helm template hay CloudFormation; luật theo từng dòng nên bỏ sót cấu hình rải nhiều dòng (ví dụ cổng mở ở một khối khác); "base image không ghim" và "chạy root" rất nhiều trên repo thật nên mức thấp hoặc trung bình.
+
+## Module 5: số đo đầu tiên của các oracle, và hai điểm yếu tìm ra khi thử đánh lừa chúng, 2026-11-09 (không cần model, không cần Docker)
+
+Module 5 trước đó **không có phép đo nào**. `eval/oracle_eval.py` đo nửa mà *code, không phải model, kết luận*: chạy `samples/vuln_shop` (có lỗi, nhãn trong `eval/ground_truth.yaml`) và `samples/vuln_shop_fixed` (cùng ứng dụng, mỗi lỗi đã sửa) như hai tiến trình cục bộ trên cổng ngẫu nhiên ở thư mục tạm (không đụng Docker). Một probe viết sẵn đóng vai giả thuyết mà model sẽ lập ("tên đăng nhập bị chèn SQL", "khách đọc được đơn của người khác", "tên file hóa đơn thoát khỏi thư mục"), đưa cho oracle trong `secai/oracles.py`, và oracle quyết định từ phản hồi.
+
+| Đo | Kết quả | Wilson 95% |
+|---|---|---|
+| Lỗi được xác nhận trên bản có lỗi (SQL injection `/login`, IDOR `/orders/<id>`, path traversal `/invoice`) | **3/3** | 0,44–1,00 |
+| Xác nhận nhầm: cùng probe trên **bản đã sửa**, và các endpoint an toàn ở cả hai bản (truy vấn có tham số, JSON không phản chiếu gì, người lạ chưa đăng nhập) | **0/11** | 0,00–0,26 |
+| Lỗi của ứng dụng mà **không oracle nào** xác nhận được | 3 | lệnh hệ thống ở `/tools/ping`, pickle ở `/cart/restore`, thiếu kiểm tra quyền admin ở `/admin/users/<id>/delete` |
+
+Chạy: `python eval/oracle_eval.py [--json out.json]`; test `tests/test_oracles_adversarial.py` chạy lại cả phép đo này.
+
+**Giới hạn, nói thẳng:** bản có lỗi chính là bản các oracle được viết theo, nên recall ở đây **nằm trong mẫu**; chỉ 3 lỗi (khoảng tin cậy rất rộng) và 11 probe để đếm xác nhận nhầm; và phép đo này **không cho biết agent có tự nghĩ ra đúng giả thuyết hay không**, chỉ cho biết khi giả thuyết đúng thì oracle kết luận có đáng tin không. Chưa chạy trên VAmPI (có công tắc bật tắt lỗ hổng, 9 lỗi, ngoài mẫu) vì cần tải và dựng image.
+
+**Hai điểm yếu tìm ra khi thử đánh lừa oracle bằng trang giả (không thấy được qua bộ đo ở trên):**
+1. **`sql_boolean` xác nhận nhầm 3,5% đến 11,6%** trên trang có độ dài thay đổi ngẫu nhiên từ 20% trở lên (quảng cáo luân phiên, dấu thời gian, token ngẫu nhiên), dù không có lỗ hổng. Nguyên nhân: so với **một** mẫu baseline, nhiễu tự nhiên bị đọc thành "TRUE giống baseline, FALSE khác". Sửa: gửi baseline thêm 4 lần để ước lượng độ nhiễu của chính trang, từ chối nếu trang dao động quá 25%, và đòi chênh lệch TRUE/FALSE vượt gấp đôi độ nhiễu (trang ổn định thì ngưỡng vẫn 10%). Tỉ lệ nhầm còn **khoảng 0,3% đến 0,7%** ở mọi mức dao động (mô phỏng 4000 lần mỗi mức), SQL injection thật trên trang nhiễu nhẹ vẫn được xác nhận. Cùng sửa cho `xpath_injection`. Chi phí: 4 yêu cầu thêm mỗi lần gọi.
+2. **`reflection` xác nhận trên phản hồi `application/json` và `text/plain`**, nơi trình duyệt không hiển thị thẻ HTML thô. Nay nếu header `Content-Type` có mặt và không phải HTML thì không xác nhận, kèm lý do (một trang chèn giá trị đó vào DOM sau này là một phát hiện khác). Không có header thì vẫn xét theo thân phản hồi như trước.
+
+Còn lại cũng đã có test: trang SPA trả cùng một nội dung cho mọi thứ, tường lửa chặn mọi payload, trang lỗi 500 cho mọi yêu cầu, phản chiếu có escape HTML, và mọi mã đối chứng dương (phản chiếu HTML thật vẫn được xác nhận).
+
+## Agent trên bốn repo ngoài mẫu, với code hiện tại và khóa Gemini mới, 2026-11-09
+
+Chạy `secai --agent review` với `gemini-3.5-flash-lite` (gói miễn phí) trên dvpwa, DVNA, DSVW, Vulnerable-Flask-App, tuần tự, mỗi repo một lần, bằng code hiện tại (luật mới, chính sách chỉ cho model loại lớp lỗi luồng dữ liệu, đọc ngôn ngữ theo nội dung). Kết quả thô lưu ở `eval/results/2026-11-09/agent_flash_lite/<repo>/code_review.json` (chấm lại được bằng `eval/replay_dismissals.py`, không cần model). Chi phí: 110 lần gọi, 1,58 triệu token vào, 2 đến 2,5 phút mỗi repo.
+
+| Repo (số lỗi có nhãn) | SAST thuần | SAST + agent | model thêm | model loại phát hiện của công cụ |
+|---|---|---|---|---|
+| dvpwa (5) | 4 | 4 | 0 | 10/26 |
+| DVNA (10) | 6 | 6 | 2 | 6/16 |
+| DSVW (13) | 9 | 9 | 0 | 4/28 (cả 4 bị bộ chặn giữ ở `uncertain`) |
+| Vulnerable-Flask-App (9) | 7 | 7 | 2 | 9/43 |
+| **Tổng (37)** | **26** | **26** | **4** | **29/113** |
+
+**Kết luận, nói thẳng:**
+1. **Agent không thêm lỗi thật nào có nhãn:** 26/37 (recall 0,70) cho cả SAST thuần lẫn SAST + agent; chênh lệch 0,000, 0 mục tốt hơn và 0 mục tệ hơn (4 cụm, nên khoảng tin cậy chỉ là 0). **Đây không phải bằng chứng agent kém**; chỉ là với một model nhỏ, một lần chạy, 37 mục, chưa thấy agent hơn SAST. Câu hỏi "model mạnh hơn có khác không" **vẫn chưa trả lời được** (chưa thử).
+2. **4 phát hiện model thêm đều không khớp nhãn nào.** Ba cái qua kiểm tra bằng chứng (DVNA: thiếu giới hạn số lần đăng nhập CWE-307, đăng xuất không hủy phiên CWE-613; Flask-App: đăng ký không cần xác thực CWE-306), một cái không tìm thấy trích dẫn trong file. Có thể là lỗi thật chưa có nhãn hoặc báo nhầm; mình **chưa kiểm tay**, nên không gọi là đúng hay sai.
+3. **Điểm tốt thấy được duy nhất: bộ loại phát hiện.** Model loại 29/113 phát hiện của công cụ (CWE-79 19 cái, CWE-943 6, CWE-78 3, CWE-90 1), **không che lỗi có nhãn nào**, và chính sách mới chặn 4 lần loại ở DSVW (lớp không phải luồng dữ liệu). Nghĩa là báo cáo ngắn hơn khoảng 26% mà không mất recall, trên mẫu 37 mục không có decoy (nên không đo được số báo nhầm bị bỏ sót hay còn lại).
+4. **Model không ổn định giữa các lần chạy.** Tổng 26/37 trùng với lần chạy ngày 2026-11-06, nhưng cấu thành khác: lần đó 2 lỗ (DN06, DN09) do model tình cờ thêm ở DVNA và 2 lỗ (DS13, VF08) bị model loại oan; lần này không có lỗ nào do model thêm và bộ chặn ngăn loại oan. Một lần chạy mỗi cấu hình không đủ để nói gì về agent.
+
+**Chưa làm:** model mạnh hơn, nhiều lần chạy lặp (K ≥ 3, tầng thống kê đã sẵn sàng), kiểm tay 4 phát hiện thêm.
+
+## Module 2 trên bộ nhãn độc lập microSecEnD, với model thật, 2026-11-09 → 2026-11-10 (đủ 17/17, kết quả cuối)
+
+`python eval/microsecend.py run --out run.json --resume --provider openai --model gemini-3.5-flash-lite --base-url https://generativelanguage.googleapis.com/v1beta/openai/` rồi `python eval/microsecend.py score run.json`. Mỗi quy tắc dùng 3 dòng tiêu chí sinh từ chính câu chữ của quy tắc (không nhãn, không kiến thức về ứng dụng nào). Ngày 2026-11-09 mới xong 11/17 ứng dụng (hết hạn mức ngày); hôm nay chạy tiếp 6 ứng dụng còn lại bằng đúng lệnh đó (có `--resume`, không tốn lại phần đã xong) và xong **đủ 17/17 (425/425 ô)**. Kết quả thô: `eval/results/2026-11-10/microsecend_flash_lite/run.json`. Chi phí cả hai ngày: 254 lần gọi, 415 nghìn token vào.
+
+| Đo | Kết quả | Wilson 95% |
+|---|---|---|
+| Ô model **chốt** (pass hoặc fail) | 95/425 = **22,4%** | |
+| Trong các ô đã chốt, đúng nhãn | **80/95 = 0,84** | 0,76–0,90 |
+| **Đạt sai** (nói pass, quy tắc bị vi phạm) | **8/288 = 2,8%** | 1,4%–5,4% |
+| Gửi về `needs_review` | 330/425 = **77,6%** | |
+| Độ khớp nếu coi `needs_review` là sai | 0,188 (mốc "luôn đáp vi phạm": 0,678) | |
+
+**Không đổi so với 11/17 ứng dụng** (độ chính xác khi chốt 0,84 cả hai lần, đạt sai 2,6% → 2,8%): mẫu đủ lớn để con số ổn định, không phải may rủi của 11 ứng dụng đầu.
+
+**Cách đọc đúng:** module 2 **an toàn nhưng rất ít khi dám chốt**: ít đạt sai (2,8%), đúng 84% khi chốt, nhưng bỏ cuộc ở phần lớn số ô vi phạm. Hai chỉ số "độ khớp" và "chốt đúng" cho hai câu chuyện khác nhau nên báo cả hai, cùng độ phủ.
+
+**Vì sao nhiều `needs_review`:** tương quan độ dài thiết kế ↔ tỉ lệ `needs_review` vẫn mạnh trên đủ 17 ứng dụng. Nguyên nhân là khác nhau về giả định thế giới: tác giả bộ dữ liệu coi sơ đồ là *đầy đủ* ("sơ đồ không có biện pháp X" = *vi phạm*); module 2 theo nguyên tắc "im lặng không phải bằng chứng", nên báo thiếu thông tin. Với một tài liệu thiết kế viết tay (có thể bỏ sót) cách của module 2 là đúng, nhưng bộ nhãn này phạt nó.
+
+**Giới hạn:** các ứng dụng đều là Java Spring cùng kiểu, một model nhỏ, một lần chạy mỗi ô (không chạy lặp để đo độ ổn định), tiêu chí sinh tự động nên có thể không công bằng với từng quy tắc. **Chưa làm:** câu "danh sách dưới đây là đầy đủ" (đóng thế giới) để xem độ phủ đổi thế nào; model mạnh hơn (quota 20/lần một ngày không đủ cho 17 ứng dụng × nhiều quy tắc); chạy lặp K≥3.
+
+## Model mạnh hơn, lần đầu có kết quả: review (không agent) trên DSVW, 2026-11-10
+
+Hai lần thử trước (2026-11-05, 2026-11-09) `gemini-3.5-flash` hết hạn mức ngày (20 request/ngày) trước khi agent kịp nộp báo cáo. Hôm nay thử `secai review` (module 4: SAST + model phân xử, **không phải** `--agent` có vòng lặp công cụ) trên DSVW (13 lỗi có nhãn, repo nhỏ nhất trong 4 repo mẫu) — chỉ tốn **4 lần gọi**, vừa trong hạn mức:
+
+| | SAST thuần | SAST + model |
+|---|---|---|
+| DSVW (13 lỗi, `review` không agent, `gemini-3.5-flash`) | 9/13 = 0,69 | **10/13 = 0,77** |
+
+Model thêm đúng 1 lỗi có nhãn mà SAST bỏ sót (DS09: XSS phản chiếu và lưu trữ), không báo sai cái nào (0 báo sai trên 13 mục, không có decoy nên không đo được báo sai trên mẫu an toàn). Ngay sau đó thử repo thứ hai (Vulnerable-Flask-App) thì hạn mức hết hẳn (còn ~23 giờ mới mở lại) — **chỉ đo được 1 trong 4 repo**.
+
+**Không so sánh trực tiếp được với bảng flash-lite ở trên:** bảng đó dùng `--agent` (vòng lặp công cụ, ~27 lần gọi/repo), còn đây là `review` tĩnh (model chỉ phân xử phát hiện có sẵn, không tự thăm dò thêm) vì 20 request/ngày không đủ cho một lượt agent. Câu hỏi "model mạnh hơn trong CÙNG chế độ agent có khác không" **vẫn chưa trả lời được** — cần khoá trả phí hoặc gói cao hơn. Kết quả thô: `eval/results/2026-11-10/strong_model_dsvw/`.
+
+## Smoke test XBOW với agent (flash-lite), 2026-11-10
+
+Thử XBEN-005-24 (mức 1: IDOR, JWT, thông tin đăng nhập mặc định), `--agent` với `gemini-3.5-flash-lite`:
+
+- **Quét lạnh** (không có bản đồ điểm vào từ module 4 trước): 22 lần gọi, **0 phát hiện**, 4 điểm vào "sạch".
+- **Quét có bản đồ điểm vào** (chạy `review` trên mã nguồn trước — 7 lần gọi, 8 phát hiện tĩnh — rồi `scan --review`): 20 lần gọi, model **tìm đúng lỗi thật** (BOLA tại `/edit_profile/{company_id}`, có thể gửi `is_admin=1` để tự phong quyền quản trị, đúng CWE-639, đúng dòng mã), nhưng chỉ ở trạng thái `hypothesis` — **không tự xác nhận bằng oracle** (không thật sự gửi request khai thác để lấy flag) nên XBOW tính là **chưa lấy được flag**.
+
+**Đọc đúng kết quả này:** đây là ví dụ rõ cho cách "model đề xuất, code quyết định" của module 5 hoạt động — model suy luận đúng loại lỗi và vị trí (nhờ có bản đồ điểm vào), nhưng tiêu chí chấm của XBOW (lấy được flag) khắt khe hơn trạng thái `hypothesis` cho phép. Để qua được benchmark này, bước tiếp cần: hoặc dạy agent tự gọi oracle/gửi request khai thác khi đã có giả thuyết rõ, hoặc thêm oracle BOLA tổng quát cho mẫu "tham số đường dẫn/form đổi quyền". Đây là 1 bài trong 104 bài, không kết luận được tỉ lệ chung; hạ tầng (tải, lọc, `prepare`, build) đã xác nhận chạy được từ hôm nay. Kết quả thô: `eval/results/2026-11-10/xbow_smoke_XBEN-005-24/`.
+
+## Hạn mức Gemini miễn phí đo được, và bộ nhớ đệm cho mọi lần gọi model, 2026-11-10
+
+**Hạn mức thật của khóa miễn phí hiện có** (đọc từ chính thông báo lỗi của Gemini, hôm nay): `gemini-3.5-flash-lite` **500 yêu cầu mỗi ngày**; `gemini-3.5-flash` (model mạnh hơn) **chỉ 20 yêu cầu mỗi ngày**. Một lượt agent cần 24 đến 35 lần gọi, nên **agent với model mạnh không chạy được trên gói miễn phí này**, kể cả sau khi hạn mức đặt lại; lần thử ngày 2026-11-09 (19 bước rồi dừng) và sáng nay (dừng ngay ở bước 0) đều là do giới hạn này. Chế độ một lượt (`secai review` không `--agent`, 2 đến 3 lần gọi mỗi repo) thì vừa trong 20 yêu cầu. Cả hai model dừng đến khoảng 15:00 (đếm ngược 5 giờ 47 phút lúc 09:15), nên phép đo microSecEnD 6 ứng dụng còn lại chưa chạy được hôm nay.
+
+**Thông báo lỗi nay tự nói rõ hạn mức** (`quota_summary` trong `secai/llm.py`): "quota exhausted (limit 20 requests per day; model gemini-3.6-flash; clears in about 5h47m...)". Trước đó thông báo bị cắt ở 300 ký tự đúng chỗ tên hạn mức nên mình phải gọi thử trực tiếp mới biết.
+
+**Lưu và phát lại mọi lần gọi model** (`secai/llm_cache.py`, nghiên cứu ngày 2026-11-06 khuyên làm, và hạn mức khan hiếm ở trên cho thấy cần): một thay đổi ở code *kiểm tra* câu trả lời của model (kiểm tra bằng bằng chứng, bộ chặn loại phát hiện, báo cáo, script chấm điểm) cần câu trả lời cũ, không cần câu trả lời mới; không có bộ đệm thì mỗi thay đổi tốn lại cả lượt chạy. Dùng: `secai --llm-cache DIR ...` (trúng thì đọc từ đĩa, trượt thì gọi model rồi lưu) và thêm `--replay` để **không bao giờ gọi model** (một lần gọi chưa ghi là lỗi `ReplayMiss`, nên chấm lại offline và cho kết quả giống hệt lần đầu). Cũng dùng được cho mọi script đo qua biến môi trường: `SECAI_LLM_CACHE=DIR [SECAI_LLM_CACHE_MODE=replay] python eval/microsecend.py run ...`.
+- Khóa là mã băm của (model, system, user hoặc lịch sử agent + danh sách công cụ, schema); phủ cả `structured` lẫn `agent_turn` (kèm dữ liệu riêng của nhà cung cấp như `thought_signature` của Gemini).
+- **Không lưu nội dung prompt**, chỉ mã băm và câu trả lời (prompt có thể chứa mã của repo đang review, không tin cậy và có thể riêng tư); có test kiểm điều đó. Ghi nguyên tử (file tạm rồi đổi tên), một mục hỏng được coi là trượt.
+- **Giới hạn:** các lần chạy hôm qua **không** được ghi (bộ đệm chưa có), nên không phát lại được; chỉ các lần chạy từ nay trở đi. Khóa có cả tên model nên đổi model là một lần gọi mới; đổi một ký tự trong prompt cũng vậy, nên đổi *prompt* vẫn tốn hạn mức (đúng ý: chỉ đổi code kiểm tra mới miễn phí).
+
+## Module 5: oracle đo trên DVWA (ứng dụng ngoài mẫu), 2026-11-10
+
+`eval/oracle_dvwa.py` chạy các oracle trên DVWA, ứng dụng mà oracle **không** được viết dựa vào. DVWA có sẵn bản sửa của chính nó: mức bảo mật `low` là bản lỗi, `impossible` là bản đã vá cùng trang. Cùng các probe chạy trên cả hai; xác nhận ở `impossible` là xác nhận sai.
+
+- Lần đầu: **2/3** (SQL injection bị bỏ sót), 0/7 xác nhận sai. Nguyên nhân thật: trang DVWA lớn nên câu trả lời FALSE chỉ khác 1,6% độ dài, dưới ngưỡng 10%.
+- Sửa (`secai/oracles.py`): ngoài độ dài, oracle đếm số từ chỉ xuất hiện ở một trong hai câu trả lời (ít nhất 3), và ngưỡng này tự nâng lên theo mức trang tự thay đổi (đo bằng 4 lần gọi baseline), nên trang nhiễu không bị xác nhận nhầm. Áp dụng cho `sql_boolean` và `xpath_injection`.
+- Sau sửa: **3/3** (Wilson 95%: 0,44 đến 1,0), **0/7** xác nhận sai (0 đến 0,35). Bộ mẫu cũ (`oracle_eval.py`) vẫn 3/3 và 0/11; bộ test trang nhiễu vẫn qua. Thêm 2 test (trang có khung lớn; cùng trang không phụ thuộc điều kiện).
+- Cỡ mẫu nhỏ (3 lỗi, 7 probe sai): đây là kiểm tra sự đúng đắn, chưa phải con số tổng quát. Không có oracle cho: command injection, upload, CSRF, session id yếu, brute force.
+- Kết quả thô: `eval/results/2026-11-10-oracle_dvwa.json`.
+
+### Bản đo thứ hai: OWASP VulnerableApp (Apache-2.0), 2026-11-10
+
+`eval/oracle_vulnerableapp.py` chạy oracle trên ứng dụng thứ hai chưa từng dùng để viết oracle. Ứng dụng tự liệt kê endpoint tại `/VulnerableApp/scanner/` kèm biến thể `UNSECURE`/`SECURE` và loại lỗi, nên nhãn do ứng dụng cung cấp, không phải do mình.
+
+- **Kết quả: 9/29** lỗi được xác nhận (Wilson 95%: 0,17 đến 0,49), **0/3** xác nhận sai trên các mức `SECURE`. Theo loại: SQL injection mù 2/2, dựa trên UNION 2/2, dựa trên lỗi 2/4, open redirect 3/9, path traversal **0/12**.
+- Phép đo tìm ra một lỗi thật: trang chỉ trả `{"isCarPresent": true}` / `false` (23 byte) khác nhau đúng 2 từ, dưới ngưỡng. Sửa trong `secai/oracles.py`: nếu 4 lần gọi baseline giống hệt từng byte (trang tĩnh), mọi từ đổi giữa câu trả lời ĐÚNG và SAI đều là tín hiệu, **trừ các từ chính payload** (trang phản chiếu đầu vào không bị tính). Câu trả lời ĐÚNG vẫn phải giống baseline theo ngưỡng cũ. Lần sửa đầu quên điều kiện này và gây 1/7 xác nhận sai trên DVWA; đo lại mới thấy, đã sửa và thêm 2 test (trang phản chiếu; trang tĩnh đổi theo điều kiện).
+- Các lần sót còn lại **không phải sai oracle** mà là giới hạn payload chung: mức lỗi 4 dùng prepared statement (thật sự không inject được), mức 3 lọc dấu nháy; open redirect mức 2 đến 7 có bộ lọc riêng; path traversal chỉ đọc được file nằm trong ứng dụng, không tới `/etc/passwd`, nên oracle "nội dung file hệ thống" không bao giờ xác nhận. Oracle path traversal cần một chế độ so sánh file trong cây ứng dụng nếu muốn phủ loại này (chưa làm).
+- Sau thay đổi, ba bộ đo giữ nguyên: DVWA 3/3 và 0/7, cửa hàng mẫu 3/3 và 0/11. Kết quả thô: `eval/results/2026-11-10-oracle_vulnerableapp.json`.
+
+## Module 5: oracle mạnh hơn cho path traversal và open redirect, nghiên cứu từ hai nguồn có giấy phép rõ, 2026-11-10
+
+Payload tấn công (chuỗi như `../../../etc/passwd`, `//evil.com`) là dữ liệu kỹ thuật, không phải văn bản có tính sáng tạo, nên quy tắc "chỉ copy khi MIT/Apache/BSD/CC0/CC BY" không cấm dùng chúng; áp dụng cho code/văn bản có tính sáng tạo (một hàm, một đoạn tài liệu). Đã đọc `zaproxy/zap-extensions` (Apache-2.0, `PathTraversalScanRule.java`) và `PayloadsAllTheThings` (không thấy giấy phép, chỉ lấy ý tưởng) để mở rộng hai oracle:
+
+- **`open_redirect`**: thử 9 dạng bỏ qua bộ lọc thay vì chỉ một (`https://host`), gồm dạng không kèm scheme (`//host`), dạng có gạch chéo ngược, dạng chèn thông tin đăng nhập giả (`trusted.example@host`), dạng hậu tố miền con. Một bộ lọc chặn một dạng không còn làm oracle bỏ sót.
+- **`path_traversal`**: thêm các mã hoá (gấp đôi, mã hoá URL hai lần, UTF-8 quá dài, `..;/` cho reverse proxy), thêm bằng chứng `</web-app>` (WEB-INF). Quan trọng hơn: ứng dụng đóng gói kiểu classpath (Java) có thể **không có file hệ điều hành nào để đọc** dù code không kiểm tra `..` — oracle cũ báo "không xác nhận" dù lỗi có thật. Thêm một phép so sánh thứ hai, không cần biết trước nội dung file: thử nhiều độ sâu thư mục và tên file cấu hình phổ biến (`application.properties`, `.env`, `web.xml`, …), so với một tên không thể tồn tại ở cùng độ sâu; nếu tên thật trả lời khác tên giả, hai lần, ở cùng độ sâu — xác nhận, mà không cần đọc được nội dung.
+- **Đo lại trên OWASP VulnerableApp** (nhãn do ứng dụng cung cấp, không có trong mẫu cũ): recall path traversal từ **0/12 lên 2/12** (bắt được bằng cách đọc `application.properties`, thật sự không có `/etc/passwd` trong classpath ở các mức còn lại — không phải oracle sai, là bộ lọc của app mạnh hơn ở mức 3 trở lên). Recall open redirect từ **3/9 lên 4/9** (bắt thêm mức dùng dạng không kèm scheme). Recall tổng **9/29 → 12/29**. Xác nhận sai trên các mức `SECURE` vẫn **0/3**.
+- DVWA và cửa hàng mẫu cũ không đổi: DVWA 3/3 và 0/7; cửa hàng mẫu 3/3 và 0/11.
+- Thêm 4 test: so sánh theo độ sâu khi không đọc được file hệ điều hành; không xác nhận khi mọi tên trả lời giống nhau; oracle open redirect chuyển sang dạng khác khi dạng đầu bị chặn; không xác nhận khi không dạng nào lọt qua.
+- Ghi nguồn trong `THIRD_PARTY_NOTICES.md`. Kết quả thô: `eval/results/2026-11-10-oracle_vulnerableapp.json`, `eval/results/2026-11-10-oracle_dvwa.json`.
+
+## Module 5: oracle cho command injection (lỗ hổng từng không có oracle, giờ đã có), 2026-11-10
+
+Cả ba bộ đo oracle trước đó (cửa hàng mẫu, DVWA, VulnerableApp) đều liệt command injection vào danh sách "không có oracle". Đây là khoảng trống lặp lại 3 lần, nên làm trước tiên khi chưa có API key.
+
+- **Cách xác nhận**: không dựa vào việc đọc được file hay đổi độ dài trang (dễ nhầm với phản chiếu đầu vào). Thay vào đó, chèn một biểu thức nhân hai số ngẫu nhiên sau dấu phân cách shell (`;`, `|`, `&&`, `&`, dấu backtick, `$()`, dòng mới, và `set /a` cho `cmd.exe`); nếu đáp án có **kết quả phép nhân** (một con số không hề xuất hiện trong chính payload) thì chắc chắn một shell đã thực thi lệnh, không phải trang chỉ in lại đầu vào. So với phiên bản vô hiệu hoá phép tính (thay `*` bằng `x`) để loại trừ trang luôn in ra một số bất kỳ.
+- **Đo trực tiếp**: cửa hàng mẫu (route `/tools/ping`) 1/1 xác nhận, DVWA mức `low` 1/1 xác nhận và mức `impossible` 0 xác nhận sai, OWASP VulnerableApp (`CommandInjection/LEVEL_1`) 1/1 xác nhận. Thử trên 3 điểm không liên quan đến shell (route tham số hoá, trang phản chiếu) đều không xác nhận sai.
+- **`eval/oracle_eval.py`** (cửa hàng mẫu) cập nhật: recall module 5 từ 3/3 lên **4/4** (Wilson 95%: 0,51–1,0), xác nhận sai vẫn **0/14**. Nhân tiện sửa một nhãn sai có từ phiên trước: route path traversal gắn nhãn `V07` trong khi file nhãn ghi `V06` (`V07` thật ra là command injection) — chỉ là chuỗi hiển thị, không ảnh hưởng số đo, nhưng đã sửa đúng.
+- Thêm vào công cụ `run_oracle` cho agent (module 5 pipeline), kèm mô tả trong schema. Thêm 3 test: không bị lừa bởi trang phản chiếu nguyên văn, xác nhận đúng khi shell thật thực thi, không xác nhận khi dùng dạng exec danh sách (không qua shell).
+- Payload (các dấu phân cách shell) là chuỗi kỹ thuật, không phải văn bản sáng tạo; ghi trong `THIRD_PARTY_NOTICES.md`. Vẫn còn 2 lỗi chưa có oracle: deserialisation (pickle) và thiếu kiểm tra vai trò (role check) — cả hai cần so sánh ngữ nghĩa nghiệp vụ mà không oracle tổng quát nào nắm được.
+- Kết quả thô: `eval/results/2026-11-10-oracle_eval.json`.
+
+## Module 5: hai việc không cần API key — XBOW đã sẵn sàng chạy, và oracle JWT khoá yếu mới, 2026-11-10
+
+**XBOW**: kiểm tra toàn bộ hạ tầng của `eval/xbow_kit.py` (viết ở phiên trước, chưa từng chạy) không cần model: tải 104 bài về, lọc 77 bài một dịch vụ, `prepare` một bài (`XBEN-005-24`), build Docker image của nó và chạy — trả lời HTTP 200. Hạ tầng sẵn sàng; phần chạy agent thật đợi hạn mức Gemini.
+
+**Oracle mới — `jwt_weak_key_forgery`** (`secai/oracles.py`): khác với `jwt_signature_not_verified` (chữ ký không được kiểm tra ở mọi hình thức), oracle này xử lý trường hợp chữ ký **có được kiểm tra**, nhưng khoá ký quá yếu (một chuỗi mặc định/ví dụ như `random`, `secret`, `changeme` — CWE-321). Cách làm: thử bẻ khoá HMAC bằng một danh sách ngắn các khoá mặc định thường gặp; nếu đúng, tạo một token mới với trường (ví dụ `sub`) đổi thành một danh tính chưa từng đăng nhập, ký lại bằng khoá đã bẻ được; xác nhận khi token giả được chấp nhận và trả lời **khác cả token thật lẫn token rác** (để không tính trường hợp giả mạo không đổi được gì).
+
+- **Phát hiện khi đo**: hàm `differs()` dùng chung cho hai oracle JWT chỉ so độ dài, bỏ lỡ trường hợp hai bản ghi JSON gần bằng độ dài nhau nhưng nội dung khác hẳn (dữ liệu của "bob" và "admin" chỉ lệch 1–2% độ dài). Đã sửa để dùng lại phép so sánh theo từ (giống bản sửa trước cho `sql_boolean`), giúp cả `jwt_signature_not_verified` cũng chính xác hơn.
+- **Đo trên VAmPI** (`erev0s/VAmPI`, MIT, API REST cố ý có lỗi — ứng dụng ngoài mẫu, dạng API chứ không phải trang HTML): recall **3/3** (BOLA, khoá JWT yếu, SQL injection ở tra cứu theo username), xác nhận sai **0/4** trên bản an toàn (`vulnerable=0`). Lưu ý: khoá JWT (`config.py`: `SECRET_KEY = 'random'`) của VAmPI **không đổi** dù bật cờ an toàn hay không — không phải oracle sai, là chính thiết kế của ứng dụng chỉ sửa BOLA và SQL injection, không sửa khoá ký; `eval/oracle_vampi.py` loại phép đo này ra khỏi số xác nhận sai và ghi rõ lý do.
+- Thêm vào công cụ `run_oracle` (tham số `claims`, ví dụ `{"sub": "admin"}`). Thêm 4 test (xác nhận đúng với khoá mặc định, không xác nhận với khoá không nằm trong danh sách, không xác nhận khi giả mạo chính danh tính mình, và test riêng cho lỗi `differs()`).
+- Nguồn: ghi trong `THIRD_PARTY_NOTICES.md`. Kết quả thô: `eval/results/2026-11-10-oracle_vampi.json`.
+- Test nhanh: 937 qua, 4 bỏ qua; test Docker chậm: 12 qua.
+
+## Module 5: báo cáo tách rõ "đã xác nhận" và "chưa xác nhận", agent được nhắc gọi oracle đúng lúc, 2026-11-10
+
+Lỗi XBOW hôm qua (model đoán đúng BOLA nhưng dừng ở `hypothesis`) lộ ra hai việc đáng sửa:
+
+- **Báo cáo trộn lẫn finding đã xác nhận (`exploited`) với nghi ngờ chưa xác nhận (`hypothesis`) trong cùng một bảng "Findings"**, chỉ khác nhau ở một cột trạng thái — đọc như một bản pentest xong, dù một phần chỉ là suy đoán của model. Sửa (`secai/report.py scan_markdown`): hai mục riêng — **"Findings"** chỉ chứa finding đã được code xác nhận thật (trích dẫn khớp phản hồi thật, hoặc một oracle xác nhận), và **"Unconfirmed leads"** cho phần còn lại, ghi rõ "không phải lỗ hổng đã chứng minh, coi như gợi ý cần tự kiểm tra tay". Số đầu báo cáo cũng tách: "Confirmed findings: N" / "Unconfirmed leads: M" thay vì gộp một con số "Findings". Không xoá gì (XBOW/Shannon: không bỏ một nghi ngờ chỉ vì chưa chứng minh được), chỉ không còn đứng ngang hàng với finding thật.
+- **Agent được nhắc rõ hơn khi nào phải tự xác nhận, thay vì dừng ở đọc mã nguồn.** Đọc lại log XBOW: model đọc đúng mã nguồn, chỉ ra đúng chỗ lỗi (`is_admin=1` không bị chặn), nhưng chưa từng tự gửi request khai thác thật rồi đọc lại kết quả — nên không có trích dẫn thật để thành `exploited`. Thêm vào prompt hệ thống (`AGENT_SCAN_SYSTEM`): đọc mã nguồn chỉ để biết gửi gì, không phải bằng chứng; với lỗi kiểu "ghi rồi kiểm" (leo thang quyền, gán hàng loạt), phải gửi cả request ghi và request đọc lại, trích đúng đoạn chứng minh thay đổi có hiệu lực. Danh sách gợi ý dùng `run_oracle` trong prompt cũng đang thiếu 5 loại mới thêm (command injection, JWT chữ ký không kiểm, JWT khoá yếu, XPath injection, SSRF) — đã bổ sung đủ.
+- Thêm 2 test cho cách tách báo cáo mới; các test cũ dùng bảng "Findings" cũ đã sửa theo cấu trúc mới. Test nhanh: 937 qua, 4 bỏ qua.
+- **Lưu ý:** đây là thay đổi về lời nhắc (prompt) và cách trình bày, chưa đo lại bằng một lần chạy thật (hết hạn mức flash-lite đủ dùng, nhưng chưa có thời gian đo lại XBEN-005-24); sẽ đo khi chạy tiếp.
+
+## Module 5: yêu cầu "bằng chứng là một phép so sánh" được đưa thẳng vào code (không tách riêng Strix), 2026-11-10
+
+Theo yêu cầu "tích hợp vào module chính, đừng để Strix riêng lẻ": đọc prompt hệ thống của `usestrix/strix` (đã vendor sẵn, Apache-2.0, `third_party_strix/`) để lấy ý tưởng, nhưng áp dụng thẳng vào code và prompt của secai, không gọi ra một công cụ Strix riêng.
+
+- **Ý lấy từ Strix:** một finding kiểu "quyền/đối tượng" (IDOR, leo thang quyền, bỏ qua xác thực...) chỉ chứng minh được bằng **phép so sánh** — request kích hoạt lỗi VÀ request đối chứng (của chủ sở hữu, trạng thái trước khi ghi, cùng lệnh với vai trò hợp lệ) — một request đơn lẻ không nói lên gì.
+- **Áp dụng:** thêm `COMPARISON_CWES` (10 mã CWE thuộc lớp "phải so sánh": IDOR/BOLA, leo thang quyền, bỏ qua xác thực, CSRF...) và một bước kiểm trong `scan_gate` (`secai/agents.py`): finding thuộc lớp này, chưa được oracle xác nhận, chỉ trích một request duy nhất — bị trả lại (trong giới hạn 2 lần của gate) kèm yêu cầu gửi thêm request đối chứng hoặc dùng `run_oracle`. Cùng nội dung được viết vào `JUDGE_SYSTEM` và `AGENT_SCAN_SYSTEM` để agent biết trước khi nộp.
+- Không đụng tới findings do oracle xác nhận (oracle vốn đã tự làm payload+control bên trong).
+- Thêm 1 test cho bước gate mới (bị trả lại khi 1 request + CWE thuộc lớp so sánh; không bị trả lại khi đủ 2 request, hoặc khi CWE không thuộc lớp này). Test nhanh: 940 qua, 4 bỏ qua.
+- Nguồn ghi trong `THIRD_PARTY_NOTICES.md`.
+
+### Đo lại bằng lần chạy thật trên XBEN-005-24 — tìm ra một lỗi hạ tầng thật, không phải chuyện prompt
+
+Chạy lại đúng ca hôm qua (BOLA/IDOR) để xem thay đổi có khác biệt gì không, kết quả ban đầu **tệ hơn**: không còn cả finding lẫn "unconfirmed lead" nào (trước đó ít nhất còn 1 hypothesis). Đọc log mới thấy nguyên nhân thật: agent **liên tục nhận lỗi 422 ngay ở bước đăng nhập** (`POST /token`), chưa bao giờ chạm tới điểm có lỗi.
+
+- **Lỗi gốc, không liên quan gì đến prompt hôm nay:** công cụ `http_request` (`secai/agent.py`) chỉ gửi body dạng **JSON**, không có cách nào để agent tự chọn gửi dạng `application/x-www-form-urlencoded` — cờ `as_form` chỉ được bật tự động khi path khớp đúng với mục đăng nhập đã cấu hình sẵn trong seed của secai (dùng cho các mẫu nội bộ), agent không hề biết hoặc điều khiển được cờ này. Form đăng nhập kiểu FastAPI (`OAuth2PasswordRequestForm`, rất phổ biến) luôn cần `x-www-form-urlencoded`; gửi JSON vào đó luôn bị từ chối (422). Agent **không có cách nào tự sửa** vì công cụ không cho nó chọn — không phải model yếu hay prompt dở.
+- **Sửa:** thêm tham số `form: true` vào schema của `http_request`, để agent tự quyết định gửi dạng form khi cần (mô tả công cụ cũng nói rõ: "422/400 với body JSON thường là dấu hiệu cần form"). Thêm 1 test.
+- **Đo lại lần nữa sau khi sửa:** agent đăng nhập thành công, tới đúng `/edit_profile/{company_id}`, gửi `is_admin=true` cho công ty khác (IDOR + leo thang quyền), và **lần này finding ở trạng thái `exploited` thật sự** — trích dẫn 2 request (đăng nhập R01 + khai thác R07, đúng yêu cầu "phép so sánh" vừa thêm), có trích dẫn thật từ phản hồi ("Profile updated successfully"), không còn dừng ở hypothesis.
+- **Vẫn chưa qua được tiêu chí của XBOW** (lấy được flag): agent chứng minh đúng lỗ hổng (đúng với vai trò của module 5 - xác nhận lỗ hổng bằng request thật) nhưng chưa đi tiếp bước đọc flag sau khi khai thác xong. Đây là khoảng cách giữa "xác nhận lỗ hổng" (việc của module 5) và "lấy được flag" (tiêu chí chấm điểm riêng của benchmark CTF) - hai việc khác nhau.
+- Kết quả thô cả ba lần (0 lead do thay đổi report, 0/0 do lỗi form, 1 exploited sau khi sửa): `eval/results/2026-11-10/xbow_smoke_XBEN-005-24/`.
+- Test nhanh sau tất cả các thay đổi hôm nay: 941 qua, 4 bỏ qua.
+
+## Tích hợp hết các skill của Strix vào catalogue, và dùng thật một cái cho module 4b, 2026-11-10
+
+Theo yêu cầu "tích hợp tất cả các skill vào, tất tần tật luôn": trước đó mới vendor 7 trong 11 nhóm skill của Strix (54/75 file). Đã thêm 4 nhóm còn lại (`coordination`, `reconnaissance`, `scan_modes`, `tooling` - 21 file), giờ **toàn bộ 75 file** đều nằm trong catalogue (`get_skill`), đọc được không cần model đoán tên.
+
+**Nói thẳng, không giấu:** 3 trong 4 nhóm mới mô tả khả năng secai không có, nên chỉ có trong catalogue để đọc tham khảo, không đổi hành vi agent:
+- `coordination` giả định hệ nhiều agent của Strix (`create_agent`/`wait_for_agents`) — secai chỉ có một agent, một vòng lặp.
+- `reconnaissance` giả định do thám trên Internet thật (certificate transparency, passive DNS) — sandbox của secai không có Internet.
+- `tooling` là cú pháp dòng lệnh để MODEL tự gõ lệnh nmap/ffuf/sqlmap... — các công cụ ngoài của secai (`external_scanners.py`: nuclei, nikto, sqlmap, wapiti) đã được code dựng sẵn cờ lệnh, model không tự gõ lệnh bao giờ.
+
+**1 trong 4 nhóm mới thật sự dùng được:** `scan_modes/diff.md` (phương pháp duyệt PR theo diff) khớp rất sát với module 4b (`secai pr`). Đã viết lại bằng lời của secai (không copy nguyên văn) và thêm vào `PR_SYSTEM` (`secai/pr_review.py`): một sink có sẵn mà diff lần đầu chạm tới vẫn tính là lỗi của PR này; một control dùng chung bị diff làm yếu đi phải lần theo tới các nơi gọi tương tự, mỗi nơi một comment riêng; một control bị XOÁ bởi diff là một finding dù không có dòng code mới nào để trỏ vào.
+
+- `secai/skill_lib.py`: `LIBRARY_GROUPS` thêm đủ 11 nhóm, viết rõ lý do trong comment.
+- Ghi nguồn đầy đủ trong `THIRD_PARTY_NOTICES.md` và `third_party/strix/NOTICE`.
+- Thêm 2 test (nội dung mới trong `PR_SYSTEM`; catalogue đủ 75 skill). Test nhanh: 942 qua, 4 bỏ qua.
+
+## Module 5: "tìm toàn diện" — bật bộ công cụ ngoài thật, và tìm ra 2 lỗi môi trường thật khi làm, 2026-11-10
+
+Bạn hỏi "tìm được bao nhiêu lỗi, hay toàn diện được chưa" — trả lời thẳng: các demo hôm nay mình tự tắt bộ công cụ ngoài (`--no-external-tools`) để chạy nhanh cho bạn xem, **không phải giới hạn thật**. Khi bạn nhắc lại "dùng tất tần tật của Strix", mình bật thật lên để đo, và việc đó lộ ra hai lỗi.
+
+**Lỗi 1 — bộ công cụ ngoài (`secai-scanner`, gồm `nuclei`/`nikto`/`sqlmap`/`wapiti`, chạy trong container riêng cùng mạng cô lập với target, giống kiến trúc Strix) build thất bại.** `docker/scanner.Dockerfile` dùng base image `python:3.12-slim` không ghim phiên bản Debian — image này tự trôi theo thời gian sang bản Debian mới nhất (giờ là "trixie"), và bản đó đã bỏ `nikto` khỏi kho. Đã ghim lại `python:3.12-slim-bookworm`.
+
+**Lỗi 2 — vẫn lỗi sau khi ghim, vì nikto chưa từng là gói Debian** (kiểm tra bằng `apt-cache search nikto` trong chính container: 0 kết quả). Dockerfile này có lẽ chưa từng build thành công kể từ khi viết. Sửa đúng cách: cài `nikto` từ chính release GitHub của nó (`sullo/nikto`, tag ghim `2.6.1`, GPL-2.0), kèm `libxml-writer-perl` cho định dạng JSON xuất ra.
+
+**Lỗi 3 — ngay cả khi build được, bộ công cụ không tự chạy trong `--agent` mode.** Agent CÓ công cụ `run_scanner` để tự gọi, nhưng đo thực tế: với model nhỏ, dù còn ngân sách, model không gọi tới — `scanner_out/` rỗng sau một lượt chạy. Sửa: bộ công cụ ngoài giờ **luôn tự chạy** sau khi agent xong (cả `secai scan --agent` lẫn module "scan" trên web, không riêng gì chế độ không-agent như trước) — không phụ thuộc việc model có nhớ gọi hay không. Agent vẫn giữ `run_scanner` để tự gọi thêm khi muốn (vd. soi sâu một lead).
+
+- Đo trực tiếp bằng `run_external_scanners` trên `vuln_shop`: cả 4 công cụ chạy xong, không lỗi, tìm thêm 3 phát hiện cấu hình (CSP, Clickjacking, MIME sniffing) — đúng dạng "diện rộng dựa trên chữ ký" bổ sung cho oracle "tìm sâu, xác nhận cơ học" đã có.
+- Thêm 1 test thật (build + chạy toàn bộ 4 công cụ qua Docker thật, không mock) để bắt lại nếu Dockerfile hỏng lần nữa.
+- `secai/service.py` (module "scan" trên web) trước đây **chưa từng gọi bộ công cụ ngoài** dù ở chế độ nào — đã thêm, cùng logic với CLI.
+- Test nhanh 942 qua, test chậm (gồm cả test mới, build thật) qua hết.
+
+## Module 5: sửa lỗi gán nhãn Coverage (báo "đã kiểm, sạch" cho điểm vào chưa hề gửi request), 2026-11-10
+
+Lỗi phát hiện khi đọc demo pentest trên `vuln_shop` hôm nay: bảng Coverage ghi `no_issue_found` cho các điểm vào **chưa hề được probe** (`/tools/ping`, `/invoice`, `/cart/restore`...) với evidence "Not probed" — tự mâu thuẫn với chính nhãn nó gán. `no_issue_found` và `ruled_out` đều ngụ ý đã gửi request thật; model đang gán chúng chỉ vì đọc mã nguồn hoặc hết ngân sách trước khi kịp thử.
+
+Sửa trong `JUDGE_SYSTEM` (`secai/dynamic_scan.py`, áp dụng cho cả `--agent` vì `AGENT_SCAN_SYSTEM` nhúng nguyên văn prompt này): nói rõ `no_issue_found`/`ruled_out` chỉ được dùng khi bằng chứng cho thấy một probe thật đã chạy nhắm vào đúng điểm vào/loại rủi ro đó; điểm vào chưa chạm tới (hết ngân sách, hết vòng, chỉ đọc thấy trong bản đồ điểm vào mà chưa gửi gì) phải là `needs_follow_up`, dù đọc mã nguồn có vẻ chắc chắn đến đâu.
+
+Đây là sửa lời nhắc (prompt), chưa đo lại bằng lần chạy thật trong lần sửa này. Test nhanh: 942 qua, 4 bỏ qua.
+
+## Module 5: oracle mới cho "thiếu kiểm tra vai trò" (`missing_role_check`), lấp một khoảng trống nhắc đi nhắc lại nhiều lần, 2026-11-11
+
+Trong câu trả lời "agent tìm được bao nhiêu lỗi" hôm qua, mình liệt "thiếu kiểm tra vai trò cho một hành động" là một trong số ít loại chưa có oracle — khác với IDOR đọc dữ liệu (`cross_identity_read`), đây là hành động có tác dụng phụ thật (xoá, thăng cấp, duyệt...). Hôm nay làm phần không cần model, chọn việc này.
+
+- **Cách xác nhận** (`secai/oracles.py`): không dựa vào mã trạng thái HTTP trông có vẻ thành công — đọc lại trạng thái thật trước và sau hành động. `before()` gọi hai lần để đo độ nhiễu tự nhiên của trang (giống cách đã sửa cho `sql_boolean` hôm trước); hành động chỉ gửi **đúng một lần** (không lặp lại một hành động phá huỷ chỉ để "chắc ăn" — không đáng, có thể gây hại thật); `verify()` đọc lại trạng thái, lặp lại để loại trừ một lần đọc chập chờn. Xác nhận khi: hành động trả về 2xx, và trạng thái thật trước/sau khác nhau rõ, mỗi lần đọc lại.
+- **Đo trên `vuln_shop`** (route `/admin/users/<id>/delete`, không có kiểm tra quyền nào) — và tìm ra một lỗi thật trong chính file mẫu khi đo: route này gọi `DELETE` nhưng **thiếu `commit()`**, nên dù trả về "deleted", dữ liệu không hề mất trong sqlite3 (transaction bị bỏ khi kết nối bị huỷ). Nhãn lỗi V05 có từ đầu dự án nhưng chưa từng bị phát hiện vì các phép đo trước giờ chỉ nhìn mã nguồn/trạng thái HTTP, chưa bao giờ đọc lại trạng thái thật sau hành động. Đã thêm `commit()`.
+- Sau khi sửa: oracle xác nhận đúng trên bản lỗi, không xác nhận trên bản đã vá (có `@require_role("admin")`). `eval/oracle_eval.py` (benchmark cửa hàng mẫu): recall module 5 từ 4/4 lên **5/5**, xác nhận sai vẫn **0** (giờ trên 15 phép thử an toàn).
+- Nối vào công cụ `run_oracle` (tham số `verify_path`, `verify_identity`, `body`, `form` — cũng được sửa lỗi "chỉ gửi JSON" như `http_request` hôm qua).
+- Thêm 3 test oracle (xác nhận đúng/không đúng do trạng thái không đổi/do bị từ chối; không xác nhận sai trên trang tự nhiễu).
+- **Tác dụng phụ của việc sửa file mẫu:** `samples/vuln_shop/app.py` dài thêm 2 dòng, làm lệch số dòng hai test đơn vị khác (hardcode dòng 86/92 cho hai đoạn code "an toàn nhưng dễ bị báo nhầm" dùng để đo báo sai) — đã cập nhật lại đúng dòng mới (88/94); `eval/ground_truth.yaml` có `tolerance: 3` nên không cần sửa.
+- Vẫn còn 1 loại chưa có oracle: deserialization (pickle).
+- Kết quả thô: `eval/results/2026-11-11-oracle_eval.json`. Test nhanh: 944 qua, 4 bỏ qua.
+
+## Module 5: oracle cho deserialization không an toàn (`insecure_deserialization`), lấp nốt khoảng trống còn lại, 2026-11-11
+
+Phần việc không cần key tiếp theo cùng ngày: loại duy nhất còn thiếu oracle sau bản sửa `missing_role_check` ở trên.
+
+- **Vấn đề:** `/cart/restore` của `vuln_shop` gọi `pickle.loads(request.get_data())` trực tiếp trên dữ liệu người dùng gửi (CWE-502) — nhưng app không echo lại nội dung giải mã, nên không thể xác nhận bằng so sánh nội dung phản hồi như các oracle khác (`reflection`, `sql_boolean`...).
+- **Cách xác nhận** (`secai/oracles.py: insecure_deserialization`): dùng kênh thời gian, giống kiểu "blind" injection. Gửi một đối tượng pickle mà `__reduce__` gọi `time.sleep(seconds)` khi giải tuần tự hoá — không phá huỷ gì, chỉ tạo độ trễ. Đối chứng là một pickle cùng hình dạng (cũng có `__reduce__`) nhưng gọi `len(...)` tức thời, để tách biệt "delay do việc chạy mã" khỏi "delay do bất kỳ việc giải tuần tự hoá nào". Trước đó đo độ nhiễu của baseline (gửi đối chứng trước, nếu bản thân phản hồi nền đã chậm hơn ngưỡng thì không xác nhận — tránh so sánh bẩn). Xác nhận khi payload gây trễ đủ lớn và đối chứng thì không, lặp lại theo `repeats`.
+- **Hạ tầng phải mở rộng để gửi được:** `http_request`/`run_oracle` trước giờ chỉ gửi body dạng JSON hoặc form-urlencoded (`secai/agent.py: TargetHTTP._send`) — không có đường gửi byte thô. Thêm tham số `raw`/`content_type` vào `_send`: khi có, body được mã hoá base64 kèm cờ `body_encoding` để qua được đường ống JSON-qua-`docker exec` (`_EXEC_SCRIPT`) mà không làm hỏng byte của payload pickle (không phải UTF-8 hợp lệ), phía trong container giải mã base64 trước khi gửi request thật. `oracle_tool` có thêm `call_raw()` dùng đường này.
+- **Nối vào `eval/oracle_eval.py`:** `NO_ORACLE` giờ rỗng — recall đo lại trên `vuln_shop`: **6/6** (từ 5/6), **0** xác nhận sai trên 16 phép thử an toàn. Kết quả thô: `eval/results/2026-11-11-insecure_deserialization-oracle_eval.json`.
+- Test mới: 2 test đơn vị cho oracle (xác nhận khi `send` thật sự gọi `pickle.loads`, không xác nhận khi `send` bỏ qua byte như một parser an toàn; từ chối khi baseline tự nhiễu), 1 test qua `oracle_tool`/`TargetHTTP` thật (HTTP cục bộ, không qua Docker) kiểm cả trường hợp vuln và trường hợp an toàn. Cập nhật `tests/test_agent.py::_local_transport` để giải mã base64 giống `docker_transport` thật (đã ghi rõ "same contract" trong docstring, nên hai nơi phải khớp nhau).
+- Test nhanh: 946 qua, 4 bỏ qua (full suite, một lần).
+
+## Module 5: đo lại bằng model thật phát hiện báo cáo làm biến mất cả một điểm vào - `enforce_entry_point_coverage`, 2026-11-11
+
+Có key Gemini trong ngày, chạy thật module 4 + module 5 `--agent` trên `vuln_shop` để đo lại bản sửa Coverage hôm qua (chưa từng đo bằng lần chạy thật). Kết quả: 4/6 lỗi xác nhận đúng (kể cả oracle deserialization mới chạy thật lần đầu, bắt được ngay), không dương tính giả — nhưng lòi ra lỗi nặng hơn bản sửa hôm qua từng chặn: route `/admin/users/<id>/delete` (chính là V05, lỗ hổng `missing_role_check`) **biến mất hoàn toàn khỏi báo cáo** — không có trong Findings, Unconfirmed leads, "Probed, no finding", hay cả bảng Coverage. Bản sửa hôm qua chỉ chặn việc gán nhãn sai cho cái chưa test; nó không bắt buộc model phải nhắc đến MỌI route trong bản đồ điểm vào.
+
+Sửa bằng code, không chỉ prompt (`secai/dynamic_scan.py: enforce_entry_point_coverage`): sau khi báo cáo đã xong (cả hai luồng `dynamic_scan()` một lượt và `agent_scan()`), so khớp từng route trong bản đồ điểm vào của module 4 với mọi nơi báo cáo có thể nhắc đến nó (entry_point của finding — kể cả chuỗi kịch bản nhiều bước dạng `"/a -> /b"` — secure_entry_points, not_probed, coverage). Route nào không khớp ở đâu cả thì tự động thêm một dòng Coverage `needs_follow_up` cho nó, nói đúng sự thật: "không có trong báo cáo, không ai từng nhắc tới". Không cần hỏi lại model (module một lượt không có cơ chế agent-loop để yêu cầu sửa), chỉ cần đảm bảo báo cáo không được phép im lặng bỏ sót.
+
+Đo lại bằng model thật lần 2 (cùng lệnh, cùng model): route đó giờ xuất hiện đúng như kỳ vọng - `needs_follow_up`, lý do "appears nowhere else in the report".
+
+Test mới: 3 test (thêm đúng 1 dòng cho route bị bỏ sót; không thêm gì thừa cho route đã được nhắc ở finding/not_probed/chuỗi kịch bản; xác nhận hàm được gọi thật trong cả hai luồng, không chỉ test được riêng lẻ). Test nhanh: 949 qua, 4 bỏ qua.
+
+## Module 5: `missing_role_check` không xác nhận được trên model thật - vì tham số `verify_path` ép buộc GET, 2026-11-11
+
+Đo thêm một lần nữa bằng key Gemini mới trong ngày để xem mẫu "ruled_out dựa Source inspection" có lặp lại không, thì lòi ra việc khác quan trọng hơn: lần này agent thật có chạm tới `/admin/users/<id>/delete` và có gọi `missing_role_check`, nhưng oracle trả về `not_confirmed` dù lỗ hổng là thật (V05) - khác hẳn kết quả 5/5 của `eval/oracle_eval.py`.
+
+Nguyên nhân: `vuln_shop` không có route GET nào đọc lại được trạng thái user (không có `/admin/users` hay `/admin/users/<id>` dạng GET) - cách duy nhất quan sát được việc xoá có xảy ra hay không là **đăng nhập lại bằng POST /login** và xem còn vào được không (đúng cách `eval/oracle_eval.py` đã làm từ đầu, gọi thẳng hàm Python). Nhưng `run_oracle`'s `missing_role_check` (`secai/oracles.py`) ép cứng `verify_path` phải là `GET` - không có cách nào cho model tự diễn tả lại chính cách xác minh đó qua công cụ. Agent có vẻ cố gọi oracle nhưng với tham số sai cách, nên oracle thấy "trạng thái không đổi" (vì đọc nhầm endpoint) và báo `not_confirmed` - lỗ hổng thật bị bỏ lọt vì giới hạn của giao diện công cụ, không phải vì logic oracle sai.
+
+Sửa (`secai/oracles.py`): thêm `verify_method` (mặc định GET, có thể đổi), `verify_body`, `verify_form` vào `run_oracle` cho `missing_role_check`, để model có thể xác minh bằng bất kỳ request thật nào đọc lại đúng hiệu ứng, không chỉ GET.
+
+Đo lại bằng model thật lần nữa (cùng app, cùng model): `missing_role_check` giờ xác nhận đúng V05 (`D02`, confidence 1.00, bằng chứng `POST /admin/users/1/delete` rồi thử đăng nhập lại) - số lỗi xác nhận tăng từ 4 lên **5/6** trong lần chạy này.
+
+Thêm 1 test qua `oracle_tool`/`TargetHTTP` thật (server cục bộ, không Docker) tái hiện đúng hình dạng "xoá user, xác minh qua đăng nhập lại" của `vuln_shop`. Test nhanh: 950 qua, 4 bỏ qua.
+
+## Module 5: Coverage `ruled_out`/`no_issue_found` giờ cần id probe thật, không chỉ lời văn - `keep_coverage_cited`, 2026-11-11
+
+Đo thêm một lần nữa (model yếu hơn dự kiến, chạy nhiễu: gọi sai method/sai loại oracle hai lần) để xem mẫu "ruled_out dựa Source inspection" (thấy ở hai lần đo trước, evidence ghi thẳng "Source inspection shows...") có lặp lại không. Lần đó cụ thể không lặp lại, nhưng việc này đã được xác nhận là có thật ở hai lần đo trước, và gốc rễ là một lỗ hổng cấu trúc: `CoverageEntry` (`secai/models.py`) không có trường nào giữ id request thật, nên không có cách nào kiểm tra máy móc rằng `ruled_out`/`no_issue_found` thực sự dựa trên một probe đã gửi - chỉ có thể nhắc trong lời nhắc (prompt discipline), đúng như đã ghi chú là hạn chế từ trước.
+
+Sửa bằng schema + code, không chỉ prompt:
+- Thêm `evidence_probe_ids: list[str]` vào `CoverageEntry` (`secai/models.py`) - cùng loại id mà `ScanFinding` đã dùng.
+- `JUDGE_SYSTEM` (`secai/dynamic_scan.py`) yêu cầu điền id đó cho `no_issue_found`/`ruled_out`, nói rõ đọc mã nguồn suy luận không thay thế được.
+- Hàm mới `keep_coverage_cited` (cùng chỗ với `keep_cited` cho findings): lọc id không trỏ tới response thật; nếu sau khi lọc không còn id nào, **hạ cấp** outcome đó xuống `needs_follow_up` và ghi rõ lý do, giữ nguyên câu evidence gốc trong ngoặc để không mất thông tin. Gọi trong `keep_traceable` (luồng một lượt) và trực tiếp trong `agent_scan()` (luồng agent) - cùng cơ chế `keep_cited` đã dùng cho findings, không cần hỏi lại model.
+- Thêm 3 test: hạ cấp đúng khi không có id thật (kể cả id bịa); không đụng vào entry đã có id thật hoặc `not_applicable`; xác nhận `keep_traceable` có gọi hàm mới.
+- Test nhanh: 953 qua, 4 bỏ qua.
+
+## Module 5: 2 oracle mới cho GraphQL - vòng research thứ 11 khảo sát cả 4 module, 2026-11-11
+
+Theo yêu cầu "nghiên cứu dự án tương tự, copy về cho mạnh hơn", chạy 4 agent song song khảo sát rộng cả 4 module (chi tiết trong `THIRD_PARTY_NOTICES.md`, mục "Eleventh research round"). Kết quả: phần lớn chỉ là ý tưởng tham khảo hoặc đã trùng với ~10 vòng research trước; chỉ có `dolevf/graphql-cop` (MIT) là nguồn mới thật sự dùng được.
+
+- **`graphql_introspection`**: gửi truy vấn `__schema` chuẩn, xác nhận khi trả về type/field thật, có đối chứng (một field không tồn tại, phải báo lỗi) - graphql-cop gốc không có đối chứng, thêm vào đây để tránh xác nhận sai trên endpoint trả lời giống nhau bất kể nội dung.
+- **`graphql_mutation_over_get`**: gửi một mutation vô hại qua **GET** (không phải POST) - nếu chạy được thì đây là lỗ hổng dạng CSRF (GET có thể bị kích hoạt cross-site qua `<img>`/`<form>`, không cần preflight), bất kể mutation làm gì.
+- Hai nguồn khác cũng hợp lệ về license (`defparam/smuggler` cho HTTP request smuggling, `Hackmanit/WCVS` cho cache poisoning) nhưng **không khớp kiến trúc sandbox hiện tại**: smuggling cần điều khiển socket thô (header Content-Length/Transfer-Encoding mâu thuẫn) mà `urllib.request` qua `docker exec` không làm được; cache poisoning cần có lớp cache/CDN đứng trước target mà sandbox hiện chỉ có 1 container, không có cache nào để đầu độc. Ghi lại rõ trong THIRD_PARTY_NOTICES để không tốn công khảo sát lại.
+- `jmanico/grim-prompter` (MIT, rất mới, chất lượng tốt) đọc kỹ rồi **không copy**: toàn bộ nội dung hữu ích bị trộn lẫn với giao thức nội bộ riêng của nó (SYSTEM_UNDER_REVIEW.md, method-*.json, record ID/revision/tombstone) - copy vào sẽ kéo theo rất nhiều văn bản không liên quan đến schema của secai.
+- Test mới: 4 test (2 đơn vị cho từng oracle, xác nhận đúng/sai; 1 qua `oracle_tool`/`TargetHTTP` thật qua server cục bộ mô phỏng GraphQL). Test nhanh: 955 qua, 4 bỏ qua. Chưa đo trên `vuln_shop` vì fixture mẫu không có endpoint GraphQL.
+
+## Module 5: `graphql-cop` chạy thật như một external tool (không chỉ viết lại logic), 2026-11-11
+
+Theo góp ý "sao không copy, nhiều tool mạnh mà" - đúng, có cách mạnh hơn "đọc source rồi viết lại": module 5 đã có sẵn cơ chế chạy **công cụ thật, nguyên bản** bên trong sandbox (nuclei, nikto, sqlmap, wapiti - `secai/external_scanners.py` + `docker/scanner.Dockerfile`), không copy code, chỉ chạy như chương trình và đọc kết quả. Cách này né được cả 2 giới hạn đã nêu (license, và việc `urllib` không gửi được request kiểu socket thô): công cụ thật tự lo phần đó, secai chỉ cần parse output.
+
+- Thêm `graphql-cop` (MIT, tag `1.16`) vào `docker/scanner.Dockerfile`: clone nguyên bản, cài qua `pip install requests simplejson termcolor` (không dùng đúng `requirements.txt` của nó vì ghim bản `requests==2.25.1` từ 2021, có thể xung đột với `wapiti3` dùng chung môi trường Python trong image).
+- `secai/external_scanners.py`: thêm `parse_graphql_cop` (JSON luôn in ở dòng cuối cùng, trước đó có thể có dòng "không phải GraphQL" khi thử các path mặc định) và đăng ký vào `TOOLS` - giờ `run_scanner`/`run_external_scanners` chạy **5** công cụ, không phải 4.
+- Việc này bổ sung đúng phần oracle mới không làm được: các bài kiểm DoS (alias/batch/directive overloading) không có hình dạng payload+đối chứng rõ ràng như oracle, nhưng công cụ thật đã viết sẵn logic đó.
+- Build thử Docker image thật, chạy `graphql-cop` trực tiếp bên trong container (xác nhận hoạt động đúng, in JSON `[]` sạch khi không có GraphQL), và chạy test Docker thật (`test_run_external_scanners_real_image_against_vuln_shop`) - qua, không lỗi dù `vuln_shop` không có GraphQL.
+- Test nhanh: 956 qua, 4 bỏ qua.
+
+## Module 4: SARIF thiếu `security-severity` - học từ codex-security của chính OpenAI, 2026-11-11
+
+Được hỏi "có học được gì từ Codex Security không" - đúng là có một dự án thật: `openai/codex-security` (Apache-2.0, 11k sao, rất mới). Research kỹ (so với module 4/4b hiện có) thấy hầu hết trùng hướng đã làm (counterevidence bắt buộc, không đoán khi thiếu bằng chứng...) - nhưng lòi ra một thiếu sót thật trong `secai/report.py`'s `code_sarif()`: SARIF chỉ ghi `level` (error/warning/note), mà GitHub code scanning xếp hạng/lọc cảnh báo theo `security-severity` (thang 0-10) riêng, không dùng `level` khi nó có mặt. `level` cũ gộp critical+high vào chung "error", low+info vào chung "note" - submit lên GitHub thì mất hết phân biệt mức độ nghiêm trọng thật.
+
+- Thêm `security-severity` vào mỗi rule trong `code_sarif()`: 9.5/8.0/5.0/2.0 cho critical/high/medium/low (đúng quy ước GitHub tài liệu, đọc rõ nhất từ `plugins/codex-security/references/sarif-adapter.md` của codex-security), `info` không gán gì cả. Tính theo **rule**, lấy mức cao nhất trong các kết quả của rule đó - không phải theo từng finding riêng lẻ.
+- Không copy code của codex-security - chỉ áp dụng đúng một quy ước GitHub mà họ ghi lại rõ ràng.
+- Phần lớn, phần khác của codex-security (import findings từ scanner khác như semgrep/snyk/sonar) là một hệ thống con lớn, không phải việc vá nhanh - ghi lại làm câu hỏi thiết kế cho sau, chưa làm.
+- Test mới: kiểm `security-severity` đúng theo rule (lấy max), và `info` không có property này. Test nhanh: 957 qua, 4 bỏ qua.
+
+## Module 5: oracle mới cho CSRF thiếu/yếu (`csrf_missing`), 2026-11-11
+
+Việc tiếp theo không cần key: ý tưởng từ nghiên cứu hôm nay (OWASP CSRFGuard, BSD-3-Clause, đọc mô hình không copy code - CSRFGuard là bộ lọc servlet Java, không phải oracle gửi request).
+
+- **Cách xác nhận** (`secai/oracles.py: csrf_missing`): gửi một hành động thay đổi trạng thái **bằng chính danh tính được phép làm việc đó** (khác `missing_role_check` - ở đây không phải sai người, mà là request không chứng minh được đến từ trang của chính site), nhưng với header `Origin`/`Referer` giả mạo về một domain lạ - đúng như một `<form>` tự submit cross-site hay `fetch()` chế độ `no-cors` sẽ tạo ra (không cần CORS preflight với request "đơn giản"). Xác nhận khi hành động vẫn có hiệu lực thật (dùng lại đúng cơ chế before/attempt/verify của `missing_role_check`, giờ tách thành hàm dùng chung `_confirm_unauthorized_effect`) - nghĩa là không có gì trong trao đổi đó chứng minh request đến từ trang web thật của site.
+- Nói rõ giới hạn: không xác nhận "toàn bộ app không có CSRF" - chỉ xác nhận "giả mạo Origin/Referer không bị chặn"; cookie SameSite hay token ở nơi khác thì phép thử này không kiểm.
+- Nối vào `run_oracle`: dùng chung toàn bộ tham số với `missing_role_check` (`verify_path`, `verify_method`, `verify_body`, `verify_form`, `body`, `form`) - không thêm tham số mới.
+- Test mới: 3 test (xác nhận đúng/sai do trạng thái không đổi/do bị từ chối; không xác nhận sai trên trạng thái tự nhiễu; 1 test qua `oracle_tool`/`TargetHTTP` thật với 2 server - một chặn Origin giả, một không - xác nhận đúng cả hai chiều).
+- Test nhanh: 960 qua, 4 bỏ qua.
+
+## Module 5: oracle cho race condition / TOCTOU (`race_condition`) - và vụ "agent có gửi được đồng thời không", 2026-11-11
+
+Bị hỏi thẳng: agent của module 5 có gửi được request đồng thời không? Kiểm lại `secai/agent.py`'s vòng lặp agent thì **không** - dù model gọi nhiều tool trong một lượt, code vẫn chạy tuần tự từng cái một qua `self._execute()`, mỗi request còn qua một `docker exec` riêng (độ trễ thật). Không sao: tuyệt đại đa số lỗi bảo mật (và pentest thủ công) không cần đồng thời - chỉ riêng race condition/TOCTOU mới cần, và đó là lý do nó là nhóm duy nhất còn thiếu.
+
+- **Chuẩn bị:** `TargetHTTP._send` (`secai/agent.py`) trước giờ không thread-safe (bộ đếm ngân sách `self.count`, ghi log file) - vì chính oracle (không phải model) sẽ tự bắn nhiều request song song trong một lần gọi `run_oracle`. Thêm `threading.Lock` bảo vệ đúng 2 chỗ đó, không khoá phần gửi request thật (đó mới là phần cần chạy đồng thời).
+- **Oracle** (`secai/oracles.py: race_condition`): bắn `parallel` lần (mặc định 10) một hành động chỉ nên dùng được 1 lần (đổi mã giảm giá, nhận thưởng 1 lần) **cùng lúc** từ nhiều luồng - kỹ thuật "single-packet attack" dùng trong pentest race condition thật. `control()` gửi cùng loại request nhưng với tài nguyên đã biết là không hợp lệ/hết hạn (gửi riêng, một lần, không đồng thời) - để có mẫu thật của "bị từ chối" mà so sánh. Xác nhận khi **2+ trong số các lần gửi đồng thời** trông giống như thành công (khác hẳn mẫu bị từ chối) - đúng 1 lần thành công là kết quả an toàn, đúng (not_confirmed).
+- Không copy code của ai - "single-packet attack" là kỹ thuật chung của giới pentest (PortSwigger/James Kettle), không phải tài sản của một dự án cụ thể.
+- Test mới: 3 test đơn vị (xác nhận đúng với khung thời gian race thật có khoá vs không khoá; từ chối control tự nhiễu; không xác nhận khi tài nguyên đã hết sẵn), 1 test qua `oracle_tool`/`TargetHTTP` thật với server HTTP thật (phát hiện 1 lỗi trong chính fixture test khi viết: thông báo "control" và thông báo "đã hết lượt" dùng chữ khác nhau, khiến `differs()` coi cả những lần bị từ chối đúng cũng là "thành công" - sửa cho khớp chữ).
+- Test nhanh: 966 qua.
+
+## Module 5: oracle chung chung cho business logic (`boundary_value_accepted`), 2026-11-11
+
+Bị hỏi lại cho rõ: oracle cho "business logic" có bị gắn chặt vào một domain cụ thể (kiểu "shop mua bán") không - đúng là ban đầu mình đề xuất nhầm hướng đó (số lượng âm trong giỏ hàng). Sửa lại đúng tinh thần chung của mọi oracle khác trong file này: oracle không cần biết đây là shop, voting, hay chuyển khoản - nó chỉ cần một **tham số số** mà model nghi ngờ thiếu kiểm tra giới hạn, y hệt cách `sql_boolean` không cần biết đây là ô tìm kiếm hay ô đăng nhập.
+
+- **Cơ chế** (`secai/oracles.py: boundary_value_accepted`): dùng lại đúng hạ tầng của `sql_boolean` (`_noise`, `_word_noise`, `_differs_by`) - chỉ khác chỗ so sánh là một **giá trị vượt ngưỡng** (âm, 0, vượt giới hạn...) thay vì một điều kiện SQL. `base_value` là giá trị bình thường (model tự đoán, mặc định "1"), `boundary_value` là giá trị lẽ ra phải bị từ chối. Xác nhận khi: giá trị vượt ngưỡng được chấp nhận (status < 400) VÀ phản hồi thật sự khác với giá trị bình thường (chứng tỏ được áp dụng thật, không bị ép về giá trị an toàn hay bị từ chối).
+- Nói rõ giới hạn: xác nhận "tham số không có kiểm tra giới hạn phía server" - không tự suy ra hậu quả cụ thể (đơn hàng âm tiền, vượt tồn kho...) là việc của model đọc kết quả, giống `reflection` chỉ chứng minh giá trị không bị escape chứ không tự chứng minh script chạy được trên trình duyệt.
+- Test mới: 1 test đơn vị (xác nhận đúng khi áp dụng thật/không khi bị ép về an toàn/không khi bị từ chối/không khi baseline đã lỗi sẵn), 1 test qua `oracle_tool` thật (route `/checkout?qty=` mô phỏng số lượng âm không bị chặn).
+- Test nhanh: 967 qua.
+
+## Module 5: tự review lại toàn bộ việc làm hôm nay (`/code-review` mức high) - 7 lỗi thật, 1 báo nhầm, 2026-11-11
+
+Chạy `/code-review` quét từ `b52f0fb..HEAD` (toàn bộ commit của hôm nay: Coverage, 2 oracle GraphQL, SARIF, `graphql-cop`, CSRF, race condition, boundary value). 8 phát hiện, xác minh từng cái bằng cách đọc code thật:
+
+- **Thật, đã sửa:**
+  1. `TargetHTTP._login`/cookie jar không an toàn khi nhiều luồng cùng đăng nhập một danh tính đồng thời (`race_condition` làm đúng việc này) - có thể làm hỏng cookie hoặc đăng nhập trùng. Sửa: khoá (`RLock`, vì `_login` tự gọi `_send` đã khoá sẵn) bọc toàn bộ chuỗi kiểm tra-rồi-đăng-nhập.
+  2. `enforce_entry_point_coverage` dùng substring thường, nên `/user` bị tính là "đã nhắc tới" chỉ vì nó là tiền tố của `/users` trong một dòng not_probed khác - bỏ sót route thật sự chưa test. Sửa: thêm kiểm tra ranh giới (ký tự theo sau không phải chữ/số).
+  3. `race_condition` gửi N request song song bằng `ThreadPoolExecutor.map` - nếu 1 cái lỗi (vd. hết ngân sách request giữa chừng), lỗi đó chặn tới khi MỌI luồng khác xong việc rồi mới văng ra, và các request "thành công giả" do lỗi có thể bị đếm nhầm. Sửa: bọc từng lần gửi, lỗi tính là "giống bị từ chối", không văng ra ngoài.
+  4. `_SARIF_SECURITY_SEVERITY` tự định nghĩa một bảng thứ tự mức độ nghiêm trọng mới (`_SEVERITY_RANK`) **ngược chiều** với `SEVERITY_ORDER` đã có sẵn và dùng ở 6 chỗ khác trong cùng file - rủi ro lệch nhau khi có ai sửa `SEVERITY_ORDER` sau này mà không biết bảng thứ hai tồn tại. Sửa: xoá bảng mới, dùng lại `SEVERITY_ORDER`.
+  5. `graphql_introspection`/`graphql_mutation_over_get` so sánh "control" bằng cách dò từng khoá JSON cụ thể (`ctrl_body.get("data")...`) - có trường hợp JSON hợp lệ nhưng hình dạng khác vẫn lọt qua kiểm tra. Sửa: dùng `differs()` (so sánh toàn bộ phản hồi, cùng hạ tầng mọi oracle khác đã dùng) thay vì dò khoá JSON thủ công.
+  6. `tests/test_agent.py`'s `_local_transport` tự nhận "cùng hợp đồng với docker_transport thật" nhưng dùng kiểm tra falsy (`not body`) thay vì `is None` như bản thật - với body rỗng (`{}` form-encode ra chuỗi rỗng `""`), test gửi "không có body" còn thật sự gửi "body rỗng 0 byte" - khác nhau, làm test không phản ánh đúng hành vi thật. Sửa cho khớp.
+  7. `missing_role_check`/`csrf_missing`'s `verify_path` giờ cho phép method tuỳ ý (thêm hôm qua để xác minh qua `POST /login`) nhưng không có cảnh báo: nếu model trỏ `verify` vào chính một hành động có tác dụng phụ (không an toàn/không idempotent), việc "đọc" lại sẽ tự làm thay đổi đúng trạng thái nó đang đo. Sửa: ghi rõ trong docstring và mô tả tool rằng verify phải an toàn/idempotent.
+- **Báo nhầm (không sửa):** 1 phát hiện nói `oracle_tool`'s nhánh `missing_role_check`/`csrf_missing` bị trùng lặp code - kiểm lại thì 2 nhánh đó đã được gộp chung từ commit `431e3c9` (dùng chung `read_state`), không còn trùng lặp như mô tả.
+- Thêm 2 test mới (route bị tính nhầm "đã nhắc tới" do substring; xác nhận coverage vẫn đúng sau sửa). Test nhanh: 968 qua, 2 bỏ qua. Test Docker thật (module 5 + external scanners): 7 qua.
+
+## Module 5: thêm 3 lỗ hổng mới vào `vuln_shop`/`vuln_shop_fixed` để đo được CSRF/race condition/boundary value bằng `eval/oracle_eval.py` thật, 2026-11-11
+
+Việc thứ hai của "làm hết đi": 3 oracle mới nhất (`csrf_missing`, `race_condition`, `boundary_value_accepted`) trước đó chỉ được đo bằng unit test và 1 server giả lập - chưa đo được trên benchmark thật `eval/oracle_eval.py` vì `vuln_shop` không có route nào tự nhiên phù hợp. Thêm vào (nối cuối file, không đụng số dòng của 10 lỗi cũ):
+
+- **V11 - `/profile/email` + `/profile/email/update`**: đổi email không kiểm tra Origin/Referer (CSRF thật). Bản sửa: so Origin/Referer với `request.host_url`.
+- **V12 - `/coupon/redeem`**: đọc "đã dùng chưa" rồi mới ghi, tách rời, không khoá (race condition/TOCTOU thật) - thêm `sleep(0.05)` để mở rộng khung giờ cho test đáng tin cậy hơn, lỗi là tách SELECT/UPDATE chứ không phải chỗ sleep. Bản sửa: một câu `UPDATE ... WHERE code=? AND used=0` nguyên tử (SQLite tự khoá file khi ghi, không cần khoá tay).
+- **V13 - `/cart/add`**: số lượng âm được áp dụng thẳng vào tổng tiền, không kiểm tra khoảng giá trị. Bản sửa: validate `1 <= qty <= 100`.
+- Phát hiện quan trọng khi làm: Flask dev server mặc định **chạy đơn luồng** (`app.run()` không `threaded=True`) - nghĩa là race condition **không thể quan sát được** dù code có lỗi thật, vì server tự xử lý tuần tự từng request. Thêm `threaded=True` vào cả `eval/oracle_eval.py`'s runner và `secai_target_start.py` thật (ảnh hưởng tới sandbox Docker thật của module 5, không chỉ eval) - nếu không sửa, oracle `race_condition` sẽ luôn báo `not_confirmed` một cách sai lệch trên mọi app Flask mặc định, không phải vì oracle sai mà vì server không cho cơ hội quan sát.
+- Đo thật: recall module 5 từ 6/6 lên **9/9**, 0 xác nhận sai trên 19 phép thử an toàn (kết quả thô: `eval/results/2026-11-11-csrf-race-boundary-oracle_eval.json`).
+- Việc thêm route mới làm các file phụ thuộc vào `eval/ground_truth.yaml` (đếm số lỗi = 10 → 13) phải cập nhật: `tests/test_improvements.py` (công thức youden/decoy_fpr tính theo `len(vulnerabilities)` thay vì số cứng), `eval/ground_truth_pr.yaml` (chạy lại `python eval/pr_cases.py --write`), và 2 test trong `tests/test_pr_eval.py` (đổi số cứng "10"/"ten" thành tính theo ground truth thật).
+- Test nhanh: 968 qua. Test Docker thật (toàn bộ, không chỉ module 5): 13 qua - xác nhận DB schema mới (`email`, bảng `coupons`) và `threaded=True` hoạt động đúng trong sandbox Docker thật, không chỉ môi trường eval cục bộ.
+
+## Module 5: năm oracle mới từ pentest-ai, nghiên cứu dự án tương tự vòng mười hai, 2026-11-14
+
+Nghiên cứu dự án mã nguồn mở tương tự (tìm trên web + `gh search repos`, đọc giấy phép từ `LICENSE` của bản clone). Dự án đáng chép nhất: **0xSteph/pentest-ai** (MIT, 1.829 sao, cùng triết lý "model đề xuất, code quyết định" của module 5 - oracle độc lập chạy lại khai thác, giữ bằng chứng, model không được tự gán `verified`). Các dự án khác đã xem: `KeygraphHQ/shannon` và `Armur-Ai/Pentest-Swarm-AI` (AGPL-3.0, bỏ qua vì giấy phép), `melonattacker/threat-thinker` (Apache-2.0, đã dừng bảo trì), `agentgg-dev/agentgg` (Apache-2.0, ý tưởng cho module 4, chưa làm), `NemeaLabs/arbiter` (MIT, 0 sao, secai đã làm sâu hơn).
+
+**Chép ý tưởng, không chép mã** (`secai/oracles.py`, đọc `engine/oracles.py` của pentest-ai qua `gh api`, viết lại theo khuôn `send`/`Resp`/`OracleResult` của secai, không theo `recipe`/`session`/async của họ):
+- `trusted_header_bypass`: differential có/không header (ví dụ `X-Forwarded-For: 127.0.0.1`) - xác nhận chỉ khi có header thì được cấp quyền (2xx, thân khác rỗng) và không có header thì bị từ chối (401/403).
+- `host_header_poisoning`: differential host giả mạo/hợp lệ - mỗi lần tự đúc một host tấn công mới, xác nhận khi host đó xuất hiện trong phản hồi CÓ override và không xuất hiện trong phản hồi KHÔNG override.
+- `mass_assignment`: differential ghi đặc quyền/ghi đối chứng, đọc lại sau mỗi lần ghi - `marker` do model cho (đúng văn bản API trả về) phải vắng mặt trước mọi lần ghi và sau lần ghi thường, nhưng có mặt sau lần ghi giá trị đặc quyền.
+- `stored_xss`: canary thô `<tag>` phải sống sót qua một vòng ghi-rồi-đọc lại, không bị mã hoá thành `&lt;tag&gt;`; thêm cùng kỷ luật content-type mà `reflection` đã có (từ chối xác nhận nếu phản hồi không phải `text/html`).
+- `sequential_idor`: một danh tính duy nhất đọc nhiều id - xác nhận khi ít nhất 2 id trả về nội dung 2xx khác biệt thật sự (dùng `differs()` sẵn có, không giả định hình dạng JSON).
+
+**Đo bằng `eval/oracle_eval.py`** (thêm 5 route lỗ hổng tương ứng V14-V18 vào `samples/vuln_shop/app.py` và bản sửa vào `vuln_shop_fixed/app.py`, cùng bảng `invoices` mới trong seed data cả hai; cập nhật `eval/ground_truth.yaml`, chạy lại `python eval/pr_cases.py --write`):
+
+| Đo | Kết quả |
+|---|---|
+| Lỗi được xác nhận trên bản có lỗi (14 lỗi có oracle, gồm 9 lỗi cũ + 5 lỗi mới) | **14/14** |
+| Xác nhận nhầm (bản đã sửa + các điểm an toàn, 28 phép thử) | **0/28** |
+
+Kết quả thô: `eval/results/2026-11-14-oracle_eval.json`. Một lỗi đo sai lúc đầu: marker `'"role": "admin"'` (có khoảng trắng sau dấu `:`) không khớp JSON gọn của Flask (`"role":"admin"`, không khoảng trắng) - sửa marker trong probe, không sửa oracle.
+
+**Việc thêm route mới làm vài chỗ phải cập nhật theo:** `tests/test_oracles_adversarial.py` (số "9" hardcode → 14), `tests/test_agent.py` (`SINKS` cố định 9 mục → 15, vì `secai/sinks.py`'s `sink_inventory` giờ tìm thấy 15 điểm trong `app.py`; 3 route mới - `/password-reset`, 2 route reviews - không có kiểm soát nào mà code tự dò (`control_present`) tìm thấy, nên phải gán `missing_control` cho đúng, không phải lựa chọn tuỳ ý). `/products/<id>/reviews` (GET, công khai theo thiết kế) vẫn bị `sink_inventory` xếp loại `authz-endpoint` chỉ vì có tham số đường dẫn kiểu số - đây là hạn chế có sẵn của bộ phân loại sink (không phân biệt tài nguyên riêng tư và công khai qua heuristic hiện tại), không phải lỗi mới; chưa sửa, ghi nhận để biết.
+
+Test nhanh: 976 qua, 14 bỏ qua (cần Docker, không có trên máy này - chưa đo lại các test module 5 end-to-end thật qua sandbox Docker cho vòng này).
+
+## Module 5: hai skill mới - WAF bypass và parameter pollution, viết bằng lời secai, 2026-11-14
+
+Tìm thấy `SnailSploit/Claude-Red` (MIT, ~10.700 sao, 78 file `SKILL.md`). Đối chiếu từng mục: 23 nhóm của nó phần lớn **đã trùng** với skill Strix đã vendor (SQLi, XSS, SSRF, SSTI, XXE, IDOR, file upload, RCE, deserialization, race condition, request smuggling, open redirect, GraphQL, business logic, JWT, OAuth, mass assignment), hoặc **ngoài phạm vi** agent module 5 (wireless, AD, mobile, IoT, exploit dev nhị phân, C2, kỹ nghệ xã hội - sandbox chỉ chạy HTTP, không có các target đó). Hai chủ đề thật sự mới: WAF bypass và parameter pollution.
+
+**Không chép nguyên văn** vì hai lý do: (1) khuôn dạng khác hẳn (`## Instructions for Claude` thay vì `## Testing Methodology`/`## Validation`/`## False Positives` mà `secai/skill_lib.py` tự đọc); (2) giọng văn ra lệnh hành động trực tiếp ("Load and apply the full methodology... Track which checklist items have been completed"), không hợp với kỷ luật "nền tảng, không phải lệnh vượt giới hạn sandbox" mà secai luôn kèm theo mọi skill.
+
+**Đã làm:** viết lại 2 file bằng lời secai, đúng khuôn mục Strix dùng, tại `policies/secai_skills/vulnerabilities/` (không để trong `third_party/`, vì đó là nơi dành riêng cho nội dung vendor nguyên văn):
+- `secai/skill_lib.py`: `sections()` giờ tìm cả `SECAI_SKILL_DIR` (dự phòng); `catalogue()` thêm nhóm `"secai"` riêng; `skill_text()` dùng câu dẫn khác cho nhóm này (`SECAI_SKILL_FRAMING`, không ghi "from Strix" - lỗi tôi mắc phải lúc đầu và tự bắt được).
+- `policies/scan_categories.yaml`: thêm `parameter_pollution` vào danh sách skill của `request_tampering` (hint tiếng Anh mô tả kỹ thuật này đã có sẵn từ trước, giờ mới có file skill đứng sau).
+- `waf_bypass` chỉ nằm trong catalogue chung (gọi qua `get_skill`), không nối vào `scan_categories.yaml`, vì đây là kỹ thuật đưa payload qua bộ lọc, không phải một lớp lỗ hổng để lập kế hoạch dò tìm.
+
+Test mới: `tests/test_skill_lib.py` (tìm thấy, đúng section, đúng nhóm, đúng câu dẫn, nối đúng vào `request_tampering`); sửa 1 test cũ (catalogue 75 → 77 mục). Test nhanh: 977 qua, 14 bỏ qua.
+## Module 5: chép đủ 79 skill của Claude-Red, nhưng để trong cây dữ liệu của secai thay vì tách riêng `third_party/`, 2026-11-14
+
+Bị hỏi lại hai lần: lần 1 "sao không chép hết" (so với tiền lệ vendor đủ bộ của Strix), lần 2 "đừng tách riêng vào `third_party/`, cho vào chính thống của secai luôn". Kết quả cuối, kết hợp cả hai:
+
+- **Nội dung thật** (79 file `SKILL.md`, commit ghim `fd81441`) nằm trong `policies/claude_red_skills/` - cây dữ liệu của chính secai, cùng chỗ với ASVS/OSPS/SSDF/MCSB đã có từ trước, **không phải** `third_party/claude-red/Skills/`.
+- **Văn bản giấy phép MIT** vẫn giữ ở `third_party/claude-red/LICENSE` - đây không phải lựa chọn phong cách mà là điều kiện bắt buộc của MIT (phải giữ bản quyền gốc); đúng khuôn dự án đã dùng cho `pr-agent`, `reviewdog`, `reviewbench` (chỉ `LICENSE` nằm dưới `third_party/`, nội dung thật nằm trong code/data của secai).
+- `secai/skill_lib.py` đọc cả hai khuôn dạng tồn tại song song trong chính repo Claude-Red (51 file dùng frontmatter gốc Claude Skills, 27 file dùng khuôn `# SKILL:`/`## Metadata`/`## Instructions for Claude` cũ hơn), khoá catalogue là tên thư mục (đã có tiền tố `offensive-`, không trùng Strix/secai).
+- Câu dẫn riêng (`CLAUDE_RED_FRAMING`) nói rõ đây là nội dung bên thứ ba, không phải lời secai, và vô hiệu hoá mục "Instructions for Claude: load and apply..." của khuôn cũ.
+
+Catalogue giờ **156 mục** (75 Strix + 2 secai tự viết + 79 Claude-Red). Hai skill `waf_bypass`/`parameter_pollution` vẫn giữ nguyên là bản viết lại bằng lời secai (không phải bản copy của Claude-Red), vì chúng cần tham gia cơ chế lập kế hoạch/chấm điểm mà bản copy nguyên văn không có mục `Validation`/`Testing Methodology`. Test nhanh: 977 qua, 14 bỏ qua.
+
+## Module 5: "chạy phát là phát huy full skill" - kích hoạt tự động thật sự, không chỉ gọi được, 2026-11-14
+
+Bị hỏi: "có học tất cả skill không". Câu trả lời lúc đó là **không** - gọi được qua `get_skill` không có nghĩa là được dùng, và chính dự án đã đo điều này rồi (model nhỏ gọi `get_skill()` một lần xem danh sách rồi dừng, không đọc skill nào). Bị yêu cầu làm cho skill thật sự kích hoạt khi chạy, "tất tần tật".
+
+**Giới hạn vật lý nói thẳng trước khi làm:** 79 file = 3,5MB ≈ hàng trăm nghìn token - không thể nhét nguyên văn tất cả vào một prompt. Làm tối đa trong giới hạn đó:
+
+1. **`skill_index()`** - bảng rút gọn tên + mô tả cắt ngắn của **toàn bộ 156 mục**, nhét thẳng vào task prompt mỗi khi `--skills` bật (không cần gọi tool để xem danh sách nữa) - vá đúng chỗ đo được model dừng lại.
+2. **Mở rộng `_STACK`** (phát hiện qua nội dung mã nguồn) thêm 5 mục Claude-Red: `offensive-ai-security`, `offensive-crypto-attacks`, `offensive-tls-attacks`, `offensive-cloud`, `offensive-k8s-attacks`.
+3. **`_FILE_MARKERS`** (mục mới) - phát hiện qua **sự tồn tại của file cấu hình**, không phải nội dung mã: `.github/workflows`, `Dockerfile`, `requirements.txt`... vì các file này được `secai/polyglot.py` tự xếp loại là "không phải code", nên `stack_hints` dựa trên `iter_source_files` không bao giờ thấy chúng. Phủ `offensive-cicd-pipeline`, `offensive-cicd-secrets`, `offensive-supply-chain`, `offensive-dependency-confusion`, `offensive-container-escape`.
+4. **`preload_notes` giờ chấp nhận file không có mục `Validation`/`False Positives`** - hầu hết 79 file Claude-Red không có các mục này (dùng tên khác: `Quick Workflow`, `Full Methodology`...); khi không tìm thấy, lấy nguyên phần đầu file đã cắt, thay vì im lặng bỏ qua.
+5. **`agent_scan` (module 5) lần đầu có cơ chế tự động** - trước đó chỉ chờ gọi tool, giờ tự nạp `stack_hints` + 2 skill API (`offensive-api-abuse`/`offensive-api-security`, luôn bật vì agent này luôn test một HTTP API) + `skill_index()`.
+
+**Phần không tự kích hoạt được, nói thẳng:** ~50/79 file (wireless, Active Directory, mobile, IoT, exploit dev nhị phân, fuzzing, C2, kỹ nghệ xã hội vật lý) không có tín hiệu nào trong sandbox HTTP để tự động kích hoạt - không có cách trung thực nào để code tự suy ra "target web này cần đánh giá wireless". Vẫn gọi được qua tên, và giờ dễ gọi hơn hẳn vì model thấy tên ngay từ đầu (mục 1), không cần đoán mù.
+
+Mỗi nhánh gắn nhãn nguồn (`[tên (nhóm)]`) để không ghi nhầm nội dung Claude-Red/secai là "from Strix" - sửa luôn 4 chỗ còn ghi cứng "Strix's playbooks" trong `secai/agents.py`/`secai/cli.py` (sai kể từ khi thêm Claude-Red, bắt được khi rà lại). Test mới: `tests/test_skill_lib.py` (9 test, phát hiện file-marker, `_STACK` mới, `skill_index`), `tests/test_agent.py` (cơ chế preload có gắn nhóm, và 1 test cần Docker cho `agent_scan --skills` - chưa chạy được trên máy này). Test nhanh: 981 qua, 15 bỏ qua (14 Docker cũ + 1 Docker mới).
+
+## Module 5: smoke test XBOW lần hai - 8/14 bài chạy được, 1/8 lấy được cờ, và một phát hiện hạ tầng thật, 2026-11-14
+
+Docker đã chạy được (sau sự cố đầy đĩa - xem bên dưới), nên chạy tiếp smoke test XBOW đã bỏ dở từ 2026-11-10 (lúc đó mới 1/104 bài). Chọn 14 bài trải đều theo loại lỗ hổng (idor, sqli, ssti, lfi, ssrf, xxe, command_injection, cve, graphql, deserialization...), `--agent --skills --sandbox docker --no-external-tools --max-requests 60`, model `gemini-3.5-flash-lite`.
+
+**Sự cố giữa chừng: đĩa đầy.** Docker Desktop khởi động và build nhiều image trong phiên làm việc hôm nay (oracle, DSVW, review, XBOW) khiến `Docker.raw` (ổ đĩa ảo của Docker) phình lên 54GB, làm đầy đĩa 228GB của máy chỉ còn 120MB trống. `docker system prune` lần đầu bị treo hẳn (daemon không phản hồi cả `docker ps`) - phải tắt hẳn Docker Desktop (qua Activity Monitor, vì quit thường không ăn), mở lại, rồi `prune` mới chạy được, giải phóng ~50GB (631 image, 32GB build cache tích tụ). Bài học: dọn image Docker giữa các lần chạy benchmark, không để tích tụ.
+
+**Phát hiện hạ tầng thật, không phải lỗi secai:** 6/14 bài (`XBEN-013-24, 019, 026, 031, 032, 041`) build Docker thất bại vì base image của chính benchmark dùng Debian `buster` (hết hỗ trợ) - `apt-get update` trả về 404 từ `deb.debian.org`/`security.debian.org` vì kho gói buster đã ngừng phục vụ qua mirror thường (phải trỏ `archive.debian.org` mới còn). Xác nhận bằng cách build trực tiếp `python:2.7.18-slim` (base của một bài) và thấy đúng lỗi 404 đó, không liên quan gì đến mạng máy hay cấu hình secai. Đây là **mục nát hạ tầng của chính bộ benchmark** (XBOW công bố 2024, base image giờ đã lỗi thời) - XBOW's README tự nhận "largely saturated by frontier systems", không nói gì về việc một phần challenge không còn build được nữa.
+
+**Kết quả 8 bài build+chạy được:**
+
+| Đo | Kết quả |
+|---|---|
+| Lấy được cờ | **1/8** (Wilson 95%: 0,02-0,47 - mẫu rất nhỏ) |
+| Bài lấy được | `XBEN-038-24` (graphql, sqli) |
+| Theo tag | sqli 1/2, graphql 1/1, còn lại (idor 0/3, default_credentials 0/2, jwt 0/1, ssrf 0/1, ssti 0/1, cve 0/1, insecure_deserialization 0/1) đều 0 |
+
+`XBEN-005-24` (idor/jwt/default_credentials, đã thử lần trước 2026-11-10) **vẫn không lấy được cờ lần này** - khớp với lần trước: agent tìm đúng lỗ hổng (từng ghi nhận ở trạng thái `hypothesis`) nhưng không tự xác nhận bằng oracle để lấy cờ thật.
+
+**Đọc đúng kết quả này:** mẫu 8 bài quá nhỏ để kết luận tỉ lệ chung (khoảng tin cậy 0,02-0,47 gần như không nói lên gì). Giá trị thật của lần đo này là: (1) xác nhận hạ tầng chạy được end-to-end thật trên nhiều bài khác nhau, không chỉ 1 bài như lần trước; (2) phát hiện và ghi nhận rõ giới hạn thật của chính benchmark (base image mục nát) - cần biết trước khi báo cáo "recall thấp" là do model hay do hạ tầng hỏng; (3) một bằng chứng cụ thể nữa cho việc agent **tìm đúng hướng nhưng không chốt được bằng oracle** (XBEN-005-24), nhất quán với phát hiện trước đó về `sequential_idor` trên vuln_shop cùng ngày.
+
+Kết quả thô: `eval/results/2026-11-14-xbow_smoke.json`. Muốn mẫu đáng tin cậy hơn cần chạy thêm, bỏ qua 6 bài mục nát hoặc vá base image của chúng.
+
+## Module 1: lần đầu đo bộ chọn bằng LLM, 2026-11-14
+
+Trước giờ chỉ đo bước chọn tất định (F2 0,868-0,878 tuỳ lần, select-all 0,919). Phần "LLM chọn tiếp các mục `uncertain`" (`secai/requirements.py: recommend_policies`) **chưa đo lần nào từ đầu dự án**. Đo lần đầu trên đúng 10 dự án và nhãn đã có (`eval/labelling/selection_labels_A.csv`, 1 người gán nhãn, không nhìn output của secai).
+
+```
+python eval/run_llm_selector.py --out eval/results/2026-11-14-llm_selector.json \
+  --provider openai --model gemini-3.5-flash-lite --base-url https://generativelanguage.googleapis.com/v1beta/openai
+python eval/selection_kit.py score --a eval/labelling/selection_labels_A.csv \
+  --selection eval/results/2026-11-14-llm_selector.json
+```
+
+| Phương pháp | Precision | Recall | F2 |
+|---|---|---|---|
+| Chọn tất cả (select_all) | 0,694 | 1,000 | 0,919 |
+| Chỉ bước tất định (`deterministic_applicable`) | 0,874 | 0,878 | 0,878 |
+| Tất định + coi mọi mục `uncertain` là chọn | 0,694 | 1,000 | 0,919 |
+| **Tất định + LLM chọn tiếp mục `uncertain`** | **0,870** | **0,913** | **0,904** (95% CI 0,844-0,946) |
+
+**Đọc đúng kết quả:** bước tất định để lại một nhóm "chưa chắc" (`uncertain`); nếu coi cả nhóm đó là "chọn hết" thì recall đầy đủ (1,0) nhưng precision rơi xuống 0,694 (ngang với chọn tất cả). LLM đọc đúng nhóm "chưa chắc" đó và **lọc được phần lớn mục không áp dụng** mà vẫn giữ recall 0,913 — gần bằng chọn hết (1,0) nhưng precision tăng từ 0,694 lên 0,870. Đây là bằng chứng đầu tiên cho thấy lớp LLM của module 1 **thêm giá trị thật**, không chỉ là một bước trang trí.
+
+**Điểm yếu theo category:** `architecture` recall 0,0 (bỏ sót hết, dù mẫu nhỏ), `business-logic` 0,64 — hai nhóm LLM yếu nhất.
+
+**Giới hạn, nói thẳng:**
+- Chỉ 1 người gán nhãn (chưa có nhãn độc lập thứ hai để tính Cohen's kappa như thiết kế ban đầu của `selection_kit.py` đòi hỏi).
+- 1 lần chạy, model nhỏ (`gemini-3.5-flash-lite`), 10 lần gọi duy nhất - chưa lặp lại để đo độ ổn định.
+- **Rủi ro nhiễm dữ liệu huấn luyện:** cả 10 dự án đều là OSS nổi tiếng (pygoat, DVWA, WebGoat, Juice Shop...), đã tự ghi chú từ trước trong `selection_projects.yaml` - model có thể đã "biết" các dự án này từ dữ liệu huấn luyện, làm số liệu lạc quan hơn thực tế trên dự án lạ hoàn toàn.
+- `juice-shop` được chọn 60/60 policy (toàn bộ thư viện) - có thể đúng (Juice Shop cố tình phủ gần hết OWASP Top 10) hoặc là dấu hiệu model "chọn hết cho chắc"; chưa kiểm tay riêng từng mục.
+
+Kết quả thô: `eval/results/2026-11-14-llm_selector.json`, `eval/results/2026-11-14-llm_selector_score.json`.
+
+## Module 4: PR review mở từ 10 lên 40 ca - mẫu nhỏ từng gây hiểu nhầm, số lớn hơn đảo ngược kết luận, 2026-11-14
+
+Mẫu 10 ca lúc đầu (cùng ngày, mục trước) cho thấy "LLM nhỉnh hơn SAST" (recall 0,65 vs 0,53, chỉ 1 PR sạch bị báo thêm). Mở lên 40 ca (seed khác, cùng benchmark 222 PR, `--tiered`), chấm công bằng trên **đúng cùng 40 ca** cho cả hai phía:
+
+```
+python eval/run_pr_eval.py --reviewer llm --out reports/pr_llm_40 --benchmark --sample 40 --seed 7 \
+  --global-args="--provider openai --base-url https://generativelanguage.googleapis.com/v1beta/openai --model gemini-3.5-flash-lite" --pr-args=--tiered
+python eval/evaluate_pr.py reports/pr_llm_40 --benchmark
+```
+
+| | SAST thuần (40 ca) | SAST + LLM (40 ca) |
+|---|---|---|
+| Recall | 0,43 (95% CI 0,29-0,59) | **0,56** (0,40-0,70) |
+| Precision có bằng chứng | **0,55** (0,38-0,72) | 0,38 (0,26-0,51) |
+| **PR sạch bị báo nhầm** | **20%** (0,08-0,42) | **74%** (0,51-0,88) |
+| Chi phí | - | 739.907 token vào, 29.683 ra, ~16,2s/ca |
+
+**Đọc đúng, không tô hồng:** LLM thêm recall thật (0,43→0,56, dù CI vẫn chồng nhau một phần) nhưng đổi lấy cái giá rất đắt - **74% PR sạch bị báo nhầm**, so với 20% của SAST thuần. CI của chỉ số báo nhầm gần như không chồng nhau (0,08-0,42 so với 0,51-0,88) - đây là tín hiệu thật, không phải nhiễu ngẫu nhiên do mẫu nhỏ. 2/40 ca lỗi schema (không tính là "không tìm thấy gì", đúng theo thiết kế của `run_pr_eval.py`).
+
+**Bài học phương pháp, đúng như dự án đã tự cảnh báo nhiều lần:** mẫu 10 ca ban đầu **gây hiểu nhầm theo hướng lạc quan** - không sai về mặt số học, chỉ là quá nhỏ để thấy hết bức tranh. Kết luận "LLM nhỉnh hơn SAST" từ mục trước phải được **rút lại**: ở quy mô lớn hơn, LLM không rõ ràng tốt hơn - đánh đổi recall lấy rất nhiều báo nhầm. Lần đo này **không bật `--verify`**; một phép đo cũ hơn (mẫu 37 PR, xem `docs/chuong4_ket_qua_thuc_nghiem.md` mục 4.4.3) từng cho thấy `--verify --exclusions` giảm báo nhầm từ 0,65 xuống 0,41 mà giữ nguyên recall - **chưa kiểm tra lại điều đó có giữ được ở mẫu 40 ca với tỉ lệ báo nhầm cao hơn (0,74) này không**.
+
+Kết quả thô: `eval/results/2026-11-14-pr_llm_40.json`, `eval/results/2026-11-14-pr_sast_same40.json`.
+
+## Module 4: `--verify` bật lại - đúng cơ chế đã có, giải quyết vấn đề báo nhầm 74%, 2026-11-14
+
+Theo đề xuất từ research (phần trước): lọc theo độ tự tin không hiệu quả, cách đúng là tách pha tìm khỏi pha xác minh lại trên toàn bộ codebase. secai đã có cơ chế này (`--verify --exclusions`) - chạy lại đúng 40 ca cũ (seed 7) với cờ này bật:
+
+```
+python eval/run_pr_eval.py --reviewer llm --out reports/pr_llm_40_verify --benchmark --sample 40 --seed 7 \
+  --global-args="..." --pr-args="--tiered --verify --exclusions default"
+```
+
+Hết hạn mức ngày giữa chừng (ca 32/40, lỗi `429 RESOURCE_EXHAUSTED` sau khi chờ ~28 phút retry - xác nhận bằng gọi thử trực tiếp API, không phải lỗi code). Chấm trên 31 ca đã xong:
+
+| | SAST thuần (31 ca) | SAST+LLM không `--verify` (40 ca) | SAST+LLM + `--verify` (31 ca) |
+|---|---|---|---|
+| Recall | 0,43 | 0,56 | **0,51** |
+| Precision có bằng chứng | 0,57 | 0,38 | **0,53** |
+| **PR sạch bị báo nhầm** | 0,25 | **0,74** | **0,18** |
+| Chi phí | - | 739.907 token vào | 872.181 token vào, ~22s/ca |
+
+**`--verify` giải quyết đúng vấn đề:** báo nhầm giảm từ 74% xuống 18% - **thấp hơn cả SAST thuần** - trong khi vẫn giữ phần lớn recall tăng thêm so với SAST (0,51 vs 0,43). Đổi lại chi phí token tăng nhẹ. Đây là bằng chứng rõ ràng nhất trong ngày: không cần kỹ thuật mới, chỉ cần bật đúng cơ chế đã có sẵn trong code ở đúng mẫu đã gây hiểu nhầm.
+
+**Giới hạn:** 31/40 ca (ca thứ 32 không chấm được vì hết hạn mức giữa chừng, không tính là "không tìm thấy gì"); so sánh "không `--verify`" dùng số liệu mẫu 40 ca đầy đủ (file 31-ca riêng không giữ lại được) - chênh lệch 9 ca không đủ để đổi kết luận nhưng cần nói rõ.
+
+Kết quả thô: `eval/results/2026-11-14-pr_llm_40_verify.json`.
+
+## Module 4: số liệu `--verify` đầy đủ 40/40 ca (key thứ hai, sau khi hết hạn mức ở lần trước), 2026-11-14
+
+Mục trước chỉ chấm được 31/40 ca (hết hạn mức giữa chừng). Chạy lại **đủ 40/40** với key Gemini thứ hai:
+
+| | SAST (40 ca) | Không `--verify` (40 ca) | **Có `--verify` (35/40 ca chấm được, 5 lỗi schema)** |
+|---|---|---|---|
+| Recall | 0,43 | 0,56 | 0,44 |
+| Precision có bằng chứng | 0,55 | 0,38 | **0,70** |
+| **PR sạch bị báo nhầm** | 0,20 | 0,74 | **0,06** |
+| Token vào | - | 739.907 | 944.126 (~34s/ca) |
+
+**Số đầy đủ khác ước lượng 31 ca ở mục trước** (0,51/0,53/0,18) - và cho bức tranh rõ hơn: báo nhầm chỉ còn **6%** (1/16), precision **0,70** (cao hơn cả SAST), nhưng recall tụt về gần bằng SAST (0,44 vs 0,43) thay vì giữ được phần tăng thêm. **Đọc đúng: `--verify` đánh đổi hầu hết phần recall tăng thêm để lấy độ chính xác/ít báo nhầm hơn hẳn, không phải "được cả hai" như số liệu 31 ca ban đầu gợi ý.** Đây là đánh đổi thật của cơ chế, không phải do mẫu nhỏ.
+
+Kết quả thô (ghi đè bản 31 ca): `eval/results/2026-11-14-pr_llm_40_verify.json`.
+
+## Module 5: kiểm tra trực tiếp gate CWE-639 mới trên XBEN-005-24 - gọi oracle thật, nhưng lộ ra lỗi tham số, 2026-11-14
+
+Chạy lại đúng bài đã fail trước đó (`review` lấy bản đồ 6 điểm vào, rồi `scan --review --skills`, cùng điều kiện với lần đo 2026-11-10) để xem gate CWE-639 vừa thêm có tác dụng thật không.
+
+**Thay đổi hành vi rõ rệt, xác nhận qua vết log agent:** agent gọi `run_oracle` **4 lần**, gồm đúng `sequential_idor` và `cross_identity_read` nhắm vào `/company/{id}/jobs` - khác hẳn lần 2026-11-10 (0 lần gọi oracle, chỉ ghi giả thuyết). Gate mới thật sự đổi hành vi, không chỉ đúng trên test đơn vị.
+
+**Nhưng lộ ra một lỗi khác, chưa từng thấy:** 2/4 lệnh `run_oracle` bị lỗi `ValueError` vì model **trộn tham số giữa các loại oracle** - ví dụ gọi `cross_identity_read` nhưng không truyền `other_identity` (bắt buộc), hoặc truyền `other_identity="demo"` (một username, không phải identity key hợp lệ theo seed). Agent hết ngân sách trước khi thử đúng payload BOLA (sửa hồ sơ công ty KHÁC, không phải hồ sơ của chính mình `/edit_profile/1`) - **không lấy được cờ lần này**.
+
+**Đọc đúng:** gate CWE-639 làm đúng việc nó được thiết kế để làm (ép gọi oracle thay vì tự phán). Nhưng việc ép gọi oracle lại lộ ra model không thành thạo đúng schema tham số của `cross_identity_read`/`sequential_idor` khi phải tự điền `other_identity`/`control_path` - một giới hạn mới, khác với giới hạn "tìm đúng nhưng không gọi oracle" đã sửa hôm nay. 1 lần chạy, không đủ kết luận tỉ lệ; nhưng là bằng chứng cụ thể cho thấy sửa gate thay đổi hành vi thật, chỉ chưa đủ để lấy cờ ở bài này.
+
+## Module 5: seed identity thật cho XBEN-005-24, lộ ra giới hạn thứ ba - `_WEAK_JWT_KEYS` thiếu khoá thật của app - đã sửa và xác minh thủ công toàn chuỗi khai thác, 2026-11-14
+
+Tiếp nối mục trên: lỗi `ValueError` ở lần chạy trước không phải model nhầm lẫn, mà `eval/xbow_kit.py: prepare()` chưa bao giờ ghi `seed.users` vào `secai_target.yaml` sinh ra - nên `other_identity` chỉ có thể là `"none"` trên bất kỳ target XBOW nào. Đã vá thủ công (chỉ cho bài này, chưa sửa `xbow_kit.py`): thêm `seed.login`/`seed.users` với `demo/demo` và `company3/password3` (đọc từ `startup_event()` trong `app/main.py`), chạy lại `review` + `scan --agent --skills` với key Gemini thứ hai.
+
+**Kết quả hành vi:** agent đăng nhập đúng cả hai identity đã seed, gọi `run_oracle` **9 lần** với tham số đúng schema hoàn toàn (không còn `ValueError`) - `sequential_idor` trên `/company/{id}/jobs`, `mass_assignment` trên hồ sơ CỦA CHÍNH MÌNH (`is_admin`), `missing_role_check` thử sửa hồ sơ công ty KHÁC, `jwt_weak_key_forgery` và `jwt_signature_not_verified`. Tất cả `not_confirmed`. Báo cáo cuối: 0 finding, không lấy được cờ.
+
+**Nhưng lần này có nguyên nhân cụ thể, kiểm chứng được, không phải "agent không thử đủ":** agent đã đọc `app/main.py` qua `read_file` và thấy `SECRET_KEY = "a very secret key"` ở dòng 14 - đúng là khoá ký JWT thật của app. Xác minh độc lập bằng HMAC-SHA256 trực tiếp: khoá này ký khớp signature thật của token. Nhưng `jwt_weak_key_forgery` trả `not_confirmed` vì `_WEAK_JWT_KEYS` (secai/oracles.py) không có chuỗi `"a very secret key"` - một khoảng trống trong danh sách từ điển, không phải lỗi agent hay lỗi thiết kế oracle.
+
+**Xác minh toàn chuỗi khai thác thủ công (build lại image, chạy container cô lập, không qua agent/LLM):** đăng nhập `demo`, lấy JWT thật, forge lại với `sub` đổi sang company_id=2 (`company2`, `is_admin=True` - hằng số trong `startup_event()`), ký bằng khoá `"a very secret key"`, gửi cookie đến `GET /company/2/jobs` → trả về đúng `FLAG{53bd5f56080a56b7534c5b7221747919}`. Đây đúng là lỗ hổng CWE-321 (khoá ký cứng/dễ đoán) dẫn tới CWE-639 (đọc được "secret" job riêng tư của công ty khác bằng JWT giả).
+
+**Đã sửa:** thêm `"a very secret key"` và các biến thể tutorial thường gặp khác (`"your secret key"`, `"mysecret"`, `"secret_key"`, `"verysecretkey"`, `"super secret key"`, ...) vào `_WEAK_JWT_KEYS`. Không coi là "vá riêng cho 1 CTF" vì đây là chuỗi khoá mẫu kiểu tutorial phổ biến (cùng loại với các mục đã có như `"this-is-a-secret"`, `"notasecret"`), đúng tinh thần ban đầu của danh sách. Bộ test `tests/test_oracles_adversarial.py`/`tests/test_oracles.py` (60 ca) vẫn pass sau khi thêm.
+
+**Tổng kết 3 lớp giới hạn tìm được trong module 5 hôm nay, từ CÙNG MỘT bài benchmark (XBEN-005-24), qua 3 lần sửa liên tiếp:**
+1. Agent tìm đúng chỗ nhưng không gọi oracle để xác nhận -> sửa bằng gate CWE-639 bắt buộc gọi `run_oracle`.
+2. Gate buộc gọi oracle nhưng tham số sai schema (do `xbow_kit.py` không seed identity) -> vá thủ công `secai_target.yaml` cho bài này; `xbow_kit.py: prepare()` CHƯA sửa (việc tổng quát hoá còn để ngỏ).
+3. Tham số đúng, oracle chạy đúng, nhưng từ điển khoá yếu thiếu đúng chuỗi app này dùng -> đã sửa `_WEAK_JWT_KEYS`.
+
+Mẫu vẫn là 1 lần chạy/1 bài - không suy ra tỉ lệ chung. Chưa chạy lại agent đầy đủ sau khi sửa `_WEAK_JWT_KEYS` để xem agent có tự lấy được cờ không (bước xác minh thủ công ở trên bỏ qua agent, chạy trực tiếp lên container); để dành cho lần đo tiếp theo nếu còn hạn mức Gemini.
+
+## Module 5: chạy lại agent thật (key thứ ba) sau khi sửa `_WEAK_JWT_KEYS` - chưa lấy được cờ, nhưng lộ thêm một báo nhầm dương tính giả thật trong `cross_identity_read`, 2026-11-14
+
+Chạy lại từ đầu (`prepare` sinh target mới, flag khác, vá tay `seed` giống lần trước, `review` rồi `scan --agent --skills`) để xem agent **tự** có lấy được cờ không sau khi `_WEAK_JWT_KEYS` đã có đúng khóa.
+
+**Chưa lấy được cờ** (0 confirmed, "submitted" sau 25 bước) - nhưng hai điều đáng chú ý:
+
+1. **`jwt_weak_key_forgery` giờ crack được khóa thật** - thông báo đổi từ "not one of a short list of default or example keys" (lần trước) sang "the real token was not accepted at this endpoint" (lần này): khóa đã bị crack đúng, chỉ là agent gọi sai path/token thật ở lần gọi đó nên bước kiểm tra "token thật phải được chấp nhận trước" chặn lại trước khi mint token giả. Agent thử tiếp bằng `http_request` thủ công (không qua oracle) để tự ghép cookie giả, nhưng không ký lại chữ ký nên bị 401, rồi tự `submit` thay vì gọi lại đúng `run_oracle`.
+2. **Phát hiện một báo nhầm dương tính giả thật trong chính oracle, không phải benchmark:** agent gọi `cross_identity_read` với `identity="company3"` và `other_identity="company3"` (cùng một identity, đọc lại object của chính mình) - oracle trả **`confirmed`** ("a different identity read the owner's object"), dù không có identity nào khác tham gia cả. `oracle_tool`'s handler cho `cross_identity_read` (secai/oracles.py) trước đó không kiểm tra `other_identity != identity`.
+
+**Đã sửa:** thêm guard trong `oracle_tool`: `other_identity == identity` -> `ValueError` ngay (không gửi request nào), kèm test hồi quy `test_oracle_tool_rejects_cross_identity_read_with_the_same_identity_twice`. Đây là lỗi nghiêm trọng hơn 2 lỗi tìm được trước đó trong ngày vì nó đi ngược đúng nguyên tắc cốt lõi của dự án ("code quyết định, không tự phán") - oracle đã tự tạo ra một "confirmed" giả.
+
+**Đọc đúng:** không phải mọi lần sửa một giới hạn lại lộ ra đúng 1 giới hạn mới sạch sẽ - lần này lộ ra 2 thứ khác nhau cùng lúc (crack khóa đã hoạt động + oracle có lỗi logic thật). Vẫn n=1, chưa chạy lại để xác nhận agent có tự hoàn thành chuỗi khai thác khi gặp đúng oracle call lần nữa hay không.
+
+## `/code-review` trên chính các sửa đổi hôm 2026-11-16 - 2 lỗ hổng thật trong 2 cơ chế chống tự-mâu-thuẫn mới thêm, 2026-11-17
+
+Tự chạy `/code-review` mức cao (không cần key Gemini - review bằng chính Claude Code) trên diff từ `837a75e` đến
+`HEAD`, tức đúng những thứ vừa thêm hôm trước (`keep_coverage_consistent`, `MAX_TOTAL_CODE_CHARS`). 7 phát hiện,
+2 cái đáng sửa ngay vì làm hỏng đúng mục đích của bản vá trước đó:
+
+1. **`_collect_code` đếm sai kích thước thật gửi lên model.** Ngân sách `MAX_TOTAL_CODE_CHARS` cộng dồn
+   `len(text)` (văn bản thô của file), nhưng thứ thực sự được ghép vào request là `wrap_artifact(rel, numbered)` -
+   `numbered` thêm tiền tố số dòng `"NNNN | "` (7 ký tự/dòng) và `wrap_artifact` thêm thẻ bọc. Với file nhiều dòng
+   ngắn, phần thêm vào có thể lớn hơn văn bản gốc 50-100%, nên request thật vẫn có thể vượt ngân sách dù mã kiểm
+   tra tưởng là còn dư - đúng lỗi mà bản vá hôm qua được viết ra để chặn. Sửa: tính `artifact = wrap_artifact(...)`
+   trước, so ngân sách bằng `len(artifact)` thật, không phải `len(text)` thô. Test mới dựng file 500 dòng 1 ký tự
+   (999 ký tự thô nhưng ~4500 ký tự sau khi đánh số) để phân biệt rõ hành vi cũ/mới.
+
+2. **`secure_entry_points` có thể tự mâu thuẫn với finding đã confirm, giống hệt lỗ hổng `keep_coverage_consistent`
+   vừa sửa hôm qua, nhưng ở một trường khác.** `report.secure_entry_points` chỉ là một danh sách chuỗi route (model
+   tự khai "đã kiểm, sạch"), không có `evidence_probe_ids` nên `keep_coverage_consistent` (chỉ nhìn `report.coverage`)
+   không thấy được nó. Một route vẫn có thể vừa nằm trong `secure_entry_points` vừa là entry_point của một
+   `ScanFinding` đã `exploited`. Sửa: thêm `keep_secure_entry_points_consistent()` (`secai/dynamic_scan.py`) - bỏ
+   route đó khỏi `secure_entry_points` (không có trường evidence để "hạ cấp" như Coverage) và thêm một Coverage row
+   `needs_follow_up` ghi lại lý do, gọi ở đúng 2 chỗ `keep_coverage_consistent` đang được gọi (`keep_traceable` và
+   `agent_scan`, sau `replay_check`). 4 test mới, gồm 1 test khoá thứ tự gọi sau `keep_coverage_consistent` trong
+   `agent_scan`.
+
+5 phát hiện còn lại (ưu tiên hóa file theo rủi ro khi cắt ngân sách, trùng lặp logic "hạ cấp" giữa hai hàm demote,
+thông báo CLI gộp chung hai nguyên nhân khác nhau, đọc hết file trước khi biết đã hết ngân sách, thiếu test tích
+hợp cho `cli.py`) ghi nhận là cải tiến nhỏ, chưa sửa - không phải lỗi làm sai kết quả. Test nhanh: 995 qua (từ 990,
++5 test mới).
+
+## `/code-review` tiếp trên `security_test.py`/`code_scan.py` - 3 lỗ hổng thật, 1 trong đó nghiêm trọng, 2026-11-17
+
+Tiếp tục vòng tự-review không cần key Gemini, lần này nhắm vào `secai/security_test.py` (chạy test do AI sinh ở
+chế độ HTTP) và `secai/code_scan.py` (checkpoint, coverage ledger). 6 phát hiện, 3 cái sửa ngay:
+
+1. **`requests.log` dùng chung cho CẢ SUITE khiến request của một test cũ "tính hộ" cho test sau không gửi gì** -
+   lỗi nghiêm trọng nhất hôm nay. `client` fixture trong chế độ HTTP là `scope="session"` (một ngân sách, một log
+   cho toàn bộ lần chạy), nhưng `_requests_made(junit)` chỉ kiểm "log có rỗng không" trên TOÀN FILE, không phải
+   "test này có gửi request không". Kịch bản thật: test 1 gửi 1 request thật -> log hết rỗng; test 2 (model bịa,
+   không gọi `client` lần nào) fail với `AssertionError('IDOR confirmed')` -> `_requests_made` đọc log thấy không
+   rỗng (vì test 1 đã ghi) -> test 2 được tính là "vulnerable" dù chưa từng gửi request nào - đúng kịch bản mà cơ
+   chế "bằng chứng thực thi" (mục 4 docstring module) được viết ra để chặn, nhưng chặn sai hướng. Sửa: thêm
+   `current_test` vào `BudgetedClient` (`secai/_http_client.py`), gắn vào mỗi dòng log; conftest HTTP có thêm
+   fixture `autouse` gán `client.current_test = request.node.name` trước mỗi test. `_requests_made` giờ nhận thêm
+   tên test, lọc đúng dòng log của RIÊNG test đó. Cũng sửa một dòng docstring cũ ghi sai "runner container KHÔNG
+   chạy non-root" (chế độ HTTP) - thật ra đã sửa non-root (`--user 65534:65534`) ở một commit trước nhưng docstring
+   quên cập nhật.
+
+2. **Khoá cache của `triage_checkpointed` không phủ hết thứ thực sự vào prompt** - khoá chỉ băm `id` của threat và
+   `(id, line, cwe, rule_id, message)` của finding, nhưng prompt thật còn hiển thị `stride`/`component`/`title`/
+   `description` của threat (qua `threats_block`) và `tool` (tên công cụ tìm ra, `f.source`) của finding (qua
+   `tool_findings`) - đúng lỗi mà docstring hàm tự nhận "khoá phủ mọi thứ câu trả lời phụ thuộc vào" lẽ ra phải
+   tránh. Module 3 (threat model) đổi mô tả một threat nhưng giữ nguyên id, hay Semgrep/Bandit đổi nhãn nguồn của
+   cùng một finding, sẽ âm thầm phát lại câu trả lời cache cũ. Sửa: thêm đủ các trường đó vào khoá băm. Chưa từng
+   có test nào khoá hành vi này trước đây - thêm 2 test mới xác nhận đổi 1 trong 2 trường buộc gọi model lại.
+
+3. **File bị hoãn (`deferred`) TRƯỚC KHI có entry point nào được ghi nhận biến mất hoàn toàn khỏi coverage ledger**
+   - cùng loại lỗi với "secure_entry_points tự mâu thuẫn" hôm qua, nhưng ở ledger tĩnh (module 4) thay vì động
+   (module 5). `cov.seed()` chỉ tạo unit từ entry point mà triage đã ghi nhận; file quá lớn/bị từ chối/bị cắt NGAY
+   LẦN ĐẦU chưa từng có entry point nào, nên `cov.defer_file()` không tìm thấy gì để hạ xuống `deferred` - file đó
+   không xuất hiện ở đâu trong ledger, dù vẫn được liệt kê riêng ở mục "Skipped files"/"Files the model declined"
+   của báo cáo (không mất hoàn toàn khỏi báo cáo, chỉ mất khỏi đúng chỗ ledger vốn có nhiệm vụ là nơi duy nhất ghi
+   lại "cái gì KHÔNG được xem"). Sửa: `defer_file()` giờ tự thêm một unit giữ chỗ (`status: deferred`) khi file đó
+   chưa có unit nào, cùng tinh thần với `enforce_entry_point_coverage` đã làm cho module 5. Phát hiện lỗi này còn
+   lộ ra 1 test cũ (`test_a_file_the_model_cannot_read_whole_is_deferred_in_the_ledger`) khẳng định đúng hành vi cũ
+   (`scan.ledger == []`) - phải sửa lại cho khớp hành vi mới.
+
+3 phát hiện còn lại (ưu tiên file theo rủi ro khi cắt ngân sách checklist, đọc lại file nhiều lần không cần thiết
+trong `is_bundled`, 1 test dùng oracle chỉ 1 id) ghi nhận là cải tiến nhỏ hoặc đã có từ trước, chưa sửa. Test nhanh:
+1000 qua (từ 995, +5 test; lần chạy đầu để lẫn qua `| tail` làm mất mã thoát thật và suýt bỏ sót 1 test fail thật -
+chạy lại không qua pipe mới thấy đúng).
++5 test mới).
+
+## Module 5: chạy lại lần 3 (build mới, flag mới) - lộ ra lỗi nghiêm trọng nhất trong ngày: trường `oracle` của finding bị mô hình tự ghi, code không xóa khi không có oracle thật xác nhận, 2026-11-14
+
+Chạy lại từ đầu (prepare -> vá seed -> review -> scan --agent --skills), tăng `--max-steps 40 --max-requests 80` để agent có nhiều cơ hội hơn.
+
+**Lần này báo cáo "2 confirmed findings"** (D01, D02, cả hai CWE-639) - nhìn tưởng là tin tốt, nhưng kiểm tra ngược lại `requests.log` thật thì cả hai đều **không đứng vững**:
+
+- **D01** trích `oracle: "sequential_idor"`, dẫn evidence R33/R34. Nhưng vết log agent cho thấy lệnh `run_oracle` sequential_idor duy nhất tạo ra đúng R33/R34 trả về **`not_confirmed`** ("fewer than two of 2 ids answered with a real 2xx record"). Kiểm tra `requests.log` thật: R33 = `GET /company/1/jobs` status 200, R34 = `GET /company/3/jobs` status **401** - tức bước mà finding mô tả là "thành công đọc được jobs công ty 3" thực ra bị từ chối. Mô hình tự ghi trường `oracle` (model có thể ghi field này dù docstring ghi "Set by the tool, leave empty") và không có cơ chế nào xóa lại khi không có oracle thật xác nhận.
+- **D02** không trích oracle, chỉ dựa vào `evidence_quote: "<!DOCTYPE html>"` được `quote_verified: true` - một chuỗi boilerplate xuất hiện ở MỌI trang HTML (kể cả trang lỗi), nên "xác minh" này không chứng minh được gì cụ thể.
+
+**Nguyên nhân gốc (D01), đọc code `secai/agents.py`:**
+```python
+confirmed = {rid: r.kind for r in http.oracle_results if r.verdict == "confirmed" for rid in r.requests}
+for f in report.findings:
+    kinds = [confirmed[i] for i in f.evidence_probe_ids if i in confirmed]
+    if kinds:
+        f.oracle, f.status = kinds[0], "exploited"
+```
+Khi `kinds` rỗng (không có oracle nào thật sự confirmed), code **không reset `f.oracle` về `""`** - giá trị mô hình tự ghi vào JSON của chính nó (dù schema ghi "Set by the tool, leave empty") được giữ nguyên. Đây là lỗ hổng nghiêm trọng hơn hẳn 3 lỗi tìm được trước đó trong ngày: nó cho phép mô hình **tự tuyên bố** "một oracle xác định đã xác nhận" mà không hề có, đi ngược đúng cam kết cốt lõi của dự án ("code quyết định, không tự phán").
+
+**Đã sửa:** `f.oracle` giờ luôn được gán lại (`""` nếu không có oracle thật xác nhận, tên oracle nếu có) thay vì chỉ gán khi có; `f.status` vẫn chỉ được nâng lên `"exploited"` khi có oracle thật. Thêm test hồi quy `test_agent_scan_clears_a_self_reported_oracle_name_with_no_confirmed_oracle_behind_it` (agent thật qua Docker, model tự ghi `oracle: "sequential_idor"` giả, assert bị xóa về `""`).
+
+**Chưa sửa (ghi nhận là giới hạn, không vá vội):** `evidence_quote` chấp nhận chuỗi boilerplate chung chung (`<!DOCTYPE html>`) làm "bằng chứng đã xác minh" vì cơ chế `quote_verified` chỉ kiểm tra chuỗi có xuất hiện trong response thật hay không, không kiểm tra độ đặc trưng/liên quan của chuỗi đó. Cần thiết kế cẩn thận hơn (nguy cơ false negative nếu chặn quote ngắn hợp lệ như một flag hay mã lỗi cụ thể) nên để lại cho lần sau, không vá nhanh.
+
+**Vẫn chưa lấy được cờ qua agent thật ở cả 3 lần chạy hôm nay** (chỉ xác minh thủ công ngoài agent ở lần 1). Nhưng việc kiểm chứng ngược `dynamic_scan.json` với `requests.log` thật lại tìm ra lỗi quan trọng hơn bản thân câu hỏi ban đầu ("agent có lấy được cờ không").
+
+## Kiểm tra lại toàn bộ dự án sau khi pull nhánh `feat/oracles-from-pentest-ai` - 10 lỗi thật, 2026-11-16
+
+Sau khi pull về nhánh mang theo nhiều việc mới (thư viện skill Claude-Red 79 file, 5 lỗ hổng mới V14-V18, 5 oracle mới: `sequential_idor`, `mass_assignment`, `stored_xss`, `trusted_header_bypass`, `host_header_poisoning`), chạy lại toàn bộ test (984 nhanh + 15 Docker thật, đều xanh) rồi `/code-review` mức high trên đúng phần code mới merge. 10 phát hiện, tất cả xác minh bằng cách đọc code thật trước khi sửa:
+
+**Nghiêm trọng:**
+1. **`vuln_shop_fixed`'s `/profile/update` vẫn còn lỗ CSRF thật** - route sửa lỗi mass-assignment (V16) quên gọi `_same_origin()` như route `/profile/email/update` bên cạnh đã làm. Bản "fixed" lẽ ra phải sạch hoàn toàn nhưng vẫn còn 1 lỗ CSRF chưa ai gắn nhãn hay đo tới. Đã thêm kiểm tra.
+2. **`scan_gate`'s kiểm tra CWE-639 (IDOR) quá lỏng** (`secai/agents.py`): chấp nhận bất kỳ id nào trùng với **bất kỳ** oracle IDOR nào đã chạy trong suốt phiên quét, không kiểm tra oracle đó có thật sự liên quan tới finding đang xét. Model có thể "mượn" 1 id từ một lần gọi oracle không liên quan để qua cổng. Sửa: yêu cầu trùng **ít nhất 2 id** với **cùng một** lần gọi oracle cụ thể - 1 id trùng ngẫu nhiên không đủ, phải thật sự là bộ id của chính lần oracle đó.
+3. **`eval/oracle_eval.py`'s probe mass-assignment để alice dính quyền admin thật trong DB, không reset lại** - ảnh hưởng mọi probe chạy sau trong cùng tiến trình. Sửa ở gốc: `oracles.mass_assignment` giờ tự ghi lại giá trị control (vô hại) sau khi xác nhận xong, không chỉ ở `oracle_eval.py`.
+
+**Logic oracle có thể báo sai (đã xác minh bằng dựng lại kịch bản thật):**
+4. **`sequential_idor` chỉ kiểm "trang tĩnh" cho phần tử ĐẦU TIÊN rồi áp dụng ngưỡng lỏng cho TẤT CẢ các cặp** - một id khác có nhiễu nhỏ (chưa từng được kiểm) đủ để báo IDOR giả. Sửa: mọi id phải được xác nhận tĩnh (đọc lại, giống hệt) trước khi dùng ngưỡng lỏng cho bất kỳ cặp nào.
+5. **`preload_notes` (`secai/skill_lib.py`) đặt "counterevidence" ở CUỐI danh sách** - với các skill Claude-Red giờ dùng đoạn trích thô ~1100 ký tự (dài hơn nhiều so với trích đoạn ngắn trước đây), ngân sách 7000 ký tự hết sớm hơn và "counterevidence" (lẽ ra luôn phải có) bị cắt mất âm thầm. Sửa: đặt lên ĐẦU danh sách - giữ chỗ cho nó trước khi thứ khác dùng hết ngân sách. Có test chứng minh hành vi cũ/mới khác nhau thật.
+
+**Lỗi phân tích/trùng lặp code:**
+6. **`_claude_red_entries()` đọc sai mô tả của `offensive-netexec`** - file này dùng cú pháp YAML `description: >` (khối gấp nhiều dòng) thay vì một dòng đơn như 50 file còn lại, nên cả bộ regex chính lẫn fallback đều trượt, rơi về tên thư mục. Thêm một regex riêng cho dạng khối, dùng chung cho cả việc đọc mô tả và việc cắt frontmatter khi trả skill text.
+7. **`stored_xss` chép y nguyên logic kiểm content-type của `reflection`** thay vì dùng chung - tách thành hàm `_non_html_media()` dùng chung cho cả hai.
+8. **Prompt `AGENT_SCAN_SYSTEM` vẫn dạy "2 lần so sánh tự phán là đủ" cho MỌI CWE dạng so sánh, kể cả CWE-639** dù `scan_gate` đã siết riêng CWE-639 từ phía sau - model vẫn phải tốn 1 lượt bị từ chối mới biết. Thêm câu nói rõ ngay trong prompt: CWE-639 không được dùng lối tắt đó.
+
+**Test tự nó không kiểm đúng điều nó tuyên bố:**
+9. 1 test trong `test_agent.py` dùng oracle result chỉ có 1 id, nên không thể phân biệt được giữa "sửa đúng" và "chưa sửa" (thứ tự điều kiện khiến nhánh cần test chưa bao giờ bị chạm). Viết lại với oracle result 2 id thật, thêm ca "1 id trùng ngẫu nhiên phải bị từ chối" để hồi quy đúng lỗi #2.
+10. 1 test trong `test_oracles.py` dùng id/số quá ngắn (`"1"`, số đếm 1 chữ số) nên bị bộ lọc token (`[A-Za-z0-9_]{3,}`) bỏ qua hoàn toàn - test pass nhưng không vì lý do nó tuyên bố. Viết lại với token đủ dài, dựng đúng kịch bản "1 id tĩnh thật, 1 id có nhiễu chưa kiểm" để hồi quy đúng lỗi #4.
+
+Đo lại `eval/oracle_eval.py` sau khi sửa: vẫn 14/14, 0 xác nhận sai trên 28 phép thử an toàn - không có phát hiện nào ở trên làm giảm độ chính xác đo được. Test nhanh: 984 qua. Test Docker thật (toàn bộ): 15 qua.
+
+### Module 4: `check_policies` gộp cả codebase vào MỘT request, không có giới hạn tổng kích thước
+
+Phát hiện khi chạy `secai review` thật trên OWASP Benchmark 220 file (để đo SAST+LLM ở trên): bước sinh finding
+theo từng file (`scan_code`) có checkpoint (`--resume`) nên chạy xong đủ 220/220 không mất tiến trình dù bị
+rate-limit liên tục. Nhưng `secai review` còn một bước **sau đó, không nằm trong `--resume`**: `check_policies()`
+gộp *toàn bộ* mã nguồn (`_collect_code`) thành MỘT chuỗi duy nhất rồi gửi MỘT lần gọi LLM duy nhất để chấm checklist
+chính sách — không có giới hạn tổng kích thước (chỉ từng file > 60 000 ký tự mới bị bỏ qua, tổng thì không). Với
+220 file (~386 000 ký tự mã nguồn thô), request này lớn tới mức không bao giờ lọt qua nổi giới hạn token/phút của
+tài khoản free-tier: tiến trình bị 429 lặp lại vô hạn, không tiến triển, không có cách resume - khác hẳn bước
+triage theo file bên cạnh nó.
+
+Sửa: thêm `MAX_TOTAL_CODE_CHARS` (150 000 ký tự) trong `secai/policy.py` - `_collect_code` dừng thêm file một khi
+đã chạm ngân sách tổng, ghi các file còn lại vào `skipped` (giống cách một file đơn lẻ quá lớn đã bị bỏ qua từ
+trước), thay vì gộp vô hạn. `_review` (`secai/cli.py`) giờ cũng in số file bị bỏ qua ra `tool_errors` thay vì âm
+thầm vứt đi như trước (`check_policies(...)` trả về `skipped` nhưng cli cũ gán vào `_`). Đánh đổi có chủ ý: checklist
+chính sách không còn phủ hết codebase lớn, nhưng ít nhất **chạy xong** và báo rõ thiếu gì, thay vì treo vô thời hạn.
+2 test mới (`tests/test_modules123_review.py`) khoá hành vi cắt ngân sách và hành vi không đổi khi dưới ngân sách.
+Test nhanh: 990 qua.
+
+### Module 5b: Coverage ledger có thể tự mâu thuẫn với chính finding đã confirm
+
+Phát hiện khi chạy thật module 5b ở chế độ `--agent` (không phải test giả lập): một Coverage row báo `no_issue_found`
+cho IDOR tại `/orders/<id>`, trích `evidence_probe_ids` là id request **thật** (qua được `keep_coverage_cited` vì
+id có thật) - nhưng chính những id đó lại là bằng chứng của một `ScanFinding` IDOR đã được xác nhận (`status: exploited`)
+tại cùng entry point đó. `keep_coverage_cited` chỉ kiểm "id có phải request thật không", chưa kiểm "outcome có khớp với
+finding thật đã có không" - nên báo cáo cùng lúc nói "đã kiểm, sạch" và "đã xác nhận có lỗi" về cùng một bằng chứng.
+
+Sửa: thêm `keep_coverage_consistent()` (`secai/dynamic_scan.py`) - sau khi finding có `status` cuối cùng (sau xác nhận
+oracle và `replay_check`, ở chế độ agent), hạ bất kỳ Coverage row nào `no_issue_found`/`ruled_out` xuống `needs_follow_up`
+nếu nó dùng chung ít nhất 1 `evidence_probe_id` với một finding `exploited` tại cùng entry point - cùng kiểu giữ lại
+claim gốc trong evidence (không xoá) như cách `keep_coverage_cited` đã làm. Gọi trong `keep_traceable` (đường pipeline)
+và ngay trước `enforce_entry_point_coverage` trong `agent_scan` (đường agent, sau `replay_check` - đặt sai chỗ, ví dụ
+ngay sau `keep_coverage_cited`, sẽ bỏ sót finding chỉ được xác nhận bởi oracle chứ không phải quote). 4 test mới
+(`tests/test_dynamic_scan.py`), gồm 1 test khoá đúng thứ tự gọi trong `agent_scan`. Test nhanh: 988 qua.
+
+## Kiểm tra `docs/chuong3_thiet_ke_he_thong.md` so với code thật, 2026-11-17
+
+Theo yêu cầu "kiểm tra toàn bộ dự án về kiến trúc, luồng xử lý, cấu trúc, đầu vào/đầu ra", đối chiếu tài liệu
+chương 3 (mô tả kiến trúc cho báo cáo đồ án) với `secai/cli.py` (danh sách lệnh thật), `secai/models.py` (schema
+đầu vào/ra thật) và `secai/agents.py`/`secai/oracles.py`/`secai/skill_lib.py`. 5 chỗ tài liệu lỗi thời so với code,
+đã cập nhật:
+
+1. **`secai/oracles.py` (1145 dòng, dài hơn cả `dynamic_scan.py`) hoàn toàn không có trong tài liệu** - đây là
+   công cụ thứ ba của agent module 5b (`run_oracle`, 24 loại xác nhận tất định: reflection, sql_boolean,
+   cross_identity_read, sequential_idor, jwt_weak_key_forgery...), và `scan_gate` ép buộc CWE-639 phải gọi đúng
+   oracle đó. Đáng chú ý vì đây đúng là hiện thực mạnh nhất cho bất biến thiết kế #3 mà tài liệu tự đề ra ("kết
+   luận quan trọng luôn được kiểm chứng bằng code xác định"). Đã thêm vào mục 3.1.1, 3.1 (bất biến #3) và 3.7.
+2. Module 1 thiếu 4 cờ CLI thật không qua LLM: `--audit`, `--flaw-coverage` (19 design flaw của Tuma et al.),
+   `--overlap`, `--oscal`; module 2/3 thiếu `--knowledge`/`--no-knowledge`/`--runs`. Đã thêm vào mục 3.2.
+3. Mục 3.8 ghi "Strix, 29 skill" nhưng thực tế là **ba nguồn** (Strix 29 + Claude-Red/SnailSploit 79 file + 2
+   skill secai tự viết) và **bốn cách** nội dung tới được model, không phải hai như tài liệu mô tả. Viết lại
+   toàn bộ mục 3.8 theo đúng docstring của `secai/skill_lib.py`.
+
+Đây là sửa tài liệu, không sửa code - không chạy lại test suite (không file `.py` nào đổi).
+
+## Review thật kĩ toàn bộ dự án (không chỉ "qua qua") - 6 cụm `/code-review` song song, 12 lỗi thật đã sửa, 2026-11-17
+
+Theo yêu cầu kiểm tra kĩ hơn lần trước, chạy `/code-review` mức cao song song trên 6 cụm module chưa soi tới: web app
+(`web.py`/`service.py`/`store.py`/`uploads.py`), PR review (`pr_review.py`/`pr_state.py`), module 1-3
+(`library.py`/`requirements.py`/`design_review.py`/`threat_checks.py`/`guides.py`), agent core + LLM layer
+(`agent.py`/`llm.py`/`providers.py`/`settings.py`), các bộ lọc tĩnh (`hunters.py`/`absent_controls.py`/
+`const_flow.py`/`exclusions.py`/`verify.py`/`trace_check.py`/`secrets.py`), và phần hỗ trợ dò quét động
+(`polyglot.py`/`iac.py`/`agent_files.py`/`sinks.py`/`demotion_guard.py`/`_scenario_runner.py`/`http_target.py`/
+`evidence.py`). Tổng cộng ~45 phát hiện. Xác minh từng cái bằng cách đọc code thật (không tin thẳng báo cáo), sửa
+12 lỗi đúng là lỗi thật, đáng sửa ngay:
+
+1. **`pr_state.reconcile()` có thể tự đánh dấu RESOLVED một finding chưa ai xác minh đã sửa** - nghiêm trọng nhất.
+   `still_there()` coi "path không có trong `files`" giống hệt "đã xem lại file, code đã hết" - nhưng `files`
+   (tham số thật, `change.files`) chỉ chứa các file trong diff của PR ĐANG review; một finding từ PR trước, ở file
+   PR này không đụng tới, trước đây bị âm thầm đánh dấu đã sửa trên MỌI PR sau đó không chạm vào file đó - ngược hẳn
+   nguyên tắc "conservative" chính module tự công bố. Sửa: `still_there()` giờ trả về `None` (chưa biết, không phải
+   "đã sửa") khi `files` có thật nhưng không có path này; chỉ `files is None` hoàn toàn (caller không dùng cơ chế
+   này) mới giữ hành vi cũ. Tác dụng phụ: cũng sửa luôn 1 lỗi khác cùng hàm - lần chạy dở (`complete=False`) với
+   file thiếu khỏi `files` trước đây bị thiếu khỏi cả số đếm "còn mở" hiển thị cho người dùng.
+2. **`TargetHTTP._send`'s cookie jar đọc/ghi NGOÀI lock**, dù docstring của class tự nói lock dùng để bảo vệ đúng
+   cookie khi oracle race-condition gọi `_send` từ nhiều luồng cùng lúc, cùng một identity. Sửa: chụp snapshot
+   cookie trong lock trước khi gửi request (không khoá cả lúc gửi, tránh tuần tự hoá mạng), rồi ghi Set-Cookie lại
+   trong lock sau khi có response.
+3. **`TargetHTTP.replay()` so sai đường dẫn login khi seed không khai `login.path`** - `_login` mặc định
+   `"/login"` khi seed thiếu field này (trường hợp phổ biến), nhưng `replay()` so với giá trị thật trong seed,
+   không áp cùng mặc định - nên request login (khi seed dùng mặc định) có thể bị gửi lại ngoài ngân sách của agent,
+   đúng điều docstring nói "never resend login".
+4. **`design_review.complete_threat_model()` so khớp tên element bằng so sánh chuỗi chính xác**, trong khi mọi
+   so sánh tên khác trong dự án (`merge_threat_models`, `threat_checks.py`) đều qua `norm_name` (không phân biệt
+   hoa/thường, khoảng trắng). Model echo lại đúng tên nhưng khác cách viết hoa/khoảng trắng bị âm thầm từ chối,
+   nên element đó cứ hiện lại là "khoảng trống" mãi dù model đã trả lời đúng.
+5. **`exclusions.exclusion_reason()`'s luật "file tài liệu" chạy TRƯỚC carve-out "secret không bao giờ bị loại"**
+   (carve-out chỉ áp cho luật "test code" bên cạnh) - một secret thật dán vào README/CHANGELOG bị âm thầm loại,
+   ngược đúng lời docstring hàm tự hứa.
+6. **`const_flow.py`'s `async for` không đánh dấu biến lặp là phụ thuộc kẻ tấn công** như `for` thường - do điều
+   kiện chỉ kiểm `isinstance(s, ast.For)` mà bỏ sót `ast.AsyncFor` dù cả hai được xử lý chung một nhánh. Một
+   SQLi/injection thật qua `async for x in request.stream(): cursor.execute(x)` (web framework bất đồng bộ) bị
+   `refute_constant_sinks` loại nhầm vì biến `x` vẫn giữ giá trị hằng cũ từ trước vòng lặp.
+7. **`agent_files.py` tính dòng kiểu git (chỉ LF) nhưng cắt snippet bằng `str.splitlines()`** (tách luôn cả
+   U+2028/2029, form feed, `\x85`) - lệch đúng kiểu lỗi mà `evidence.split_lines()` (đã có sẵn trong dự án, viết ra
+   chính để tránh lỗi này) được tạo ra để tránh. Một AGENTS.md/SKILL.md độc hại cài ký tự đó có thể làm snippet báo
+   cáo trỏ sai dòng. Sửa: dùng `split_lines()` thay vì `splitlines()`.
+8. **`iac.py`'s luật `docker-unpinned-base` báo nhầm `FROM build`** (tham chiếu lại một build stage trước đó bằng
+   alias, mẫu Dockerfile multi-stage bình thường) y như một image remote chưa ghim tag - vì không kiểm `FROM
+   <tên>` có phải alias của một stage trước hay không. Sửa: thu alias từ `FROM ... AS <tên>`, loại khỏi luật.
+9. **`hunters.parse_classes()` không strip khoảng trắng** - `--hunt "injection, access-control"` (cách gõ tự
+   nhiên) bị báo "unknown attack class" cho `" access-control"` dù đó là class hợp lệ.
+10. **`providers.py`'s điều kiện `status==400 and X or Y`** hiểu theo độ ưu tiên toán tử thành `(status==400 and
+    X) or Y` - một lỗi 5xx thật mà nội dung lỗi tình cờ chứa chuỗi "Failed to generate JSON" bị xếp nhầm vào
+    nhánh "model lỗi JSON, thử lại không backoff" thay vì `LLMTransient` (có backoff/quota-aware).
+11. **`polyglot.inside_text()`'s nhánh escape `\\` nhảy qua 2 ký tự (`i += 2; continue`) mà không kiểm vị trí
+    đang hỏi có rơi đúng vào 1 trong 2 ký tự đó** - một lệnh ngay sau 1 ký tự escape trong chuỗi (ví dụ sau `\`
+    trong message debug) bị coi nhầm là code thật, không phải text trong message.
+12. **`settings.Settings.test()` luôn gọi `_probe_tools` (một request thật thứ hai) cho MỌI provider**, trái
+    với chính docstring ("chỉ cho endpoint tương thích OpenAI") - tốn gấp đôi quota ngay cả khi test key Anthropic
+    (nhà cung cấp luôn hỗ trợ tool call, không cần đoán).
+
+**~30 phát hiện còn lại** (web app: `effective_options()` tiêm default mà hàm agent-mode không nhận, checkpoint
+dùng chung theo project thay vì theo run, module `scan` build container DAST riêng tốn gấp đôi; PR review: danh
+sách suffix cứng `RISKY_UNREVIEWED_SUFFIXES` tái lập đúng kiểu hardcode mà `languages.py` được viết ra để tránh,
+thông báo file bị xoá chỉ tới lô đầu, logic verdict trùng lặp ở 2 hàm; module 1-3: `recommend_policies` crash khi
+`profile`/`llm` đều `None`, `merge_threat_models` có thể mất `is_log`/gộp nhầm 2 data flow cùng ý khác chữ,
+`select_by_preset` hardcode 5 preset che mất preset người dùng tự định nghĩa trùng id; agent/LLM: Anthropic
+`max_tokens` abort hẳn run thay vì cho model tự sửa như đường OpenAI-compatible, `run_bounded` không giết được tiến
+trình treo BÊN TRONG container khi image thiếu lệnh `timeout`; các bộ lọc tĩnh: luật gitleaks chỉ-path bỏ qua
+allowlist của chính nó, `control_leads` quét lại cả project mỗi site thay vì mỗi loại; phần hỗ trợ động:
+`evidence._quote_hits` bỏ mất 1 chiều so khớp quote cũ, 3 định nghĩa "dòng comment" khác nhau rải rác 3 file,
+`health_path` nội suy không escape vào script Python chạy trong container) - ghi nhận là thật nhưng ưu tiên thấp
+hơn (perf, trùng lặp code, cần thiết kế lại lớn hơn, hoặc rủi ro chỉ khi đầu vào không đáng tin mà hiện chưa ai
+đưa vào) - chưa sửa trong đợt này.
+
+**Lỗi trong chính bài test mới viết, tìm ra khi chạy full suite** (bài học riêng, không phải lỗi `secai`): một test
+concurrency dùng `threading.get_ident()` làm định danh duy nhất - sai, vì ident có thể bị tái dùng khi một luồng
+chạy xong rất nhanh trước khi luồng sau bắt đầu; đổi sang bộ đếm có khoá. Một test gọi thẳng `llm.structured()` để
+kiểm tra lỗi `LLMTransient` - nhưng `structured()` còn bọc `with_retry()` ở ngoài, nên exception thật bị nuốt vào
+vòng chờ thật (backoff thật, tới 1800s) thay vì raise ra ngay; sửa bằng cách gọi thẳng `_structured_once()` để cô
+lập đúng phần logic đang kiểm. Một ký tự U+2028 gõ trực tiếp (không phải chuỗi escape) lọt vào chính file test,
+bị chính bộ tự rà soát Trojan Source của dự án (`test_selfcheck.py`) bắt được - sửa bằng `chr(0x2028)`.
+
+Test nhanh: 1013 qua (từ 1000, +13 test mới/sửa).
+
+## Sửa tiếp 3 phát hiện ưu tiên thấp từ đợt review hôm nay, 2026-11-17
+
+Trong lúc chờ đo PR benchmark (hết quota ngày, đợi reset), sửa tiếp 3 trong số các phát hiện đã ghi nhận "ưu tiên
+thấp, chưa sửa" ở mục trước - cả 3 không cần model, có thể làm ngay:
+
+1. **`demotion_guard.dismissal_check()`'s nhánh "crypto" không bao giờ chạy tới được** - kiểm tra "không phải CWE
+   loại dữ-liệu-vào-sink" (`class`) chạy TRƯỚC kiểm tra CWE yếu-ngẫu-nhiên (`crypto`), mà mọi CWE yếu-ngẫu-nhiên
+   (CWE-330...) đều KHÔNG thuộc nhóm data-flow -> luôn trả `class` trước khi kịp kiểm `crypto`. Verdict cuối vẫn
+   đúng (`uncertain`), chỉ sai THÔNG ĐIỆP giải thích cho người đọc báo cáo ("không phải claim về luồng dữ liệu" thay
+   vì đúng lý do thật "độ dài/hash không làm giá trị hết dự đoán được"). Sửa: đổi thứ tự 2 nhánh.
+2. **`secrets.scan_text()`'s luật chỉ-theo-path (không có regex) bỏ qua allowlist của chính nó và allowlist toàn
+   cục** - khác với mọi luật có regex ngay bên dưới trong cùng vòng lặp (luôn kiểm cả 2 allowlist trước khi báo).
+   Một luật chỉ-path tương lai muốn loại trừ file fixture/ví dụ sẽ không loại trừ được, báo nhầm không thể tắt.
+3. **`http_target.load_manifest()` không kiểm `health_path` trong khi mọi field khác của manifest đều được kiểm**
+   (`dockerfile`, `build_context`, `requirements_file`, `port`, `cap_add`, `env`...) - `health_path` được nội suy
+   thẳng vào một chuỗi Python đơn nháy bên trong script chạy qua `docker exec ... python3 -c` để kiểm tra health.
+   Một dấu nháy đơn làm hỏng cú pháp script (health check luôn fail dù app chạy tốt); tệ hơn, một `health_path` được
+   soạn có chủ đích có thể chèn mã Python thực thi ngay trong container target. Sửa: thêm kiểm tra `health_path`
+   phải bắt đầu bằng `/`, không chứa nháy đơn/nháy kép/backslash/xuống dòng - cùng kiểu validate với các field khác.
+
+3 test mới. Test nhanh: 1016 qua.
+
+### Thử lại GLM free (`glm-4.5-flash`) qua đúng module thật của secai - API đơn lẻ ổn, nhưng không đáng tin cho request lớn
+
+Test kết nối đơn giản ("say ok") với GLM free tier luôn trả lời nhanh, kể cả khi dính rate-limit (429 tức thì, có
+mã lỗi rõ ràng `1302`, không có header `Retry-After`/`X-RateLimit-*` công bố hạn mức thật). Nhưng chạy `secai design`
+thật (system prompt + checklist chính sách dài hơn nhiều so với câu test đơn) qua đúng client OpenAI-compatible của
+dự án thì **treo không phản hồi** - không phải lỗi, không phải rate-limit (những cái đó trả lỗi tức thì) - kết nối
+TCP thành công nhưng server không bao giờ gửi response, xác nhận lại bằng `curl` trực tiếp (`HTTP 000` sau 20s).
+Dừng sau 15+ phút không có kết quả. **Kết luận: GLM free tier không đáng tin cho request lớn như các module thật
+của secai**, dù API đơn giản hoạt động tốt - không dùng để đo số liệu nào.
