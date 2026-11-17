@@ -64,6 +64,21 @@ def test_load_manifest_rejects_bad_shapes(tmp_path):
         load_manifest(tmp_path)
 
 
+def test_load_manifest_rejects_a_health_path_that_could_break_or_inject_into_the_probe_script(tmp_path):
+    """Found by review, 2026-11-17: health_path is interpolated into a single-quoted Python string literal inside
+    the `docker exec ... python3 -c` health-check script with no validation at all, unlike every other manifest
+    field - a quote or backslash could break that script's syntax or inject code into it."""
+    base = "start: [python, app.py]\nport: 5000\n"
+    (tmp_path / "secai_target.yaml").write_text(base + "health_path: no-leading-slash\n")
+    with pytest.raises(TargetError, match="'health_path'"):
+        load_manifest(tmp_path)
+    (tmp_path / "secai_target.yaml").write_text(base + "health_path: '/a''); import os; os.system(''id'\n")
+    with pytest.raises(TargetError, match="'health_path'"):
+        load_manifest(tmp_path)
+    (tmp_path / "secai_target.yaml").write_text(base + "health_path: /ok/path\n")
+    assert load_manifest(tmp_path).health_path == "/ok/path"       # an ordinary path is unaffected
+
+
 # ---------------- BudgetedClient (no Docker needed - a plain local HTTP server) ----------------
 
 class _Echo(BaseHTTPRequestHandler):

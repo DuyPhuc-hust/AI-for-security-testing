@@ -89,3 +89,15 @@ def test_a_firebase_web_key_is_a_public_identifier_not_a_leaked_secret(tmp_path)
     got = {f.file: f.severity for f in scan_secrets(tmp_path)[0]}
     assert got == {"web.txt": "low", "server.txt": "high"}
     assert is_firebase_web_config("x\nauthDomain: 'a.firebaseapp.com'\n", 1) and not is_firebase_web_config("x = 'AIza'\n", 1)
+
+
+def test_a_path_only_rule_still_respects_its_own_and_the_global_allowlist():
+    """Found by review, 2026-11-17: a path-only rule (regex absent, only `path`) appended its hit and `continue`d
+    before either allowlist was ever consulted - unlike every regex-based rule just below it in the same loop,
+    which already checks both. A future custom/path-only rule meant to exempt fixture files had no way to."""
+    from secai.secrets import Allow, RuleSet, SecretRule
+    rule = SecretRule(id="test-path-only", description="d", regex=None, keywords=[], entropy=0, secret_group=None,
+                      path=re.compile(r"\.p12$"), allows=[Allow(paths=[re.compile(r"^fixtures/")])])
+    rs = RuleSet(rules=[rule], global_allow=Allow(), skipped=[])
+    assert [h.rule_id for h in scan_text("secrets/real.p12", "", rs)] == ["test-path-only"]   # not exempt: still fires
+    assert scan_text("fixtures/example.p12", "", rs) == []                                   # exempt per the rule's own allowlist

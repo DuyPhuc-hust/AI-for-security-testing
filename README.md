@@ -1724,3 +1724,35 @@ lập đúng phần logic đang kiểm. Một ký tự U+2028 gõ trực tiếp 
 bị chính bộ tự rà soát Trojan Source của dự án (`test_selfcheck.py`) bắt được - sửa bằng `chr(0x2028)`.
 
 Test nhanh: 1013 qua (từ 1000, +13 test mới/sửa).
+
+## Sửa tiếp 3 phát hiện ưu tiên thấp từ đợt review hôm nay, 2026-11-17
+
+Trong lúc chờ đo PR benchmark (hết quota ngày, đợi reset), sửa tiếp 3 trong số các phát hiện đã ghi nhận "ưu tiên
+thấp, chưa sửa" ở mục trước - cả 3 không cần model, có thể làm ngay:
+
+1. **`demotion_guard.dismissal_check()`'s nhánh "crypto" không bao giờ chạy tới được** - kiểm tra "không phải CWE
+   loại dữ-liệu-vào-sink" (`class`) chạy TRƯỚC kiểm tra CWE yếu-ngẫu-nhiên (`crypto`), mà mọi CWE yếu-ngẫu-nhiên
+   (CWE-330...) đều KHÔNG thuộc nhóm data-flow -> luôn trả `class` trước khi kịp kiểm `crypto`. Verdict cuối vẫn
+   đúng (`uncertain`), chỉ sai THÔNG ĐIỆP giải thích cho người đọc báo cáo ("không phải claim về luồng dữ liệu" thay
+   vì đúng lý do thật "độ dài/hash không làm giá trị hết dự đoán được"). Sửa: đổi thứ tự 2 nhánh.
+2. **`secrets.scan_text()`'s luật chỉ-theo-path (không có regex) bỏ qua allowlist của chính nó và allowlist toàn
+   cục** - khác với mọi luật có regex ngay bên dưới trong cùng vòng lặp (luôn kiểm cả 2 allowlist trước khi báo).
+   Một luật chỉ-path tương lai muốn loại trừ file fixture/ví dụ sẽ không loại trừ được, báo nhầm không thể tắt.
+3. **`http_target.load_manifest()` không kiểm `health_path` trong khi mọi field khác của manifest đều được kiểm**
+   (`dockerfile`, `build_context`, `requirements_file`, `port`, `cap_add`, `env`...) - `health_path` được nội suy
+   thẳng vào một chuỗi Python đơn nháy bên trong script chạy qua `docker exec ... python3 -c` để kiểm tra health.
+   Một dấu nháy đơn làm hỏng cú pháp script (health check luôn fail dù app chạy tốt); tệ hơn, một `health_path` được
+   soạn có chủ đích có thể chèn mã Python thực thi ngay trong container target. Sửa: thêm kiểm tra `health_path`
+   phải bắt đầu bằng `/`, không chứa nháy đơn/nháy kép/backslash/xuống dòng - cùng kiểu validate với các field khác.
+
+3 test mới. Test nhanh: 1016 qua.
+
+### Thử lại GLM free (`glm-4.5-flash`) qua đúng module thật của secai - API đơn lẻ ổn, nhưng không đáng tin cho request lớn
+
+Test kết nối đơn giản ("say ok") với GLM free tier luôn trả lời nhanh, kể cả khi dính rate-limit (429 tức thì, có
+mã lỗi rõ ràng `1302`, không có header `Retry-After`/`X-RateLimit-*` công bố hạn mức thật). Nhưng chạy `secai design`
+thật (system prompt + checklist chính sách dài hơn nhiều so với câu test đơn) qua đúng client OpenAI-compatible của
+dự án thì **treo không phản hồi** - không phải lỗi, không phải rate-limit (những cái đó trả lỗi tức thì) - kết nối
+TCP thành công nhưng server không bao giờ gửi response, xác nhận lại bằng `curl` trực tiếp (`HTTP 000` sau 20s).
+Dừng sau 15+ phút không có kết quả. **Kết luận: GLM free tier không đáng tin cho request lớn như các module thật
+của secai**, dù API đơn giản hoạt động tốt - không dùng để đo số liệu nào.

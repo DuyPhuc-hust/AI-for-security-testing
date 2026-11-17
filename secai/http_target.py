@@ -88,6 +88,13 @@ def load_manifest(target: Path) -> TargetManifest:
         raise TargetError(f"{path}: 'requirements_file' must be a plain relative path inside the target (got {rf!r})")
     if not all(isinstance(a, str) for a in manifest.start):
         raise TargetError(f"{path}: every item of 'start' must be a string")
+    # health_path is interpolated into a single-quoted Python string literal inside the health-check script run via
+    # `docker exec ... python3 -c` - unlike every other manifest field touched here, it had no validation (found by
+    # review, 2026-11-17), so a quote/backslash could break the probe's syntax or inject code into that script
+    hp = manifest.health_path
+    if not isinstance(hp, str) or not hp.startswith("/") or any(c in hp for c in "'\"\\\r\n"):
+        raise TargetError(f"{path}: 'health_path' must be a plain path starting with '/', with no quote, "
+                          f"backslash or newline characters (got {hp!r})")
     return manifest
 
 

@@ -202,7 +202,11 @@ def scan_text(rel: str, text: str, rs: RuleSet | None = None, shape_gate: bool =
     lowered, hits = text.lower(), []
     for rule in rs.rules:
         if rule.path is not None and rule.regex is None and rule.path.search(rel):
-            hits.append(SecretHit(rule.id, rule.description, rel, 1, "(file)", 0.0))
+            # a path-only rule has no secret/match/line text, but its own allowlist (typically a narrower `paths`
+            # override, e.g. "except under fixtures/") must still be consulted - found by review, 2026-11-17: this
+            # used to `continue` straight past both the rule's own `allows` and the global allowlist
+            if not (rs.global_allow.covers(rel, "", "", "") or any(a.covers(rel, "", "", "") for a in rule.allows)):
+                hits.append(SecretHit(rule.id, rule.description, rel, 1, "(file)", 0.0))
             continue
         if rule.regex is None or (rule.path is not None and not rule.path.search(rel)):
             continue

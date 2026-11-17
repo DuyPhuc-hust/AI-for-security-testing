@@ -239,3 +239,11 @@ def test_a_model_may_dismiss_only_findings_that_claim_input_reaches_a_sink():
     assert checked_verdict("bandit", "false_positive", "anything", None) == ("false_positive", "anything")  # no CWE: not classified, the older rules apply
     assert dismissal_check(why, "CWE-79") == "" and dismissal_check(why, "CWE-330") == "class"
     assert checked_verdict("llm", "false_positive", "its own finding, retracted", "CWE-327") == ("false_positive", "its own finding, retracted")   # the model's own issues are not tool findings
+
+
+def test_a_weak_generator_excused_by_length_or_hashing_is_the_crypto_reason_not_class():
+    """Found by review, 2026-11-17: the class check (CWE-330 is not a data-flow CWE) ran first and always matched
+    before the crypto check could, making the 'crypto' verdict (and its more specific explanation) unreachable."""
+    from secai.demotion_guard import dismissal_check
+    assert dismissal_check("random.getrandbits(2048) hashed with sha256 is unpredictable", "CWE-330") == "crypto"
+    assert dismissal_check("the value is a constant string, so no input reaches the query", "CWE-330") == "class"   # unrelated reason: unchanged

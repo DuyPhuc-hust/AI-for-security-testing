@@ -52,10 +52,10 @@ DATAFLOW_CWES = frozenset({"CWE-22", "CWE-23", "CWE-36", "CWE-73", "CWE-77", "CW
 def dismissal_check(rationale: str, cwe: str | None = None) -> str:
     """'' when a false_positive reason may stand; otherwise 'class' (the finding is not a data-flow claim, so a model may not dismiss it), 'self' (the code's own description), 'context'
     (an assumption about deployment), 'hedge' (a maybe) or 'crypto' (a weak generator excused by the length or hashing of its output)."""
-    if cwe and cwe.upper() not in DATAFLOW_CWES:
-        return "class"
     if cwe in _WEAK_RANDOM_CWES and _LENGTH_OR_HASH.search(rationale):
         return "crypto"
+    if cwe and cwe.upper() not in DATAFLOW_CWES:
+        return "class"
     if SELF_DESCRIPTION.search(rationale):
         return "self"
     if CONTEXT_ASSUMPTION.search(rationale):
