@@ -45,6 +45,15 @@ def test_a_leaked_secret_in_a_test_file_is_still_reported():
     assert exclusion_reason(secret) is None
 
 
+def test_a_leaked_secret_in_a_documentation_file_is_still_reported():
+    """Found by review, 2026-11-17: the doc-suffix check ran before the gitleaks carve-out that test-path already
+    had, so a real secret pasted into a README/CHANGELOG was silently dropped - contradicting the function's own
+    docstring promise that a secret finding is never excluded for its file location."""
+    secret = f("AWS access key", file="docs/README.md", source="gitleaks-rules", cwe="CWE-798")
+    assert exclusion_reason(secret) is None
+    assert "documentation" in exclusion_reason(f("SQLi example", file="docs/guide.md"))   # a non-secret finding is still excluded there
+
+
 def test_memory_safety_only_matters_in_memory_unsafe_languages():
     assert "memory-safe" in exclusion_reason(f("Buffer overflow in parser", file="parser.py"))
     assert "memory-safe" in exclusion_reason(f("x", file="a.go", cwe="CWE-787"))

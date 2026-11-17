@@ -666,11 +666,14 @@ class TargetHTTP:
                 raise RuntimeError(f"request budget of {self.budget} used up - submit your result")
             self.count += 1
             n = self.count
+            # a race-condition oracle calls _send from several threads at once, often as the same identity: take a
+            # snapshot under the lock rather than reading the shared jar (and the sibling Set-Cookie write below)
+            # unlocked, which could raise "dictionary changed size during iteration" or build a torn Cookie header
+            cookie_snapshot = dict(self._cookies.setdefault(identity, {}))
         full = path + (("&" if "?" in path else "?") + urllib.parse.urlencode(query) if query else "")
         hdrs = {str(k): str(v) for k, v in headers.items() if str(k).lower() not in ("host", "cookie")}
-        jar = self._cookies.setdefault(identity, {})
-        if jar:
-            hdrs["Cookie"] = "; ".join(f"{k}={v}" for k, v in jar.items())
+        if cookie_snapshot:
+            hdrs["Cookie"] = "; ".join(f"{k}={v}" for k, v in cookie_snapshot.items())
         data, body_encoding = None, None
         if raw is not None:
             data, body_encoding = base64.b64encode(raw).decode(), "base64"
@@ -689,10 +692,12 @@ class TargetHTTP:
             if log:
                 with self._lock, open(self.log_path, "a", encoding="utf-8") as fh:
                     fh.write(json.dumps(entry) + "\n")
-        for k, v in resp["headers"]:
-            if k.lower() == "set-cookie" and "=" in v.split(";")[0]:
-                name, _, value = v.split(";")[0].partition("=")
-                jar[name.strip()] = value.strip()
+        with self._lock:
+            jar = self._cookies.setdefault(identity, {})
+            for k, v in resp["headers"]:
+                if k.lower() == "set-cookie" and "=" in v.split(";")[0]:
+                    name, _, value = v.split(";")[0].partition("=")
+                    jar[name.strip()] = value.strip()
         headers_out: dict[str, str] = {}
         for k, v in resp["headers"]:
             headers_out[k] = f"{headers_out[k]}, {v}" if k in headers_out else v
@@ -713,7 +718,10 @@ class TargetHTTP:
         agent's budget (it is not the agent's choice), and goes to the same fixed host through the same transport. A transport error is None too:
         a replay that could not run says nothing either way."""
         spec = self.specs.get(rid)
-        if spec is None or spec["method"] not in ("GET", "HEAD") or spec["path"] == self.seed.get("login", {}).get("path"):
+        # must match _login's own default exactly, or a seed that omits login.path (relying on that default, the
+        # common case) leaves this comparing against None and the one request that must never be replayed is not excluded
+        login_path = self.seed.get("login", {}).get("path", "/login")
+        if spec is None or spec["method"] not in ("GET", "HEAD") or spec["path"] == login_path:
             return None
         self.budget += 2                                   # the request, and a login if the identity has to log in again
         try:

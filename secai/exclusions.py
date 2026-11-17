@@ -64,12 +64,12 @@ _MEMORY_RX = [re.compile(p, re.IGNORECASE) for p in _MEMORY_SAFETY]
 
 
 def exclusion_reason(f: Finding, level: str = "default") -> str | None:
-    """The rule that excludes `f`, or None. Secret findings are never excluded for living in test files: a
-    credential committed to a test file is still a leaked credential."""
+    """The rule that excludes `f`, or None. Secret findings are never excluded for living in a test file OR a
+    documentation file: a credential committed to a test file, a README or a CHANGELOG is still a leaked credential."""
     if level == "off":
         return None
     path = f.file.lower()
-    if path.endswith(_DOC_SUFFIXES):
+    if path.endswith(_DOC_SUFFIXES) and f.source != "gitleaks-rules":
         return "finding in a documentation file"
     if _TEST_PATH.search(f.file) and f.source != "gitleaks-rules":
         return "finding in test code"

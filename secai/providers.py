@@ -69,8 +69,8 @@ class OpenAICompatLLM:
             except openai.RateLimitError as e:
                 raise rate_limit_error(e, "Provider") from e
             except openai.APIStatusError as e:
-                if e.status_code == 400 and "failed_generation" in str(e.body or e.message) + str(e.message) \
-                        or "Failed to generate JSON" in str(e.message):
+                if e.status_code == 400 and ("failed_generation" in str(e.body or e.message) + str(e.message)
+                                              or "Failed to generate JSON" in str(e.message)):
                     # the provider's own JSON-mode check rejected what the model wrote: a flake like a schema miss
                     last_error = None
                     if attempt < self._SCHEMA_ATTEMPTS - 1:

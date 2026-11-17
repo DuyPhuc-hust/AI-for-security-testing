@@ -215,7 +215,10 @@ class Settings:
             if not result.ok or [(i.name, i.level) for i in result.items] != [("alpha", "low"), ("beta", "high")]:
                 return {"ok": False, "error": "The model answered, but did not follow the structured-output schema "
                         "correctly. It is probably too weak for this tool."}
+            # the tool-call probe is a second real request: only spend it for OpenAI-compatible endpoints, where
+            # whether a given gateway/model supports tool calls at all is genuinely unknown (Anthropic always does)
+            agent_tools = self._probe_tools(llm) if llm.provider != "anthropic" else True
             return {"ok": True, "provider": llm.provider, "model": llm.model, "usage": llm.usage,
-                    "detail": "nested structured output works", "agent_tools": self._probe_tools(llm)}
+                    "detail": "nested structured output works", "agent_tools": agent_tools}
         except Exception as e:  # report any failure to the user, but never with a key in it
             return {"ok": False, "error": self.redact(f"{type(e).__name__}: {e}")[:400]}

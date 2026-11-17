@@ -170,6 +170,19 @@ def test_a_finding_the_reviewer_missed_or_the_verifier_dropped_is_not_resolved()
     assert fixed.resolved_ids == (fid,)
 
 
+def test_a_finding_in_a_file_this_runs_diff_never_touches_is_not_resolved():
+    """Found by review, 2026-11-17: `files` (change.files, the real caller's argument) holds only the files THIS
+    PR's diff touches - a finding from an EARLIER, unrelated PR, in a file the current PR never touches, is
+    absent from `files` the same way a file this run merely forgot to pass would be. That used to be treated
+    exactly like 'the file was reviewed and the code is confirmed gone', so old findings in untouched files got
+    silently resolved on every later PR - the opposite of the module's own documented conservative rule."""
+    first = pr_state.reconcile(None, [c(file="auth.py", evidence="os.system(cmd)")], complete=True, head_sha="a")
+    fid = first.state["findings"][0]["finding_id"]
+    # this PR's diff only touches a different file - auth.py (and its finding) is simply absent from `files`
+    second = pr_state.reconcile(first.state, [], complete=True, head_sha="b", files={"unrelated.py": "y = 2\n"})
+    assert second.resolved_ids == () and second.still_open_ids == (fid,)
+
+
 def test_a_quoted_unterminated_marker_in_the_review_text_cannot_reset_the_state():
     rec = pr_state.reconcile(None, [c()], complete=True, head_sha="a")
     md = pr_state.with_state("# Review\n\nThe diff adds `<!-- secai-review-state:v1 {` which is odd.\n", rec, previous_present=False)

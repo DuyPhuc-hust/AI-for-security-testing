@@ -1643,3 +1643,84 @@ chương 3 (mô tả kiến trúc cho báo cáo đồ án) với `secai/cli.py` 
    toàn bộ mục 3.8 theo đúng docstring của `secai/skill_lib.py`.
 
 Đây là sửa tài liệu, không sửa code - không chạy lại test suite (không file `.py` nào đổi).
+
+## Review thật kĩ toàn bộ dự án (không chỉ "qua qua") - 6 cụm `/code-review` song song, 12 lỗi thật đã sửa, 2026-11-17
+
+Theo yêu cầu kiểm tra kĩ hơn lần trước, chạy `/code-review` mức cao song song trên 6 cụm module chưa soi tới: web app
+(`web.py`/`service.py`/`store.py`/`uploads.py`), PR review (`pr_review.py`/`pr_state.py`), module 1-3
+(`library.py`/`requirements.py`/`design_review.py`/`threat_checks.py`/`guides.py`), agent core + LLM layer
+(`agent.py`/`llm.py`/`providers.py`/`settings.py`), các bộ lọc tĩnh (`hunters.py`/`absent_controls.py`/
+`const_flow.py`/`exclusions.py`/`verify.py`/`trace_check.py`/`secrets.py`), và phần hỗ trợ dò quét động
+(`polyglot.py`/`iac.py`/`agent_files.py`/`sinks.py`/`demotion_guard.py`/`_scenario_runner.py`/`http_target.py`/
+`evidence.py`). Tổng cộng ~45 phát hiện. Xác minh từng cái bằng cách đọc code thật (không tin thẳng báo cáo), sửa
+12 lỗi đúng là lỗi thật, đáng sửa ngay:
+
+1. **`pr_state.reconcile()` có thể tự đánh dấu RESOLVED một finding chưa ai xác minh đã sửa** - nghiêm trọng nhất.
+   `still_there()` coi "path không có trong `files`" giống hệt "đã xem lại file, code đã hết" - nhưng `files`
+   (tham số thật, `change.files`) chỉ chứa các file trong diff của PR ĐANG review; một finding từ PR trước, ở file
+   PR này không đụng tới, trước đây bị âm thầm đánh dấu đã sửa trên MỌI PR sau đó không chạm vào file đó - ngược hẳn
+   nguyên tắc "conservative" chính module tự công bố. Sửa: `still_there()` giờ trả về `None` (chưa biết, không phải
+   "đã sửa") khi `files` có thật nhưng không có path này; chỉ `files is None` hoàn toàn (caller không dùng cơ chế
+   này) mới giữ hành vi cũ. Tác dụng phụ: cũng sửa luôn 1 lỗi khác cùng hàm - lần chạy dở (`complete=False`) với
+   file thiếu khỏi `files` trước đây bị thiếu khỏi cả số đếm "còn mở" hiển thị cho người dùng.
+2. **`TargetHTTP._send`'s cookie jar đọc/ghi NGOÀI lock**, dù docstring của class tự nói lock dùng để bảo vệ đúng
+   cookie khi oracle race-condition gọi `_send` từ nhiều luồng cùng lúc, cùng một identity. Sửa: chụp snapshot
+   cookie trong lock trước khi gửi request (không khoá cả lúc gửi, tránh tuần tự hoá mạng), rồi ghi Set-Cookie lại
+   trong lock sau khi có response.
+3. **`TargetHTTP.replay()` so sai đường dẫn login khi seed không khai `login.path`** - `_login` mặc định
+   `"/login"` khi seed thiếu field này (trường hợp phổ biến), nhưng `replay()` so với giá trị thật trong seed,
+   không áp cùng mặc định - nên request login (khi seed dùng mặc định) có thể bị gửi lại ngoài ngân sách của agent,
+   đúng điều docstring nói "never resend login".
+4. **`design_review.complete_threat_model()` so khớp tên element bằng so sánh chuỗi chính xác**, trong khi mọi
+   so sánh tên khác trong dự án (`merge_threat_models`, `threat_checks.py`) đều qua `norm_name` (không phân biệt
+   hoa/thường, khoảng trắng). Model echo lại đúng tên nhưng khác cách viết hoa/khoảng trắng bị âm thầm từ chối,
+   nên element đó cứ hiện lại là "khoảng trống" mãi dù model đã trả lời đúng.
+5. **`exclusions.exclusion_reason()`'s luật "file tài liệu" chạy TRƯỚC carve-out "secret không bao giờ bị loại"**
+   (carve-out chỉ áp cho luật "test code" bên cạnh) - một secret thật dán vào README/CHANGELOG bị âm thầm loại,
+   ngược đúng lời docstring hàm tự hứa.
+6. **`const_flow.py`'s `async for` không đánh dấu biến lặp là phụ thuộc kẻ tấn công** như `for` thường - do điều
+   kiện chỉ kiểm `isinstance(s, ast.For)` mà bỏ sót `ast.AsyncFor` dù cả hai được xử lý chung một nhánh. Một
+   SQLi/injection thật qua `async for x in request.stream(): cursor.execute(x)` (web framework bất đồng bộ) bị
+   `refute_constant_sinks` loại nhầm vì biến `x` vẫn giữ giá trị hằng cũ từ trước vòng lặp.
+7. **`agent_files.py` tính dòng kiểu git (chỉ LF) nhưng cắt snippet bằng `str.splitlines()`** (tách luôn cả
+   U+2028/2029, form feed, `\x85`) - lệch đúng kiểu lỗi mà `evidence.split_lines()` (đã có sẵn trong dự án, viết ra
+   chính để tránh lỗi này) được tạo ra để tránh. Một AGENTS.md/SKILL.md độc hại cài ký tự đó có thể làm snippet báo
+   cáo trỏ sai dòng. Sửa: dùng `split_lines()` thay vì `splitlines()`.
+8. **`iac.py`'s luật `docker-unpinned-base` báo nhầm `FROM build`** (tham chiếu lại một build stage trước đó bằng
+   alias, mẫu Dockerfile multi-stage bình thường) y như một image remote chưa ghim tag - vì không kiểm `FROM
+   <tên>` có phải alias của một stage trước hay không. Sửa: thu alias từ `FROM ... AS <tên>`, loại khỏi luật.
+9. **`hunters.parse_classes()` không strip khoảng trắng** - `--hunt "injection, access-control"` (cách gõ tự
+   nhiên) bị báo "unknown attack class" cho `" access-control"` dù đó là class hợp lệ.
+10. **`providers.py`'s điều kiện `status==400 and X or Y`** hiểu theo độ ưu tiên toán tử thành `(status==400 and
+    X) or Y` - một lỗi 5xx thật mà nội dung lỗi tình cờ chứa chuỗi "Failed to generate JSON" bị xếp nhầm vào
+    nhánh "model lỗi JSON, thử lại không backoff" thay vì `LLMTransient` (có backoff/quota-aware).
+11. **`polyglot.inside_text()`'s nhánh escape `\\` nhảy qua 2 ký tự (`i += 2; continue`) mà không kiểm vị trí
+    đang hỏi có rơi đúng vào 1 trong 2 ký tự đó** - một lệnh ngay sau 1 ký tự escape trong chuỗi (ví dụ sau `\`
+    trong message debug) bị coi nhầm là code thật, không phải text trong message.
+12. **`settings.Settings.test()` luôn gọi `_probe_tools` (một request thật thứ hai) cho MỌI provider**, trái
+    với chính docstring ("chỉ cho endpoint tương thích OpenAI") - tốn gấp đôi quota ngay cả khi test key Anthropic
+    (nhà cung cấp luôn hỗ trợ tool call, không cần đoán).
+
+**~30 phát hiện còn lại** (web app: `effective_options()` tiêm default mà hàm agent-mode không nhận, checkpoint
+dùng chung theo project thay vì theo run, module `scan` build container DAST riêng tốn gấp đôi; PR review: danh
+sách suffix cứng `RISKY_UNREVIEWED_SUFFIXES` tái lập đúng kiểu hardcode mà `languages.py` được viết ra để tránh,
+thông báo file bị xoá chỉ tới lô đầu, logic verdict trùng lặp ở 2 hàm; module 1-3: `recommend_policies` crash khi
+`profile`/`llm` đều `None`, `merge_threat_models` có thể mất `is_log`/gộp nhầm 2 data flow cùng ý khác chữ,
+`select_by_preset` hardcode 5 preset che mất preset người dùng tự định nghĩa trùng id; agent/LLM: Anthropic
+`max_tokens` abort hẳn run thay vì cho model tự sửa như đường OpenAI-compatible, `run_bounded` không giết được tiến
+trình treo BÊN TRONG container khi image thiếu lệnh `timeout`; các bộ lọc tĩnh: luật gitleaks chỉ-path bỏ qua
+allowlist của chính nó, `control_leads` quét lại cả project mỗi site thay vì mỗi loại; phần hỗ trợ động:
+`evidence._quote_hits` bỏ mất 1 chiều so khớp quote cũ, 3 định nghĩa "dòng comment" khác nhau rải rác 3 file,
+`health_path` nội suy không escape vào script Python chạy trong container) - ghi nhận là thật nhưng ưu tiên thấp
+hơn (perf, trùng lặp code, cần thiết kế lại lớn hơn, hoặc rủi ro chỉ khi đầu vào không đáng tin mà hiện chưa ai
+đưa vào) - chưa sửa trong đợt này.
+
+**Lỗi trong chính bài test mới viết, tìm ra khi chạy full suite** (bài học riêng, không phải lỗi `secai`): một test
+concurrency dùng `threading.get_ident()` làm định danh duy nhất - sai, vì ident có thể bị tái dùng khi một luồng
+chạy xong rất nhanh trước khi luồng sau bắt đầu; đổi sang bộ đếm có khoá. Một test gọi thẳng `llm.structured()` để
+kiểm tra lỗi `LLMTransient` - nhưng `structured()` còn bọc `with_retry()` ở ngoài, nên exception thật bị nuốt vào
+vòng chờ thật (backoff thật, tới 1800s) thay vì raise ra ngay; sửa bằng cách gọi thẳng `_structured_once()` để cô
+lập đúng phần logic đang kiểm. Một ký tự U+2028 gõ trực tiếp (không phải chuỗi escape) lọt vào chính file test,
+bị chính bộ tự rà soát Trojan Source của dự án (`test_selfcheck.py`) bắt được - sửa bằng `chr(0x2028)`.
+
+Test nhanh: 1013 qua (từ 1000, +13 test mới/sửa).

@@ -85,6 +85,8 @@ def inside_text(line: str, pos: int) -> bool:
         c = line[i]
         if quote:
             if c == "\\":
+                if pos - 1 in (i, i + 1):      # a match starting right on, or right after, an escaped character
+                    inside_at_pos = True       # is still inside the string - checking only once we land on i again misses it
                 i += 2
                 continue
             if c == quote:

@@ -335,9 +335,13 @@ class _Flow:
         if isinstance(s, ast.Match):
             return self._match(s, env)
         if isinstance(s, (ast.For, ast.While, ast.AsyncFor)):
-            for name in self._writes(s.body) | {n.id for n in ast.walk(s.target) if isinstance(n, ast.Name)} if isinstance(s, ast.For) else self._writes(s.body):
+            # a `for`/`async for` target is attacker-dependent the same way (e.g. `async for x in request.stream()`);
+            # only `while` has no target to add - found by review, 2026-11-17: AsyncFor used to fall through to the
+            # `while` branch and keep its target's STALE value from before the loop
+            is_for = isinstance(s, (ast.For, ast.AsyncFor))
+            for name in (self._writes(s.body) | {n.id for n in ast.walk(s.target) if isinstance(n, ast.Name)}) if is_for else self._writes(s.body):
                 env[name] = NOT_FREE
-            if isinstance(s, ast.For):
+            if is_for:
                 self.ev(s.iter, env)
             self.run(s.body, copy.deepcopy(env))
             return self.run(s.orelse, env) if s.orelse else env

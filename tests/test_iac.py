@@ -66,6 +66,15 @@ def test_dockerfile_rules_judge_the_final_stage_and_do_not_print_the_secret(tmp_
     assert "docker-runs-as-root" in _ids(scan_iac(tmp_path)[0])
 
 
+def test_a_from_naming_an_earlier_build_stage_is_not_an_unpinned_remote_image(tmp_path):
+    """Found by review, 2026-11-17: `FROM build` (an ordinary multi-stage pattern, reusing an earlier stage by its
+    `AS` alias) used to be flagged docker-unpinned-base as if `build` were an unversioned remote image."""
+    (tmp_path / "f").write_text("FROM golang:1.22 AS build\nRUN go build -o /app\n\nFROM build\nCMD [\"/app\"]\n")
+    assert "docker-unpinned-base" not in _ids(scan_iac(tmp_path)[0])
+    (tmp_path / "g").write_text("FROM golang:1.22 AS build\nRUN go build -o /app\n\nFROM golang\nCMD [\"/app\"]\n")
+    assert "docker-unpinned-base" in _ids(scan_iac(tmp_path)[0])     # a real unpinned image, not a stage alias, still catches it
+
+
 def test_kubernetes_and_terraform_unsafe_settings(tmp_path):
     (tmp_path / "k.yaml").write_text("apiVersion: v1\nkind: Pod\nmetadata:\n  name: p\nspec:\n  hostNetwork: true\n  containers:\n    - name: c\n      securityContext:\n        privileged: true\n      env:\n"
                                      "        - name: DB_PASSWORD\n          value: \"hunter2hunter2\"\n")

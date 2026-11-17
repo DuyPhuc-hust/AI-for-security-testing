@@ -22,6 +22,7 @@ from pathlib import Path
 import yaml
 
 from .code_scan import SKIP_DIRS
+from .evidence import split_lines
 from .models import Finding
 from .paths import DATA_ROOT
 
@@ -111,11 +112,12 @@ def scan_agent_files(root: Path) -> tuple[list[Finding], dict]:
     files, out = agent_files(root), []
     for p in files:
         text = p.read_text(encoding="utf-8", errors="replace")
-        for r in rules:
+        lines = split_lines(text)      # git-style (LF only): str.splitlines() also breaks on \x1c-\x1e/\x85/U+2028-9,
+        for r in rules:                # which a hostile AGENTS.md/SKILL.md could plant to shift the snippet off its line
             hit = match(r, text)
             if hit:
                 line = text.count("\n", 0, hit[0]) + 1
                 out.append(Finding(id="", source="atr", rule_id=r.id, file=str(p.relative_to(root)), line=line,
                                    severity=SEVERITY.get(r.severity, "medium"), message=f"{r.title}: {hit[1]}" if hit[1] else r.title,
-                                   cwe=None, snippet=text.splitlines()[line - 1][:200] if text else ""))
+                                   cwe=None, snippet=lines[line - 1][:200] if lines else ""))
     return out, {"files": [str(p.relative_to(root)) for p in files], "rules": len(rules), "uncompilable": skipped}

@@ -92,6 +92,29 @@ def test_openai_json_mode_400_is_re_asked_not_fatal():
     assert llm.structured("s", "u", Out).x == 1 and len(calls) == 2
 
 
+# Found by review, 2026-11-17: `status_code == 400 and X or Y` parses as `(status_code == 400 and X) or Y`, so a
+# genuine 5xx whose body happens to contain "Failed to generate JSON" (plausible from a proxy that itself tried
+# JSON-mode enforcement) was misrouted into the zero-backoff "flaky JSON, retry up to 3 times" branch instead of
+# LLMTransient's backoff/quota-aware retry - losing the real error and the correct retry behaviour for it.
+def test_a_500_whose_body_mentions_failed_json_is_still_transient_not_a_json_retry():
+    import openai, httpx
+    from pydantic import BaseModel
+    from secai.providers import OpenAICompatLLM
+
+    class Out(BaseModel):
+        x: int
+
+    class Completions:
+        def create(self, **kw):
+            req = httpx.Request("POST", "http://x")
+            raise openai.InternalServerError("Failed to generate JSON. Please adjust your prompt.",
+                                             response=httpx.Response(500, request=req), body=None)
+
+    llm = OpenAICompatLLM("m", client=type("C", (), {"chat": type("C2", (), {"completions": Completions()})()})())
+    with pytest.raises(LLMTransient):      # the classification itself, not structured()'s real backoff/retry on top of it
+        llm._structured_once("s", "u", Out)
+
+
 @pytest.mark.parametrize("msg", [
     "Rate limit reached ... on tokens per day (TPD): Limit 100000",          # Groq
     "You exceeded your current quota, check your plan and billing details",   # OpenAI

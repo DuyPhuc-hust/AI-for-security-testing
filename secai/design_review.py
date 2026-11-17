@@ -332,9 +332,14 @@ def complete_threat_model(tm: ThreatModel, text: str, llm: StructuredLLM, doc_na
                 t.id = f"T{n:02d}"
                 used_ids.add(t.id)
                 tm.threats.append(t)
-        valid = set(todo)
+        from .threat_checks import norm_name
+        valid = {norm_name(e) for e in todo}
+        gaps_norm = {norm_name(e): cats for e, cats in gaps.items()}
         for n in extra.not_applicable:
-            listed = (n.category in gaps.get(n.element, [])) if n.category else (n.element in valid)
+            # the model echoes back an element name it was just shown; every other comparison in this codebase
+            # goes through norm_name (case/whitespace), so an exact match here would silently drop a genuine
+            # "not applicable" answer and keep flagging that element as an uncovered gap forever - found by review, 2026-11-17
+            listed = (n.category in gaps_norm.get(norm_name(n.element), [])) if n.category else (norm_name(n.element) in valid)
             if not listed:
                 continue                                       # only a listed element (and category) can be ruled out
             what = f"{n.element} ({n.category})" if n.category else n.element

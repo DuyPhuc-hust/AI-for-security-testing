@@ -16,6 +16,8 @@ CASES = {
     "branch on something unknown joins both arms": ("def f(request):\n    p = request.form['a']\n    if foo():\n        bar = 'x'\n    else:\n        bar = p\n    eval(bar)\n", 7, False),
     "a parameter is attacker-dependent": ("def f(cmd):\n    os.system(cmd)\n", 2, False),
     "a loop writes the name read at the top": ("def f(request):\n    bar = 'x'\n    for i in range(3):\n        os.system(bar)\n        bar = request.args['a']\n", 4, False),
+    "an async-for target is attacker-dependent, like a plain for target": (
+        "async def f(request):\n    x = 'safe'\n    async for x in request.stream():\n        cur.execute(x)\n", 4, False),
     "constant argument list": ("def f(request):\n    a = ['ls', '-l']\n    subprocess.run(a)\n", 3, True),
     "argument list with a tainted item": ("def f(request):\n    a = ['ls', request.args['x']]\n    subprocess.run(a)\n", 3, False),
     "unknown function result": ("def f(request):\n    q = build_query()\n    cur.execute(q)\n", 3, False),

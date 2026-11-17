@@ -42,6 +42,13 @@ def test_parse_classes():
         parse_classes("injection,sql")
 
 
+def test_parse_classes_tolerates_a_space_after_the_comma():
+    """A natural way to type the list - `--hunt "injection, access-control"` - used to raise 'unknown attack
+    class' for the valid ' access-control' because it was never stripped."""
+    assert parse_classes("injection, access-control") == ["injection", "access-control"]
+    assert parse_classes(" injection ") == ["injection"]
+
+
 class FakeLLM:
     def __init__(self):
         self.hunts = []

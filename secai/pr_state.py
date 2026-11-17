@@ -145,12 +145,24 @@ def reconcile(previous: dict | None, comments: Iterable[PRComment], *, complete:
     may_resolve = complete and bool(prev_head) and bool(head_sha) and prev_head != head_sha
     dropped_ids = {normalize(c)["finding_id"] for c in dropped}
 
-    def still_there(old: dict) -> bool:
+    def still_there(old: dict) -> bool | None:
+        """True: the code is still there (or this run dropped it, which is not a fix either). False: this run
+        reviewed the file and the quoted code is confirmed gone. None: `files` was given (a real run, not a
+        caller skipping the check entirely) but has no text for this path at all - this run never looked at it
+        (e.g. the finding is from an older PR, in a file THIS PR's diff does not touch) - found by review,
+        2026-11-17: this case used to be treated the same as "confirmed gone", so an untouched file's old
+        findings got silently marked RESOLVED on every later, unrelated PR."""
+        if old["finding_id"] in dropped_ids:
+            return True
+        if files is None:
+            return False
+        text = files.get(old.get("path", ""))
+        if text is None:
+            return None
         quoted = _WS.sub(" ", old.get("evidence") or "").strip()
-        text = (files or {}).get(old.get("path", ""))
         if quoted.startswith("sha256:"):        # a credential was quoted: it is still there while the file holds a credential
-            return old["finding_id"] in dropped_ids or bool(text is not None and scan_text(old.get("path", ""), text))
-        return old["finding_id"] in dropped_ids or bool(quoted and text is not None and quoted in _WS.sub(" ", text))
+            return bool(scan_text(old.get("path", ""), text))
+        return bool(quoted and quoted in _WS.sub(" ", text))
 
     out: dict[str, dict] = {}
     new, still, reopened, resolved = [], [], [], []
@@ -174,8 +186,9 @@ def reconcile(previous: dict | None, comments: Iterable[PRComment], *, complete:
         if fid in current:
             continue
         rec = copy.deepcopy(old)
-        if rec["state"] == "ACTIVE" and still_there(old):
-            still.append(fid)                          # not reported this time, but not fixed either
+        present = still_there(old)
+        if rec["state"] == "ACTIVE" and present is not False:
+            still.append(fid)                          # not reported this time, but not fixed either (or unknown)
         elif rec["state"] == "ACTIVE" and may_resolve:
             rec |= {"state": "RESOLVED", "resolved_at": now, "resolved_head_sha": head_sha}
             resolved.append(fid)

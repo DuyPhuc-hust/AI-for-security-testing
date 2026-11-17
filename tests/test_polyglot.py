@@ -141,6 +141,16 @@ def test_a_match_inside_a_quoted_message_or_on_an_object_method_is_not_a_call(tm
     assert member_call("Form::file($n)", 6) and member_call("$a->copy($b)", 4) and not member_call("$r = system($c);", 5)
 
 
+def test_inside_text_true_for_a_match_right_after_an_escaped_character():
+    """Found by review, 2026-11-17: the backslash-escape branch (`i += 2; continue`) jumped past both the
+    backslash and the character right after it without ever checking `pos` against either index, so a call
+    written immediately after an escaped character inside a string (e.g. after a literal `\\` in the message)
+    was wrongly judged to be outside the string - exactly the kind of message text this veto exists to recognise."""
+    from secai.polyglot import inside_text
+    line = 'printf("error: \\system(ls) failed");'
+    assert inside_text(line, line.index("system("))
+
+
 def test_php_constructs_added_in_the_research_round(tmp_path):
     """Each construct has a vulnerable and a safe look-alike; the answer is by line only."""
     from secai.polyglot import scan_polyglot

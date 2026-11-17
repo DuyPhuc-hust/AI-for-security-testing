@@ -102,6 +102,10 @@ def _dockerfile(rel: str, text: str, lines: list[str]) -> list[Finding]:
     last_user = None
     stages = [i for i, l in enumerate(lines) if re.match(r"(?i)^\s*FROM\s", l)]
     final_from = stages[-1] if stages else 0
+    # a multi-stage build's later `FROM <alias>` names an earlier stage of THIS build, not a remote registry image -
+    # it has no tag to pin and is not the kind of "may change under you" risk docker-unpinned-base is about
+    stage_aliases = {m.group(1).lower() for l in lines
+                     if (m := re.match(r"(?i)^\s*FROM\s+(?:--\S+\s+)?\S+\s+AS\s+(\S+)", l))}
     for no, line in enumerate(lines, 1):
         if re.search(r"(?i)\b(?:curl|wget)\b[^|;&\n]*\|\s*(?:sudo\s+)?(?:ba|z|da)?sh\b", line):
             out.append(_f("docker-pipe-to-shell", "CWE-494", "high", rel, no, "A download is piped straight into a shell during the build: whatever the server returns that day is run, unverified.", line,
@@ -109,7 +113,8 @@ def _dockerfile(rel: str, text: str, lines: list[str]) -> list[Finding]:
         if re.match(r"(?i)^\s*ADD\s+https?://", line):
             out.append(_f("docker-add-url", "CWE-494", "medium", rel, no, "`ADD` fetches a remote URL at build time without any integrity check.", line, "Use `curl` with a checksum check, or `COPY` a file you have verified."))
         m = re.match(r"(?i)^\s*FROM\s+(?:--\S+\s+)?(\S+)", line)
-        if m and m.group(1).lower() != "scratch" and not m.group(1).startswith("$") and "@sha256:" not in m.group(1) and (":" not in m.group(1).rsplit("/", 1)[-1] or m.group(1).endswith(":latest")):
+        if m and m.group(1).lower() != "scratch" and m.group(1).lower() not in stage_aliases and not m.group(1).startswith("$") \
+                and "@sha256:" not in m.group(1) and (":" not in m.group(1).rsplit("/", 1)[-1] or m.group(1).endswith(":latest")):
             out.append(_f("docker-unpinned-base", "CWE-829", "low", rel, no, f"The base image `{m.group(1)}` has no version tag (or uses `latest`): each build may start from a different image.", line, "Pin the base image to a version tag, ideally to its digest (`@sha256:...`)."))
         u = re.match(r"(?i)^\s*USER\s+(\S+)", line)
         if u and no - 1 > final_from:

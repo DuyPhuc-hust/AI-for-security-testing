@@ -324,6 +324,36 @@ def test_target_http_identity_budget_log_and_scope(server, tmp_path):
         TargetHTTP(_local_transport(server), seed, 5, tmp_path / "r2.log").tool().handler({"path": "/", "identity": "mallory"})
 
 
+def test_target_http_cookie_jar_survives_concurrent_requests_as_the_same_identity(tmp_path):
+    """Found by review, 2026-11-17: the cookie jar was read (building the Cookie header) and written (parsing
+    Set-Cookie) outside the lock in `_send`, even though the class's own docstring says the lock guards cookies
+    specifically because a race-condition oracle fires `_send` from several threads at once as the same identity.
+    Concurrent dict reads/writes on the unlocked jar can raise or silently lose an update; 30 threads each setting
+    their own cookie name is enough to make that reliably visible if the lock regresses."""
+    counter, counter_lock = [0], threading.Lock()
+
+    def transport(req):
+        with counter_lock:                 # a fast-finishing thread's ident can be reused by the next one started;
+            counter[0] += 1                # a locked counter, not get_ident(), is what actually guarantees 30 distinct names
+            name = f"c{counter[0]}"
+        return {"status": 200, "headers": [("Set-Cookie", f"{name}=v; Path=/")], "body": "ok"}
+    http = TargetHTTP(transport, {}, budget=1000, log_path=tmp_path / "r.log")
+    errors = []
+
+    def fire():
+        try:
+            http._send("none", "GET", "/x", {}, {}, None)
+        except Exception as e:                           # pragma: no cover - only hit on a real regression
+            errors.append(e)
+    threads = [threading.Thread(target=fire) for _ in range(30)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    assert len(http._cookies["none"]) == 30              # every thread's Set-Cookie landed - none lost to a race
+
+
 # ---------------- module wrappers ----------------
 
 def test_agent_design_fills_missing_checklist_and_sorts(tmp_path):
@@ -1012,6 +1042,16 @@ def test_the_per_file_triage_cannot_demote_a_finding_that_is_not_a_data_flow_cla
     scan = ScanResult("t", [mk("F1", "CWE-327"), mk("F2", "CWE-89")], ["a.py"])
     got = retriage_tool_findings(scan, tmp_path, LLM())
     assert {f.id: f.verdict for f in scan.findings} == {"F1": "true_positive", "F2": "false_positive"} and got["demoted"] == 1
+
+
+def test_replay_never_resends_login_even_when_the_seed_omits_its_path(server, tmp_path):
+    """Found by review, 2026-11-17: `_login` defaults the login path to '/login' when the seed omits `login.path`
+    (the common case - most targets just use the conventional path), but `replay`'s own exclusion compared
+    against `self.seed.get('login', {}).get('path')` with no such default, so it was comparing against None and
+    the one request that must never be replayed outside the agent's own budget was not excluded."""
+    http = TargetHTTP(_local_transport(server), {"users": {"alice": {"username": "a"}}}, budget=5, log_path=tmp_path / "r.log")
+    http.tool().handler({"method": "GET", "path": "/login"})     # e.g. fetching the login form/CSRF token, not logging in
+    assert http.replay("R01") is None
 
 
 def test_replay_resends_only_safe_requests_and_a_quote_that_does_not_come_back_is_no_proof(server, tmp_path):

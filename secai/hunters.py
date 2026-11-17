@@ -46,7 +46,7 @@ def parse_classes(spec: str | list[str] | None) -> list[str]:
     """`--hunt` value -> class keys: empty / 'all' -> the default six; otherwise a comma-separated subset."""
     if not spec or spec == "all":
         return list(DEFAULT_HUNT)
-    items = spec.split(",") if isinstance(spec, str) else spec
+    items = [s.strip() for s in spec.split(",")] if isinstance(spec, str) else spec
     unknown = [c for c in items if c not in ATTACK_CLASSES]
     if unknown:
         raise ValueError(f"unknown attack class {unknown}; choose from {', '.join(ATTACK_CLASSES)}")

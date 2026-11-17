@@ -60,6 +60,19 @@ def test_model_adds_threats_or_states_why_none_applies():
     assert out.unaddressed == []
 
 
+def test_a_differently_cased_or_spaced_echo_of_a_listed_element_is_still_accepted():
+    """Found by review, 2026-11-17: the match was exact string equality while every other comparison in this
+    codebase (merge_threat_models, threat_checks.py) goes through norm_name - a model that echoes back a listed
+    element with different casing or extra whitespace used to have its genuine 'not applicable' answer silently
+    discarded, so that element kept reappearing as a phantom gap on every later call."""
+    stub = Stub(ThreatCompletion(threats=[], not_applicable=[
+        NotApplicable(element="API  ->  PAYMENT", reason="internal loopback only",
+                     evidence="The API reaches Payment over an internal loopback only.")]))
+    out = complete_threat_model(_model(), "The API reaches Payment over an internal loopback only. doc text", stub)
+    assert any("No threat identified for API  ->  PAYMENT" in a for a in out.assumptions)
+    assert out.unaddressed == ["Payment"]      # ruled out, not just dropped for an exact-match mismatch; "Payment" itself got no answer at all
+
+
 def test_what_the_model_leaves_unaddressed_is_recorded_not_hidden():
     out = complete_threat_model(_model(), "doc", Stub(ThreatCompletion(threats=[])))
     assert out.unaddressed == ["Payment", "API -> Payment"]
