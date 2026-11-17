@@ -1,5 +1,7 @@
 """Module 3 safeguards by code: hidden content removed before the model reads the design, threat evidence quoted verbatim."""
 
+from pathlib import Path
+
 from secai.design_review import threat_model, threat_quality
 from secai.models import Component, Threat, ThreatModel
 
@@ -80,6 +82,20 @@ def test_structural_rules_and_reference_ids():
     assert ("unguarded-direct-datastore-access", False) in rules
     refs = reference_problems(tm)
     assert refs["checked"] == 6 and {r for _, r in refs["unknown"]} == {"CWE-99999", "ASVS-99.9.9"}
+
+
+def test_reference_problems_reports_nothing_checked_instead_of_crashing_when_the_data_file_is_missing(monkeypatch):
+    """Found by review, 2026-11-17: `_tables()` had no exception handling at all, so a missing/corrupt
+    third_party/mitre/ids.json crashed threat_model() for every caller, not just the ones asking for
+    reference-id checking. A failure to load must mean 'nothing checked', not 'every id is unknown'."""
+    from secai import threat_checks
+    threat_checks._tables.cache_clear()
+    monkeypatch.setattr(threat_checks, "DATA_ROOT", Path("/no/such/directory"))
+    tm = ThreatModel(system_summary="s", assumptions=[], components=[],
+                     threats=[_threat("T01", "X", "Information Disclosure", "Sniffing", "e")])
+    tm.threats[0].references = ["CWE-319"]
+    assert threat_checks.reference_problems(tm) == {"checked": 0, "unknown": []}
+    threat_checks._tables.cache_clear()
 
 
 # ---- audit of 2026-11-02: whole-name matching, element kinds, merges, ids, rules ----------------------------------------

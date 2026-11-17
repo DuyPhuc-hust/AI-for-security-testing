@@ -84,6 +84,14 @@ def test_without_a_profile_the_llm_chooses_from_the_whole_library_as_before():
     assert llm.calls == 1 and "A" in llm.user and [s.policy_id for s in out] == ["B"]
 
 
+def test_no_profile_and_no_llm_returns_empty_instead_of_crashing():
+    """Found by review, 2026-11-17: the `llm is None` guard only ran inside the `profile is not None` branch, so
+    a caller with neither (e.g. an offline/dry-run path) reached llm.structured() a few lines down and crashed
+    with AttributeError instead of getting back the empty list a missing profile has nothing automatic to offer."""
+    lib = [_p("A"), _p("B", requires=["jwt"])]
+    assert recommend_policies("s", lib, None) == []
+
+
 def test_the_shipped_catalog_declares_applicability_and_loads():
     from pathlib import Path
     from secai.policy import load_policies

@@ -209,17 +209,27 @@ _ID = re.compile(r"\b(CWE-\d+|CAPEC-\d+|AML\.T\d{4}(?:\.\d{3})?|ASVS-\d+\.\d+\.\
 
 
 @lru_cache(maxsize=1)
-def _tables() -> dict:
-    ids = json.loads((DATA_ROOT / "third_party" / "mitre" / "ids.json").read_text(encoding="utf-8"))
-    from .policy import load_policies
-    asvs = {p.id.upper() for p in load_policies(DATA_ROOT / "policies" / "asvs_5.0.yaml")}
-    return {"cwe": set(ids["cwe"]), "capec": set(ids["capec"]), "atlas": set(ids["atlas"]), "asvs": asvs}
+def _tables() -> dict | None:
+    """None when the reference data can't be loaded (missing/corrupt file) - found by review, 2026-11-17: this
+    used to be unguarded, so one bad data file crashed threat_model() for every caller, not just the ones
+    actually asking for reference-id checking."""
+    try:
+        ids = json.loads((DATA_ROOT / "third_party" / "mitre" / "ids.json").read_text(encoding="utf-8"))
+        from .policy import load_policies
+        asvs = {p.id.upper() for p in load_policies(DATA_ROOT / "policies" / "asvs_5.0.yaml")}
+        return {"cwe": set(ids["cwe"]), "capec": set(ids["capec"]), "atlas": set(ids["atlas"]), "asvs": asvs}
+    except (OSError, ValueError, KeyError):
+        return None
 
 
 def reference_problems(tm: ThreatModel) -> dict:
     """{"checked": n, "unknown": [(threat id, reference)]} for the ids found in the threats' `references`. ASVS ids are
-    only in the form of our own policy ids ("ASVS-8.3.1", ASVS 5.0); other spellings of ASVS ids are not looked at."""
-    tables, checked, unknown = _tables(), 0, []
+    only in the form of our own policy ids ("ASVS-8.3.1", ASVS 5.0); other spellings of ASVS ids are not looked at.
+    Nothing is checked (not "everything is unknown") if the reference data itself failed to load."""
+    tables = _tables()
+    if tables is None:
+        return {"checked": 0, "unknown": []}
+    checked, unknown = 0, []
     for t in tm.threats:
         for ref in t.references:
             for m in _ID.finditer(ref):

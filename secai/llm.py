@@ -318,7 +318,11 @@ class LLM:
         if response.stop_reason == "refusal":
             raise LLMRefusal(getattr(getattr(response, "stop_details", None), "category", None))
         if response.stop_reason == "max_tokens":
-            raise LLMError("Agent turn hit max_tokens")
+            # must raise the SAME recoverable error OpenAICompatLLM.agent_turn raises for the equivalent
+            # finish_reason == "length" (providers.py) - a plain LLMError here used to make AgentLoop.run abort
+            # and discard the whole run, where the OpenAI-compatible path just feeds the message back and retries
+            raise LLMBadToolCall("your reply was cut off because it was too long. Be concise: one short sentence "
+                                 "per rationale/evidence field, no repetition, and submit again")
         return Turn("".join(b.text for b in response.content if b.type == "text"),
                     [ToolCall(b.id, b.name, dict(b.input)) for b in response.content if b.type == "tool_use"])
 

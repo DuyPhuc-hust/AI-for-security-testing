@@ -124,6 +124,16 @@ def test_select_by_preset_unknown_id_raises():
         select_by_preset("not-a-real-preset", POLICIES)
 
 
+def test_a_user_defined_preset_reusing_a_built_in_id_is_not_shadowed(monkeypatch):
+    """Found by review, 2026-11-17: the hardcoded cumulative-level presets (asvs-*, osps-*, ssdf, mcsb, nist-*)
+    ran before presets.yaml was ever consulted, so a user-defined preset reusing one of those ids would be
+    silently unreachable - select_by_preset must prefer what's actually configured."""
+    import secai.library as library
+    monkeypatch.setattr(library, "load_presets", lambda path=None: [
+        {"id": "mcsb", "ids": [POLICIES[0].id]}])
+    assert [p.id for p in select_by_preset("mcsb", POLICIES)] == [POLICIES[0].id]
+
+
 def test_requirements_validate_and_draft(tmp_path):
     assert validate(POLICIES) == [] and {"POL-14", "POL-15"} <= {p.id for p in POLICIES}
     bad = [Policy(id="X", title="t", requirement="too short", applies_to=[]), Policy(id="X", title="t",

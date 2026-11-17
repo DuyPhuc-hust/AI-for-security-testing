@@ -166,8 +166,11 @@ def recommend_policies(project_summary: str, library: list[Policy], llm: Structu
         groups = classify_all(library, profile, level)
         out = [SelectedPolicy(policy_id=p.id, reason=f"Automatic: {why}") for p, why in groups["applicable"]]
         candidates = [p for p, _ in groups["uncertain"]]
-        if not candidates or llm is None:
-            return out
+    # without a profile there is nothing automatic to fall back to, so a missing llm here (found by review,
+    # 2026-11-17: the check below only ran inside the `profile is not None` branch) must return the empty list
+    # rather than crash on llm.structured() a few lines down
+    if not candidates or llm is None:
+        return out
     catalog = [{"id": p.id, "title": p.title, "category": p.category, "tags": p.tags, "applies_to": p.applies_to,
                 **({"requires_any": p.requires_any} if p.requires_any else {})} for p in candidates]
     user = f"# Policy library\n{json.dumps(catalog)}\n\n" + wrap_artifact("project", project_summary)

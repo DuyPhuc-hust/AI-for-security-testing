@@ -65,6 +65,13 @@ def resolve_preset(preset: dict, policies: list[Policy]) -> list[str]:
 
 def select_by_preset(preset_id: str, policies: list[Policy] | None = None) -> list[Policy]:
     policies = policies if policies is not None else load_catalog()
+    # a preset actually defined in presets.yaml wins over the hardcoded cumulative-level presets below - found by
+    # review, 2026-11-17: the hardcoded checks ran first, so a user-defined preset reusing one of their ids (e.g.
+    # "mcsb" or "ssdf") was permanently unreachable with no error, silently shadowed instead of ever consulted
+    for preset in load_presets():
+        if preset["id"] == preset_id:
+            wanted = set(resolve_preset(preset, policies))
+            return [p for p in policies if p.id in wanted]
     if preset_id in ASVS_PRESETS:   # levels are cumulative: an L2 application also meets L1
         levels = ASVS_PRESETS[preset_id]
         return [p for p in policies if levels & set(p.tags) and "asvs" in p.tags]
@@ -77,10 +84,6 @@ def select_by_preset(preset_id: str, policies: list[Policy] | None = None) -> li
     if preset_id in ("nist-low", "nist-moderate", "nist-high"):   # the baselines are nested: a MODERATE system meets the LOW controls too
         top = {"nist-low": 1, "nist-moderate": 2, "nist-high": 3}[preset_id]
         return [p for p in policies if "nist-800-53" in p.tags and (p.level or 1) <= top]
-    for preset in load_presets():
-        if preset["id"] == preset_id:
-            wanted = set(resolve_preset(preset, policies))
-            return [p for p in policies if p.id in wanted]
     raise ValueError(f"unknown preset {preset_id!r}")
 
 

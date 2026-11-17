@@ -1818,3 +1818,32 @@ python eval/run_pr_eval.py --reviewer llm --benchmark --out reports/pr_llm_full 
 python eval/evaluate_pr.py reports/pr_llm_full --benchmark
 ```
 Kết quả thô: `reports/pr_sast_full/`, `reports/pr_llm_full/` (142 ca).
+
+## Dọn tiếp 4 phát hiện còn lại từ đợt review 6 cụm - không cần key, 2026-11-17
+
+Trong lúc chờ quota PR-eval reset (~23h), sửa tiếp 4 trong số các phát hiện còn ghi nhận "ưu tiên thấp" ở đợt
+review 6 cụm trước đó:
+
+1. **`requirements.recommend_policies()` crash khi cả `profile` lẫn `llm` đều `None`** - điều kiện `if not
+   candidates or llm is None: return out` chỉ chạy BÊN TRONG nhánh `if profile is not None:`, nên gọi hàm không
+   có cả hai (ví dụ một đường offline/dry-run) rơi thẳng xuống `llm.structured(...)` và crash `AttributeError`
+   thay vì trả về danh sách rỗng (không còn gì tự động để làm khi thiếu cả profile lẫn LLM). Sửa: đưa điều kiện
+   ra ngoài, áp dụng chung cho cả hai trường hợp.
+2. **`threat_checks._tables()` không có xử lý lỗi**, trong khi mọi field khác của pipeline đều có - nếu
+   `third_party/mitre/ids.json` thiếu/hỏng (gói cài đặt thiếu dữ liệu, quyền đọc, v.v.), MỌI lần gọi
+   `threat_model()` crash hoàn toàn, kể cả người gọi không hề cần kiểm tra reference id. Sửa: bọc try/except,
+   trả `None` khi không tải được; `reference_problems()` trả `{"checked": 0, "unknown": []}` (nghĩa là "chưa kiểm
+   được gì", không phải "mọi id đều sai" - quan trọng vì hai nghĩa đó rất khác nhau).
+3. **`llm.py`'s nhánh Anthropic cho `stop_reason == "max_tokens"` raise `LLMError` thường**, trong khi đường
+   OpenAI-compatible (`providers.py`) cho đúng tình huống tương đương (`finish_reason == "length"`) raise
+   `LLMBadToolCall` (lỗi có thể phục hồi - agent được nhắc viết ngắn lại rồi nộp lại). `AgentLoop` chỉ biết phục
+   hồi từ `LLMBadToolCall`/`LLMRefusal`, nên lượt agent dùng Claude bị hỏng cả lượt chạy (`aborted`) trong khi
+   tình huống y hệt trên model OpenAI-compatible chỉ mất một bước. Sửa: dùng đúng `LLMBadToolCall` với cùng thông
+   điệp.
+4. **`library.select_by_preset()` có 5 nhánh preset hardcode** (`asvs-*`, `osps-*`, `ssdf`, `mcsb`, `nist-*`,
+   logic "level tích luỹ") chạy TRƯỚC khi `presets.yaml` được tra - một preset người dùng tự định nghĩa trùng
+   một trong các id đó sẽ bị che khuất vĩnh viễn, không bao giờ được dùng, không báo lỗi gì. Hiện tại `presets.yaml`
+   không định nghĩa trùng id nào trong 5 nhóm đó nên hành vi hiện tại không đổi; sửa đưa vòng lặp tra
+   `presets.yaml` lên TRƯỚC, các nhánh hardcode thành fallback - cấu hình người dùng luôn thắng.
+
+4 test mới. Test nhanh: 1020 qua (từ 1016).
