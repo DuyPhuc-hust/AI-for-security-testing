@@ -48,6 +48,8 @@ def _declares_package(directory: Path) -> bool:
         if not needs_name:
             return True
         try:
+            if path.stat().st_size > MAX_IDENTITY_BYTES:
+                continue
             data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
         except (OSError, ValueError):
             continue

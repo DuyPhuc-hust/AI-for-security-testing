@@ -1,5 +1,6 @@
 import json
 
+import secai.ownership as ownership
 from secai.models import Finding
 from secai.ownership import label_packages, package_of
 
@@ -17,6 +18,15 @@ def test_a_file_belongs_to_the_nearest_directory_that_declares_a_package(tmp_pat
     assert package_of("mods/core/src/A.php", tmp_path) == "mods/core"
     assert package_of("mods/plugin/src/b.js", tmp_path) == "mods/plugin"
     assert package_of("app/Http/C.php", tmp_path) == "" and package_of("index.php", tmp_path) == ""      # the project's own files
+
+
+def test_an_oversized_manifest_is_skipped_like_the_other_json_identity_candidates_instead_of_read_in_full(tmp_path, monkeypatch):
+    """Found by review, 2026-11-18: _json_identity() already caps JSON files at MAX_IDENTITY_BYTES, but _declares_package()
+    read composer.json/package.json in full regardless of size, an inconsistent size discipline within the same module."""
+    monkeypatch.setattr(ownership, "MAX_IDENTITY_BYTES", 10)
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg/package.json").write_text(json.dumps({"name": "vendor/x"}))      # well over 10 bytes
+    assert package_of("pkg/a.js", tmp_path) == ""
 
 
 def test_the_names_of_folders_decide_nothing_and_a_nameless_manifest_is_not_a_package(tmp_path):
