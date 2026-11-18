@@ -39,9 +39,17 @@ giấy phép; chỉ mượn cách chấm điểm). Công cụ pentest tự độ
 - G. P. Bhandari, A. Naseer, L. Moonen. *CVEfixes: Automated Collection of Vulnerabilities and Their Fixes from
   Open-Source Software*. PROMISE 2021, arXiv:2107.08760. 5,365 CVE, 5,495 commit sửa lỗi.
 
+**Đã xác minh thêm, 2026-11-18 (xem §21):**
+- B. et al. *ZeroFalse: Improving Precision in Static Analysis with LLMs*. arXiv:2510.02534 (10/2025), giấy phép bài
+  báo CC BY 4.0, không có mã nguồn công khai tìm được. F1 0,912 trên OWASP Java Benchmark bằng LLM phán quyết lại
+  kết quả SAST đã làm giàu bằng trace luồng dữ liệu và ngữ cảnh riêng theo CWE - gần như cùng kiến trúc với secai
+  (SAST + LLM lọc) nhưng trên Java và điểm cao hơn hẳn.
+- *LLM4FPM: Utilizing Precise and Complete Code Context to Guide LLM in Automatic False Positive Mitigation*.
+  arXiv:2411.03079v2. Loại được >85% báo nhầm trên 8 dự án mã nguồn mở bằng cách trích ngữ cảnh mã đầy đủ hơn trước
+  khi hỏi LLM.
+
 **Chưa xác minh** (agent nghiên cứu nhắc tới nhưng mình chưa đối chiếu nguồn; kiểm tra trước khi dùng): CVE-Genie
-(arXiv:2509.01835), LLM4FPM (arXiv:2411.03079), ZeroFalse (arXiv:2510.02534), arXiv:2601.18844, các con số trong
-OWASP Benchmark và Juliet/SARD.
+(arXiv:2509.01835), arXiv:2601.18844, các con số trong OWASP Benchmark và Juliet/SARD.
 
 ## 4. Chưa làm (hướng cho đồ án tốt nghiệp)
 - **Lấy ngữ cảnh theo vòng** cho file/repo lớn (hiện file > 60k ký tự bị bỏ qua và ghi vào báo cáo).
@@ -416,3 +424,30 @@ Dự án đáng chú ý nhất tìm được trong vòng này: `SnailSploit/Clau
 - **Hai chủ đề thật sự mới, trong phạm vi HTTP**: WAF bypass và HTTP parameter pollution - viết lại bằng lời secai (không chép nguyên văn vì khuôn dạng và giọng văn khác hẳn - xem `THIRD_PARTY_NOTICES.md`), tại `policies/secai_skills/vulnerabilities/waf_bypass.md` và `parameter_pollution.md`.
 
 **Cập nhật cùng ngày:** sau khi cân nhắc qua lại, quyết định cuối cùng là **vendor nguyên văn cả 79 file**, nhưng không tách thành cây riêng dưới `third_party/claude-red/Skills/` - để chúng trong `policies/claude_red_skills/` (cây dữ liệu của chính secai, cùng chỗ với ASVS/OSPS/SSDF/MCSB), chỉ giữ văn bản giấy phép MIT ở `third_party/claude-red/LICENSE` (đúng khuôn đã dùng cho `pr-agent`, `reviewdog`, `reviewbench`...). Chi tiết kỹ thuật và lý do ở `THIRD_PARTY_NOTICES.md` ("SnailSploit/Claude-Red, copied unmodified into secai's own data tree").
+
+## 21. Vòng nghiên cứu cho RQ2 ở quy mô lớn: tìm cách giảm báo nhầm khi LLM review PR (2026-11-18)
+
+Động lực: RQ2 vừa đo đủ 222/222 PR lần đầu (§4.4.3 `chuong4_ket_qua_thuc_nghiem.md`) cho thấy khi tăng quy mô, SAST+LLM
+có precision *grounded* (0,49) và tỉ lệ báo nhầm trên PR sạch (0,32) **tệ hơn** SAST đơn thuần (0,53 / 0,21) - ngược
+với ấn tượng "được cả hai" mà mẫu 40 ca nhỏ hơn từng gợi ý. Tìm xem có dự án/bài báo nào xử lý đúng vấn đề này (báo
+nhầm của LLM review tăng ở quy mô lớn) mà secai chưa thử.
+
+- **Cursor, blog kỹ thuật "Building Bugbot"** (cursor.com/blog/building-bugbot, 01/2026). Không phải mã nguồn/bài báo
+  (chỉ blog của hãng, không cần giấy phép vì chỉ lấy ý tưởng) - theo blog, chạy **8 lượt review song song với thứ tự
+  file/diff bị xáo trộn ngẫu nhiên rồi vote đa số**, họ gọi đây là một trong những cải tiến hiệu quả nhất để giảm báo
+  nhầm trong review PR bằng LLM ở sản phẩm thật. secai hiện chỉ có một lượt phát hiện + một lượt phản chứng riêng cho
+  từng comment (`--verify`), chưa có nhiều lượt PHÁT HIỆN độc lập rồi vote - đây là một cơ chế thật sự chưa thử, đúng
+  hướng với vấn đề vừa đo được, nhưng tốn thêm ~N lần token nếu chạy N lượt. **Ứng viên tốt nhất để thử nghiệm**, ghi
+  vào `docs/de_cuong.md` mục "chưa làm" làm hướng tiếp theo.
+- **ZeroFalse** (arXiv:2510.02534) và **LLM4FPM** (arXiv:2411.03079v2) - đã xác minh là có thật (xem §3), nhưng cả hai
+  cần hạ tầng mới (trích trace luồng dữ liệu, ngữ cảnh mã đầy đủ hơn mỗi finding) mà secai chưa có; phù hợp hơn để
+  trích dẫn làm bối cảnh so sánh trong luận văn (ZeroFalse đạt F1 0,912 trên benchmark Java bằng kiến trúc gần giống
+  secai) hơn là triển khai ngay.
+- **SWR-Bench** (arXiv:2509.01494, "Assessing LLM Performance in Real-World Code Review Comment Generation") - không
+  chuyên về bảo mật, nhưng kết luận chính của nó (precision, không phải recall, là nút thắt chính của review bằng
+  LLM, và việc thiếu kiến thức riêng của từng dự án là nguyên nhân chính gây báo nhầm) khớp đúng với mẫu hình secai
+  vừa đo được - đáng trích dẫn làm bằng chứng rằng đây là điểm yếu chung của LLM review, không phải lỗi riêng của secai.
+- **Không tìm được** một lần đo LLM review PR nào khác ở quy mô đủ lớn (100+ ca) với số precision/FPR có thể so sánh
+  trực tiếp với số của secai - các con số công khai dao động rất mạnh theo model/thiết lập (một blog hãng báo một
+  model đạt recall 100% trên OWASP Benchmark, model khác chỉ 1,1%, kèm cảnh báo model có thể đã học thuộc benchmark
+  đó) - đúng cảnh báo mà README của secai đã tự nêu về rủi ro này, không có nguồn mạnh hơn để trích.

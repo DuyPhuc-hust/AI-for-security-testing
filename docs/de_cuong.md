@@ -105,6 +105,12 @@ module chạy nền, test sinh ra chạy trong Docker.
   - SAST only: P = 0.64, R = 0.70, F1 = 0.67, Youden = 0.03 (2/3 mẫu an toàn bị báo nhầm); bỏ sót IDOR, thiếu phân quyền, brute-force.
   - Bộ test tham chiếu (người viết): 7/7 lỗ hổng xác nhận trên bản lỗi, 8/8 pass trên bản vá
     → harness và sandbox hoạt động đúng, sẵn sàng đo test do AI sinh.
+- **Hướng tiếp theo cho vấn đề báo nhầm RQ2 (vòng nghiên cứu 2026-11-18, xem `related_work.md` §21):** báo nhầm của
+  SAST+LLM tệ hơn SAST thuần khi đo đủ 222 PR là vấn đề đã biết của review bằng LLM nói chung, không riêng secai
+  (SWR-Bench, arXiv:2509.01494). Hướng khả thi nhất secai chưa thử: **nhiều lượt phát hiện độc lập rồi vote đa số**
+  (Cursor Bugbot báo đây là cải tiến hiệu quả nhất của họ cho đúng vấn đề này), khác với cơ chế hiện có của secai
+  (một lượt phát hiện + một lượt phản chứng riêng cho mỗi comment, `--verify`). Chi phí ước tính ~N lần token cho N
+  lượt - cần đo thử ở quy mô nhỏ trước khi áp dụng toàn bộ 222 PR.
 
 ## 6. Kế hoạch 8 tuần
 
