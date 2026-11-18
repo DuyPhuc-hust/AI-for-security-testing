@@ -1847,3 +1847,20 @@ review 6 cụm trước đó:
    `presets.yaml` lên TRƯỚC, các nhánh hardcode thành fallback - cấu hình người dùng luôn thắng.
 
 4 test mới. Test nhanh: 1020 qua (từ 1016).
+
+## Sửa thêm 2 lỗi còn lại từ đợt review 6 cụm, 2026-11-18
+
+1. **`design_review.merge_threat_models()` mất `is_log` khi `element_type` của phần đầu đã được chốt** - việc gộp
+   `is_log` chỉ chạy trong nhánh `elif first.element_type == "unknown":`, nên khi phần 1 đã chốt `element_type`
+   thành khác "unknown" (ví dụ "process"), `is_log=True` thật của phần 2 bị âm thầm mất - component log/audit đó
+   mất luôn ô Repudiation lẽ ra phải có trong bảng STRIDE. Sửa: tách `is_log` ra khỏi điều kiện đó, luôn OR lại
+   miễn hai phần không mâu thuẫn kind/trust_zone.
+2. **`secai/sinks.py` có 3 tuple "ký tự mở comment" khác nhau ngay trong cùng 1 file** (`("#","//")`,
+   `("#","//","*")`, `("#","//","*","/*")`), không cái nào khớp với tuple đã có sẵn ở `secai/evidence.py`
+   (`COMMENT_PREFIXES`, đã có cả `--`/`;` cho SQL/Lisp). Sửa: cả 3 chỗ dùng chung `evidence.COMMENT_PREFIXES`.
+   **Không áp dụng cho `secai/iac.py`'s `_terraform()`** dù nó cũng có 1 tuple comment riêng (`("#","//")`)
+   - đã thử rồi revert: Terraform/HCL không coi `--`/`;` là comment, nên dùng chung tuple đó ở đấy sẽ gây bỏ sót
+   thật (một dòng Terraform vô tình bắt đầu bằng `--`/`;` sẽ bị coi nhầm là comment) - bài học: gộp hằng số dùng
+   chung chỉ đúng khi ngữ nghĩa comment thật sự giống nhau giữa các nơi dùng, không phải cứ thấy lặp code là gộp.
+
+2 test mới. Test nhanh: 1022 qua (từ 1020).

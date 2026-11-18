@@ -174,6 +174,19 @@ def test_merging_parts_keeps_the_weaker_encryption_and_says_when_parts_disagree(
     assert any("Component Web is described as" in x for x in m.assumptions) and any("weaker statement" in x for x in m.assumptions)
 
 
+def test_merging_parts_keeps_is_log_even_when_element_type_was_already_resolved():
+    """Found by review, 2026-11-17: is_log only merged inside the `element_type == "unknown"` branch, so a later
+    part's real is_log=True was silently dropped whenever an earlier part had already resolved element_type to
+    something other than "unknown" - here "process" from part 1, is_log=True (correctly) from part 2."""
+    from secai.design_review import merge_threat_models
+    a = _tm([Component(name="Logger", kind="service", trust_zone="internal", element_type="process")])
+    b = _tm([Component(name="Logger", kind="service", trust_zone="internal", element_type="datastore", is_log=True)])
+    merged = merge_threat_models([a, b])
+    (logger,) = merged.components
+    assert logger.is_log is True
+    assert logger.element_type == "process"      # unrelated: the first part's resolved element_type is still kept
+
+
 def test_threat_ids_are_unique_and_unaddressed_is_set_without_the_completion_pass(tmp_path):
     from secai.design_review import finish_threat_model
     tm = _tm([Component(name="A", kind="api", trust_zone="z"), Component(name="B", kind="api", trust_zone="z")],

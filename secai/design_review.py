@@ -371,8 +371,13 @@ def merge_threat_models(models: list[ThreatModel]) -> ThreatModel:
             if first is not c and (first.kind.lower(), first.trust_zone.lower()) != (c.kind.lower(), c.trust_zone.lower()):
                 conflicts.append(f"Component {c.name} is described as '{first.kind}' in '{first.trust_zone}' in one part of the "
                                  f"design and as '{c.kind}' in '{c.trust_zone}' in another; the first is used.")
-            elif first is not c and first.element_type == "unknown":
-                first.element_type, first.is_log = c.element_type, first.is_log or c.is_log
+            elif first is not c:
+                # is_log must OR in regardless of element_type - found by review, 2026-11-17: tying it to the
+                # `element_type == "unknown"` branch meant a later part's real is_log=True was silently dropped
+                # whenever an earlier part had already resolved element_type to anything else
+                first.is_log = first.is_log or c.is_log
+                if first.element_type == "unknown":
+                    first.element_type = c.element_type
         for f in m.data_flows:
             key = (f.source.lower(), f.destination.lower(), f.data.lower())
             first = flows.setdefault(key, f)

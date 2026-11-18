@@ -21,7 +21,7 @@ import re
 from pathlib import Path
 
 from .code_scan import iter_source_files
-from .evidence import split_lines
+from .evidence import COMMENT_PREFIXES, split_lines
 from .file_rank import rank_files
 
 MAX_SINKS = 80
@@ -128,7 +128,7 @@ def control_present(kind: str, root: Path, site: dict | None = None) -> str:
             return f"{site['file']}:{site['line']}"
         for p in iter_source_files(root) if root.is_dir() else []:
             for n, line in enumerate(split_lines(p.read_text(encoding="utf-8", errors="replace")), 1):
-                if re.search(r"\bbefore_request\b|\bbefore_action\b", line) and not line.strip().startswith(("#", "//")):
+                if re.search(r"\bbefore_request\b|\bbefore_action\b", line) and not line.strip().startswith(COMMENT_PREFIXES):
                     return f"{p.relative_to(root)}:{n}"
         return ""
     if kind == "cookie":
@@ -151,7 +151,7 @@ def control_present(kind: str, root: Path, site: dict | None = None) -> str:
         return ""
     for p in iter_source_files(root):
         for n, line in enumerate(split_lines(p.read_text(encoding="utf-8", errors="replace")), 1):
-            if not line.strip().startswith(("#", "//", "*")) and rx.search(line):
+            if not line.strip().startswith(COMMENT_PREFIXES) and rx.search(line):
                 return f"{p.relative_to(root)}:{n}"
     return ""
 
@@ -201,7 +201,7 @@ def sink_inventory(root: Path, limit: int = MAX_SINKS) -> list[dict]:
         rel = str(p.relative_to(root))
         for n, line in enumerate(split_lines(p.read_text(encoding="utf-8", errors="replace")), 1):
             code = line.strip()
-            if not code or code.startswith(("#", "//", "*", "/*")):
+            if not code or code.startswith(COMMENT_PREFIXES):
                 continue
             kinds = [k for k, rx in KINDS.items() if rx.search(line)]
             if kinds:

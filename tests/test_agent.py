@@ -927,6 +927,16 @@ def test_control_sites_are_listed_by_code(tmp_path):
     assert ("credential-endpoint", 1) in got and ("logout", 10) in got and ("cookie", 19) in got and ("logout", 11) not in got
 
 
+def test_sink_inventory_recognises_sql_and_lisp_style_comments_too(tmp_path):
+    """Found by review, 2026-11-17: sink_inventory's own comment-prefix tuple (#, //, *, /*) was narrower than
+    secai/evidence.py's shared COMMENT_PREFIXES (which also has -- and ;), and two OTHER functions in this same
+    file each had their own, different, narrower tuple too - all three now share one definition."""
+    from secai.sinks import sink_inventory
+    (tmp_path / "a.py").write_text("-- os.system(cmd)\n; os.system(cmd)\nos.system(cmd)\n")
+    got = [x["line"] for x in sink_inventory(tmp_path) if x["kind"] == "command"]
+    assert got == [3]
+
+
 def test_a_missing_control_claim_becomes_a_finding_unless_code_finds_the_control(tmp_path):
     """The site and its line come from code; the agent only claims the control is absent, and code looks for the control."""
     from secai.agents import absent_control_findings

@@ -25,7 +25,9 @@ def split_lines(text: str) -> list[str]:
 
 MIN_QUOTE = 12        # a shorter quote only counts when it is the whole line
 MAX_MOVE = 10         # how far the claimed line may be corrected; further away it is a different place
-_COMMENT = ("#", "//", "/*", "*", "--", ";")
+# shared with secai/sinks.py and secai/iac.py so "is this line a comment" isn't redefined three different,
+# inconsistent ways (found by review, 2026-11-17: those two files each had their own, narrower ad-hoc tuple)
+COMMENT_PREFIXES = ("#", "//", "/*", "*", "--", ";")
 
 
 def _quote_hits(first: str, quoted: list[str], normed: list[str]) -> list[int]:
@@ -35,7 +37,7 @@ def _quote_hits(first: str, quoted: list[str], normed: list[str]) -> list[int]:
     for i, line in enumerate(normed):
         if not (first == line or (len(first) >= MIN_QUOTE and first in line)):
             continue
-        if line.startswith(_COMMENT) and not first.startswith(_COMMENT):
+        if line.startswith(COMMENT_PREFIXES) and not first.startswith(COMMENT_PREFIXES):
             continue
         j, ok = i + 1, True
         for q in quoted[1:]:
