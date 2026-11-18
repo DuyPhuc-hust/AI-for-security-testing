@@ -1944,3 +1944,11 @@ khớp giảm), nhưng **15 PR là quá nhỏ để kết luận gì** - khoản
 là tín hiệu để quyết định có đáng đo tiếp ở quy mô lớn hơn hay không, không phải kết quả để trích dẫn là "vote giúp
 giảm báo nhầm". Cần ít nhất một mẫu cỡ 40-ca trở lên, lý tưởng là chính 222 PR, trước khi nói gì chắc chắn - đúng
 bài học đã lặp lại nhiều lần trong phiên này về mẫu nhỏ.
+
+**Thử mở lên 40 ca (seed 7, cùng ngày) - hết quota giữa chừng, không có số để báo.** Chạy baseline (không vote)
+trước: hết quota ở ca 36/40 (chỉ 26/40 chấm được, clear sau ~22h50m - một lần reset ngày mới của chính nhà cung
+cấp). Chạy `--vote 3` ngay sau đó (đã hết quota từ trước): **cả 40/40 ca đều lỗi quota, 0 ca chấm được** - không
+có dữ liệu `--vote 3` ở quy mô 40 để so sánh. Bài học: pilot 15 ca đã tốn phần lớn quota còn lại trong ngày (do
+`--vote 3` chi phí ~2,8 lần số lượt gọi), nên không còn đủ ngân sách cho một lần đo 40 ca × 2 cấu hình cùng ngày.
+Việc đo ở quy mô lớn hơn cho `--vote` phải chờ quota ngày mới, và nên ưu tiên chạy CẤU HÌNH VOTE trước (chi phí
+cao hơn) khi quota còn đầy, không chạy baseline trước như lần này.
