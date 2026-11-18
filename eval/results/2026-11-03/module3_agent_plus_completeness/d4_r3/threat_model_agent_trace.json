@@ -1,0 +1,29 @@
+[
+  {
+    "steps": 6,
+    "stopped": "submitted",
+    "gated": 2,
+    "rejected": 1,
+    "trace": [
+      {
+        "step": 1,
+        "tool": "search_document",
+        "input": {
+          "pattern": "#"
+        },
+        "output": "<artifact name=\"search\">\n1: # Design: Nightly data converter\n</artifact>",
+        "error": false
+      },
+      {
+        "step": 2,
+        "tool": "read_document",
+        "input": {
+          "end": 300,
+          "start": 1
+        },
+        "output": "<artifact name=\"d4_batch_tool.md:1-7 of 7\">\n   1 | # Design: Nightly data converter\n   2 | \n   3 | A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet\n   4 | files in another local directory. It has no users, no login and no network access: the server's firewall blocks all\n   5 | inbound and outbound connections for the job's account. It does not use a database, does not call other services and\n   6 | does not create or read any secrets. Output files are written with the permissions of the job account. Logs go to\n   7 | `/var/log/converter.log` and contain only file names and row counts.\n</artifact>",
+        "error": false
+      }
+    ]
+  }
+]

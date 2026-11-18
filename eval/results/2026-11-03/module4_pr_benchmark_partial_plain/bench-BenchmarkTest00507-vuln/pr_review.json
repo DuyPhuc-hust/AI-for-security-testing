@@ -1,0 +1,48 @@
+{
+  "summary": "The PR introduces a new test file containing an insecure deserialization vulnerability using Python's pickle module on user-controlled input from an HTTP header.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00507.py",
+      "line": 55,
+      "severity": "critical",
+      "cwe": "CWE-502",
+      "policy_ids": [
+        "POL-05"
+      ],
+      "comment": "Deserializing untrusted data with pickle allows arbitrary code execution.",
+      "suggestion": "import json\nunpickled = json.loads(base64.urlsafe_b64decode(bar))",
+      "evidence": "\t\t\tunpickled = pickle.loads(base64.urlsafe_b64decode(bar))",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": ""
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {},
+  "review_state": {
+    "schema_version": 1,
+    "findings": [
+      {
+        "finding_id": "a130e9caa367",
+        "state": "ACTIVE",
+        "path": "testcode/BenchmarkTest00507.py",
+        "line": 55,
+        "severity": "critical",
+        "cwe": "CWE-502",
+        "title": "Deserializing untrusted data with pickle allows arbitrary code execution.",
+        "evidence": "unpickled = pickle.loads(base64.urlsafe_b64decode(bar))",
+        "reopened_count": 0,
+        "first_seen": "2026-11-03T10:33:08.950839Z",
+        "last_seen": "2026-11-03T10:33:08.950839Z"
+      }
+    ],
+    "last_run": {
+      "head_sha": "0e38fd54d6de859b739529bcb7a31dfd2518340e",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

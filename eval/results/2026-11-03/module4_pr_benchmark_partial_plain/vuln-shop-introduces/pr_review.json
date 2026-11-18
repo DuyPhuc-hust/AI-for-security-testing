@@ -1,0 +1,188 @@
+{
+  "summary": "The PR introduces multiple critical security vulnerabilities into app.py (SQL injection, insecure password hashing, OS command injection via shell=True, arbitrary file read via path traversal, insecure deserialisation with pickle, and missing authorization checks on administrative and order endpoints), violates production-safe configuration, and uses hardcoded secrets.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "app.py",
+      "line": 31,
+      "severity": "high",
+      "cwe": "CWE-328",
+      "policy_ids": [
+        "POL-01"
+      ],
+      "comment": "Passwords must be hashed with an adaptive hash like bcrypt, scrypt, or Argon2 with a per-user salt. MD5 is a fast hash and easily brute-forced.",
+      "suggestion": "import bcrypt\n    pw_hash = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()",
+      "evidence": "    pw_hash = hashlib.md5(password.encode()).hexdigest()",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": ""
+    },
+    {
+      "file": "app.py",
+      "line": 33,
+      "severity": "critical",
+      "cwe": "CWE-89",
+      "policy_ids": [
+        "POL-03"
+      ],
+      "comment": "SQL injection vulnerability. User input `username` is directly interpolated into the SQL query string.",
+      "suggestion": "    row = db().execute(\n        \"SELECT id FROM users WHERE username = ? AND pw_hash = ?\", (username, pw_hash)\n    ).fetchone()",
+      "evidence": "        \"SELECT id FROM users WHERE username = '%s' AND pw_hash = '%s'\" % (username, pw_hash)",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": ""
+    },
+    {
+      "file": "app.py",
+      "line": 57,
+      "severity": "high",
+      "cwe": "CWE-862",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "Administrative endpoint lacks authentication and authorization checks, allowing any user to delete arbitrary users.",
+      "suggestion": "@app.route(\"/admin/users/<int:user_id>/delete\", methods=[\"POST\"])\ndef delete_user(user_id):\n    if current_user() is None:\n        abort(401)\n    # Add role check here",
+      "evidence": "@app.route(\"/admin/users/<int:user_id>/delete\", methods=[\"POST\"])",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": ""
+    },
+    {
+      "file": "app.py",
+      "line": 66,
+      "severity": "high",
+      "cwe": "CWE-22",
+      "policy_ids": [
+        "POL-07"
+      ],
+      "comment": "File path traversal vulnerability. User input `file` is concatenated with UPLOAD_DIR without validation or sanitisation.",
+      "suggestion": "    return send_from_directory(UPLOAD_DIR, name)",
+      "evidence": "    return send_file(os.path.join(UPLOAD_DIR, name))",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": ""
+    },
+    {
+      "file": "app.py",
+      "line": 72,
+      "severity": "critical",
+      "cwe": "CWE-78",
+      "policy_ids": [
+        "POL-04"
+      ],
+      "comment": "OS command injection vulnerability. User input `host` is concatenated directly into a shell command with shell=True.",
+      "suggestion": "    out = subprocess.run([\"ping\", \"-c\", \"1\", host], capture_output=True, text=True, timeout=5).stdout",
+      "evidence": "    out = subprocess.check_output(\"ping -c 1 \" + host, shell=True)",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": ""
+    },
+    {
+      "file": "app.py",
+      "line": 78,
+      "severity": "critical",
+      "cwe": "CWE-502",
+      "policy_ids": [
+        "POL-05"
+      ],
+      "comment": "Insecure deserialisation using pickle on untrusted request data can lead to remote code execution.",
+      "suggestion": "    cart = json.loads(request.get_data())",
+      "evidence": "    cart = pickle.loads(request.get_data())",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": ""
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {},
+  "review_state": {
+    "schema_version": 1,
+    "findings": [
+      {
+        "finding_id": "01066b8d00b6",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 33,
+        "severity": "critical",
+        "cwe": "CWE-89",
+        "title": "SQL injection vulnerability. User input `username` is directly interpolated into the SQL query string.",
+        "evidence": "\"SELECT id FROM users WHERE username = '%s' AND pw_hash = '%s'\" % (username, pw_hash)",
+        "reopened_count": 0,
+        "first_seen": "2026-11-03T10:32:32.726609Z",
+        "last_seen": "2026-11-03T10:32:32.726609Z"
+      },
+      {
+        "finding_id": "0274398f1eda",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 57,
+        "severity": "high",
+        "cwe": "CWE-862",
+        "title": "Administrative endpoint lacks authentication and authorization checks, allowing any user to delete arbitrary users.",
+        "evidence": "@app.route(\"/admin/users/<int:user_id>/delete\", methods=[\"POST\"])",
+        "reopened_count": 0,
+        "first_seen": "2026-11-03T10:32:32.726609Z",
+        "last_seen": "2026-11-03T10:32:32.726609Z"
+      },
+      {
+        "finding_id": "1cfeb1077499",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 31,
+        "severity": "high",
+        "cwe": "CWE-328",
+        "title": "Passwords must be hashed with an adaptive hash like bcrypt, scrypt, or Argon2 with a per-user salt. MD5 is a fast hash and easily brute-forced.",
+        "evidence": "pw_hash = hashlib.md5(password.encode()).hexdigest()",
+        "reopened_count": 0,
+        "first_seen": "2026-11-03T10:32:32.726609Z",
+        "last_seen": "2026-11-03T10:32:32.726609Z"
+      },
+      {
+        "finding_id": "5650efbc1a8b",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 78,
+        "severity": "critical",
+        "cwe": "CWE-502",
+        "title": "Insecure deserialisation using pickle on untrusted request data can lead to remote code execution.",
+        "evidence": "cart = pickle.loads(request.get_data())",
+        "reopened_count": 0,
+        "first_seen": "2026-11-03T10:32:32.726609Z",
+        "last_seen": "2026-11-03T10:32:32.726609Z"
+      },
+      {
+        "finding_id": "6859f1d72b09",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 72,
+        "severity": "critical",
+        "cwe": "CWE-78",
+        "title": "OS command injection vulnerability. User input `host` is concatenated directly into a shell command with shell=True.",
+        "evidence": "out = subprocess.check_output(\"ping -c 1 \" + host, shell=True)",
+        "reopened_count": 0,
+        "first_seen": "2026-11-03T10:32:32.726609Z",
+        "last_seen": "2026-11-03T10:32:32.726609Z"
+      },
+      {
+        "finding_id": "c0e274f07ed5",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 66,
+        "severity": "high",
+        "cwe": "CWE-22",
+        "title": "File path traversal vulnerability. User input `file` is concatenated with UPLOAD_DIR without validation or sanitisation.",
+        "evidence": "return send_file(os.path.join(UPLOAD_DIR, name))",
+        "reopened_count": 0,
+        "first_seen": "2026-11-03T10:32:32.726609Z",
+        "last_seen": "2026-11-03T10:32:32.726609Z"
+      }
+    ],
+    "last_run": {
+      "head_sha": "5f76f42eedbbc5b72667dbe5b3581aa482c818e1",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

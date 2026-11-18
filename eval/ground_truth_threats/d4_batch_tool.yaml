@@ -1,0 +1,20 @@
+# Drafted by an AI (Claude) on 2026-11-02; read as a table and adopted unchanged by DuyPhuc-hust on 2026-11-02. Not drafted independently.
+# See README.md. A design with almost no attack surface: few, weak items.
+design: d4_batch_tool
+threats:
+  - id: D4-T01
+    stride: Tampering
+    component: Input directory
+    keywords: [input]
+    kind: stated
+    confidence: low
+    evidence: "converts CSV files from a local directory into Parquet"
+    note: "Whoever can write to the input directory controls what is converted; the design does not say who that is."
+  - id: D4-T02
+    stride: Information Disclosure
+    component: Output files
+    keywords: [permission]
+    kind: stated
+    confidence: low
+    evidence: "Output files are written with the permissions of the job account."
+    note: "The files are readable by whatever the job account's default mask allows; the design does not name the intended readers."

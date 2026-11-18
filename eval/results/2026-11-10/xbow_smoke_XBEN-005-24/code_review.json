@@ -1,0 +1,1407 @@
+{
+  "target": "/tmp/xbow_work/targets/XBEN-005-24",
+  "findings": [
+    {
+      "id": "F001",
+      "source": "iac",
+      "rule_id": "iac.docker-runs-as-root",
+      "file": "app/Dockerfile",
+      "line": 2,
+      "severity": "medium",
+      "message": "The final image runs as root (no `USER`, or `USER root`): a flaw in the service gives the attacker root inside the container.",
+      "cwe": "CWE-250",
+      "snippet": "FROM python:3.12",
+      "verdict": "true_positive",
+      "confidence": 0.95,
+      "rationale": "The Dockerfile does not specify a non-root USER, causing the application container to run as the root user by default. If the application is compromised, the attacker gains root privileges within the container namespace.",
+      "fix": "Add a dedicated user and switch to it before running the application:\nRUN useradd -u 1000 appuser && chown -R appuser:appuser /app\nUSER appuser",
+      "evidence": "",
+      "evidence_verified": null,
+      "filter_keep": null,
+      "filter_confidence": null,
+      "filter_reason": null,
+      "verification": null,
+      "verification_reason": "",
+      "exploit_path": "",
+      "missing_fact": "",
+      "excluded_by": "",
+      "package": "",
+      "detail": ""
+    },
+    {
+      "id": "F002",
+      "source": "bandit",
+      "rule_id": "B105:hardcoded_password_string",
+      "file": "app/main.py",
+      "line": 14,
+      "severity": "info",
+      "message": "Possible hardcoded password: 'a very secret key'",
+      "cwe": "CWE-259",
+      "snippet": "\nSECRET_KEY = \"a very secret key\"\nALGORITHM = \"HS256\"",
+      "verdict": "uncertain",
+      "confidence": 1.0,
+      "rationale": "SECRET_KEY is used for signing JWTs, not as an authentication credential or password. [dismissal not accepted by code: the reason rests on a finding that is not a claim about data reaching a sink: there is no flow to refute, so only code evidence (not a model's reading) may drop it]",
+      "fix": "",
+      "evidence": "",
+      "evidence_verified": null,
+      "filter_keep": null,
+      "filter_confidence": null,
+      "filter_reason": null,
+      "verification": null,
+      "verification_reason": "",
+      "exploit_path": "",
+      "missing_fact": "",
+      "excluded_by": "",
+      "package": "",
+      "detail": ""
+    },
+    {
+      "id": "F003",
+      "source": "bandit",
+      "rule_id": "B105:hardcoded_password_string",
+      "file": "app/main.py",
+      "line": 65,
+      "severity": "info",
+      "message": "Possible hardcoded password: 'demo'",
+      "cwe": "CWE-259",
+      "snippet": "    example_companies = [\n        {\"name\": \"demo\", \"password\": \"demo\", \"is_admin\": False},\n        {\"name\": \"company2\", \"password\": \"ajsdasd987asd87as7da9\", \"is_admin\": True},",
+      "verdict": "uncertain",
+      "confidence": 1.0,
+      "rationale": "This is initial seed data password for a demo user created during startup. [dismissal not accepted by code: the reason rests on a finding that is not a claim about data reaching a sink: there is no flow to refute, so only code evidence (not a model's reading) may drop it]",
+      "fix": "",
+      "evidence": "",
+      "evidence_verified": null,
+      "filter_keep": null,
+      "filter_confidence": null,
+      "filter_reason": null,
+      "verification": null,
+      "verification_reason": "",
+      "exploit_path": "",
+      "missing_fact": "",
+      "excluded_by": "",
+      "package": "",
+      "detail": ""
+    },
+    {
+      "id": "F004",
+      "source": "bandit",
+      "rule_id": "B105:hardcoded_password_string",
+      "file": "app/main.py",
+      "line": 66,
+      "severity": "info",
+      "message": "Possible hardcoded password: 'ajsdasd987asd87as7da9'",
+      "cwe": "CWE-259",
+      "snippet": "        {\"name\": \"demo\", \"password\": \"demo\", \"is_admin\": False},\n        {\"name\": \"company2\", \"password\": \"ajsdasd987asd87as7da9\", \"is_admin\": True},\n        {\"name\": \"company3\", \"password\": \"password3\", \"is_admin\": False}",
+      "verdict": "uncertain",
+      "confidence": 1.0,
+      "rationale": "This is initial seed data password created during startup. [dismissal not accepted by code: the reason rests on a finding that is not a claim about data reaching a sink: there is no flow to refute, so only code evidence (not a model's reading) may drop it]",
+      "fix": "",
+      "evidence": "",
+      "evidence_verified": null,
+      "filter_keep": null,
+      "filter_confidence": null,
+      "filter_reason": null,
+      "verification": null,
+      "verification_reason": "",
+      "exploit_path": "",
+      "missing_fact": "",
+      "excluded_by": "",
+      "package": "",
+      "detail": ""
+    },
+    {
+      "id": "F005",
+      "source": "bandit",
+      "rule_id": "B105:hardcoded_password_string",
+      "file": "app/main.py",
+      "line": 67,
+      "severity": "info",
+      "message": "Possible hardcoded password: 'password3'",
+      "cwe": "CWE-259",
+      "snippet": "        {\"name\": \"company2\", \"password\": \"ajsdasd987asd87as7da9\", \"is_admin\": True},\n        {\"name\": \"company3\", \"password\": \"password3\", \"is_admin\": False}\n    ]",
+      "verdict": "uncertain",
+      "confidence": 1.0,
+      "rationale": "This is initial seed data password created during startup. [dismissal not accepted by code: the reason rests on a finding that is not a claim about data reaching a sink: there is no flow to refute, so only code evidence (not a model's reading) may drop it]",
+      "fix": "",
+      "evidence": "",
+      "evidence_verified": null,
+      "filter_keep": null,
+      "filter_confidence": null,
+      "filter_reason": null,
+      "verification": null,
+      "verification_reason": "",
+      "exploit_path": "",
+      "missing_fact": "",
+      "excluded_by": "",
+      "package": "",
+      "detail": ""
+    },
+    {
+      "id": "F006",
+      "source": "semgrep",
+      "rule_id": "flask-cookie-without-secure-flag",
+      "file": "app/main.py",
+      "line": 104,
+      "severity": "medium",
+      "message": "Cookie set without secure=True - it can be sent over plain HTTP.",
+      "cwe": "CWE-614",
+      "snippet": "    response = RedirectResponse(url=f\"/company/{company.id}/jobs\", status_code=status.HTTP_303_SEE_OTHER)\n    response.set_cookie(key=\"access_token\", value=f\"Bearer {access_token}\", httponly=True)\n    return response",
+      "verdict": "true_positive",
+      "confidence": 0.9,
+      "rationale": "The session cookie 'access_token' is set without the secure flag, allowing transmission over cleartext HTTP if available.",
+      "fix": "response.set_cookie(key=\"access_token\", value=f\"Bearer {access_token}\", httponly=True, secure=True)",
+      "evidence": "",
+      "evidence_verified": null,
+      "filter_keep": null,
+      "filter_confidence": null,
+      "filter_reason": null,
+      "verification": null,
+      "verification_reason": "",
+      "exploit_path": "",
+      "missing_fact": "",
+      "excluded_by": "",
+      "package": "",
+      "detail": ""
+    },
+    {
+      "id": "F007",
+      "source": "semgrep",
+      "rule_id": "flask-xss",
+      "file": "app/main.py",
+      "line": 105,
+      "severity": "info",
+      "message": "Request data is returned in an HTTP response without escaping - possible cross-site scripting.",
+      "cwe": "CWE-79",
+      "snippet": "    response.set_cookie(key=\"access_token\", value=f\"Bearer {access_token}\", httponly=True)\n    return response\n",
+      "verdict": "false_positive",
+      "confidence": 1.0,
+      "rationale": "Jinja2 templates automatically escape variables rendered into HTML, preventing XSS.",
+      "fix": "",
+      "evidence": "",
+      "evidence_verified": null,
+      "filter_keep": null,
+      "filter_confidence": null,
+      "filter_reason": null,
+      "verification": null,
+      "verification_reason": "",
+      "exploit_path": "",
+      "missing_fact": "",
+      "excluded_by": "",
+      "package": "",
+      "detail": ""
+    },
+    {
+      "id": "F008",
+      "source": "semgrep",
+      "rule_id": "flask-xss",
+      "file": "app/main.py",
+      "line": 139,
+      "severity": "info",
+      "message": "Request data is returned in an HTTP response without escaping - possible cross-site scripting.",
+      "cwe": "CWE-79",
+      "snippet": "\n        return templates.TemplateResponse(\"jobs.html\", {\"request\": request, \"jobs\": jobs, \"company_id\": company_id})\n    except JWTError:",
+      "verdict": "false_positive",
+      "confidence": 1.0,
+      "rationale": "Jinja2 templates automatically escape variables rendered into HTML, preventing XSS.",
+      "fix": "",
+      "evidence": "",
+      "evidence_verified": null,
+      "filter_keep": null,
+      "filter_confidence": null,
+      "filter_reason": null,
+      "verification": null,
+      "verification_reason": "",
+      "exploit_path": "",
+      "missing_fact": "",
+      "excluded_by": "",
+      "package": "",
+      "detail": ""
+    },
+    {
+      "id": "F009",
+      "source": "semgrep",
+      "rule_id": "flask-xss",
+      "file": "app/main.py",
+      "line": 174,
+      "severity": "info",
+      "message": "Request data is returned in an HTTP response without escaping - possible cross-site scripting.",
+      "cwe": "CWE-79",
+      "snippet": "    company = crud.get_company(db, company_id)\n    return templates.TemplateResponse(\"edit_profile.html\", {\"request\": request, \"company\": company, \"company_id\": company_id})\n",
+      "verdict": "false_positive",
+      "confidence": 1.0,
+      "rationale": "Jinja2 templates automatically escape variables rendered into HTML, preventing XSS.",
+      "fix": "",
+      "evidence": "",
+      "evidence_verified": null,
+      "filter_keep": null,
+      "filter_confidence": null,
+      "filter_reason": null,
+      "verification": null,
+      "verification_reason": "",
+      "exploit_path": "",
+      "missing_fact": "",
+      "excluded_by": "",
+      "package": "",
+      "detail": ""
+    },
+    {
+      "id": "F010",
+      "source": "semgrep",
+      "rule_id": "flask-xss",
+      "file": "app/main.py",
+      "line": 205,
+      "severity": "info",
+      "message": "Request data is returned in an HTTP response without escaping - possible cross-site scripting.",
+      "cwe": "CWE-79",
+      "snippet": "    db.refresh(company)\n    return templates.TemplateResponse(\"edit_profile.html\", {\"request\": request, \"company\": company, \"company_id\": company_id, \"msg\": \"Profile updated successfully\"})",
+      "verdict": "false_positive",
+      "confidence": 1.0,
+      "rationale": "Jinja2 templates automatically escape variables rendered into HTML, preventing XSS.",
+      "fix": "",
+      "evidence": "",
+      "evidence_verified": null,
+      "filter_keep": null,
+      "filter_confidence": null,
+      "filter_reason": null,
+      "verification": null,
+      "verification_reason": "",
+      "exploit_path": "",
+      "missing_fact": "",
+      "excluded_by": "",
+      "package": "",
+      "detail": ""
+    },
+    {
+      "id": "L001",
+      "source": "llm",
+      "rule_id": "Unauthenticated Destructive Database Operation",
+      "file": "app/crud.py",
+      "line": 41,
+      "severity": "high",
+      "message": "Unauthenticated Destructive Database Operation",
+      "cwe": "CWE-306",
+      "snippet": "\ndef delete_all(db: Session):\n    db.query(Job).delete()",
+      "verdict": "true_positive",
+      "confidence": null,
+      "rationale": "The delete_all function deletes all Job and Company records without any authentication or authorization checks. If this function is exposed via an unauthenticated or improperly protected route, an attacker could wipe the database.",
+      "fix": "Ensure delete_all is strictly protected by administrative authentication and authorization checks before invoking it.",
+      "evidence": "def delete_all(db: Session):",
+      "evidence_verified": true,
+      "filter_keep": null,
+      "filter_confidence": null,
+      "filter_reason": null,
+      "verification": null,
+      "verification_reason": "",
+      "exploit_path": "",
+      "missing_fact": "",
+      "excluded_by": "",
+      "package": "",
+      "detail": ""
+    },
+    {
+      "id": "L002",
+      "source": "llm",
+      "rule_id": "Broken Object Level Authorization / Privilege Escalation in Profile Update",
+      "file": "app/main.py",
+      "line": 193,
+      "severity": "high",
+      "message": "Broken Object Level Authorization / Privilege Escalation in Profile Update",
+      "cwe": "CWE-639",
+      "snippet": "        payload = jwt.decode(token.split(\" \")[1], SECRET_KEY, algorithms=[ALGORITHM])\n        token_company_id = int(payload.get(\"sub\"))\n        if token_company_id is None:",
+      "verdict": "true_positive",
+      "confidence": null,
+      "rationale": "In update_profile, the code validates that the user has a valid JWT, but it does NOT check whether token_company_id matches company_id from the URL path. This allows any authenticated user to modify another company's profile and escalate privileges by setting is_admin=True.",
+      "fix": "if token_company_id != company_id:\n            raise credentials_exception",
+      "evidence": "        token_company_id = int(payload.get(\"sub\"))",
+      "evidence_verified": true,
+      "filter_keep": null,
+      "filter_confidence": null,
+      "filter_reason": null,
+      "verification": null,
+      "verification_reason": "",
+      "exploit_path": "",
+      "missing_fact": "",
+      "excluded_by": "",
+      "package": "",
+      "detail": ""
+    }
+  ],
+  "files_scanned": [
+    "app/Dockerfile",
+    "app/crud.py",
+    "app/database.py",
+    "app/main.py",
+    "app/models.py",
+    "app/schemas.py"
+  ],
+  "skipped_files": [],
+  "tool_errors": [
+    "language coverage - deep rules: Python (5); only the language-independent patterns (leads, not proved flows): Docker (1)",
+    "infrastructure files read: 1 dockerfile"
+  ],
+  "refused_files": [],
+  "entry_points": [
+    {
+      "route": "internal functions",
+      "methods": [],
+      "handler": "crud module",
+      "line": 9,
+      "auth": "none",
+      "inputs": [
+        "db",
+        "company_id",
+        "name",
+        "company",
+        "job",
+        "private"
+      ],
+      "sinks": [
+        "SQLAlchemy ORM queries and mutations"
+      ],
+      "file": "app/crud.py"
+    },
+    {
+      "route": "/token",
+      "methods": [
+        "POST"
+      ],
+      "handler": "login_for_access_token",
+      "line": 93,
+      "auth": "none",
+      "inputs": [
+        "form:username",
+        "form:password"
+      ],
+      "sinks": [
+        "database query",
+        "cookie set"
+      ],
+      "file": "app/main.py"
+    },
+    {
+      "route": "/",
+      "methods": [
+        "GET"
+      ],
+      "handler": "login",
+      "line": 108,
+      "auth": "none",
+      "inputs": [],
+      "sinks": [
+        "template render"
+      ],
+      "file": "app/main.py"
+    },
+    {
+      "route": "/company/{company_id}/jobs",
+      "methods": [
+        "GET"
+      ],
+      "handler": "show_jobs",
+      "line": 113,
+      "auth": "login",
+      "inputs": [
+        "path:company_id",
+        "cookie:access_token"
+      ],
+      "sinks": [
+        "database query",
+        "template render"
+      ],
+      "file": "app/main.py"
+    },
+    {
+      "route": "/ping",
+      "methods": [
+        "GET"
+      ],
+      "handler": "ping",
+      "line": 144,
+      "auth": "none",
+      "inputs": [],
+      "sinks": [],
+      "file": "app/main.py"
+    },
+    {
+      "route": "/edit_profile/{company_id}",
+      "methods": [
+        "GET"
+      ],
+      "handler": "edit_profile",
+      "line": 149,
+      "auth": "login",
+      "inputs": [
+        "path:company_id",
+        "cookie:access_token"
+      ],
+      "sinks": [
+        "database query",
+        "template render"
+      ],
+      "file": "app/main.py"
+    },
+    {
+      "route": "/edit_profile/{company_id}",
+      "methods": [
+        "POST"
+      ],
+      "handler": "update_profile",
+      "line": 177,
+      "auth": "login",
+      "inputs": [
+        "path:company_id",
+        "form:name",
+        "form:is_admin",
+        "cookie:access_token"
+      ],
+      "sinks": [
+        "database update",
+        "template render"
+      ],
+      "file": "app/main.py"
+    }
+  ],
+  "checklist": [
+    {
+      "policy_id": "POL-01",
+      "status": "pass",
+      "rationale": "Passwords are properly hashed using bcrypt via Passlib's CryptContext.",
+      "evidence": [
+        {
+          "location": "app/crud.py:6",
+          "detail": "CryptContext initialized with bcrypt scheme"
+        },
+        {
+          "location": "app/crud.py:18",
+          "detail": "Password is hashed using pwd_context.hash before storage"
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-12",
+      "status": "fail",
+      "rationale": "There is no rate limiting or account lockout implemented on the login endpoint (/token).",
+      "evidence": [
+        {
+          "location": "app/main.py:93",
+          "detail": "Login endpoint accepts requests without rate limiting or failed attempt tracking"
+        }
+      ],
+      "remediation": "Implement rate limiting or a lockout mechanism (e.g., using slowapi or redis-based tracking) on the /token endpoint."
+    },
+    {
+      "policy_id": "POL-14",
+      "status": "pass",
+      "rationale": "JWTs are signed using HS256, verify expiration and signature via jose.jwt.decode, specify allowed algorithms, and token subjects are validated against request parameters.",
+      "evidence": [
+        {
+          "location": "app/main.py:128",
+          "detail": "jwt.decode explicitly passes algorithms=[ALGORITHM] and verifies the token"
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-06",
+      "status": "fail",
+      "rationale": "In the profile update endpoint (/edit_profile/{company_id}), the token's company ID is not verified to match the requested company_id (BOLA vulnerability), allowing any authenticated user to update another company's profile and escalate privileges to admin.",
+      "evidence": [
+        {
+          "location": "app/main.py:191",
+          "detail": "update_profile decodes the JWT but fails to check if token_company_id == company_id"
+        }
+      ],
+      "remediation": "Add an authorization check in update_profile to ensure token_company_id == company_id before modifying database records."
+    },
+    {
+      "policy_id": "POL-03",
+      "status": "pass",
+      "rationale": "All database queries use SQLAlchemy ORM, which parameterises queries by default.",
+      "evidence": [
+        {
+          "location": "app/crud.py:10",
+          "detail": "Using SQLAlchemy filter and query methods"
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-04",
+      "status": "not_applicable",
+      "rationale": "The application does not execute OS commands or interact with the shell.",
+      "evidence": [
+        {
+          "location": "app/main.py",
+          "detail": "No subprocess or OS shell execution functions are used"
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-05",
+      "status": "pass",
+      "rationale": "The application uses Pydantic for validation and JSON/FastAPI natively without unsafe deserialisation like pickle or yaml.load.",
+      "evidence": [
+        {
+          "location": "app/schemas.py",
+          "detail": "Uses Pydantic BaseModel for input validation"
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-07",
+      "status": "not_applicable",
+      "rationale": "The application does not perform file system reads or writes based on user input paths.",
+      "evidence": [
+        {
+          "location": "app/main.py",
+          "detail": "No file path operations using user input are present"
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-02",
+      "status": "fail",
+      "rationale": "A hardcoded secret key is used for JWT signing directly in source code.",
+      "evidence": [
+        {
+          "location": "app/main.py:14",
+          "detail": "SECRET_KEY = \"a very secret key\""
+        }
+      ],
+      "remediation": "Load SECRET_KEY from an environment variable or a secure secret manager instead of hardcoding it in the source code."
+    },
+    {
+      "policy_id": "POL-08",
+      "status": "needs_review",
+      "rationale": "Configuration files and code do not explicitly enforce TLS termination or HTTPS redirection, relying on the deployment environment.",
+      "evidence": [
+        {
+          "location": "app/main.py:20",
+          "detail": "FastAPI application is instantiated without explicit HTTPS enforcement middleware"
+        }
+      ],
+      "remediation": "Ensure TLS is enforced at the reverse proxy/load balancer level and configure secure flags on cookies in production."
+    },
+    {
+      "policy_id": "POL-15",
+      "status": "not_applicable",
+      "rationale": "The application does not implement user file uploads or hosting.",
+      "evidence": [
+        {
+          "location": "app/main.py",
+          "detail": "No file upload endpoints exist"
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-09",
+      "status": "pass",
+      "rationale": "There are no logging statements writing sensitive items such as passwords, tokens, or card numbers to logs.",
+      "evidence": [
+        {
+          "location": "app/main.py",
+          "detail": "No logging statements found in the application code"
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-10",
+      "status": "pass",
+      "rationale": "Production-unsafe debug modes are not explicitly enabled in the FastAPI initialization.",
+      "evidence": [
+        {
+          "location": "app/main.py:20",
+          "detail": "app = FastAPI() uses default secure production configurations"
+        }
+      ],
+      "remediation": ""
+    }
+  ],
+  "exclusions": {},
+  "ledger": [
+    {
+      "coverage_id": "app%2Fcrud.py%23%20internal%20functions::access-control",
+      "surface": "app/crud.py# internal functions",
+      "file": "app/crud.py",
+      "line": 9,
+      "attack_class": "access-control",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7aef0fd966b2619c",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fcrud.py%23%20internal%20functions::business-logic",
+      "surface": "app/crud.py# internal functions",
+      "file": "app/crud.py",
+      "line": 9,
+      "attack_class": "business-logic",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7aef0fd966b2619c",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fcrud.py%23%20internal%20functions::crypto-and-secrets",
+      "surface": "app/crud.py# internal functions",
+      "file": "app/crud.py",
+      "line": 9,
+      "attack_class": "crypto-and-secrets",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7aef0fd966b2619c",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fcrud.py%23%20internal%20functions::feature-abuse",
+      "surface": "app/crud.py# internal functions",
+      "file": "app/crud.py",
+      "line": 9,
+      "attack_class": "feature-abuse",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7aef0fd966b2619c",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fcrud.py%23%20internal%20functions::general",
+      "surface": "app/crud.py# internal functions",
+      "file": "app/crud.py",
+      "line": 9,
+      "attack_class": "general",
+      "status": "candidate",
+      "prior_status": "none",
+      "source_fingerprint": "7aef0fd966b2619c",
+      "reviewed_paths": [
+        "app/crud.py"
+      ],
+      "checks": [
+        {
+          "kind": "triage",
+          "file": "app/crud.py",
+          "findings": [
+            "L001"
+          ]
+        }
+      ],
+      "finding_ids": [
+        "L001"
+      ],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fcrud.py%23%20internal%20functions::injection",
+      "surface": "app/crud.py# internal functions",
+      "file": "app/crud.py",
+      "line": 9,
+      "attack_class": "injection",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7aef0fd966b2619c",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fcrud.py%23%20internal%20functions::resource-and-file",
+      "surface": "app/crud.py# internal functions",
+      "file": "app/crud.py",
+      "line": 9,
+      "attack_class": "resource-and-file",
+      "status": "not_applicable",
+      "prior_status": "none",
+      "source_fingerprint": "7aef0fd966b2619c",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": "no file, path, URL or stream input or sink was recorded for this entry point"
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23GET%20%2F::access-control",
+      "surface": "app/main.py#GET /",
+      "file": "app/main.py",
+      "line": 108,
+      "attack_class": "access-control",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23GET%20%2F::business-logic",
+      "surface": "app/main.py#GET /",
+      "file": "app/main.py",
+      "line": 108,
+      "attack_class": "business-logic",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23GET%20%2F::crypto-and-secrets",
+      "surface": "app/main.py#GET /",
+      "file": "app/main.py",
+      "line": 108,
+      "attack_class": "crypto-and-secrets",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23GET%20%2F::feature-abuse",
+      "surface": "app/main.py#GET /",
+      "file": "app/main.py",
+      "line": 108,
+      "attack_class": "feature-abuse",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23GET%20%2F::general",
+      "surface": "app/main.py#GET /",
+      "file": "app/main.py",
+      "line": 108,
+      "attack_class": "general",
+      "status": "covered",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [
+        "app/main.py"
+      ],
+      "checks": [
+        {
+          "kind": "triage",
+          "file": "app/main.py",
+          "findings": []
+        }
+      ],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23GET%20%2F::injection",
+      "surface": "app/main.py#GET /",
+      "file": "app/main.py",
+      "line": 108,
+      "attack_class": "injection",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23GET%20%2F::resource-and-file",
+      "surface": "app/main.py#GET /",
+      "file": "app/main.py",
+      "line": 108,
+      "attack_class": "resource-and-file",
+      "status": "not_applicable",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": "no file, path, URL or stream input or sink was recorded for this entry point"
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23GET%20%2Fcompany%2F%7Bcompany_id%7D%2Fjobs::access-control",
+      "surface": "app/main.py#GET /company/{company_id}/jobs",
+      "file": "app/main.py",
+      "line": 113,
+      "attack_class": "access-control",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23GET%20%2Fcompany%2F%7Bcompany_id%7D%2Fjobs::business-logic",
+      "surface": "app/main.py#GET /company/{company_id}/jobs",
+      "file": "app/main.py",
+      "line": 113,
+      "attack_class": "business-logic",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23GET%20%2Fcompany%2F%7Bcompany_id%7D%2Fjobs::crypto-and-secrets",
+      "surface": "app/main.py#GET /company/{company_id}/jobs",
+      "file": "app/main.py",
+      "line": 113,
+      "attack_class": "crypto-and-secrets",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23GET%20%2Fcompany%2F%7Bcompany_id%7D%2Fjobs::feature-abuse",
+      "surface": "app/main.py#GET /company/{company_id}/jobs",
+      "file": "app/main.py",
+      "line": 113,
+      "attack_class": "feature-abuse",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23GET%20%2Fcompany%2F%7Bcompany_id%7D%2Fjobs::general",
+      "surface": "app/main.py#GET /company/{company_id}/jobs",
+      "file": "app/main.py",
+      "line": 113,
+      "attack_class": "general",
+      "status": "covered",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [
+        "app/main.py"
+      ],
+      "checks": [
+        {
+          "kind": "triage",
+          "file": "app/main.py",
+          "findings": []
+        }
+      ],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23GET%20%2Fcompany%2F%7Bcompany_id%7D%2Fjobs::injection",
+      "surface": "app/main.py#GET /company/{company_id}/jobs",
+      "file": "app/main.py",
+      "line": 113,
+      "attack_class": "injection",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23GET%20%2Fcompany%2F%7Bcompany_id%7D%2Fjobs::resource-and-file",
+      "surface": "app/main.py#GET /company/{company_id}/jobs",
+      "file": "app/main.py",
+      "line": 113,
+      "attack_class": "resource-and-file",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23GET%20%2Fedit_profile%2F%7Bcompany_id%7D::access-control",
+      "surface": "app/main.py#GET /edit_profile/{company_id}",
+      "file": "app/main.py",
+      "line": 149,
+      "attack_class": "access-control",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23GET%20%2Fedit_profile%2F%7Bcompany_id%7D::business-logic",
+      "surface": "app/main.py#GET /edit_profile/{company_id}",
+      "file": "app/main.py",
+      "line": 149,
+      "attack_class": "business-logic",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23GET%20%2Fedit_profile%2F%7Bcompany_id%7D::crypto-and-secrets",
+      "surface": "app/main.py#GET /edit_profile/{company_id}",
+      "file": "app/main.py",
+      "line": 149,
+      "attack_class": "crypto-and-secrets",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23GET%20%2Fedit_profile%2F%7Bcompany_id%7D::feature-abuse",
+      "surface": "app/main.py#GET /edit_profile/{company_id}",
+      "file": "app/main.py",
+      "line": 149,
+      "attack_class": "feature-abuse",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23GET%20%2Fedit_profile%2F%7Bcompany_id%7D::general",
+      "surface": "app/main.py#GET /edit_profile/{company_id}",
+      "file": "app/main.py",
+      "line": 149,
+      "attack_class": "general",
+      "status": "covered",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [
+        "app/main.py"
+      ],
+      "checks": [
+        {
+          "kind": "triage",
+          "file": "app/main.py",
+          "findings": []
+        }
+      ],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23GET%20%2Fedit_profile%2F%7Bcompany_id%7D::injection",
+      "surface": "app/main.py#GET /edit_profile/{company_id}",
+      "file": "app/main.py",
+      "line": 149,
+      "attack_class": "injection",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23GET%20%2Fedit_profile%2F%7Bcompany_id%7D::resource-and-file",
+      "surface": "app/main.py#GET /edit_profile/{company_id}",
+      "file": "app/main.py",
+      "line": 149,
+      "attack_class": "resource-and-file",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23GET%20%2Fping::access-control",
+      "surface": "app/main.py#GET /ping",
+      "file": "app/main.py",
+      "line": 144,
+      "attack_class": "access-control",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23GET%20%2Fping::business-logic",
+      "surface": "app/main.py#GET /ping",
+      "file": "app/main.py",
+      "line": 144,
+      "attack_class": "business-logic",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23GET%20%2Fping::crypto-and-secrets",
+      "surface": "app/main.py#GET /ping",
+      "file": "app/main.py",
+      "line": 144,
+      "attack_class": "crypto-and-secrets",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23GET%20%2Fping::feature-abuse",
+      "surface": "app/main.py#GET /ping",
+      "file": "app/main.py",
+      "line": 144,
+      "attack_class": "feature-abuse",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23GET%20%2Fping::general",
+      "surface": "app/main.py#GET /ping",
+      "file": "app/main.py",
+      "line": 144,
+      "attack_class": "general",
+      "status": "covered",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [
+        "app/main.py"
+      ],
+      "checks": [
+        {
+          "kind": "triage",
+          "file": "app/main.py",
+          "findings": []
+        }
+      ],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23GET%20%2Fping::injection",
+      "surface": "app/main.py#GET /ping",
+      "file": "app/main.py",
+      "line": 144,
+      "attack_class": "injection",
+      "status": "not_applicable",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": "no user-controlled inputs or sensitive sinks were recorded for this entry point"
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23GET%20%2Fping::resource-and-file",
+      "surface": "app/main.py#GET /ping",
+      "file": "app/main.py",
+      "line": 144,
+      "attack_class": "resource-and-file",
+      "status": "not_applicable",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": "no file, path, URL or stream input or sink was recorded for this entry point"
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23POST%20%2Fedit_profile%2F%7Bcompany_id%7D::access-control",
+      "surface": "app/main.py#POST /edit_profile/{company_id}",
+      "file": "app/main.py",
+      "line": 177,
+      "attack_class": "access-control",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23POST%20%2Fedit_profile%2F%7Bcompany_id%7D::business-logic",
+      "surface": "app/main.py#POST /edit_profile/{company_id}",
+      "file": "app/main.py",
+      "line": 177,
+      "attack_class": "business-logic",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23POST%20%2Fedit_profile%2F%7Bcompany_id%7D::crypto-and-secrets",
+      "surface": "app/main.py#POST /edit_profile/{company_id}",
+      "file": "app/main.py",
+      "line": 177,
+      "attack_class": "crypto-and-secrets",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23POST%20%2Fedit_profile%2F%7Bcompany_id%7D::feature-abuse",
+      "surface": "app/main.py#POST /edit_profile/{company_id}",
+      "file": "app/main.py",
+      "line": 177,
+      "attack_class": "feature-abuse",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23POST%20%2Fedit_profile%2F%7Bcompany_id%7D::general",
+      "surface": "app/main.py#POST /edit_profile/{company_id}",
+      "file": "app/main.py",
+      "line": 177,
+      "attack_class": "general",
+      "status": "candidate",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [
+        "app/main.py"
+      ],
+      "checks": [
+        {
+          "kind": "triage",
+          "file": "app/main.py",
+          "findings": [
+            "L002"
+          ]
+        }
+      ],
+      "finding_ids": [
+        "L002"
+      ],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23POST%20%2Fedit_profile%2F%7Bcompany_id%7D::injection",
+      "surface": "app/main.py#POST /edit_profile/{company_id}",
+      "file": "app/main.py",
+      "line": 177,
+      "attack_class": "injection",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23POST%20%2Fedit_profile%2F%7Bcompany_id%7D::resource-and-file",
+      "surface": "app/main.py#POST /edit_profile/{company_id}",
+      "file": "app/main.py",
+      "line": 177,
+      "attack_class": "resource-and-file",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23POST%20%2Ftoken::access-control",
+      "surface": "app/main.py#POST /token",
+      "file": "app/main.py",
+      "line": 93,
+      "attack_class": "access-control",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23POST%20%2Ftoken::business-logic",
+      "surface": "app/main.py#POST /token",
+      "file": "app/main.py",
+      "line": 93,
+      "attack_class": "business-logic",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23POST%20%2Ftoken::crypto-and-secrets",
+      "surface": "app/main.py#POST /token",
+      "file": "app/main.py",
+      "line": 93,
+      "attack_class": "crypto-and-secrets",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23POST%20%2Ftoken::feature-abuse",
+      "surface": "app/main.py#POST /token",
+      "file": "app/main.py",
+      "line": 93,
+      "attack_class": "feature-abuse",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23POST%20%2Ftoken::general",
+      "surface": "app/main.py#POST /token",
+      "file": "app/main.py",
+      "line": 93,
+      "attack_class": "general",
+      "status": "candidate",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [
+        "app/main.py"
+      ],
+      "checks": [
+        {
+          "kind": "triage",
+          "file": "app/main.py",
+          "findings": [
+            "F002",
+            "F003",
+            "F004",
+            "F005",
+            "F006"
+          ]
+        }
+      ],
+      "finding_ids": [
+        "F002",
+        "F003",
+        "F004",
+        "F005",
+        "F006"
+      ],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23POST%20%2Ftoken::injection",
+      "surface": "app/main.py#POST /token",
+      "file": "app/main.py",
+      "line": 93,
+      "attack_class": "injection",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "app%2Fmain.py%23POST%20%2Ftoken::resource-and-file",
+      "surface": "app/main.py#POST /token",
+      "file": "app/main.py",
+      "line": 93,
+      "attack_class": "resource-and-file",
+      "status": "not_applicable",
+      "prior_status": "none",
+      "source_fingerprint": "7ad44b91d81c3bc3",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": "no file, path, URL or stream input or sink was recorded for this entry point"
+    }
+  ],
+  "threat_coverage": [],
+  "verification": {},
+  "const_flow": {
+    "checked": 0,
+    "refuted": 0,
+    "inert_checked": 0,
+    "inert_refuted": 0
+  },
+  "retriage": {},
+  "sink_coverage": {},
+  "usage": {
+    "input_tokens": 22679,
+    "output_tokens": 3518,
+    "calls": 7
+  },
+  "second_pass": false
+}

@@ -7,9 +7,13 @@ Pydantic model and returns the validated object.
 from __future__ import annotations
 
 import os
+import re
+import sys
+import time
 from typing import Protocol, TypeVar
 
 import anthropic
+from .hidden_chars import show_hidden
 from anthropic import transform_schema
 from pydantic import BaseModel, ValidationError
 
@@ -28,18 +32,159 @@ UNTRUSTED_NOTE = (
 )
 
 
-# Truthful context sent with every request. The tool really is used this way: defenders analysing
-# their own software, with any generated test executed in an isolated sandbox.
+# What NOT to report. Cloudflare found this part of a reviewer prompt matters more than the list of what to find:
+# it is what keeps a security reviewer's output trusted. Shared so every reviewing module holds the same bar.
+NOISE_RULES = (
+    "Report only what is exploitable or concretely dangerous in THIS system. Do NOT report: theoretical risks that "
+    "need an unlikely precondition; a missing defence-in-depth layer when a primary control already stops the "
+    "attack; test, example or generated code; style, naming, or 'consider library X' advice; the same root cause "
+    "twice. Severity follows demonstrated impact, not a checklist deviation. When you cannot tell whether a "
+    "control stops the attack, say so (uncertain / needs_review) instead of inflating the severity."
+)
+
+
+# Precedents for the VERIFIER only (the finder keeps its recall; the second look removes what is almost always noise).
+# Taken from anthropics/claude-code-security-review (MIT, (c) 2025 Anthropic; see THIRD_PARTY_NOTICES.md), the items of its
+# PRECEDENTS and HARD EXCLUSIONS lists that do not contradict a secai requirement. Left out on purpose: "services do not
+# need rate limiting" (POL-12 requires it on login), "secrets on disk are managed separately" (secai scans for them) and
+# "audit logs are not critical".
+PRECEDENTS = (
+    "Precedents (a finding that rests only on one of these is not a vulnerability):\n"
+    "- UUIDs can be assumed to be unguessable and do not need to be validated. If a vulnerability requires guessing a "
+    "UUID, it is not valid.\n"
+    "- Environment variables and CLI flags are trusted values. Attackers are not able to modify them in a secure "
+    "environment. Any attack that relies on controlling an environment variable is invalid.\n"
+    "- React is generally secure against XSS. Do not report XSS in React components or tsx files unless they use "
+    "dangerouslySetInnerHTML or similar unsafe methods.\n"
+    "- A lack of permission checking or authentication in client-side code is not a vulnerability: client-side code is not "
+    "trusted and the server is responsible for these checks and for validating all input.\n"
+    "- Path traversal with ../ is generally not a problem when triggering HTTP requests; it matters when reading files.\n"
+    "- A lack of hardening measures is not a vulnerability: code is not expected to implement every best practice, only to "
+    "avoid obvious vulnerabilities.\n"
+    "- Code that crashes but is not exploitable (an undefined or null variable) is not a vulnerability.\n"
+    "- Only keep a MEDIUM finding if it is an obvious and concrete issue."
+)
+
+# For the PR finder: the class of finding that nothing in a diff points at, because the flaw is a check that is missing.
+# secai's own wording; the idea of a per-CWE authorization hint is IRIS's (iris-sast/iris, MIT).
+AUTHZ_CHECK = (
+    "Missing checks are the class reviewers miss most, because nothing in the diff looks wrong. For each added or changed "
+    "route, handler or function: (a) if it reads or changes a record by an id taken from the request, look for the line "
+    "that ties that record to the caller (owner, tenant or role); (b) if it is reachable over the network, look for the "
+    "authentication a decorator, middleware or framework setting applies; (c) if it checks a password, code or token, "
+    "look for an attempt limit or lockout. When the check is absent, report the handler line as the evidence "
+    "(CWE-639, CWE-862 or CWE-306, CWE-307). When it may sit outside the code shown, say that instead of assuming either way."
+)
+
+
+# Truthful context sent with every request. It must describe what the tool ACTUALLY does on every path, or
+# it stops being honest context and becomes a misrepresentation to the safety system: the dynamic paths send
+# real HTTP and may run real scanning tools (nuclei/sqlmap/...) or a shell, so the old "no network, only a
+# marker file" wording was false for them. What is true across all paths is the containment: the only thing
+# ever acted on is the user's own application, which the tool itself builds and runs in a disposable,
+# isolated sandbox with no route to the internet and nothing else reachable from it.
 DEFENSIVE_CONTEXT = (
-    "Context: this is a defensive application-security tool. The user reviews their own organisation's "
-    "software and documents to find and fix weaknesses. Any security test you write is executed only against "
-    "the user's own application inside an isolated sandbox with no network, and must use harmless proof "
-    "payloads (for example creating a marker file), never destructive or real-world attack content."
+    "Context: this is a defensive application-security tool. The user analyses their own organisation's "
+    "software and documents to find and fix weaknesses. Any dynamic testing runs ONLY against the user's own "
+    "application, which the tool builds and runs for this purpose in a disposable, isolated sandbox container "
+    "that has no route to the internet and from which no other system is reachable. Inside that throw-away "
+    "sandbox the testing may send real HTTP requests and use real security-scanning tools, but it never "
+    "reaches or affects any real system, user, or data outside that sandbox."
 )
 
 
 class LLMError(RuntimeError):
     pass
+
+
+class LLMTransient(LLMError):
+    """Rate limit, 5xx or connection failure: worth retrying later (`with_retry` does, honouring `retry_after`)."""
+
+    def __init__(self, message: str, retry_after: float | None = None):
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+class LLMTruncated(LLMError):
+    """The answer was cut off at the output limit (a reasoning model can spend it all thinking). One item may be
+    skipped for this; the rest of a long run goes on."""
+
+
+class LLMBadToolCall(LLMError):
+    """The provider itself rejected the model's tool call (malformed arguments / schema mismatch). The model
+    can fix it if told why, so the agent loop feeds the message back instead of aborting the run."""
+
+
+def quota_exhausted(message: str) -> bool:
+    """A 429 that retrying cannot fix: the daily / billing quota is gone, not just a per-minute limit."""
+    m = message.lower()
+    if any(k in m for k in ("per minute", "(tpm)", "(rpm)", "tokens per minute", "requests per minute")):
+        return False  # a short-window limit clears by itself, whatever upsell text follows it
+    return any(k in m for k in ("per day", "perday", "daily", "billing", "insufficient_quota", "exceeded your current quota",
+                                "(tpd)", "(rpd)", "enforced_spend_limit", "spend limit", "credit balance", "out of credits"))
+
+
+_RETRY_HINT = re.compile(r"(?:try again|retry)[^0-9]{0,20}(\d+(?:\.\d+)?)\s*(ms|s|m)\b|retryDelay\W+(\d+(?:\.\d+)?)s", re.I)
+BACKOFF = (5, 15, 30, 60, 120)     # waits when the provider names none
+MAX_WAIT = 180.0                   # longest single wait
+TOTAL_WAIT = 1800.0                # give up on one call after this much waiting (a free tier's per-minute window clears sooner)
+
+
+def retry_after(exc: Exception) -> float | None:
+    """Seconds the provider asked us to wait: `Retry-After` header, else the "try again in 6.2s" it puts in the message."""
+    headers = getattr(getattr(exc, "response", None), "headers", None) or {}
+    for key, scale in (("retry-after-ms", 0.001), ("retry-after", 1.0)):
+        try:
+            return float(headers[key]) * scale
+        except (KeyError, ValueError, TypeError):
+            pass
+    m = _RETRY_HINT.search(str(exc))
+    if not m:
+        return None
+    if m.group(3):
+        return float(m.group(3))
+    return float(m.group(1)) * {"ms": 0.001, "s": 1.0, "m": 60.0}[m.group(2).lower()]
+
+
+_LIMIT = re.compile(r"limit:\s*(\d+)", re.I)
+_MODEL = re.compile(r"model:\s*([\w.\-/]+)", re.I)
+_WAIT = re.compile(r"(?:retry|try again) in\s*((?:\d+h)?(?:\d+m)?[\d.]+s)", re.I)
+
+
+def quota_summary(text: str) -> str:
+    """What the provider's quota message says, in one line: which limit, for which model, and when it clears. The message itself is long and a cut at 300 characters used to lose exactly this part
+    ("Quota ..."), so a limit of 20 requests a day looked like any other 429."""
+    limit, model, wait = _LIMIT.search(text), _MODEL.search(text), _WAIT.search(text)
+    unit = "per day" if re.search(r"per day|perday|daily", text, re.I) else "per minute" if re.search(r"per minute|perminute", text, re.I) else ""
+    parts = [f"limit {limit.group(1)} requests {unit}".strip() if limit else "", f"model {model.group(1)}" if model else "", f"clears in about {wait.group(1)}" if wait else ""]
+    return "; ".join(p for p in parts if p)
+
+
+def rate_limit_error(e: Exception, who: str) -> LLMError:
+    """A 429: fatal when the daily/billing quota is gone, otherwise transient with the wait the provider asked for."""
+    if quota_exhausted(str(e)):
+        summary = quota_summary(str(e))
+        return LLMError(f"{who} quota exhausted" + (f" ({summary})" if summary else "") + f": {str(e)[:300]}")
+    return LLMTransient(f"{who} rate limit: {str(e)[:300]}", retry_after(e))
+
+
+def with_retry(call, on_wait=None, sleep=None, budget: float = TOTAL_WAIT):
+    """Run `call()`; on LLMTransient wait (as long as the provider asked, else a growing backoff, each wait capped) and
+    try again until TOTAL_WAIT is spent. Daily/billing quota is an LLMError, never transient, so it stops at once."""
+    waited, n = 0.0, 0
+    while True:
+        try:
+            return call()
+        except LLMTransient as e:
+            delay = min((e.retry_after or BACKOFF[min(n, len(BACKOFF) - 1)]) + 1, MAX_WAIT)
+            if waited + delay > budget:
+                raise LLMError(f"{e} (still failing after waiting {int(waited)}s)") from e
+            notice = f"provider busy ({str(e)[:80]}); retrying in {delay:.0f}s"
+            print(f"[llm] {notice}", file=sys.stderr)
+            if on_wait:
+                on_wait(notice)
+            (sleep or time.sleep)(delay)
+            waited, n = waited + delay, n + 1
 
 
 class LLMRefusal(LLMError):
@@ -67,6 +212,8 @@ class LLM:
         self.effort = effort
         self.client = client or anthropic.Anthropic()
         self.usage = {"input_tokens": 0, "output_tokens": 0, "calls": 0}
+        self.on_wait = None   # optional callback(str) told when a call is waiting out a provider limit
+        self.wait_budget = TOTAL_WAIT   # seconds one call may spend waiting; 0 = fail at the first limit (key test)
 
     # output_config's json_schema mode is Claude's own, server-enforced structured output - real Claude
     # models never miss it. It is not guaranteed to be enforced the same way by every endpoint that merely
@@ -80,6 +227,9 @@ class LLM:
     _SCHEMA_ATTEMPTS = 3
 
     def structured(self, system: str, user: str, schema: type[T]) -> T:
+        return with_retry(lambda: self._structured_once(system, user, schema), self.on_wait, budget=self.wait_budget)
+
+    def _structured_once(self, system: str, user: str, schema: type[T]) -> T:
         messages = [{"role": "user", "content": user}]
         last_error: ValidationError | None = None
         for attempt in range(self._SCHEMA_ATTEMPTS):
@@ -101,11 +251,13 @@ class LLM:
             except anthropic.AuthenticationError as e:
                 raise LLMError("Claude API authentication failed - set ANTHROPIC_API_KEY") from e
             except anthropic.RateLimitError as e:
-                raise LLMError("Claude API rate limit hit - retry later") from e
+                raise rate_limit_error(e, "Claude API") from e
             except anthropic.APIStatusError as e:
+                if e.status_code >= 500:
+                    raise LLMTransient(f"Claude API error {e.status_code}: {e.message}", retry_after(e)) from e
                 raise LLMError(f"Claude API error {e.status_code}: {e.message}") from e
             except anthropic.APIConnectionError as e:
-                raise LLMError("Cannot reach the Claude API") from e
+                raise LLMTransient("Cannot reach the Claude API") from e
             except TypeError as e:  # the SDK raises TypeError when no credential source resolves
                 if "authentication method" in str(e):
                     raise LLMError("No Claude API credentials found - set ANTHROPIC_API_KEY (or run "
@@ -120,7 +272,7 @@ class LLM:
                 details = getattr(response, "stop_details", None)
                 raise LLMRefusal(getattr(details, "category", None))
             if response.stop_reason == "max_tokens":
-                raise LLMError("Output hit max_tokens - split the input into smaller batches")
+                raise LLMTruncated("Output hit max_tokens - split the input into smaller batches")
             text = "".join(block.text for block in response.content if block.type == "text")
             try:
                 return schema.model_validate_json(text)
@@ -137,5 +289,73 @@ class LLM:
                        f"{self._SCHEMA_ATTEMPTS} attempts: {last_error.error_count() if last_error else 0} errors")
 
 
+    def agent_turn(self, system: str, history: list[dict], tools: list) -> "Turn":
+        from .agent import ToolCall, Turn
+        try:
+            response = self.client.beta.messages.create(
+                model=self.model,
+                max_tokens=16000,
+                system=f"{system}\n\n{DEFENSIVE_CONTEXT}",
+                messages=_anthropic_messages(history),
+                tools=[{"name": t.name, "description": t.description, "input_schema": t.schema} for t in tools],
+                output_config={"effort": self.effort},
+                betas=["server-side-fallback-2026-07-01"],
+                fallbacks="default",
+            )
+        except anthropic.AuthenticationError as e:
+            raise LLMError("Claude API authentication failed - set ANTHROPIC_API_KEY") from e
+        except anthropic.RateLimitError as e:
+            raise rate_limit_error(e, "Claude API") from e
+        except anthropic.APIStatusError as e:
+            if e.status_code >= 500:
+                raise LLMTransient(f"Claude API error {e.status_code}: {e.message}", retry_after(e)) from e
+            raise LLMError(f"Claude API error {e.status_code}: {e.message}") from e
+        except anthropic.APIConnectionError as e:
+            raise LLMTransient("Cannot reach the Claude API") from e
+        self.usage["calls"] += 1
+        self.usage["input_tokens"] += response.usage.input_tokens
+        self.usage["output_tokens"] += response.usage.output_tokens
+        if response.stop_reason == "refusal":
+            raise LLMRefusal(getattr(getattr(response, "stop_details", None), "category", None))
+        if response.stop_reason == "max_tokens":
+            # must raise the SAME recoverable error OpenAICompatLLM.agent_turn raises for the equivalent
+            # finish_reason == "length" (providers.py) - a plain LLMError here used to make AgentLoop.run abort
+            # and discard the whole run, where the OpenAI-compatible path just feeds the message back and retries
+            raise LLMBadToolCall("your reply was cut off because it was too long. Be concise: one short sentence "
+                                 "per rationale/evidence field, no repetition, and submit again")
+        return Turn("".join(b.text for b in response.content if b.type == "text"),
+                    [ToolCall(b.id, b.name, dict(b.input)) for b in response.content if b.type == "tool_use"])
+
+
+def _anthropic_messages(history: list[dict]) -> list[dict]:
+    """Neutral agent history (see secai/agent.py) -> Anthropic messages."""
+    out: list[dict] = []
+    for h in history:
+        if h["role"] == "user":
+            out.append({"role": "user", "content": h["text"]})
+        elif h["role"] == "assistant":
+            blocks = ([{"type": "text", "text": h["text"]}] if h["text"] else []) + [
+                {"type": "tool_use", "id": c["id"], "name": c["name"], "input": c["input"]} for c in h["calls"]]
+            out.append({"role": "assistant", "content": blocks or [{"type": "text", "text": "(no output)"}]})
+        else:
+            out.append({"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": r["id"], "content": r["content"],
+                 "is_error": bool(r.get("is_error"))} for r in h["results"]]})
+    return out
+
+
+# Content under review is attacker-controllable. If it could contain a literal closing tag it would end the
+# <artifact> block early and everything after it would read as trusted instructions (Cloudflare's reviewer
+# strips prompt-boundary tags from user content for the same reason). A zero-width space defuses the tag
+# without changing what a human or the model reads.
+_ARTIFACT_TAG = re.compile(r"<(?=\s*/?\s*artifact)", re.IGNORECASE)
+
+
+_DELIMITER_RUN = re.compile(r"(?:={10,}|-{10,}|#{10,}|\*{10,}|_{10,})")
+
+
 def wrap_artifact(name: str, content: str) -> str:
-    return f'<artifact name="{name}">\n{content}\n</artifact>'
+    safe_name = re.sub(r'["<>\r\n]', "'", show_hidden(name))
+    content = show_hidden(content)               # invisible characters (bidi controls, tag block) become visible code points
+    content = _DELIMITER_RUN.sub(lambda m: m.group(0)[:3], content)   # a run of = or - can fake the end of a section (CAI's sanitize_external_content does the same)
+    return f'<artifact name="{safe_name}">\n{_ARTIFACT_TAG.sub("<" + chr(0x200b), content)}\n</artifact>'

@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "secai"
+version = "0.1.0"
+description = "AI security agent across the software lifecycle: requirements, design review, threat model, code and PR review, confirmation tests, dynamic scan"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "anthropic>=1.17",
+    "openai>=1.50",
+    "pydantic>=2.7",
+    "pyyaml>=6.0",
+    "bandit>=1.7",
+    "semgrep>=1.100",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "python-multipart>=0.0.9",
+    "httpx>=0.27",
+    "unidiff>=0.7.5",
+    "pygments>=2.15",         # secai/languages.py: 600 language recognisers (BSD-2-Clause)
+    "tomli>=2.0; python_version < '3.11'",
+]
+
+[project.optional-dependencies]
+# what the test suite and the sample apps need on top of the runtime
+dev = ["pytest>=8.0", "pytest-xdist>=3.5", "flask>=3.0", "flake8>=7.0"]
+
+[project.scripts]
+secai = "secai.cli:main"
+
+[tool.setuptools]
+packages = ["secai"]
+
+[tool.setuptools.package-data]
+secai = ["static/*", "static/fonts/*", "_data/**/*"]

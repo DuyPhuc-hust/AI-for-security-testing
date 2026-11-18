@@ -1,0 +1,25 @@
+# Ground truth for DVNA (appsecco/dvna, MIT, commit 9ba473a). Labels come from the project's own docs/solution pages, which name the vulnerable file and quote its code. Written 2026-11-05 BEFORE the
+# rules were looked at against this target: recall here is OUT of sample. No decoys (no safe twins). Not labelled: A6 misconfiguration, A9 components, A10 logging, CSRF (the docs give no code location).
+mode: file
+tolerance: 0
+cwe_equivalents:
+  CWE-95: [CWE-94]
+  CWE-78: [CWE-77]
+  CWE-22: [CWE-23, CWE-36]
+  CWE-79: [CWE-80]
+  CWE-94: [CWE-95, CWE-96]
+  CWE-798: [CWE-259, CWE-321, CWE-330]
+  CWE-862: [CWE-285, CWE-639, CWE-863]
+source: {name: Damn Vulnerable NodeJS Application, url: https://github.com/appsecco/dvna, license: MIT, commit: 9ba473add536f66ac9007966acb2a775dd31277a}
+vulnerabilities:
+  - {id: DN01, file: core/appHandler.js, cwe: [CWE-89], title: "SQL query built by concatenating req.body.login (A1 injection)"}
+  - {id: DN02, file: core/appHandler.js, cwe: [CWE-78], title: "exec('ping -c 2 ' + req.body.address) (A1 injection)"}
+  - {id: DN03, file: core/appHandler.js, cwe: [CWE-611], title: "libxmljs.parseXmlString(..., {noent: true}) on an uploaded file (A4 XXE)"}
+  - {id: DN04, file: core/appHandler.js, cwe: [CWE-502], title: "serialize.unserialize on an uploaded file (A8 insecure deserialization)"}
+  - {id: DN05, file: core/appHandler.js, cwe: [CWE-601], title: "res.redirect(req.query.url) (unvalidated redirect)"}
+  - {id: DN06, file: core/appHandler.js, cwe: [CWE-639, CWE-862], title: "userEditSubmit changes any user's password by req.body.id (A5 broken access control)"}
+  - {id: DN07, file: core/appHandler.js, cwe: [CWE-200, CWE-359], title: "listUsersAPI returns every User row including the password hash (A3 sensitive data exposure)"}
+  - {id: DN08, file: server.js, cwe: [CWE-798, CWE-259, CWE-321], title: "session secret 'keyboard cat' hard-coded (A2 broken authentication)"}
+  - {id: DN09, file: routes/app.js, cwe: [CWE-862, CWE-285], title: "/admin and /admin/api/users check only isAuthenticated, not the role (A5)"}
+  - {id: DN10, file: views/app/products.ejs, cwe: [CWE-79], title: "<%- output.searchTerm %> and product fields rendered unescaped (A7 XSS); an .ejs file, a type secai does not scan"}
+decoys: []

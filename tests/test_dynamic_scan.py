@@ -24,9 +24,18 @@ ENTRY_POINTS = [
 ]
 
 
+
+def _artifact_body(text: str) -> str:
+    """The judge prompt wraps the target's data in <artifact ...>...</artifact>; the stub judges read what is inside."""
+    return text.split(">\n", 1)[1].rsplit("\n</artifact>", 1)[0] if text.lstrip().startswith("<artifact") else text
+
 def docker_ready() -> bool:
-    return shutil.which("docker") is not None and subprocess.run(
-        ["docker", "info"], capture_output=True).returncode == 0
+    if shutil.which("docker") is None:
+        return False
+    try:                                              # a stuck Docker Desktop must skip the tests, not hang the collection
+        return subprocess.run(["docker", "info"], capture_output=True, timeout=15).returncode == 0
+    except subprocess.TimeoutExpired:
+        return False
 
 
 class FakeLLM:
@@ -171,7 +180,7 @@ def test_dynamic_scan_specialize_by_category_calls_plan_probes_multi(monkeypatch
 
     calls = {"multi": 0, "single": 0}
 
-    def fake_multi(entry_points, manifest, llm, max_per_entry, max_total):
+    def fake_multi(entry_points, manifest, llm, max_per_entry, max_total, **kw):
         calls["multi"] += 1
         return ProbePlan(probes=[])
 
@@ -246,9 +255,176 @@ def test_scan_report_without_coverage_still_renders(tmp_path):
     assert "Coverage - what was checked" not in md  # no coverage section when the model didn't fill one
 
 
+# ---------------- enforce_entry_point_coverage: a route the report never mentions must not just vanish ----------------
+
+def test_enforce_entry_point_coverage_adds_needs_follow_up_for_a_route_mentioned_nowhere():
+    from secai.dynamic_scan import enforce_entry_point_coverage
+    entry_points = [{"route": "/login", "sinks": ["SQL"]}, {"route": "/admin/users/<id>/delete", "sinks": ["SQL"]}]
+    report = ScanReport(findings=[], secure_entry_points=["/login"], not_probed=[])
+    enforce_entry_point_coverage(report, entry_points)
+    assert [c.entry_point for c in report.coverage] == ["/admin/users/<id>/delete"]
+    assert report.coverage[0].outcome == "needs_follow_up" and "nowhere else" in report.coverage[0].evidence
+
+
+def test_enforce_entry_point_coverage_leaves_an_already_mentioned_route_alone():
+    """Mentioned in a finding, in not_probed, or only as part of a scenario chain: none of these get a spurious row added."""
+    from secai.dynamic_scan import enforce_entry_point_coverage
+    entry_points = [{"route": "/orders/<id>"}, {"route": "/tools/ping"}, {"route": "/admin/users/<id>/delete"}]
+    report = ScanReport(
+        findings=[ScanFinding(id="D1", title="chain", cwe="CWE-639", severity="high",
+                             entry_point="/orders/<id> -> /admin/users/<id>/delete", evidence_probe_ids=["P1"],
+                             reproduction="r", remediation="m", confidence=0.9)],
+        secure_entry_points=[], not_probed=["/tools/ping: out of budget"])
+    enforce_entry_point_coverage(report, entry_points)
+    assert report.coverage == []
+
+
+def test_enforce_entry_point_coverage_does_not_mistake_a_route_for_a_prefix_of_a_longer_one():
+    """"/user" is not "mentioned" just because it is a substring of "/users" in a not_probed reason - a plain substring
+    check would miss that this shorter, genuinely untested route needs its own needs_follow_up row."""
+    from secai.dynamic_scan import enforce_entry_point_coverage
+    entry_points = [{"route": "/user"}, {"route": "/users"}]
+    report = ScanReport(findings=[], secure_entry_points=[], not_probed=["/users: skipped, out of budget"])
+    enforce_entry_point_coverage(report, entry_points)
+    assert [c.entry_point for c in report.coverage] == ["/user"]
+
+
+def test_enforce_entry_point_coverage_runs_in_both_dynamic_scan_and_agent_scan():
+    """The shared function is actually wired in, not just unit-testable on its own - dynamic_scan() must call it."""
+    import inspect
+    from secai import agents, dynamic_scan
+    assert "enforce_entry_point_coverage" in inspect.getsource(dynamic_scan.dynamic_scan)
+    assert "enforce_entry_point_coverage" in inspect.getsource(agents.agent_scan)
+
+
+# ---------------- keep_coverage_cited: ruled_out/no_issue_found need a real probe id, just like a finding ----------------
+
+def test_keep_coverage_cited_demotes_a_ruled_out_entry_with_no_real_probe_id():
+    from secai.dynamic_scan import keep_coverage_cited
+    from secai.models import CoverageEntry
+    report = ScanReport(findings=[], secure_entry_points=[], not_probed=[], coverage=[
+        CoverageEntry(entry_point="/products", risk_area="SQL injection in category", outcome="ruled_out",
+                     evidence="Source inspection shows a parameterised query"),
+        CoverageEntry(entry_point="/health", risk_area="command injection", outcome="no_issue_found",
+                     evidence="an invented id", evidence_probe_ids=["P999"]),       # does not trace to a real response
+    ])
+    keep_coverage_cited(report, {"P1": "ok"})
+    assert [c.outcome for c in report.coverage] == ["needs_follow_up", "needs_follow_up"]
+    assert all("demoted from" in c.evidence for c in report.coverage)
+    assert "Source inspection" in report.coverage[0].evidence   # the original claim is kept, not erased
+
+
+def test_keep_coverage_cited_leaves_a_real_probe_id_alone():
+    from secai.dynamic_scan import keep_coverage_cited
+    from secai.models import CoverageEntry
+    report = ScanReport(findings=[], secure_entry_points=[], not_probed=[], coverage=[
+        CoverageEntry(entry_point="/products", risk_area="SQL injection in category", outcome="ruled_out",
+                     evidence="boolean differential separated TRUE/FALSE, both clean", evidence_probe_ids=["P1"]),
+        CoverageEntry(entry_point="/x", risk_area="not applicable", outcome="not_applicable", evidence="no user input here"),
+    ])
+    keep_coverage_cited(report, {"P1": "ok"})
+    assert [c.outcome for c in report.coverage] == ["ruled_out", "not_applicable"]    # neither touched
+
+
+def test_keep_traceable_also_runs_keep_coverage_cited():
+    import inspect
+    from secai.dynamic_scan import keep_traceable
+    assert "keep_coverage_cited" in inspect.getsource(keep_traceable)
+
+
+# ---------------- keep_coverage_consistent: outcome must agree with a confirmed finding on the same evidence ----------------
+# A real agent run produced exactly this: a Coverage row said "no_issue_found" at /orders/<id> citing P1/P2, while a
+# confirmed IDOR finding at the same entry point cited P1 as its proof - keep_coverage_cited let it through because
+# P1 is a real id, but the outcome contradicted the finding it was sitting right next to.
+
+def test_keep_coverage_consistent_demotes_a_row_that_contradicts_a_confirmed_finding():
+    from secai.dynamic_scan import keep_coverage_consistent
+    from secai.models import CoverageEntry
+    finding = ScanFinding(id="D1", title="IDOR on orders", cwe="CWE-639", severity="critical", entry_point="/orders/<id>",
+                          evidence_probe_ids=["P1"], reproduction="r", remediation="m", confidence=0.9, status="exploited")
+    row = CoverageEntry(entry_point="/orders/<id>", risk_area="IDOR via order id", outcome="no_issue_found",
+                        evidence="ownership check rejected the cross-identity request", evidence_probe_ids=["P1", "P2"])
+    report = ScanReport(findings=[finding], secure_entry_points=[], not_probed=[], coverage=[row])
+    keep_coverage_consistent(report)
+    assert report.coverage[0].outcome == "needs_follow_up"
+    assert "contradicts confirmed finding D1" in report.coverage[0].evidence
+    assert "ownership check rejected" in report.coverage[0].evidence   # original claim kept, not erased
+
+
+def test_keep_coverage_consistent_leaves_a_row_alone_when_no_finding_shares_its_evidence():
+    from secai.dynamic_scan import keep_coverage_consistent
+    from secai.models import CoverageEntry
+    finding = ScanFinding(id="D1", title="IDOR elsewhere", cwe="CWE-639", severity="critical", entry_point="/other",
+                          evidence_probe_ids=["P9"], reproduction="r", remediation="m", confidence=0.9, status="exploited")
+    same_entry_point_but_different_evidence = CoverageEntry(
+        entry_point="/orders/<id>", risk_area="IDOR via order id", outcome="ruled_out",
+        evidence="ownership check held", evidence_probe_ids=["P1"])
+    hypothesis_only = ScanFinding(id="D2", title="unconfirmed", cwe="CWE-639", severity="low", entry_point="/orders/<id>",
+                                  evidence_probe_ids=["P1"], reproduction="r", remediation="m", confidence=0.3)   # status stays "hypothesis"
+    report = ScanReport(findings=[finding, hypothesis_only], secure_entry_points=[], not_probed=[],
+                        coverage=[same_entry_point_but_different_evidence])
+    keep_coverage_consistent(report)
+    assert report.coverage[0].outcome == "ruled_out"   # neither a different entry point nor an unconfirmed finding can demote it
+
+
+def test_keep_traceable_also_runs_keep_coverage_consistent():
+    import inspect
+    from secai.dynamic_scan import keep_traceable
+    assert "keep_coverage_consistent" in inspect.getsource(keep_traceable)
+
+
+def test_agent_scan_runs_keep_coverage_consistent_after_oracle_confirmation_and_replay():
+    # must run after oracle confirmation / replay set the finding's final status, not right after keep_coverage_cited,
+    # or an oracle-confirmed (not quote-confirmed) finding's contradiction would be missed
+    import inspect
+    from secai import agents
+    src = inspect.getsource(agents.agent_scan)
+    assert src.index("keep_coverage_consistent(report)") > src.index("replay_check(report, http.replay)")
+
+
+# ------- keep_secure_entry_points_consistent: secure_entry_points is the same claim as no_issue_found, with no evidence field -------
+# secure_entry_points is a bare route string with no evidence_probe_ids, so keep_coverage_consistent (which only looks at
+# report.coverage) cannot see a route that is both "clean" there and the entry_point of a confirmed, exploited finding.
+
+def test_keep_secure_entry_points_consistent_drops_a_route_that_has_a_confirmed_finding():
+    from secai.dynamic_scan import keep_secure_entry_points_consistent
+    finding = ScanFinding(id="D1", title="IDOR on orders", cwe="CWE-639", severity="critical", entry_point="/orders/<id>",
+                          evidence_probe_ids=["P1"], reproduction="r", remediation="m", confidence=0.9, status="exploited")
+    report = ScanReport(findings=[finding], secure_entry_points=["/orders/<id>", "/products"], not_probed=[], coverage=[])
+    keep_secure_entry_points_consistent(report)
+    assert report.secure_entry_points == ["/products"]                 # the contradicting route is gone, the other is untouched
+    (row,) = report.coverage
+    assert row.entry_point == "/orders/<id>" and row.outcome == "needs_follow_up"
+    assert "demoted from secure_entry_points" in row.evidence and "D1" not in row.evidence     # no finding id to cite here, unlike keep_coverage_consistent
+
+
+def test_keep_secure_entry_points_consistent_leaves_the_list_alone_when_nothing_clashes():
+    from secai.dynamic_scan import keep_secure_entry_points_consistent
+    hypothesis_only = ScanFinding(id="D2", title="unconfirmed", cwe="CWE-639", severity="low", entry_point="/orders/<id>",
+                                  evidence_probe_ids=["P1"], reproduction="r", remediation="m", confidence=0.3)   # status stays "hypothesis"
+    report = ScanReport(findings=[hypothesis_only], secure_entry_points=["/orders/<id>"], not_probed=[], coverage=[])
+    keep_secure_entry_points_consistent(report)
+    assert report.secure_entry_points == ["/orders/<id>"]   # an unconfirmed finding cannot demote it
+    assert report.coverage == []
+
+
+def test_keep_traceable_also_runs_keep_secure_entry_points_consistent():
+    import inspect
+    from secai.dynamic_scan import keep_traceable
+    assert "keep_secure_entry_points_consistent" in inspect.getsource(keep_traceable)
+
+
+def test_agent_scan_runs_keep_secure_entry_points_consistent_after_keep_coverage_consistent():
+    import inspect
+    from secai import agents
+    src = inspect.getsource(agents.agent_scan)
+    assert src.index("keep_secure_entry_points_consistent(report)") > src.index("keep_coverage_consistent(report)")
+
+
 # ---------------- end-to-end: real Docker, real HTTP, judged from real responses ----------------
 
 @pytest.mark.skipif(not docker_ready(), reason="docker not available")
+@pytest.mark.slow
 def test_dynamic_scan_end_to_end_real_probes_against_vuln_shop(tmp_path):
     """Plan is scripted (deterministic for the test), but execution and the responses are 100% real."""
     plan = ProbePlan(probes=[
@@ -260,7 +436,7 @@ def test_dynamic_scan_end_to_end_real_probes_against_vuln_shop(tmp_path):
     def judge(user, schema):
         assert schema is ScanReport
         import json
-        evidence = json.loads(user.split("# Probe results (", 1)[1].split(")\n", 1)[1])
+        evidence = json.loads(_artifact_body(user.split("# Probe results (", 1)[1].split(")\n", 1)[1]))
         by_id = {e["probe_id"]: e for e in evidence}
         findings, secure = [], []
         if by_id["P1"]["actual_status"] == 200:
@@ -310,6 +486,7 @@ def test_dynamic_scan_end_to_end_real_probes_against_vuln_shop(tmp_path):
 
 
 @pytest.mark.skipif(not docker_ready(), reason="docker not available")
+@pytest.mark.slow
 def test_dynamic_scan_round_two_deepens_only_suspicious_entry_points_real_docker(tmp_path):
     """rounds=2 (the default): round 1 finds IDOR + missing auth with a cheap probe set; round 2 must target
     ONLY those two entry points (never the already-cleared /products), stay within the budget, and the final
@@ -323,7 +500,7 @@ def test_dynamic_scan_round_two_deepens_only_suspicious_entry_points_real_docker
 
     def judge(user, schema):
         import json
-        evidence = json.loads(user.split("# Probe results (", 1)[1].split(")\n", 1)[1])
+        evidence = json.loads(_artifact_body(user.split("# Probe results (", 1)[1].split(")\n", 1)[1]))
         by_entry = {}
         for e in evidence:
             by_entry.setdefault(e["entry_point"], []).append(e)
@@ -405,6 +582,7 @@ def _bruteforce_plan(n=6):
 
 
 @pytest.mark.skipif(not docker_ready(), reason="docker not available")
+@pytest.mark.slow
 def test_dynamic_scan_rounds_three_keeps_deepening_then_stops_itself_real_docker(tmp_path):
     """rounds=3: the scan may go two levels deeper than round 1, but it must stop on its own (never spend a
     round it has nothing left to try) the moment a follow-up pass proposes an empty probe list - here that
@@ -414,7 +592,7 @@ def test_dynamic_scan_rounds_three_keeps_deepening_then_stops_itself_real_docker
 
     def judge(user, schema):
         import json
-        evidence = json.loads(user.split("# Probe results (", 1)[1].split(")\n", 1)[1])
+        evidence = json.loads(_artifact_body(user.split("# Probe results (", 1)[1].split(")\n", 1)[1]))
         hits = [e["probe_id"] for e in evidence if e["actual_status"] == 200]
         if hits:
             return ScanReport(findings=[ScanFinding(id="D1", title="IDOR", cwe="CWE-639", severity="critical",
@@ -444,6 +622,7 @@ def test_dynamic_scan_rounds_three_keeps_deepening_then_stops_itself_real_docker
 
 
 @pytest.mark.skipif(not docker_ready(), reason="docker not available")
+@pytest.mark.slow
 def test_dynamic_scan_detects_missing_bruteforce_protection_real_docker(tmp_path):
     """A probe body aimed at the login endpoint must be form-encoded (matching the manifest's login spec),
     not JSON, or the app would 400 on every attempt and the test would be meaningless. vuln_shop never
@@ -452,7 +631,7 @@ def test_dynamic_scan_detects_missing_bruteforce_protection_real_docker(tmp_path
 
     def judge(user, schema):
         import json as j
-        evidence = j.loads(user.split("# Probe results (", 1)[1].split(")\n", 1)[1])
+        evidence = j.loads(_artifact_body(user.split("# Probe results (", 1)[1].split(")\n", 1)[1]))
         statuses = [e["actual_status"] for e in evidence]
         if 429 in statuses or 423 in statuses:
             return ScanReport(findings=[], secure_entry_points=["/login"], not_probed=[])
@@ -497,6 +676,7 @@ def _idor_scenario():
 
 
 @pytest.mark.skipif(not docker_ready(), reason="docker not available")
+@pytest.mark.slow
 def test_scenario_engine_demonstrates_idor_with_extracted_values_real_docker(tmp_path):
     """Exercises the gap a single-step Probe cannot cover: read a value out of one real response
     (the order's owner id) and use it in an assertion about a LATER real response - on vuln_shop's
@@ -506,7 +686,7 @@ def test_scenario_engine_demonstrates_idor_with_extracted_values_real_docker(tmp
     def judge(user, schema):
         import json as j
         block = user.split("that demonstrate it\n", 1)[1]
-        evidence = j.loads(block)
+        evidence = j.loads(_artifact_body(block))
         sc = evidence[0]
         asserts = {s["step_id"]: s["assert_passed"] for s in sc["steps"] if s["op"] == "assert"}
         s4 = next(s for s in sc["steps"] if s["step_id"] == "S4")
@@ -554,6 +734,7 @@ def _idor_to_admin_chain():
 
 
 @pytest.mark.skipif(not docker_ready(), reason="docker not available")
+@pytest.mark.slow
 def test_scenario_chains_idor_leak_into_a_different_route_real_docker(tmp_path):
     """Deeper PoC than a single-weakness probe: shows the end-to-end impact of chaining two real
     vulnerabilities (IDOR leak + missing authorisation) across two different routes, grounded entirely in
@@ -563,7 +744,7 @@ def test_scenario_chains_idor_leak_into_a_different_route_real_docker(tmp_path):
     def judge(user, schema):
         import json as j
         block = user.split("that demonstrate it\n", 1)[1]
-        sc = j.loads(block)[0]
+        sc = j.loads(_artifact_body(block))[0]
         by_id = {s["step_id"]: s for s in sc["steps"]}
         s1, s3 = by_id["S1"], by_id["S3"]
         if s1.get("status") == 200 and by_id["S4"].get("assert_passed"):
@@ -597,6 +778,8 @@ def test_scenario_chains_idor_leak_into_a_different_route_real_docker(tmp_path):
     assert fixed_report.findings == []  # the fixed build rejects the leak, the delete, or both
 
 
+@pytest.mark.skipif(not docker_ready(), reason="docker not available")
+@pytest.mark.slow
 def test_scenario_with_invented_evidence_id_is_dropped_real_docker():
     """A judge call hallucinating a step id that never ran must not survive into the final report -
     the exact same grounding guarantee probes already have."""
@@ -621,3 +804,29 @@ def test_scenario_with_invented_evidence_id_is_dropped_real_docker():
         report, _ = dynamic_scan(SAMPLE, FakeLLMScenario(), ENTRY_POINTS, Path(tmp) / "work",
                                  run_id="scenario2", rounds=1, use_scenarios=True)
     assert report.findings == []  # SC01.S99 never ran - the finding has no real evidence left, so it's dropped
+
+
+def test_scan_markdown_separates_confirmed_findings_from_unconfirmed_leads(tmp_path):
+    """A pentest report states what was proven; a lead the model could not back with a real response or an oracle must never inflate
+    the headline 'Findings' count, so it is shown in its own clearly-labelled section instead."""
+    from secai import report as reportmod
+
+    confirmed = ScanFinding(id="D1", title="SQL injection", cwe="CWE-89", severity="critical", entry_point="/p",
+                           evidence_probe_ids=["R1"], reproduction="r", remediation="m", confidence=0.9, status="exploited")
+    lead = ScanFinding(id="D2", title="Possible privilege escalation", cwe="CWE-269", severity="high", entry_point="/q",
+                       evidence_probe_ids=["R2"], reproduction="r", remediation="m", confidence=0.6, status="hypothesis")
+    md = reportmod.scan_markdown(ScanReport(findings=[confirmed, lead], secure_entry_points=[]), tmp_path)
+    assert "- Confirmed findings: 1" in md and "Unconfirmed leads (a hypothesis" in md and "1" in md.split("Unconfirmed leads (a hypothesis")[0][-5:]
+    assert "## Findings" in md and "## Unconfirmed leads" in md
+    findings_section, leads_section = md.split("## Unconfirmed leads", 1)
+    assert "SQL injection" in findings_section and "Possible privilege escalation" not in findings_section
+    assert "Possible privilege escalation" in leads_section
+
+
+def test_scan_markdown_findings_section_says_none_when_only_unconfirmed_leads_exist():
+    from secai import report as reportmod
+
+    lead = ScanFinding(id="D1", title="x", cwe="CWE-1", severity="low", entry_point="/p", evidence_probe_ids=["R1"],
+                       reproduction="r", remediation="m", confidence=0.5)   # default status: hypothesis
+    md = reportmod.scan_markdown(ScanReport(findings=[lead], secure_entry_points=[]), Path("work"))
+    assert "- Confirmed findings: 0" in md and "(none - see Unconfirmed leads below" in md

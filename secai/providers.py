@@ -13,7 +13,8 @@ from typing import TypeVar
 import openai
 from pydantic import BaseModel, ValidationError
 
-from .llm import DEFENSIVE_CONTEXT, LLMError, LLMRefusal
+from .llm import (DEFENSIVE_CONTEXT, LLMBadToolCall, LLMError, LLMRefusal, LLMTransient, LLMTruncated, rate_limit_error, retry_after,
+                  with_retry, TOTAL_WAIT)
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -33,7 +34,10 @@ class OpenAICompatLLM:
         self.model = model
         # Local servers (Ollama, vLLM) ignore the key but the SDK insists on a non-empty one.
         self.client = client or openai.OpenAI(api_key=api_key or "not-needed", base_url=base_url, max_retries=2)
+        self.null_content_ok = not base_url or any(h in base_url for h in _NULL_CONTENT_OK)
         self.usage = {"input_tokens": 0, "output_tokens": 0, "calls": 0}
+        self.on_wait = None   # optional callback(str) told when a call is waiting out a provider limit
+        self.wait_budget = TOTAL_WAIT   # seconds one call may spend waiting; 0 = fail at the first limit (key test)
 
     # Weaker OpenAI-compatible models (e.g. Gemini flash) return schema-breaking JSON now and then; since the
     # output is non-deterministic, re-asking usually fixes it, so a validation failure is retried a few times
@@ -41,6 +45,9 @@ class OpenAICompatLLM:
     _SCHEMA_ATTEMPTS = 3
 
     def structured(self, system: str, user: str, schema: type[T]) -> T:
+        return with_retry(lambda: self._structured_once(system, user, schema), self.on_wait, budget=self.wait_budget)
+
+    def _structured_once(self, system: str, user: str, schema: type[T]) -> T:
         # Portable structured output: ask for a JSON object and validate with Pydantic ourselves, instead of
         # the SDK's .parse() strict-json_schema helper. Real OpenAI handles .parse() fine, but other
         # OpenAI-compatible endpoints (Gemini, some gateways) answer the strict-schema path with a response
@@ -60,11 +67,19 @@ class OpenAICompatLLM:
             except openai.AuthenticationError as e:
                 raise LLMError("Provider authentication failed - check the API key in Settings") from e
             except openai.RateLimitError as e:
-                raise LLMError("Provider rate limit hit - retry later") from e
+                raise rate_limit_error(e, "Provider") from e
             except openai.APIStatusError as e:
-                raise LLMError(f"Provider error {e.status_code}: {e.message}") from e
+                if e.status_code == 400 and ("failed_generation" in str(e.body or e.message) + str(e.message)
+                                              or "Failed to generate JSON" in str(e.message)):
+                    # the provider's own JSON-mode check rejected what the model wrote: a flake like a schema miss
+                    last_error = None
+                    if attempt < self._SCHEMA_ATTEMPTS - 1:
+                        continue
+                    raise LLMError("The model repeatedly failed to produce valid JSON for this request") from e
+                raise (LLMTransient(f"Provider error {e.status_code}: {e.message}", retry_after(e))
+                       if e.status_code >= 500 else LLMError(f"Provider error {e.status_code}: {e.message}")) from e
             except openai.APIConnectionError as e:
-                raise LLMError("Cannot reach the provider - check the base URL and that the server is running") from e
+                raise LLMTransient("Cannot reach the provider - check the base URL and that the server is running") from e
 
             self.usage["calls"] += 1
             if response.usage:  # some local servers omit usage
@@ -89,7 +104,7 @@ class OpenAICompatLLM:
             if choice.finish_reason == "content_filter":
                 raise LLMRefusal("content_filter")
             if choice.finish_reason == "length":
-                raise LLMError("Output hit the token limit - split the input into smaller batches")
+                raise LLMTruncated("Output hit the token limit - split the input into smaller batches")
             content = _strip_fences(message.content or "")
             if not content:
                 raise LLMError("Model returned no content")
@@ -103,3 +118,68 @@ class OpenAICompatLLM:
                               "Return the corrected JSON object only."}]
         raise LLMError(f"Model returned output that does not match the expected schema after "
                        f"{self._SCHEMA_ATTEMPTS} attempts: {last_error.error_count() if last_error else 0} errors")
+
+    def agent_turn(self, system: str, history: list[dict], tools: list):
+        from .agent import ToolCall, Turn
+        try:
+            response = self.client.chat.completions.create(
+                model=self.model, messages=_openai_messages(f"{system}\n\n{DEFENSIVE_CONTEXT}", history, self.null_content_ok),
+                tools=[{"type": "function", "function": {"name": t.name, "description": t.description,
+                                                          "parameters": t.schema}} for t in tools])
+        except openai.AuthenticationError as e:
+            raise LLMError("Provider authentication failed - check the API key in Settings") from e
+        except openai.RateLimitError as e:
+            raise rate_limit_error(e, "Provider") from e
+        except openai.APIStatusError as e:
+            body = str(e.body or e.message)
+            if e.status_code == 400 and any(k in body for k in ("tool call validation", "tool_use_failed",
+                                                                 "failed_generation", "Failed to call a function")):
+                raise LLMBadToolCall(body[:600]) from e
+            cls = LLMTransient if e.status_code >= 500 else LLMError
+            raise cls(f"Provider error {e.status_code}: {e.message}") from e
+        except openai.APIConnectionError as e:
+            raise LLMTransient("Cannot reach the provider - check the base URL and that the server is running") from e
+        self.usage["calls"] += 1
+        if response.usage:
+            self.usage["input_tokens"] += response.usage.prompt_tokens or 0
+            self.usage["output_tokens"] += response.usage.completion_tokens or 0
+        choice = response.choices[0]
+        message = choice.message
+        if message is None or getattr(message, "refusal", None) or choice.finish_reason == "content_filter":
+            raise LLMRefusal(None)
+        if choice.finish_reason == "length":  # usually a long submit_result: the model can retry shorter
+            raise LLMBadToolCall("your reply was cut off because it was too long. Be concise: one short sentence "
+                                 "per rationale/evidence field, no repetition, and submit again")
+        calls = []
+        for c in message.tool_calls or []:
+            try:
+                args = json.loads(c.function.arguments or "{}")
+            except json.JSONDecodeError:
+                args = {}  # the tool reports the missing arguments back to the model
+            # Gemini 3 (OpenAI-compatible endpoint) rejects the next request unless this comes back verbatim
+            extra = getattr(c, "extra_content", None) or (getattr(c, "model_extra", None) or {}).get("extra_content")
+            calls.append(ToolCall(c.id, c.function.name, args if isinstance(args, dict) else {}, extra))
+        return Turn(message.content or "", calls)
+
+
+# Hosts known to accept `content: null` on an assistant message that carries tool calls (the OpenAI spec allows it). Others (Ollama, vLLM,
+# LM Studio, ...) may refuse it: Ollama answers 400 "invalid message content type: <nil>" (measured with ollama 0.40.14), so they get "".
+_NULL_CONTENT_OK = ("api.openai.com", "googleapis.com")
+
+
+def _openai_messages(system: str, history: list[dict], null_content_ok: bool = True) -> list[dict]:
+    """Neutral agent history (see secai/agent.py) -> chat-completions messages."""
+    out: list[dict] = [{"role": "system", "content": system}]
+    for h in history:
+        if h["role"] == "user":
+            out.append({"role": "user", "content": h["text"]})
+        elif h["role"] == "assistant":
+            m: dict = {"role": "assistant", "content": h["text"] or (None if null_content_ok else "")}
+            if h["calls"]:
+                m["tool_calls"] = [{"id": c["id"], "type": "function", "function": {
+                    "name": c["name"], "arguments": json.dumps(c["input"])},
+                    **({"extra_content": c["extra"]} if c.get("extra") else {})} for c in h["calls"]]
+            out.append(m)
+        else:
+            out += [{"role": "tool", "tool_call_id": r["id"], "content": r["content"]} for r in h["results"]]
+    return out

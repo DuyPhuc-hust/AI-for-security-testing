@@ -1,0 +1,5 @@
+Project CodeGuard security rules (23 markdown files), (c) 2025 Cisco Systems, Inc., licensed CC BY 4.0 (LICENSE in this directory is the upstream
+project's own file, fetched from https://github.com/project-codeguard/rules at commit 036b66c1554f36a65d6f7a0bf3c8ff9804e0f998).
+The files here are the copies shipped in cisco-open/ai-deep-sast (Apache-2.0, commit 741a9e0) under config/codeguard/, copied UNMODIFIED.
+Used by secai/guidance.py: the code-review agent can read the rule for the kind of site it is judging (tool get_guidance).
+Attribution as the licence requires: credit Cisco Systems, Inc. / Project CodeGuard, link https://creativecommons.org/licenses/by/4.0/, no endorsement implied.

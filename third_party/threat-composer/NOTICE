@@ -1,0 +1,4 @@
+awslabs/threat-composer (Apache-2.0, commit 8f6cba7), Copyright Amazon.com, Inc. or its affiliates. Files copied UNMODIFIED from packages/threat-composer/src/data/:
+  threatStatementExamples.json  (40 example threat statements, each with a STRIDE tag)
+  threatPacks/generated/GenAIChatbot.json -> GenAIChatbot.threatpack.json  (37 threats of a reference GenAI chatbot threat model, tagged with the OWASP LLM Top 10)
+LICENSE is the upstream file; NOTICE.upstream is the upstream NOTICE. Used by secai/threat_knowledge.py.

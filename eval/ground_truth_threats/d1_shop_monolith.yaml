@@ -1,0 +1,60 @@
+# Drafted by an AI (Claude) on 2026-11-02; read as a table and adopted unchanged by DuyPhuc-hust on 2026-11-02. Not drafted independently.
+# See README.md.
+design: d1_shop_monolith
+threats:
+  - id: D1-T01
+    stride: Information Disclosure
+    component: Shopfront -> PostgreSQL
+    keywords: [database, "plain|unencrypted|cleartext|clear text|not encrypted"]
+    kind: stated
+    confidence: high
+    evidence: "the application-to-database link is a plain TCP connection inside the private subnet."
+    note: "Orders, profiles and password hashes cross the link unencrypted; anyone on the subnet can read them."
+  - id: D1-T02
+    stride: Tampering
+    component: Shopfront -> PostgreSQL
+    keywords: [database, "plain|unencrypted|cleartext|clear text|not encrypted"]
+    kind: stated
+    confidence: medium
+    evidence: "the application-to-database link is a plain TCP connection inside the private subnet."
+    note: "The same unencrypted link lets an on-path host alter queries or results."
+  - id: D1-T03
+    stride: Elevation of Privilege
+    component: Shopfront
+    keywords: [admin]
+    kind: stated
+    confidence: medium
+    evidence: "A Flask monolith serves the storefront and the admin area."
+    note: "Customer and admin pages run in one application and on one public endpoint; a flaw in any storefront page is one step from the admin routes."
+  - id: D1-T04
+    stride: Spoofing
+    component: Customer
+    keywords: [password]
+    kind: omission
+    confidence: medium
+    evidence: ""
+    note: "Accounts use an email and a password and the design states no limit on login attempts, no breached-password check and no second factor: credential stuffing and guessing."
+  - id: D1-T05
+    stride: Repudiation
+    component: Admin pages
+    keywords: [audit]
+    kind: omission
+    confidence: medium
+    evidence: ""
+    note: "Admin actions are role-checked but the design says nothing about an audit trail of who changed what."
+  - id: D1-T06
+    stride: Tampering
+    component: Shopfront -> payment provider
+    keywords: [payment]
+    kind: omission
+    confidence: low
+    evidence: ""
+    note: "The protocol and authentication of the call to the payment provider are not stated."
+  - id: D1-T07
+    stride: Denial of Service
+    component: Load balancer
+    keywords: [rate limit]
+    kind: omission
+    confidence: low
+    evidence: ""
+    note: "No rate limiting or request-size limit is described for the public entry point."

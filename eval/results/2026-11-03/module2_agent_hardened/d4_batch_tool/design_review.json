@@ -1,0 +1,555 @@
+{
+  "summary": "The design document describes a nightly data converter command-line tool running locally via cron with no users, no login, and no network access. All security policies are either satisfied by the isolation and simplicity of the architecture or correctly marked not applicable. No security flaws found.",
+  "flaws": [],
+  "checklist": [
+    {
+      "policy_id": "POL-01",
+      "status": "not_applicable",
+      "rationale": "Not applicable: it asks for passwords, which the design does not have. Facts, each with a sentence of the design: has_login = no (\"It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account.\").",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-12",
+      "status": "not_applicable",
+      "rationale": "Not applicable: it asks for login, which the design does not have. Facts, each with a sentence of the design: has_login = no (\"It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account.\").",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-14",
+      "status": "not_applicable",
+      "rationale": "Not applicable: it asks for jwt, which the design does not have. Facts, each with a sentence of the design: has_login = no (\"It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account.\"); has_network = no (\"It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account.\").",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account."
+        },
+        {
+          "location": "design",
+          "detail": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-28",
+      "status": "not_applicable",
+      "rationale": "Not applicable: it asks for login or passwords, which the design does not have. Facts, each with a sentence of the design: has_login = no (\"It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account.\").",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-30",
+      "status": "not_applicable",
+      "rationale": "Not applicable: it asks for password_reset, which the design does not have. Facts, each with a sentence of the design: has_login = no (\"It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account.\").",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-11",
+      "status": "not_applicable",
+      "rationale": "Not applicable: it asks for sessions or jwt or cookies, which the design does not have. Facts, each with a sentence of the design: has_login = no (\"It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account.\"); has_network = no (\"It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account.\"); has_web_ui = no (\"A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.\").",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account."
+        },
+        {
+          "location": "design",
+          "detail": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account."
+        },
+        {
+          "location": "design",
+          "detail": "A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-26",
+      "status": "not_applicable",
+      "rationale": "Not applicable: it asks for cookies or sessions, which the design does not have. Facts, each with a sentence of the design: has_web_ui = no (\"A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.\"); has_login = no (\"It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account.\").",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory."
+        },
+        {
+          "location": "design",
+          "detail": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-27",
+      "status": "not_applicable",
+      "rationale": "Not applicable: it asks for sessions, which the design does not have. Facts, each with a sentence of the design: has_login = no (\"It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account.\").",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-06",
+      "status": "not_applicable",
+      "rationale": "The design shows the not-applicable condition: system holds no per-user data and has no privileged or administrative function, and the design states so",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-47",
+      "status": "not_applicable",
+      "rationale": "The design shows the not-applicable condition: The system has no access control at all and the design states so",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-42",
+      "status": "not_applicable",
+      "rationale": "Not applicable: it asks for admin, which the design does not have. Facts, each with a sentence of the design: has_users = no (\"It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account.\").",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-03",
+      "status": "not_applicable",
+      "rationale": "The design shows the not-applicable condition: The system has no database and no query language reachable with user input, and the design states so",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "It does not use a database, does not call other services and does not create or read any secrets."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-18",
+      "status": "not_applicable",
+      "rationale": "Not applicable: it asks for http_client, which the design does not have. Facts, each with a sentence of the design: has_network = no (\"It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account.\").",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-22",
+      "status": "not_applicable",
+      "rationale": "Not applicable: it is for web/api systems, which this is not. Facts, each with a sentence of the design: has_web_ui = no (\"A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.\"); has_network = no (\"It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account.\").",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory."
+        },
+        {
+          "location": "design",
+          "detail": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-23",
+      "status": "not_applicable",
+      "rationale": "Not applicable: it is for web/api systems, which this is not. Facts, each with a sentence of the design: has_web_ui = no (\"A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.\"); has_network = no (\"It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account.\").",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory."
+        },
+        {
+          "location": "design",
+          "detail": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-49",
+      "status": "not_applicable",
+      "rationale": "Not applicable: it asks for webhooks, which the design does not have. Facts, each with a sentence of the design: has_network = no (\"It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account.\").",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-02",
+      "status": "not_applicable",
+      "rationale": "The design shows the not-applicable condition: The system uses no keys, passwords or tokens, and the design states so",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "It does not use a database, does not call other services and does not create or read any secrets."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-43",
+      "status": "not_applicable",
+      "rationale": "The design shows the not-applicable condition: The system uses no secrets of any kind and the design states so",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "It does not use a database, does not call other services and does not create or read any secrets."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-32",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Only current algorithms are used (AES-GCM or ChaCha20, RSA >= 2048, ECDSA P-256+, SHA-256+); ECB mode, DES, RC4, MD5 and SHA-1 are not used for security purposes. Missing: The design does not state whether cryptographic operations are performed or what algorithms are used. [asked again after code rejected 1 answer(s); the second answer decided]",
+      "evidence": [],
+      "remediation": "Update the design document to explicitly state whether any cryptographic operations are performed, and if so, specify the algorithms and key sizes used to demonstrate compliance with approved cryptographic standards."
+    },
+    {
+      "policy_id": "POL-08",
+      "status": "not_applicable",
+      "rationale": "The design shows the not-applicable condition: No credentials, tokens or personal or payment data cross any network, and the design states so [asked again after code rejected 1 answer(s); the second answer decided; 2 answer(s) of a kind not claimed the first time were ignored]",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-33",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Personal, payment and credential data are encrypted at rest; Keys are held in a managed key store and not next to the data or in the code. Missing: Explicit statement that the system stores no personal, payment, or credential data [asked again after code rejected 1 answer(s); the second answer decided]",
+      "evidence": [],
+      "remediation": "Update the design document to explicitly state whether personal, payment, or credential data is processed or stored by the tool."
+    },
+    {
+      "policy_id": "POL-62",
+      "status": "not_applicable",
+      "rationale": "The design shows the not-applicable condition: The system displays no card numbers, national ids, credentials or similar sensitive fields and the design states so [asked again after code rejected 1 answer(s); the second answer decided]",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-34",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Only data needed for the stated purpose is collected; A retention period with deletion is defined for personal data. Missing: A statement explicitly confirming whether personal data is collected or not; Definition of a retention period and deletion mechanism for personal data [asked again after code rejected 1 answer(s); the second answer decided]",
+      "evidence": [],
+      "remediation": "Update the design document to explicitly state whether personal data is collected, and if so, define the specific purpose, retention period, and deletion mechanism for that data."
+    },
+    {
+      "policy_id": "POL-13",
+      "status": "not_applicable",
+      "rationale": "The design shows the not-applicable condition: The system uses no database and the design states so",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "It does not use a database, does not call other services and does not create or read any secrets."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-45",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Backups are encrypted; Backups are stored in non-public locations with restricted access; Restore procedures are tested. Missing: Whether the system produces backups; Encryption of backups if they exist; Storage location and access controls for backups if they exist; Restore procedure testing if backups exist [asked again after code rejected 1 answer(s); the second answer decided]",
+      "evidence": [],
+      "remediation": "Update the design document to state whether backups are produced, and if so, describe how they are encrypted, their restricted non-public storage location, and how restore procedures are tested."
+    },
+    {
+      "policy_id": "POL-15",
+      "status": "not_applicable",
+      "rationale": "Not applicable: it asks for file_upload, which the design does not have. Facts, each with a sentence of the design: has_users = no (\"It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account.\"); has_network = no (\"It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account.\").",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account."
+        },
+        {
+          "location": "design",
+          "detail": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-09",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: passwords are never written to logs; tokens are never written to logs; full card numbers are never written to logs; CVV are never written to logs. Missing: Explicit statement that passwords, tokens, full card numbers, and CVV are never written to logs. [asked again after code rejected 1 answer(s); the second answer decided]",
+      "evidence": [],
+      "remediation": "Update the design document to explicitly state that passwords, tokens, full card numbers, and CVV are excluded from logs."
+    },
+    {
+      "policy_id": "POL-37",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Logs are stored in tamper-resistant storage. Missing: The design does not state that the system has no authentication, authorisation or administrative actions to audit.; Storage of logs in tamper-resistant storage is not described. [asked again after code rejected 1 answer(s); the second answer decided; 1 answer(s) of a kind not claimed the first time were ignored]",
+      "evidence": [],
+      "remediation": "Update the design document to explicitly state whether authentication, authorisation, and administrative actions exist, and describe how logs are protected against tampering or deletion."
+    },
+    {
+      "policy_id": "POL-10",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Debug mode is disabled in production; Stack traces are disabled in production; Errors return generic messages. Missing: Whether the system has a production deployment or is only run locally for development; Whether debug mode is disabled; Whether stack traces are disabled; Whether errors return generic messages [asked again after code rejected 1 answer(s); the second answer decided]",
+      "evidence": [],
+      "remediation": "Update the design document to explicitly state that debug mode and stack traces are disabled, and that errors return generic messages."
+    },
+    {
+      "policy_id": "POL-39",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: The design demonstrates that on errors or exceptions the application denies access and keeps a consistent state.; The design demonstrates that exceptions cannot bypass authentication, authorisation or validation.. Missing: The design does not state what happens on errors or exceptions.; The design does not state whether errors deny access and maintain a consistent state.; The design does not state whether exceptions prevent bypassing authentication, authorisation, or validation.",
+      "evidence": [],
+      "remediation": "Update the design document to explicitly state the error-handling behavior, ensuring that exceptions or errors result in secure failure states (denying access/operations) and do not bypass any validation or security checks."
+    },
+    {
+      "policy_id": "POL-25",
+      "status": "not_applicable",
+      "rationale": "Not applicable: it is for web systems, which this is not. Facts, each with a sentence of the design: has_web_ui = no (\"A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.\"); has_network = no (\"It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account.\").",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory."
+        },
+        {
+          "location": "design",
+          "detail": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-46",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: containers run as a non-root user; containers use minimal base images; containers have no unnecessary capabilities or privileged mode; containers have a read-only filesystem where possible. Missing: Whether the system runs in containers or not; Container user configuration; Container base image details; Container capabilities and privileged mode configuration; Container filesystem configuration [asked again after code rejected 1 answer(s); the second answer decided]",
+      "evidence": [],
+      "remediation": "Update the design document to state whether containers are used, and if so, document their user, base image, capabilities, and filesystem configuration."
+    },
+    {
+      "policy_id": "POL-44",
+      "status": "not_applicable",
+      "rationale": "Not applicable: it asks for microservices, which the design does not have. Facts, each with a sentence of the design: has_network = no (\"It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account.\").",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-35",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Third-party dependencies are pinned; Third-party dependencies are scanned for known vulnerabilities on every build; Critical issues are updated or mitigated within a defined time. Missing: Whether the system uses third-party dependencies; Dependency pinning mechanism; Vulnerability scanning on every build; Defined time limit for updating or mitigating critical issues",
+      "evidence": [],
+      "remediation": "State whether the system has third-party dependencies. If it does, update the design to specify that dependencies are pinned, scanned for known vulnerabilities on every build, and that critical issues are addressed within a defined timeframe."
+    },
+    {
+      "policy_id": "POL-40",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Prices, quantities, discounts, balances and workflow state are computed and validated on the server; Client-supplied values are not trusted. Missing: The design document does not state whether the system handles prices, quantities, discounts, balances, or workflow state, nor does it explicitly state that the system has no such business rules. [asked again after code rejected 2 answer(s); the second answer decided]",
+      "evidence": [],
+      "remediation": "Update the design document to explicitly state whether business rules involving prices, quantities, discounts, balances, or workflow states exist, and confirm that all necessary computations and validations are performed server-side."
+    },
+    {
+      "policy_id": "POL-41",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Operations that move money, stock or credits are atomic and idempotent and protected against concurrent double-submission. Missing: The design does not state whether the system moves money, stock, or credits. [asked again after code rejected 1 answer(s); the second answer decided]",
+      "evidence": [],
+      "remediation": "Update the design document to explicitly state whether the system handles money, stock, or credits."
+    },
+    {
+      "policy_id": "POL-50",
+      "status": "not_applicable",
+      "rationale": "The design shows the not-applicable condition: The system does not call any LLM and the design states so",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "It does not use a database, does not call other services and does not create or read any secrets."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-51",
+      "status": "not_applicable",
+      "rationale": "Not applicable: it asks for html_output or web_forms, which the design does not have. Facts, each with a sentence of the design: has_web_ui = no (\"A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.\").",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-52",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: No dynamic code execution (eval, an expression language) is applied to user input; Input is sanitised before such execution where there is no alternative. Missing: The design does not state whether the application uses dynamic code execution features such as eval or expression languages.",
+      "evidence": [],
+      "remediation": "Update the design document to explicitly state whether dynamic code execution features (such as eval() or expression languages) are used in the application."
+    },
+    {
+      "policy_id": "POL-53",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: The server tracks the state of a multi-step flow; The server refuses a step that is out of the expected order [asked again after code rejected 1 answer(s); the second answer decided]",
+      "evidence": [],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-54",
+      "status": "not_applicable",
+      "rationale": "Not applicable: it asks for web_forms or html_output or cookies, which the design does not have. Facts, each with a sentence of the design: has_web_ui = no (\"A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.\").",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-55",
+      "status": "not_applicable",
+      "rationale": "Not applicable: it asks for cors, which the design does not have. Facts, each with a sentence of the design: has_web_ui = no (\"A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.\"); has_network = no (\"It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account.\").",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory."
+        },
+        {
+          "location": "design",
+          "detail": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-56",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: sensitive values travel only in the request body or headers and not in the URL or query string [asked again after code rejected 1 answer(s); the second answer decided; 1 answer(s) of a kind not claimed the first time were ignored]",
+      "evidence": [],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-57",
+      "status": "not_applicable",
+      "rationale": "Not applicable: it asks for file_upload, which the design does not have. Facts, each with a sentence of the design: has_users = no (\"It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account.\"); has_network = no (\"It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account.\").",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account."
+        },
+        {
+          "location": "design",
+          "detail": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-58",
+      "status": "not_applicable",
+      "rationale": "Not applicable: it asks for sessions or jwt, which the design does not have. Facts, each with a sentence of the design: has_login = no (\"It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account.\"); has_network = no (\"It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account.\").",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account."
+        },
+        {
+          "location": "design",
+          "detail": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-59",
+      "status": "not_applicable",
+      "rationale": "Not applicable: it asks for login, which the design does not have. Facts, each with a sentence of the design: has_login = no (\"It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account.\").",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-60",
+      "status": "not_applicable",
+      "rationale": "Not applicable: it asks for login or sessions or tokens, which the design does not have. Facts, each with a sentence of the design: has_login = no (\"It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account.\"); has_network = no (\"It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account.\").",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account."
+        },
+        {
+          "location": "design",
+          "detail": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-61",
+      "status": "not_applicable",
+      "rationale": "Not applicable: it asks for login or password_reset, which the design does not have. Facts, each with a sentence of the design: has_login = no (\"It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account.\").",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections for the job's account."
+        }
+      ],
+      "remediation": ""
+    }
+  ]
+}

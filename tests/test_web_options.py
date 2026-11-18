@@ -1,0 +1,103 @@
+"""The run options the web UI can send are the options the service reads (they used to drift apart silently)."""
+
+import re
+from pathlib import Path
+
+from secai.service import validate_options
+
+ROOT = Path(__file__).resolve().parent.parent
+UI = (ROOT / "secai" / "static" / "app.js").read_text(encoding="utf-8")
+SERVICE = (ROOT / "secai" / "service.py").read_text(encoding="utf-8")
+
+
+def test_every_option_the_ui_can_send_is_read_by_the_service():
+    # The run cards send only what they still expose: the save-tokens switch, the agent controls and the basics.
+    sent = set(re.findall(r"\bo\.(\w+) = ", UI[UI.index("const collect = () =>"):UI.index("const busy = state.runs")]))
+    sent |= set(re.findall(r"\b(no_llm|mode|max_requests|max_probes|max_probes_per_entry|rounds)\b:", UI))
+    sent |= {"agent"}
+    read = set(re.findall(r'options\.get\("(\w+)"', SERVICE))
+    assert sent, "the UI declares no options"
+    assert sent <= read | {"agent"}, f"UI sends options the service never reads: {sorted(sent - read)}"
+
+
+def test_the_ui_has_one_switch_for_the_extras_not_one_box_per_step():
+    assert '"economy"' in UI or "o.economy" in UI
+    assert "Runs in advanced mode automatically" in UI
+    for name in ("hunt", "candidate_rules", "incremental", "specialize"):   # API-only now: not offered as UI controls
+        assert f'cb("{name}"' not in UI and f'sel("{name}"' not in UI, name
+
+
+def test_enumerated_options_are_checked_at_the_api_boundary():
+    assert validate_options("review", {"exclusions": "strict", "candidate_rules": "on", "hunt": "all"}) is None
+    assert validate_options("review", {"exclusions": "", "candidate_rules": "", "hunt": ""}) is None   # "Auto" in the UI
+    assert "options.exclusions must be one of" in validate_options("review", {"exclusions": "aggressive"})
+    assert "options.candidate_rules must be one of" in validate_options("review", {"candidate_rules": "maybe"})
+    assert "unknown attack class" in validate_options("review", {"hunt": "sql"})
+    assert validate_options("review", {"max_steps": 5}) is None
+    assert "options.max_steps" in validate_options("review", {"max_steps": 0})
+
+
+def test_service_passes_the_new_options_through(monkeypatch, tmp_path):
+    """run_module -> scan_code receives hunt / exclusions / candidate_rules / use_secrets / prior_ledger."""
+    import secai.service as svc
+    from secai.service import ProjectFiles
+
+    seen = {}
+
+    def fake_scan(source, llm=None, **kw):
+        seen.update(kw)
+        from secai.code_scan import ScanResult
+        return ScanResult("t", [], [])
+
+    monkeypatch.setattr(svc, "scan_code", fake_scan)
+    monkeypatch.setattr(svc, "check_policies", lambda *a, **k: ([], []))
+    files = ProjectFiles(tmp_path)
+    files.source.mkdir()
+    (files.source / "app.py").write_text("x = 1\n")
+    prior = {"data": {"ledger": [{"coverage_id": "x"}]}}
+
+    class L:
+        provider, model, usage = "f", "f", {"input_tokens": 0, "output_tokens": 0, "calls": 0}
+
+    svc.run_module("review", files, [], {"verify": True, "hunt": "injection", "exclusions": "strict",
+                                         "candidate_rules": "off", "no_secrets": True, "incremental": True},
+                   L(), tmp_path / "w", {"review": prior})
+    assert seen["verify"] is True and seen["hunt"] == ["injection"] and seen["exclusions"] == "strict"
+    assert seen["candidate_rules"] is False and seen["use_secrets"] is False
+    assert seen["prior_ledger"] == [{"coverage_id": "x"}]
+    seen.clear()
+    svc.run_module("review", files, [], {}, L(), tmp_path / "w2", {})
+    assert seen["hunt"] is None and seen["exclusions"] is None and seen["candidate_rules"] is None
+    assert seen["use_secrets"] is True and seen["prior_ledger"] is None
+
+
+def test_page_works_under_its_own_csp():
+    # The CSP has no 'unsafe-inline': a style="..." attribute (static, or set with setAttribute) is silently blocked, so
+    # the page loses its layout. Found by driving the page in a real browser; static styles go in app.css and dynamic
+    # ones through the CSSOM in h().
+    import re
+    from pathlib import Path
+    static = Path(__file__).resolve().parent.parent / "secai" / "static"
+    assert not re.search(r"\sstyle\s*=", (static / "index.html").read_text(encoding="utf-8"))
+    js = (static / "app.js").read_text(encoding="utf-8")
+    assert 'k === "style"' in js and "style.setProperty" in js
+
+
+def test_web_agent_review_does_not_need_the_single_shot_checkpoint(monkeypatch, tmp_path):
+    """The agent path used to end in `shutil.rmtree(checkpoint)` with `checkpoint` defined only by the single-shot path."""
+    import secai.service as svc
+    from secai.code_scan import ScanResult
+    from secai.agent import AgentRun
+    from secai.service import ProjectFiles
+
+    monkeypatch.setattr(svc.agents, "agent_review", lambda *a, **k: (ScanResult("t", [], []), AgentRun(result=None)))
+    monkeypatch.setattr(svc, "check_policies", lambda *a, **k: ([], []))
+    files = ProjectFiles(tmp_path)
+    files.source.mkdir()
+    (files.source / "app.py").write_text("x = 1\n")
+
+    class L:
+        provider, model, usage = "f", "f", {"input_tokens": 0, "output_tokens": 0, "calls": 0}
+
+    res = svc.run_module("review", files, [], {"agent": True}, L(), tmp_path / "w" / "run", {})
+    assert "agent" in res.data

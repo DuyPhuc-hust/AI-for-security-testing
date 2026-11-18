@@ -1,0 +1,18 @@
+{
+  "summary": "The PR adds a test route using an OWASP benchmark snippet. The code stores a hardcoded safe string into the session rather than using untrusted cookie input, and properly HTML-escapes outputs. No security issues or policy violations were found.",
+  "verdict": "approve",
+  "comments": [],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {},
+  "review_state": {
+    "schema_version": 1,
+    "findings": [],
+    "last_run": {
+      "head_sha": "362eda27121ad26ffb7dcdbbb53ff7bc2efd7b00",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

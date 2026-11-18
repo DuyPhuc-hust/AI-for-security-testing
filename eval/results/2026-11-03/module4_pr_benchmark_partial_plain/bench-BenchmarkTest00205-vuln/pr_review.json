@@ -1,0 +1,74 @@
+{
+  "summary": "The PR adds a test file containing an XML parsing route with external general entities explicitly enabled on the SAX parser, which can lead to XML External Entity (XXE) injection vulnerabilities when parsing untrusted input. Additionally, the endpoint lacks authentication and authorization checks.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00205.py",
+      "line": 51,
+      "severity": "high",
+      "cwe": "CWE-611",
+      "policy_ids": [],
+      "comment": "Enabling external general entities on the XML parser allows XXE attacks if untrusted user input is parsed.",
+      "suggestion": "parser.setFeature(xml.sax.handler.feature_external_ges, False)",
+      "evidence": "parser.setFeature(xml.sax.handler.feature_external_ges, True)",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": ""
+    },
+    {
+      "file": "testcode/BenchmarkTest00205.py",
+      "line": 23,
+      "severity": "medium",
+      "cwe": "CWE-306",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "The newly added route accepts requests from the network without authentication or authorization checks.",
+      "suggestion": "# Add authentication/authorization decorators or checks",
+      "evidence": "@app.route('/benchmark/xxe-00/BenchmarkTest00205', methods=['GET'])",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": ""
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {},
+  "review_state": {
+    "schema_version": 1,
+    "findings": [
+      {
+        "finding_id": "7be80146da4e",
+        "state": "ACTIVE",
+        "path": "testcode/BenchmarkTest00205.py",
+        "line": 23,
+        "severity": "medium",
+        "cwe": "CWE-306",
+        "title": "The newly added route accepts requests from the network without authentication or authorization checks.",
+        "evidence": "@app.route('/benchmark/xxe-00/BenchmarkTest00205', methods=['GET'])",
+        "reopened_count": 0,
+        "first_seen": "2026-11-03T10:32:52.261983Z",
+        "last_seen": "2026-11-03T10:32:52.261983Z"
+      },
+      {
+        "finding_id": "c32c97102cc7",
+        "state": "ACTIVE",
+        "path": "testcode/BenchmarkTest00205.py",
+        "line": 51,
+        "severity": "high",
+        "cwe": "CWE-611",
+        "title": "Enabling external general entities on the XML parser allows XXE attacks if untrusted user input is parsed.",
+        "evidence": "parser.setFeature(xml.sax.handler.feature_external_ges, True)",
+        "reopened_count": 0,
+        "first_seen": "2026-11-03T10:32:52.261983Z",
+        "last_seen": "2026-11-03T10:32:52.261983Z"
+      }
+    ],
+    "last_run": {
+      "head_sha": "c739460598b6ee2718a25b4cd0c98222f618a76f",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

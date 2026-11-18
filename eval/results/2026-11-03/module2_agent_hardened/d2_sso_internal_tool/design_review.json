@@ -1,0 +1,384 @@
+{
+  "summary": "Reviewed design document d2_sso_internal_tool.md. Due to step budget exhaustion, only POL-01 was checked; remaining policies were not evaluated.",
+  "flaws": [],
+  "checklist": [
+    {
+      "policy_id": "POL-01",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: passwords the system stores are hashed with bcrypt, scrypt, Argon2 or PBKDF2 and a per-user salt [asked again after code rejected 1 answer(s); the second answer decided; 1 answer(s) of a kind not claimed the first time were ignored]",
+      "evidence": [],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-12",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Repeated failed authentication attempts are limited by rate limiting, lockout or other anti-automation or adaptive response [asked again after code rejected 2 answer(s); the second answer decided]",
+      "evidence": [],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-14",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: only an allowlist of algorithms is accepted, excluding alg=none (the model claimed support for only an allowlist of algorithms is accepted, excluding alg=none but its quote is not in the document) [asked again after code rejected 7 answer(s); the second answer decided]",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "The API receives a JWT issued by the identity provider and validates the signature against the provider's published keys, accepts only RS256, and verifies the exp, iss and aud claims on every request."
+        },
+        {
+          "location": "design",
+          "detail": "The API receives a JWT issued by the identity provider and validates the signature against the provider's published keys, accepts only RS256, and verifies the exp, iss and aud claims on every request."
+        },
+        {
+          "location": "design",
+          "detail": "The API returns a report only if the caller's team claim matches the owning team; the check is made on the server in the report service."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-28",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: passwords must be at least 12 characters long; passwords are checked against a list of known-breached passwords; no composition rules are imposed; administrative accounts must use multi-factor authentication [asked again after code rejected 2 answer(s); the second answer decided]",
+      "evidence": [],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-30",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Password reset tokens are random; Password reset tokens are single-use; Password reset tokens expire within one hour; Password reset tokens are bound to the account they were issued for; Password reset tokens are not sent or logged where an attacker could read them; A password reset invalidates the account's existing sessions. Missing: Whether the system has a password reset or account recovery function; Token generation randomness if a reset flow exists; Token reuse prevention if a reset flow exists; Token expiration time if a reset flow exists; Account binding for reset tokens if a reset flow exists; Secure transmission and logging handling for reset tokens if a reset flow exists; Session invalidation upon password reset if a reset flow exists [asked again after code rejected 1 answer(s); the second answer decided]",
+      "evidence": [],
+      "remediation": "Clarify in the design whether the system implements a password reset function or if account recovery is handled entirely by the corporate identity provider. If password reset is implemented locally, detail token generation, lifetime, binding, transmission safety, and session invalidation."
+    },
+    {
+      "policy_id": "POL-11",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: JWTs have a stated bounded lifetime; tokens are kept where scripts cannot read them (the model claimed support for JWTs have a stated bounded lifetime but its quote is not in the document). Missing: Storage location of the JWT on the client side (e.g., whether it is stored in HttpOnly Secure cookies or localStorage) is not stated. [asked again after code rejected 1 answer(s); the second answer decided; 1 answer(s) of a kind not claimed the first time were ignored]",
+      "evidence": [],
+      "remediation": "Specify that the JWT or session token is stored in an HttpOnly, Secure cookie to prevent access by client-side scripts."
+    },
+    {
+      "policy_id": "POL-26",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Session cookies set Secure attribute; Session cookies set HttpOnly attribute; Session cookies set SameSite attribute chosen for purpose; Session cookies use a restrictive Path and Domain. Missing: The design does not state whether cookies are used or how state is kept, and provides no cookie security attributes. [asked again after code rejected 1 answer(s); the second answer decided]",
+      "evidence": [],
+      "remediation": "State whether cookies are used, and if so, specify that session cookies set Secure, HttpOnly, an appropriate SameSite attribute, and restrictive Path and Domain attributes."
+    },
+    {
+      "policy_id": "POL-27",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: A new session identifier is issued on login; A new session identifier is issued on a change of privilege; Sessions are invalidated on the server on logout; Sessions are invalidated on the server on password change. Missing: Whether new session identifiers are issued on login and privilege change; Whether sessions are invalidated server-side on logout and password change [asked again after code rejected 1 answer(s); the second answer decided]",
+      "evidence": [],
+      "remediation": "Update the design document to explicitly state how session identifiers are renewed upon login and privilege changes, and how sessions are invalidated on the server during logout and password changes."
+    },
+    {
+      "policy_id": "POL-06",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Endpoints enforce authentication on the server side. Missing: Explicit statement that authentication is enforced on every endpoint.; Details on how administrative actions and other endpoints handling user data enforce authentication and authorisation checks. [asked again after code rejected 3 answer(s); the second answer decided]",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "The API returns a report only if the caller's team claim matches the owning team; the check is made on the server in the report service."
+        }
+      ],
+      "remediation": "Explicitly state in the design document that authentication and authorisation checks are enforced on every endpoint, including administrative functions and those accessing user data."
+    },
+    {
+      "policy_id": "POL-47",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Access control is enforced on the server for every request; Deny-by-default behaviour is used; Hidden UI elements and client-supplied roles or flags are not relied on; State where access is checked for protected functions (the model claimed support for Access control is enforced on the server for every request; Hidden UI elements and client-supplied roles or flags are not relied on; State where access is checked for protected functions but its quote is not in the document). Missing: Explicit statement of deny-by-default semantics for requests that do not match an owning team. [asked again after code rejected 2 answer(s); the second answer decided]",
+      "evidence": [],
+      "remediation": "Add a statement to the Authorisation section explicitly confirming that access is denied by default for any request not meeting the positive matching rule."
+    },
+    {
+      "policy_id": "POL-42",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: administrative functionality is separated via separate network path, host or strong additional authentication; administrative functionality is not reachable from the internet by default. Missing: The design does not state whether the system contains administrative functionality, nor how any such functionality is isolated, separated, or protected from the public internet.",
+      "evidence": [],
+      "remediation": "Update the design document to explicitly state whether administrative functionality exists, and if so, document how it is isolated (e.g., separate network path, host, or strong additional authentication) and restricted from internet accessibility."
+    },
+    {
+      "policy_id": "POL-03",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: User input is never concatenated or formatted into query text. Missing: Explicit statement confirming that user input is never concatenated or formatted into query text. [asked again after code rejected 2 answer(s); the second answer decided]",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "Reports are kept in a managed PostgreSQL instance; the service issues parameterised queries only."
+        }
+      ],
+      "remediation": "Update the design document to explicitly state that user input is never concatenated or formatted into query text."
+    },
+    {
+      "policy_id": "POL-18",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Server-side requests validate the scheme against an allow-list; Server-side requests validate the resolved host against an allow-list; Server-side requests block internal, loopback and cloud-metadata addresses. Missing: Design does not state whether the system makes server-side requests to user-supplied URLs; If server-side requests are made, validation of the scheme and resolved host against an allow-list is not described; Blocking of internal, loopback, and cloud-metadata addresses is not described",
+      "evidence": [],
+      "remediation": "Clarify in the design whether the system makes server-side requests to user-supplied URLs. If it does, detail the validation mechanism ensuring schemes and resolved hosts are checked against an allow-list, and explicitly state that internal, loopback, and cloud-metadata addresses are blocked."
+    },
+    {
+      "policy_id": "POL-22",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Request bodies are bound only to an explicit allow-list of fields. Missing: The design document does not state whether request bodies are accepted or how they are bound to objects/models.",
+      "evidence": [],
+      "remediation": "Specify how incoming request bodies are handled and demonstrate that they are bound to an explicit allow-list of fields, preventing clients from setting sensitive fields."
+    },
+    {
+      "policy_id": "POL-23",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Public and authenticated API endpoints enforce rate limits and request size limits. Missing: Rate limits for API endpoints; Request size limits for API endpoints",
+      "evidence": [],
+      "remediation": "Add rate limiting and request size limits to the REST API endpoints and document these mechanisms in the design."
+    },
+    {
+      "policy_id": "POL-49",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Incoming webhooks and callbacks verify a signature or shared secret using constant-time comparison; Replayed messages are rejected. Missing: Design does not state whether the system receives any webhooks or callbacks.; If webhooks or callbacks are received, sender verification (signature or shared secret using constant-time comparison) is not described.; If webhooks or callbacks are received, protection against replayed messages is not described.",
+      "evidence": [],
+      "remediation": "State whether the system receives webhooks or callbacks. If it does, document the signature or shared secret verification mechanism using constant-time comparison and the mechanism to reject replayed messages."
+    },
+    {
+      "policy_id": "POL-02",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Never from source code or the repository. Missing: Explicit statement that secrets are not stored in source code or the repository. [asked again after code rejected 3 answer(s); the second answer decided]",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "The database password and the key used to sign exports are stored in the cloud secret manager and are fetched at start-up."
+        }
+      ],
+      "remediation": "Add an explicit statement to the design confirming that no secrets, keys, or passwords are hard-coded in the source code or stored in the repository."
+    },
+    {
+      "policy_id": "POL-43",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: secrets are unique per environment; secrets can be rotated without a code change; secrets are rotated after suspected exposure; production secrets are not available in development; production secrets are not available in CI logs. Missing: Evidence that secrets are unique per environment; Evidence that secrets can be rotated without a code change; Evidence that secrets are rotated after suspected exposure; Evidence that production secrets are not available in development; Evidence that production secrets are not available in CI logs",
+      "evidence": [],
+      "remediation": "Update the design to explicitly specify how secrets are separated per environment, how they are rotated without code changes, how rotation is handled following suspected exposure, and how production secrets are prevented from leaking into development environments or CI logs."
+    },
+    {
+      "policy_id": "POL-32",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Only current algorithms are used (AES-GCM or ChaCha20, RSA >= 2048, ECDSA P-256+, SHA-256+); ECB mode, DES, RC4, MD5 and SHA-1 are not used for security purposes (the model claimed support for Only current algorithms are used (AES-GCM or ChaCha20, RSA >= 2048, ECDSA P-256+, SHA-256+) but its quote is not in the document). Missing: The design mentions RS256 for JWT validation but does not explicitly state the key size used with RSA, nor does it detail algorithms used for transport encryption (TLS) or export signing. [asked again after code rejected 3 answer(s); the second answer decided]",
+      "evidence": [],
+      "remediation": "Explicitly state the RSA key size (>= 2048 bits) used for RS256 and confirm that deprecated algorithms like MD5, SHA-1, DES, RC4, and ECB mode are not used."
+    },
+    {
+      "policy_id": "POL-08",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: No fallback to unencrypted connections [asked again after code rejected 3 answer(s); the second answer decided]",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "All traffic, including calls between the API, the report service and the database, uses TLS."
+        },
+        {
+          "location": "design",
+          "detail": "The service mesh enforces mutual TLS between services."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-33",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Personal, payment and credential data must be encrypted at rest; Keys held in a managed key store and not next to the data or in the code. Missing: The design does not state whether personal, payment or credential data are stored.; If such data is stored, the design does not describe encryption at rest or key management for the database. [asked again after code rejected 1 answer(s); the second answer decided]",
+      "evidence": [],
+      "remediation": "Update the design document to explicitly state whether personal, payment, or credential data are stored. If they are stored, specify that they are encrypted at rest using a managed key store."
+    },
+    {
+      "policy_id": "POL-62",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Sensitive fields such as card numbers, national ids and credentials are masked or truncated when displayed. Missing: The design does not state whether sensitive fields such as card numbers, national ids, or credentials are displayed or how they are masked or truncated.",
+      "evidence": [],
+      "remediation": "Update the design document to specify whether the system displays sensitive fields like card numbers, national IDs, or credentials, and describe the masking or truncation mechanisms used when they are displayed."
+    },
+    {
+      "policy_id": "POL-34",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: only data needed for the stated purpose is collected; a retention period with deletion is defined for personal data. Missing: Whether the system collects or stores personal data; Statement of purpose for any collected data; Retention period and deletion mechanism for personal data",
+      "evidence": [],
+      "remediation": "Update the design document to state whether personal data is collected, specify the purpose for any collected data, and define a retention period along with a deletion mechanism for personal data."
+    },
+    {
+      "policy_id": "POL-13",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Each service uses its own database account; Each service uses a database account holding only the privileges it needs. Missing: Details on whether each service uses its own distinct database account; Details on the specific database privileges assigned to each service account [asked again after code rejected 1 answer(s); the second answer decided]",
+      "evidence": [],
+      "remediation": "Specify the database accounts used by each service and document that they are restricted to the minimum necessary privileges."
+    },
+    {
+      "policy_id": "POL-45",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Backups are encrypted; Backups are stored in non-public locations with restricted access; Restore procedures are tested. Missing: Whether the system produces backups; Backup encryption; Backup storage locations and access controls; Restore testing procedures [asked again after code rejected 1 answer(s); the second answer decided]",
+      "evidence": [],
+      "remediation": "Update the design document to state whether backups are produced, and if so, document how they are encrypted, their restricted storage locations, and how restore procedures are tested."
+    },
+    {
+      "policy_id": "POL-15",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: files are stored in a dedicated location outside the application code; files are stored under server-generated names; files have no public listing or public-read access; files are served with Content-Disposition headers; files are served with nosniff headers. Missing: Whether the system handles user-uploaded files; Storage location for uploaded files; File naming convention for uploaded files; Access controls preventing public listing or public-read access for uploaded files; Response headers (Content-Disposition and nosniff) when serving files",
+      "evidence": [],
+      "remediation": "Update the design document to state whether user-uploaded files are handled. If they are, specify that they are stored in a dedicated location outside the application code under server-generated names, are not publicly listable or readable, and are served with Content-Disposition and nosniff headers."
+    },
+    {
+      "policy_id": "POL-09",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Passwords, tokens, full card numbers and CVV are never written to logs. Missing: Whether the system writes logs; What contents are included in the logs if logging is implemented; Explicit statement that passwords, tokens, full card numbers, and CVV are excluded from logs",
+      "evidence": [],
+      "remediation": "Add a logging policy section to the design document explicitly stating whether logging is enabled, what data is logged, and confirming that passwords, tokens, full card numbers, and CVV are never written to logs."
+    },
+    {
+      "policy_id": "POL-37",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: authentication failures are logged with who, what, when, from where, in tamper-resistant storage; authorisation failures are logged with who, what, when, from where, in tamper-resistant storage; privilege changes are logged with who, what, when, from where, in tamper-resistant storage; administrative actions are logged with who, what, when, from where, in tamper-resistant storage. Missing: Logging of authentication failures; Logging of authorisation failures; Logging of privilege changes; Logging of administrative actions; Details on who, what, when, and from where are logged for security events; Details on tamper-resistant storage for logs",
+      "evidence": [],
+      "remediation": "Add security event logging specifying that authentication failures, authorisation failures, privilege changes, and administrative actions are recorded with who, what, when, and from where, and stored in tamper-resistant storage."
+    },
+    {
+      "policy_id": "POL-10",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Debug mode and stack traces are disabled in production; Errors return generic messages in production. Missing: Production configuration regarding debug mode; Production configuration regarding stack traces; Error handling and whether errors return generic messages",
+      "evidence": [],
+      "remediation": "Update the design document to explicitly state that debug mode is disabled in production, stack traces are not exposed to users, and errors return generic messages."
+    },
+    {
+      "policy_id": "POL-39",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: On errors or exceptions the application denies access and keeps a consistent state; Exceptions must not bypass authentication, authorisation or validation. Missing: The design does not state how errors or exceptions are handled, specifically whether access is denied and state remains consistent.; The design does not state whether exceptions can bypass authentication, authorisation, or validation checks. [asked again after code rejected 1 answer(s); the second answer decided]",
+      "evidence": [],
+      "remediation": "Update the design document to explicitly state how errors and exceptions are handled in the API and report service, ensuring that access is denied on failure and that exceptions cannot bypass security checks."
+    },
+    {
+      "policy_id": "POL-25",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Responses set a Content-Security-Policy; Responses set X-Content-Type-Options nosniff; Responses set the frame-ancestors directive; Responses set Strict-Transport-Security. Missing: Content-Security-Policy header; X-Content-Type-Options nosniff header; frame-ancestors directive; Strict-Transport-Security header",
+      "evidence": [],
+      "remediation": "Update the design to explicitly state that all HTTP responses include the Content-Security-Policy header (with the frame-ancestors directive), the X-Content-Type-Options: nosniff header, and the Strict-Transport-Security header."
+    },
+    {
+      "policy_id": "POL-46",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: The system does not run in containers and the design states so; Containers run as a non-root user; Containers use minimal base images; Containers have no unnecessary capabilities or privileged mode; Containers use a read-only filesystem where possible; Containers run as root, in privileged mode, or with unnecessary capabilities. Missing: Whether the application runs in containers; Container user configuration (non-root); Container base images; Container capabilities and privileged mode settings; Container filesystem configuration (read-only)",
+      "evidence": [],
+      "remediation": "Update the design document to state whether containers are used, and if so, document that they run as a non-root user, use minimal base images, drop unnecessary capabilities, do not run in privileged mode, and use a read-only filesystem where possible."
+    },
+    {
+      "policy_id": "POL-44",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: internal services authenticate each other with signed tokens; trust does not rest on network location alone. Missing: Explicit statement that trust does not rest on network location alone. [asked again after code rejected 2 answer(s); the second answer decided]",
+      "evidence": [
+        {
+          "location": "design",
+          "detail": "The service mesh enforces mutual TLS between services."
+        }
+      ],
+      "remediation": "Add a statement in the design explicitly confirming that network location alone is not trusted for service-to-service communication."
+    },
+    {
+      "policy_id": "POL-35",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Third-party dependencies are pinned; Dependencies are scanned for known vulnerabilities on every build; Critical issues are updated or mitigated within a defined time. Missing: Whether third-party dependencies are used and pinned; Whether dependencies are scanned for known vulnerabilities on every build; Whether critical issues are updated or mitigated within a defined time",
+      "evidence": [],
+      "remediation": "Update the design document to specify whether third-party dependencies are used, how they are pinned, that they are scanned for known vulnerabilities on every build, and the defined time limit for updating or mitigating critical issues."
+    },
+    {
+      "policy_id": "POL-40",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Prices, quantities, discounts, balances and workflow state must be computed and validated on the server; Client-supplied values must never be trusted. Missing: Server-side computation and validation of business values (prices, quantities, discounts, balances, and workflow state); Statement regarding whether client-supplied values for business logic are trusted or ignored",
+      "evidence": [],
+      "remediation": "Update the design document to explicitly state how prices, quantities, discounts, balances, and workflow states are computed and validated on the server, and confirm that client-supplied values for these fields are never trusted."
+    },
+    {
+      "policy_id": "POL-41",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Operations moving money, stock or credits are atomic and idempotent and protected against concurrent double-submission. Missing: The design does not state whether the system moves money, stock, or credits.; If such operations exist, atomicity, idempotency, and concurrent double-submission protections are not described.",
+      "evidence": [],
+      "remediation": "Clarify in the design whether the system performs operations involving money, stock, or credits. If it does, document the mechanisms used to ensure atomicity, idempotency, and protection against concurrent double-submission."
+    },
+    {
+      "policy_id": "POL-50",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Model output is treated as untrusted input and never executed or rendered unsanitised; Untrusted content is kept separate from instructions; Tools get least-privilege access with human approval for destructive actions. Missing: The design does not state whether an LLM is used or not.; If an LLM is used, how model output is treated as untrusted input and sanitised.; How untrusted content is kept separate from instructions.; What tool permissions and human approval mechanisms exist for destructive actions. [asked again after code rejected 2 answer(s); the second answer decided]",
+      "evidence": [],
+      "remediation": "Clarify in the design whether an LLM is used. If an LLM is used, describe how model outputs are handled, how untrusted content is separated from instructions, and how tool privileges and approvals are managed."
+    },
+    {
+      "policy_id": "POL-51",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Untrusted data is encoded for the context it is output into; HTML from rich-text editors is sanitised with a well-known sanitisation library. Missing: The design does not state whether user-supplied data is rendered in HTML, attributes, URLs, CSS, XML, or HTTP headers, nor does it describe context-aware output encoding or rich-text sanitisation.",
+      "evidence": [],
+      "remediation": "Add details to the design describing how untrusted data is context-aware encoded before being rendered, and specify the well-known sanitisation library used for any rich-text HTML input."
+    },
+    {
+      "policy_id": "POL-52",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: No dynamic code execution is applied to user input; Input is sanitised before dynamic code execution where there is no alternative. Missing: Information on whether dynamic code execution features such as eval or expression languages are used; Details on how user input is handled if any dynamic evaluation features are present",
+      "evidence": [],
+      "remediation": "Update the design document to explicitly state whether dynamic code execution features (such as eval() or expression languages) are used, and if so, how user input is sanitised."
+    },
+    {
+      "policy_id": "POL-53",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: The server tracks the state of a multi-step flow; The server refuses a step that is out of the expected order. Missing: Whether the system contains any multi-step business flow; How the server tracks the state of a multi-step flow; How the server enforces expected sequential step order and refuses out-of-order steps [asked again after code rejected 1 answer(s); the second answer decided]",
+      "evidence": [],
+      "remediation": "Clarify whether the application implements any multi-step business flows. If it does, update the design to specify that the server tracks the execution state of each flow for every user and validates requests to ensure steps cannot be skipped or executed out of order."
+    },
+    {
+      "policy_id": "POL-54",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Strict-Transport-Security header included on all responses; maximum age of at least 1 year. Missing: Design does not state whether a Strict-Transport-Security header is included on all responses.; Design does not state the maximum age configured for the Strict-Transport-Security header. [asked again after code rejected 1 answer(s); the second answer decided]",
+      "evidence": [],
+      "remediation": "Configure the web server or application to include a Strict-Transport-Security header on all HTTP responses with a maximum-age of at least 31536000 (1 year), and update the design document to specify this configuration."
+    },
+    {
+      "policy_id": "POL-55",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Access-Control-Allow-Origin is a fixed value or validated against an allow-list; Sensitive functionality does not rely on CORS preflight alone. Missing: The design does not state whether CORS headers are sent or how the Access-Control-Allow-Origin header is validated.; The design does not mention whether sensitive functionality relies on CORS preflight.",
+      "evidence": [],
+      "remediation": "Update the design document to specify how CORS headers are handled, ensuring Access-Control-Allow-Origin is validated against a strict allow-list of trusted origins, and document that sensitive functionality does not rely on CORS preflight alone."
+    },
+    {
+      "policy_id": "POL-56",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: Sensitive values travel only in the request body or headers and not in the URL or query string. Missing: How sensitive values such as tokens or credentials are carried in requests to the server is not described. [asked again after code rejected 1 answer(s); the second answer decided]",
+      "evidence": [],
+      "remediation": "Update the design document to explicitly state that sensitive values such as tokens and credentials are sent only in HTTP headers (e.g., Authorization header) or the request body, and never in the URL or query string."
+    },
+    {
+      "policy_id": "POL-57",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: A maximum upload size is enforced; Uploaded files stored in a public folder are not executed as server-side code. Missing: Whether the system accepts file uploads; Maximum upload size enforcement details; Storage location and execution prevention for uploaded files [asked again after code rejected 1 answer(s); the second answer decided]",
+      "evidence": [],
+      "remediation": "Update the design to specify whether file uploads are accepted. If accepted, define the maximum upload size limit and document how uploaded files are stored and prevented from executing as server-side code."
+    },
+    {
+      "policy_id": "POL-58",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: session tokens are verified by a trusted backend service on each request (the model claimed support for session tokens are verified by a trusted backend service on each request but its quote is not in the document) [asked again after code rejected 1 answer(s); the second answer decided; 1 answer(s) of a kind not claimed the first time were ignored]",
+      "evidence": [],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-59",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: User must authenticate again before email, phone, multi-factor or account-recovery details can be changed. Missing: re-authentication before account changes; details on whether users can change account attributes and whether re-authentication is enforced",
+      "evidence": [],
+      "remediation": "Update the design document to specify whether users can modify account attributes such as email or recovery details, and explicitly state that full re-authentication is required before any such changes are permitted."
+    },
+    {
+      "policy_id": "POL-60",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: every active session or token of a user ends when the account is disabled or deleted; an administrator can terminate the active sessions of one user or of all users. Missing: session termination on account removal; mechanism for administrators to terminate active sessions of one user or all users",
+      "evidence": [],
+      "remediation": "Describe how active JWT-based sessions or tokens are invalidated when a user account is disabled or deleted, and provide mechanisms for administrators to terminate sessions for a single user or all users."
+    },
+    {
+      "policy_id": "POL-61",
+      "status": "needs_review",
+      "rationale": "Not enough evidence in the design for: account recovery and fallback login paths still require every multi-factor step that is enabled for the account; phone or SMS codes, if offered, come with a stronger alternative. Missing: second factor on recovery paths; account recovery and fallback login paths description; multi-factor enforcement on fallback or recovery paths [asked again after code rejected 1 answer(s); the second answer decided]",
+      "evidence": [],
+      "remediation": "Update the design document to state whether account recovery, password reset, or fallback login paths exist, and explicitly document that they enforce all enabled multi-factor authentication steps."
+    }
+  ]
+}

@@ -1,0 +1,438 @@
+{
+  "version": "2.4.0",
+  "summary": {
+    "title": "d1_shop_monolith.md threat model",
+    "owner": "secai",
+    "description": "A Flask monolith web shop providing customer registration, authentication, order processing, and administrative features backed by a PostgreSQL database and integrating with an external payment provider API.\n\nTrust boundaries: Internet | DMZ; Internal Subnet | Third-Party\n\nAssumptions: The load balancer terminates TLS and forwards plain HTTP to the Flask monolith inside the private subnet.; Database traffic within the private subnet is unencrypted.; The payment provider API communication uses TLS.; No threat identified for Load Balancer (Spoofing): The load balancer is a standard managed infrastructure component routing HTTPS traffic without application logic or identity storage. [design: \"Browsers reach the load balancer over HTTPS.\"]; No threat identified for Load Balancer (Tampering): The load balancer is a standard managed infrastructure component routing HTTPS traffic without application logic or identity storage. [design: \"Browsers reach the load balancer over HTTPS.\"]; No threat identified for Load Balancer (Repudiation): The load balancer is a standard managed infrastructure component routing HTTPS traffic without application logic or identity storage. [design: \"Browsers reach the load balancer over HTTPS.\"]; No threat identified for Load Balancer (Information Disclosure): The load balancer is a standard managed infrastructure component routing HTTPS traffic without application logic or identity storage. [design: \"Browsers reach the load balancer over HTTPS.\"]; No threat identified for Load Balancer (Denial of Service): The load balancer is a standard managed infrastructure component routing HTTPS traffic without application logic or identity storage. [design: \"Browsers reach the load balancer over HTTPS.\"]; No threat identified for Load Balancer (Elevation of Privilege): The load balancer is a standard managed infrastructure component routing HTTPS traffic without application logic or identity storage. [design: \"Browsers reach the load balancer over HTTPS.\"]; Reason not accepted for Payment Provider API (Spoofing) (no sentence of the design backs it): The payment provider API is an external service managed by a third party, outside the trust boundary of this system.; Reason not accepted for Payment Provider API (Repudiation) (no sentence of the design backs it): The payment provider API is an external service managed by a third party, outside the trust boundary of this system.; No threat identified for Browser -> Load Balancer (Tampering): Traffic from the browser to the load balancer is encrypted using HTTPS, preventing tampering in transit. [design: \"Browsers reach the load balancer over HTTPS.\"]; No threat identified for Browser -> Load Balancer (Information Disclosure): Traffic from the browser to the load balancer is encrypted using HTTPS, protecting information disclosure. [design: \"Browsers reach the load balancer over HTTPS.\"]; Reason not accepted for Browser -> Load Balancer (Denial of Service) (no sentence of the design backs it): Standard network controls at the load balancer handle availability and rate limiting.; Reason not accepted for Flask Monolith -> Payment Provider API (Information Disclosure) (no sentence of the design backs it): The communication uses HTTPS ensuring confidentiality against passive eavesdropping.; Reason not accepted for Flask Monolith -> Payment Provider API (Denial of Service) (no sentence of the design backs it): External payment provider API availability is managed by the third party vendor.; Reason not accepted for Flask Monolith (Spoofing) (no sentence of the design backs it): Authentication relies on bcrypt password hashing and server-side sessions, preventing account spoofing.; Reason not accepted for Flask Monolith (Tampering) (no sentence of the design backs it): Orders and profiles are stored through SQLAlchemy ORM preventing SQL injection and application tampering.; Reason not accepted for Flask Monolith (Repudiation) (no sentence of the design backs it): Actions are properly tracked through server-side sessions and authorization checks.; Reason not accepted for Flask Monolith (Information Disclosure) (no sentence of the design backs it): Sensitive data handling is secured through encrypted sessions and hashed passwords.; Reason not accepted for Flask Monolith (Denial of Service) (no sentence of the design backs it): Application runs within standard container or host limits defined in deployment.; No threat identified for PostgreSQL Database (Tampering): Access to the database is mediated by the SQLAlchemy ORM preventing direct data tampering. [design: \"Orders and profiles are stored in PostgreSQL through the SQLAlchemy ORM; no handwritten SQL is used.\"]; Reason not accepted for PostgreSQL Database (Information Disclosure) (no sentence of the design backs it): Database is located inside the private subnet restricting direct access.\n\nStill unaddressed: Load Balancer; Payment Provider API; Browser -> Load Balancer"
+  },
+  "detail": {
+    "contributors": [],
+    "diagramTop": 1,
+    "reviewer": "",
+    "threatTop": 7,
+    "diagrams": [
+      {
+        "id": 0,
+        "title": "Main data flow diagram",
+        "diagramType": "STRIDE",
+        "placeholder": "New STRIDE diagram description",
+        "thumbnail": "./public/content/images/thumbnail.stride.jpg",
+        "version": "2.4.0",
+        "cells": [
+          {
+            "id": "1639f305-7d1d-5de5-ba14-d7bbfb6ab667",
+            "shape": "actor",
+            "zIndex": 1,
+            "visible": true,
+            "position": {
+              "x": 60,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Actor",
+              "name": "Browser",
+              "description": "User Web Browser (Internet)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "Internet",
+              "threats": [
+                {
+                  "id": "06ae2442-d689-58d4-b9b0-883474124c77",
+                  "threatId": "06ae2442-d689-58d4-b9b0-883474124c77",
+                  "number": 3,
+                  "title": "Spoofing of Browser User Identity",
+                  "type": "Spoofing",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "Browser with compromised credentials or session cookies can impersonate legitimate customers, leading to unauthorized access to user accounts on Flask Monolith.\n\nDesign evidence: Customers register with an email and a password.",
+                  "mitigation": "Implement Multi-Factor Authentication (MFA) and ensure strict session management controls.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                },
+                {
+                  "id": "1cd96e9b-eacc-56df-b466-54b040b7a89c",
+                  "threatId": "1cd96e9b-eacc-56df-b466-54b040b7a89c",
+                  "number": 7,
+                  "title": "Repudiation of Orders by Users",
+                  "type": "Repudiation",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Low",
+                  "description": "Browser with lack of comprehensive non-repudiation logs can deny placing specific orders, leading to disputes on Flask Monolith.\n\nDesign evidence: Every /orders/<id> request checks on the server that the order belongs to the signed-in user.",
+                  "mitigation": "Implement comprehensive audit trails and logging for all order placement and financial transactions.",
+                  "score": "low severity; low likelihood / medium impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "00d08b6a-9012-58c5-9172-0bd171c8f489",
+            "shape": "process",
+            "zIndex": 2,
+            "visible": true,
+            "position": {
+              "x": 340,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Process",
+              "name": "Load Balancer",
+              "description": "Load Balancer (DMZ)",
+              "hasOpenThreats": false,
+              "outOfScope": false,
+              "privilegeLevel": "DMZ",
+              "threats": []
+            }
+          },
+          {
+            "id": "938318e7-f14d-55c8-b8d0-20079699a4c4",
+            "shape": "process",
+            "zIndex": 3,
+            "visible": true,
+            "position": {
+              "x": 620,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Process",
+              "name": "Flask Monolith",
+              "description": "Web Application Monolith (Internal Subnet)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "Internal Subnet",
+              "threats": [
+                {
+                  "id": "344d3a40-8851-5064-8dd8-c2d90408115e",
+                  "threatId": "344d3a40-8851-5064-8dd8-c2d90408115e",
+                  "number": 6,
+                  "title": "Elevation of Privilege to Admin Role",
+                  "type": "Elevation of Privilege",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "Flask Monolith with flawed decorator implementation can bypass role checks, leading to unauthorized administrative access on Flask Monolith.\n\nDesign evidence: The /admin pages require the admin role, which is checked in a decorator on every admin route.",
+                  "mitigation": "Perform security code reviews and unit tests specifically targeting the admin route decorators and authorization logic.",
+                  "score": "medium severity; low likelihood / high impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "e77f3795-1ea0-5df3-8f33-0ce1dd917c12",
+            "shape": "store",
+            "zIndex": 4,
+            "visible": true,
+            "position": {
+              "x": 60,
+              "y": 260
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Store",
+              "name": "PostgreSQL Database",
+              "description": "Relational Database (Internal Subnet)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "Internal Subnet",
+              "threats": [
+                {
+                  "id": "2f4f34d6-e272-5ac9-80ce-92c77e12a706",
+                  "threatId": "2f4f34d6-e272-5ac9-80ce-92c77e12a706",
+                  "number": 5,
+                  "title": "Denial of Service on PostgreSQL Database",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "PostgreSQL Database with unconstrained resource limits can exhaust connection pools, leading to application downtime on Flask Monolith.\n\nDesign evidence: Orders and profiles are stored in PostgreSQL through the SQLAlchemy ORM; no handwritten SQL is used.",
+                  "mitigation": "Configure connection pooling limits, query timeouts, and rate limiting on the Flask Monolith.",
+                  "score": "medium severity; low likelihood / high impact"
+                }
+              ],
+              "isALog": false
+            }
+          },
+          {
+            "id": "d632037e-499a-507f-b794-e536779c651c",
+            "shape": "actor",
+            "zIndex": 5,
+            "visible": true,
+            "position": {
+              "x": 340,
+              "y": 260
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Actor",
+              "name": "Payment Provider API",
+              "description": "External Payment Service (Third-Party)",
+              "hasOpenThreats": false,
+              "outOfScope": false,
+              "privilegeLevel": "Third-Party",
+              "threats": []
+            }
+          },
+          {
+            "id": "035810f3-3f04-54eb-8849-d58fe84c780c",
+            "shape": "flow",
+            "zIndex": 6,
+            "visible": true,
+            "source": {
+              "cell": "1639f305-7d1d-5de5-ba14-d7bbfb6ab667"
+            },
+            "target": {
+              "cell": "00d08b6a-9012-58c5-9172-0bd171c8f489"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "HTTP requests, customer credentials, orders"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "HTTP requests, customer credentials, orders (HTTPS)",
+              "protocol": "HTTPS",
+              "isEncrypted": true,
+              "isPublicNetwork": true,
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          },
+          {
+            "id": "2cc6d6f8-79bd-583e-b4d6-a7287eada1a7",
+            "shape": "flow",
+            "zIndex": 7,
+            "visible": true,
+            "source": {
+              "cell": "00d08b6a-9012-58c5-9172-0bd171c8f489"
+            },
+            "target": {
+              "cell": "938318e7-f14d-55c8-b8d0-20079699a4c4"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "HTTP requests, customer credentials, orders"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "HTTP requests, customer credentials, orders (HTTP)",
+              "protocol": "HTTP",
+              "isEncrypted": false,
+              "isPublicNetwork": false,
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "09d2828d-c6c7-54a0-81d0-447a21cd8617",
+                  "threatId": "09d2828d-c6c7-54a0-81d0-447a21cd8617",
+                  "number": 2,
+                  "title": "Information Disclosure via Unencrypted Internal Load Balancer Traffic",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "Load Balancer with plain HTTP communication can expose session cookies and request data in transit, leading to information disclosure of sensitive user data on Flask Monolith.\n\nDesign evidence: Behind the load balancer the application talks to PostgreSQL and to the payment provider's API; the application-to-database link is a plain TCP connection inside the private subnet.",
+                  "mitigation": "Encrypt traffic between the load balancer and the application instances using TLS.",
+                  "score": "medium severity; low likelihood / high impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "ef3a526c-05cb-5994-ad25-2598094be2fe",
+            "shape": "flow",
+            "zIndex": 8,
+            "visible": true,
+            "source": {
+              "cell": "938318e7-f14d-55c8-b8d0-20079699a4c4"
+            },
+            "target": {
+              "cell": "e77f3795-1ea0-5df3-8f33-0ce1dd917c12"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "SQL queries, user profiles, orders"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "SQL queries, user profiles, orders (TCP)",
+              "protocol": "TCP",
+              "isEncrypted": false,
+              "isPublicNetwork": false,
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "bde032e2-0a34-5df1-bdbe-7fd19d8e083d",
+                  "threatId": "bde032e2-0a34-5df1-bdbe-7fd19d8e083d",
+                  "number": 1,
+                  "title": "Information Disclosure of Database Traffic via Unencrypted TCP",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "Flask Monolith with unencrypted internal TCP connection can sniff traffic, leading to unauthorized access to sensitive profile and order data on PostgreSQL Database.\n\nDesign evidence: Behind the load balancer the application talks to PostgreSQL and to the payment provider's API; the application-to-database link is a plain TCP connection inside the private subnet.",
+                  "mitigation": "Enable TLS for all connections between the Flask Monolith and PostgreSQL Database.",
+                  "score": "high severity; medium likelihood / high impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "628c1fd7-7393-5e64-943c-898446d81854",
+            "shape": "flow",
+            "zIndex": 9,
+            "visible": true,
+            "source": {
+              "cell": "938318e7-f14d-55c8-b8d0-20079699a4c4"
+            },
+            "target": {
+              "cell": "d632037e-499a-507f-b794-e536779c651c"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "Payment tokens, order amounts"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "Payment tokens, order amounts (HTTPS)",
+              "protocol": "HTTPS",
+              "isEncrypted": true,
+              "isPublicNetwork": true,
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "184603dd-3dfc-5f17-a1b5-e95d165afc1b",
+                  "threatId": "184603dd-3dfc-5f17-a1b5-e95d165afc1b",
+                  "number": 4,
+                  "title": "Tampering with Payment Data via External API",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "Flask Monolith with lack of integrity checks on payment payloads can alter transaction details, leading to financial discrepancy on Payment Provider API.\n\nDesign evidence: Behind the load balancer the application talks to PostgreSQL and to the payment provider's API; the application-to-database link is a plain TCP connection inside the private subnet.",
+                  "mitigation": "Sign payment requests and validate response integrity using cryptographic hashes or webhook signatures.",
+                  "score": "medium severity; low likelihood / high impact"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

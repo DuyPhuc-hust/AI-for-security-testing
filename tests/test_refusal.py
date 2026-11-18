@@ -76,6 +76,17 @@ def test_refusal_without_details_still_typed(mock_api):
     assert exc.value.category is None
 
 
+def test_agent_turn_hitting_max_tokens_is_recoverable_not_a_run_aborting_error(mock_api):
+    """Found by review, 2026-11-17: this raised a plain LLMError, unlike OpenAICompatLLM.agent_turn's equivalent
+    finish_reason == 'length' case (LLMBadToolCall) - AgentLoop only recovers from LLMBadToolCall/LLMRefusal, so
+    the Anthropic path aborted and discarded the whole agent run instead of feeding the model back a nudge."""
+    from secai.llm import LLMBadToolCall
+    client, _, reply = mock_api
+    reply["body"] = message("max_tokens")
+    with pytest.raises(LLMBadToolCall, match="cut off because it was too long"):
+        LLM(client=client).agent_turn("system", [{"role": "user", "text": "go"}], [])
+
+
 def test_code_review_skips_refused_file_and_continues(tmp_path):
     (tmp_path / "a.py").write_text("x = 1\n")
     (tmp_path / "b.py").write_text("y = 2\n")
@@ -172,3 +183,15 @@ def test_non_json_reply_raises_after_every_attempt_fails(mock_api):
     from secai.llm import LLMError
     with pytest.raises(LLMError, match="after 3 attempts"):
         LLM(client=client).structured("s", "u", PolicyBatch)
+
+
+def test_defensive_context_is_truthful_about_dynamic_paths():
+    """The context attached to every call must not claim things the aggressive dynamic paths violate
+    (real HTTP, scanning tools, a shell): a false 'no network / marker file only' claim would be a
+    misrepresentation to the safety system, not honest refusal-reduction. It must still state the real
+    containment (own app, isolated disposable sandbox, no internet)."""
+    text = DEFENSIVE_CONTEXT.lower()
+    assert "no network" not in text          # false for http mode and the dynamic scan
+    assert "marker file" not in text         # false once sqlmap / nuclei / shell can run
+    assert "isolated" in text and "sandbox" in text and "internet" in text
+    assert "real http" in text or "real security-scanning" in text  # states what actually happens

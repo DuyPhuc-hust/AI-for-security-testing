@@ -30,8 +30,12 @@ FIXED = ROOT / "samples" / "vuln_shop_fixed"
 
 
 def docker_ready() -> bool:
-    return shutil.which("docker") is not None and subprocess.run(
-        ["docker", "info"], capture_output=True).returncode == 0
+    if shutil.which("docker") is None:
+        return False
+    try:                                              # a stuck Docker Desktop must skip the tests, not hang the collection
+        return subprocess.run(["docker", "info"], capture_output=True, timeout=15).returncode == 0
+    except subprocess.TimeoutExpired:
+        return False
 
 
 # ---------------- manifest ----------------
@@ -58,6 +62,21 @@ def test_load_manifest_rejects_bad_shapes(tmp_path):
     (tmp_path / "secai_target.yaml").write_text("start: [python, app.py]\nport: 5000\nenv: {X: 1}\n")
     with pytest.raises(TargetError, match="'env'"):
         load_manifest(tmp_path)
+
+
+def test_load_manifest_rejects_a_health_path_that_could_break_or_inject_into_the_probe_script(tmp_path):
+    """Found by review, 2026-11-17: health_path is interpolated into a single-quoted Python string literal inside
+    the `docker exec ... python3 -c` health-check script with no validation at all, unlike every other manifest
+    field - a quote or backslash could break that script's syntax or inject code into it."""
+    base = "start: [python, app.py]\nport: 5000\n"
+    (tmp_path / "secai_target.yaml").write_text(base + "health_path: no-leading-slash\n")
+    with pytest.raises(TargetError, match="'health_path'"):
+        load_manifest(tmp_path)
+    (tmp_path / "secai_target.yaml").write_text(base + "health_path: '/a''); import os; os.system(''id'\n")
+    with pytest.raises(TargetError, match="'health_path'"):
+        load_manifest(tmp_path)
+    (tmp_path / "secai_target.yaml").write_text(base + "health_path: /ok/path\n")
+    assert load_manifest(tmp_path).health_path == "/ok/path"       # an ordinary path is unaffected
 
 
 # ---------------- BudgetedClient (no Docker needed - a plain local HTTP server) ----------------
@@ -92,6 +111,20 @@ def test_budgeted_client_logs_every_request(echo_server, tmp_path):
     entries = read_log(log)
     assert [e["status"] for e in entries] == [200, 500]
     assert entries[0]["method"] == "GET" and entries[0]["url"] == echo_server + "/orders/2"
+
+
+def test_budgeted_client_tags_each_logged_request_with_the_current_test(echo_server, tmp_path):
+    """The client is session-scoped (one budget, one log, for the whole suite); the conftest's autouse fixture
+    sets current_test before each test so parse_junit can tell which test made which request, instead of just
+    whether the shared log has anything in it at all."""
+    log = tmp_path / "requests.log"
+    client = BudgetedClient(echo_server, budget=10, log_path=log)
+    client.current_test = "test_a"
+    client.get("/orders/2")
+    client.current_test = "test_b"
+    client.get("/orders/3")
+    entries = read_log(log)
+    assert [e["test"] for e in entries] == ["test_a", "test_b"]
 
 
 def test_budgeted_client_enforces_the_cap(echo_server, tmp_path):
@@ -162,6 +195,7 @@ def test_decoy_products_param_query(client, env):
 
 
 @pytest.mark.skipif(not docker_ready(), reason="docker not available")
+@pytest.mark.slow
 def test_http_mode_end_to_end_real_requests_isolated_network(tmp_path):
     from secai.models import SecurityTest as ST
     from secai.security_test import execute
@@ -183,6 +217,7 @@ def test_http_mode_end_to_end_real_requests_isolated_network(tmp_path):
 
 
 @pytest.mark.skipif(not docker_ready(), reason="docker not available")
+@pytest.mark.slow
 def test_security_test_http_mode_wires_validity_and_request_log(tmp_path):
     from secai.llm import LLMRefusal
 

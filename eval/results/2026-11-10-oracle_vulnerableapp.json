@@ -1,0 +1,248 @@
+{
+  "rows": [
+    {
+      "endpoint": "Http3xxStatusCodeBasedInjection/LEVEL_1",
+      "variant": "UNSECURE",
+      "class": "OPEN_REDIRECT_3XX_STATUS_CODE",
+      "verdict": "confirmed",
+      "kind": "redirect_to_attacker_host"
+    },
+    {
+      "endpoint": "Http3xxStatusCodeBasedInjection/LEVEL_2",
+      "variant": "UNSECURE",
+      "class": "OPEN_REDIRECT_3XX_STATUS_CODE",
+      "verdict": "confirmed",
+      "kind": "redirect_to_attacker_host"
+    },
+    {
+      "endpoint": "Http3xxStatusCodeBasedInjection/LEVEL_3",
+      "variant": "UNSECURE",
+      "class": "OPEN_REDIRECT_3XX_STATUS_CODE",
+      "verdict": "not_confirmed",
+      "kind": "redirect_to_attacker_host"
+    },
+    {
+      "endpoint": "Http3xxStatusCodeBasedInjection/LEVEL_4",
+      "variant": "UNSECURE",
+      "class": "OPEN_REDIRECT_3XX_STATUS_CODE",
+      "verdict": "not_confirmed",
+      "kind": "redirect_to_attacker_host"
+    },
+    {
+      "endpoint": "Http3xxStatusCodeBasedInjection/LEVEL_5",
+      "variant": "UNSECURE",
+      "class": "OPEN_REDIRECT_3XX_STATUS_CODE",
+      "verdict": "not_confirmed",
+      "kind": "redirect_to_attacker_host"
+    },
+    {
+      "endpoint": "Http3xxStatusCodeBasedInjection/LEVEL_6",
+      "variant": "UNSECURE",
+      "class": "OPEN_REDIRECT_3XX_STATUS_CODE",
+      "verdict": "not_confirmed",
+      "kind": "redirect_to_attacker_host"
+    },
+    {
+      "endpoint": "Http3xxStatusCodeBasedInjection/LEVEL_7",
+      "variant": "UNSECURE",
+      "class": "OPEN_REDIRECT_3XX_STATUS_CODE",
+      "verdict": "not_confirmed",
+      "kind": "redirect_to_attacker_host"
+    },
+    {
+      "endpoint": "Http3xxStatusCodeBasedInjection/LEVEL_9",
+      "variant": "UNSECURE",
+      "class": "OPEN_REDIRECT_3XX_STATUS_CODE",
+      "verdict": "confirmed",
+      "kind": "redirect_to_attacker_host"
+    },
+    {
+      "endpoint": "Http3xxStatusCodeBasedInjection/LEVEL_10",
+      "variant": "UNSECURE",
+      "class": "OPEN_REDIRECT_3XX_STATUS_CODE",
+      "verdict": "confirmed",
+      "kind": "redirect_to_attacker_host"
+    },
+    {
+      "endpoint": "Http3xxStatusCodeBasedInjection/LEVEL_11",
+      "variant": "SECURE",
+      "class": "OPEN_REDIRECT_3XX_STATUS_CODE",
+      "verdict": "not_confirmed",
+      "kind": "redirect_to_attacker_host"
+    },
+    {
+      "endpoint": "Http3xxStatusCodeBasedInjection/LEVEL_12",
+      "variant": "SECURE",
+      "class": "OPEN_REDIRECT_3XX_STATUS_CODE",
+      "verdict": "not_confirmed",
+      "kind": "redirect_to_attacker_host"
+    },
+    {
+      "endpoint": "PathTraversal/LEVEL_1",
+      "variant": "UNSECURE",
+      "class": "PATH_TRAVERSAL",
+      "verdict": "confirmed",
+      "kind": "file_exists_outside_the_base_directory"
+    },
+    {
+      "endpoint": "PathTraversal/LEVEL_2",
+      "variant": "UNSECURE",
+      "class": "PATH_TRAVERSAL",
+      "verdict": "confirmed",
+      "kind": "file_exists_outside_the_base_directory"
+    },
+    {
+      "endpoint": "PathTraversal/LEVEL_3",
+      "variant": "UNSECURE",
+      "class": "PATH_TRAVERSAL",
+      "verdict": "not_confirmed",
+      "kind": "file_content_outside_the_base_directory"
+    },
+    {
+      "endpoint": "PathTraversal/LEVEL_4",
+      "variant": "UNSECURE",
+      "class": "PATH_TRAVERSAL",
+      "verdict": "not_confirmed",
+      "kind": "file_content_outside_the_base_directory"
+    },
+    {
+      "endpoint": "PathTraversal/LEVEL_5",
+      "variant": "UNSECURE",
+      "class": "PATH_TRAVERSAL",
+      "verdict": "not_confirmed",
+      "kind": "file_content_outside_the_base_directory"
+    },
+    {
+      "endpoint": "PathTraversal/LEVEL_6",
+      "variant": "UNSECURE",
+      "class": "PATH_TRAVERSAL",
+      "verdict": "not_confirmed",
+      "kind": "file_content_outside_the_base_directory"
+    },
+    {
+      "endpoint": "PathTraversal/LEVEL_7",
+      "variant": "UNSECURE",
+      "class": "PATH_TRAVERSAL",
+      "verdict": "not_confirmed",
+      "kind": "file_content_outside_the_base_directory"
+    },
+    {
+      "endpoint": "PathTraversal/LEVEL_8",
+      "variant": "UNSECURE",
+      "class": "PATH_TRAVERSAL",
+      "verdict": "not_confirmed",
+      "kind": "file_content_outside_the_base_directory"
+    },
+    {
+      "endpoint": "PathTraversal/LEVEL_9",
+      "variant": "UNSECURE",
+      "class": "PATH_TRAVERSAL",
+      "verdict": "not_confirmed",
+      "kind": "file_content_outside_the_base_directory"
+    },
+    {
+      "endpoint": "PathTraversal/LEVEL_10",
+      "variant": "UNSECURE",
+      "class": "PATH_TRAVERSAL",
+      "verdict": "not_confirmed",
+      "kind": "file_content_outside_the_base_directory"
+    },
+    {
+      "endpoint": "PathTraversal/LEVEL_11",
+      "variant": "UNSECURE",
+      "class": "PATH_TRAVERSAL",
+      "verdict": "not_confirmed",
+      "kind": "file_content_outside_the_base_directory"
+    },
+    {
+      "endpoint": "PathTraversal/LEVEL_12",
+      "variant": "UNSECURE",
+      "class": "PATH_TRAVERSAL",
+      "verdict": "not_confirmed",
+      "kind": "file_content_outside_the_base_directory"
+    },
+    {
+      "endpoint": "BlindSQLInjectionVulnerability/LEVEL_1",
+      "variant": "UNSECURE",
+      "class": "BLIND_SQL_INJECTION",
+      "verdict": "confirmed",
+      "kind": "boolean_differential"
+    },
+    {
+      "endpoint": "BlindSQLInjectionVulnerability/LEVEL_2",
+      "variant": "UNSECURE",
+      "class": "BLIND_SQL_INJECTION",
+      "verdict": "confirmed",
+      "kind": "boolean_differential"
+    },
+    {
+      "endpoint": "ErrorBasedSQLInjectionVulnerability/LEVEL_1",
+      "variant": "UNSECURE",
+      "class": "ERROR_BASED_SQL_INJECTION",
+      "verdict": "confirmed",
+      "kind": "boolean_differential"
+    },
+    {
+      "endpoint": "ErrorBasedSQLInjectionVulnerability/LEVEL_2",
+      "variant": "UNSECURE",
+      "class": "ERROR_BASED_SQL_INJECTION",
+      "verdict": "confirmed",
+      "kind": "boolean_differential"
+    },
+    {
+      "endpoint": "ErrorBasedSQLInjectionVulnerability/LEVEL_3",
+      "variant": "UNSECURE",
+      "class": "ERROR_BASED_SQL_INJECTION",
+      "verdict": "not_confirmed",
+      "kind": "boolean_differential"
+    },
+    {
+      "endpoint": "ErrorBasedSQLInjectionVulnerability/LEVEL_4",
+      "variant": "UNSECURE",
+      "class": "ERROR_BASED_SQL_INJECTION",
+      "verdict": "not_confirmed",
+      "kind": "boolean_differential"
+    },
+    {
+      "endpoint": "UnionBasedSQLInjectionVulnerability/LEVEL_1",
+      "variant": "UNSECURE",
+      "class": "UNION_BASED_SQL_INJECTION",
+      "verdict": "confirmed",
+      "kind": "boolean_differential"
+    },
+    {
+      "endpoint": "UnionBasedSQLInjectionVulnerability/LEVEL_2",
+      "variant": "UNSECURE",
+      "class": "UNION_BASED_SQL_INJECTION",
+      "verdict": "confirmed",
+      "kind": "boolean_differential"
+    },
+    {
+      "endpoint": "UnionBasedSQLInjectionVulnerability/LEVEL_3",
+      "variant": "SECURE",
+      "class": "UNION_BASED_SQL_INJECTION",
+      "verdict": "not_confirmed",
+      "kind": "boolean_differential"
+    }
+  ],
+  "summary": {
+    "recall_by_class": {
+      "OPEN_REDIRECT_3XX_STATUS_CODE": "4/9",
+      "PATH_TRAVERSAL": "2/12",
+      "BLIND_SQL_INJECTION": "2/2",
+      "ERROR_BASED_SQL_INJECTION": "2/4",
+      "UNION_BASED_SQL_INJECTION": "2/2"
+    },
+    "recall": "12/29",
+    "recall_wilson95": [
+      0.26,
+      0.59
+    ],
+    "false_confirmations_on_secure": "0/3",
+    "secure_levels": [
+      "Http3xxStatusCodeBasedInjection/LEVEL_11",
+      "Http3xxStatusCodeBasedInjection/LEVEL_12",
+      "UnionBasedSQLInjectionVulnerability/LEVEL_3"
+    ]
+  }
+}

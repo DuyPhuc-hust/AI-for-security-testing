@@ -1,0 +1,391 @@
+{
+  "version": "2.4.0",
+  "summary": {
+    "title": "d3_api_service.md threat model",
+    "owner": "secai",
+    "description": "A REST API service for partner systems to create and query shipments, utilizing bearer JWTs, static API keys stored as MD5 hashes, direct string formatting for SQL queries, and internal HTTP communication.\n\nTrust boundaries: internet | DMZ; DMZ | internal\n\nAssumptions: The internal cluster network does not enforce mTLS or network policies between services.; The database connection uses standard credentials without row-level security.; Reason not accepted for Internal Services (no sentence of the design backs it): All STRIDE categories are inapplicable as this component is fully protected and isolated within the internal trust zone without direct exposure.; No threat identified for Partner Systems -> Partner API (Tampering): Data in transit is protected against tampering by using HTTPS for transport encryption. [design: \"The API is served over HTTPS.\"]; No threat identified for Partner Systems -> Partner API (Information Disclosure): Confidentiality of data in transit is preserved through HTTPS transport encryption. [design: \"The API is served over HTTPS.\"]; Reason not accepted for Partner Systems -> Partner API (Denial of Service) (no sentence of the design backs it): Denial of service mitigations are handled externally at the infrastructure edge.; Reason not accepted for Partner API -> Database (Tampering) (no sentence of the design backs it): Data persistence integrity is managed by database constraints and authenticated connections.; Reason not accepted for Partner API -> Database (Information Disclosure) (no sentence of the design backs it): Database access requires proper application queries and database authentication.; Reason not accepted for Partner API -> Database (Denial of Service) (no sentence of the design backs it): Database denial of service is mitigated via connection pooling at the application layer.; Reason not accepted for Partner API (Repudiation) (no sentence of the design backs it): Repudiation is prevented by audit logging of API calls and token usage.; Reason not accepted for Partner API (Information Disclosure) (no sentence of the design backs it): Information disclosure is controlled through authorization checks on the API endpoints.; Reason not accepted for Database (Information Disclosure) (no sentence of the design backs it): Database information disclosure is restricted as direct access is only possible via the Partner API.; Reason not accepted for Database (Denial of Service) (no sentence of the design backs it): Database denial of service risks are mitigated by query limitations.; No threat identified for Partner Systems (Spoofing): Partner systems are external entities authenticated via API keys and tokens. [design: \"Partners also get a static API key.\"]\n\nStill unaddressed: Internal Services; Partner Systems -> Partner API; Partner API -> Database"
+  },
+  "detail": {
+    "contributors": [],
+    "diagramTop": 1,
+    "reviewer": "",
+    "threatTop": 9,
+    "diagrams": [
+      {
+        "id": 0,
+        "title": "Main data flow diagram",
+        "diagramType": "STRIDE",
+        "placeholder": "New STRIDE diagram description",
+        "thumbnail": "./public/content/images/thumbnail.stride.jpg",
+        "version": "2.4.0",
+        "cells": [
+          {
+            "id": "368c286a-9c32-565a-8bcf-53a6e59a598e",
+            "shape": "actor",
+            "zIndex": 1,
+            "visible": true,
+            "position": {
+              "x": 60,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Actor",
+              "name": "Partner Systems",
+              "description": "external partner systems (internet)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "internet",
+              "threats": [
+                {
+                  "id": "cb104506-5cdb-515d-952d-0e03e69cf419",
+                  "threatId": "cb104506-5cdb-515d-952d-0e03e69cf419",
+                  "number": 9,
+                  "title": "Repudiation of Shipment Creation Actions",
+                  "type": "Repudiation",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Low",
+                  "description": "Partner Systems with insufficient audit logging can deny performing shipment creation or modification actions, leading to lack of non-repudiation on Partner API.\n\nDesign evidence: A REST API lets partner systems create and query shipments.",
+                  "mitigation": "Implement robust, tamper-evident audit logging for all mutating API requests.",
+                  "score": "low severity; low likelihood / medium impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "1950a2da-2f55-56c6-b36e-3cc2135fdf2d",
+            "shape": "process",
+            "zIndex": 2,
+            "visible": true,
+            "position": {
+              "x": 340,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Process",
+              "name": "Partner API",
+              "description": "REST API service (DMZ)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "DMZ",
+              "threats": [
+                {
+                  "id": "bde032e2-0a34-5df1-bdbe-7fd19d8e083d",
+                  "threatId": "bde032e2-0a34-5df1-bdbe-7fd19d8e083d",
+                  "number": 1,
+                  "title": "SQL Injection via Flexible Filters",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "Partner API with unsanitized filter inputs can manipulate SQL query logic, leading to unauthorized data access or modification on Database.\n\nDesign evidence: Shipment search builds its SQL by formatting the partner's filter string into the query, which lets partners use flexible filters.",
+                  "mitigation": "Use parameterized queries or an ORM instead of string formatting for building SQL queries.",
+                  "score": "critical severity; high likelihood / high impact"
+                },
+                {
+                  "id": "09d2828d-c6c7-54a0-81d0-447a21cd8617",
+                  "threatId": "09d2828d-c6c7-54a0-81d0-447a21cd8617",
+                  "number": 2,
+                  "title": "JWT Algorithm Confusion and Weak Signature Verification",
+                  "type": "Spoofing",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "Partner API with vulnerable JWT verification logic can accept arbitrary algorithms including 'none', leading to forged token acceptance on Partner API.\n\nDesign evidence: The API accepts whatever algorithm the token header names.",
+                  "mitigation": "Explicitly restrict allowed JWT signing algorithms to expected secure ones like HS256 or RS256 and reject 'none'.",
+                  "score": "critical severity; high likelihood / high impact"
+                },
+                {
+                  "id": "06ae2442-d689-58d4-b9b0-883474124c77",
+                  "threatId": "06ae2442-d689-58d4-b9b0-883474124c77",
+                  "number": 3,
+                  "title": "Hardcoded and Shared JWT Signing Key Exposure",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "Partner API with statically defined shared signing keys can allow attackers to sign arbitrary valid tokens, leading to complete authentication bypass on Partner API.\n\nDesign evidence: The signing key is defined in config/settings.py in the main repository so that all environments share it.",
+                  "mitigation": "Store secrets securely in a secrets manager and use environment-specific keys.",
+                  "score": "high severity; medium likelihood / high impact"
+                },
+                {
+                  "id": "2f4f34d6-e272-5ac9-80ce-92c77e12a706",
+                  "threatId": "2f4f34d6-e272-5ac9-80ce-92c77e12a706",
+                  "number": 5,
+                  "title": "Broken Object Level Authorization for Shipments",
+                  "type": "Elevation of Privilege",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "Partner API with permissive access controls allows any authenticated caller to read any shipment, leading to unauthorized information disclosure on Database.\n\nDesign evidence: Any caller with a valid token can read any shipment by id.",
+                  "mitigation": "Implement proper authorization checks to ensure callers only access shipments they own or are permitted to view.",
+                  "score": "high severity; high likelihood / medium impact"
+                },
+                {
+                  "id": "344d3a40-8851-5064-8dd8-c2d90408115e",
+                  "threatId": "344d3a40-8851-5064-8dd8-c2d90408115e",
+                  "number": 6,
+                  "title": "Lack of Token Expiration Enabling Persistent Unauthorized Access",
+                  "type": "Elevation of Privilege",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "Partner API with non-expiring tokens allows leaked tokens to remain valid indefinitely, leading to persistent unauthorized access on Partner API.\n\nDesign evidence: To keep partner integration simple, tokens do not expire.",
+                  "mitigation": "Implement token expiration times (exp claim) and a refresh token mechanism.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                },
+                {
+                  "id": "d0792964-8e25-5d00-96a6-52c89dafcdaa",
+                  "threatId": "d0792964-8e25-5d00-96a6-52c89dafcdaa",
+                  "number": 8,
+                  "title": "Denial of Service via Unbounded Flexible Queries",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "Partner API with unconstrained flexible query filters can allow expensive queries to exhaust database resources, leading to denial of service on Database.\n\nDesign evidence: Shipment search builds its SQL by formatting the partner's filter string into the query, which lets partners use flexible filters.",
+                  "mitigation": "Implement query timeouts, pagination, and strict validation on allowed filter fields.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "c5eab427-029c-5d57-9edf-9beed6b78e2a",
+            "shape": "store",
+            "zIndex": 3,
+            "visible": true,
+            "position": {
+              "x": 620,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Store",
+              "name": "Database",
+              "description": "relational database (internal)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "internal",
+              "threats": [
+                {
+                  "id": "184603dd-3dfc-5f17-a1b5-e95d165afc1b",
+                  "threatId": "184603dd-3dfc-5f17-a1b5-e95d165afc1b",
+                  "number": 4,
+                  "title": "Insecure Password Hashing via MD5 for API Keys",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "Database with weak MD5 hashing for static API keys can suffer from collisions or fast brute-forcing, leading to API key compromise on Database.\n\nDesign evidence: Keys are stored as MD5 hashes in the database.",
+                  "mitigation": "Use strong salted cryptographic hash functions like Argon2 or bcrypt for static API keys.",
+                  "score": "high severity; medium likelihood / high impact"
+                }
+              ],
+              "isALog": false
+            }
+          },
+          {
+            "id": "e3e799ac-a4d5-5033-8680-58975ac21f21",
+            "shape": "process",
+            "zIndex": 4,
+            "visible": true,
+            "position": {
+              "x": 60,
+              "y": 260
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Process",
+              "name": "Internal Services",
+              "description": "microservices (internal)",
+              "hasOpenThreats": false,
+              "outOfScope": false,
+              "privilegeLevel": "internal",
+              "threats": []
+            }
+          },
+          {
+            "id": "623a66a9-0582-5b17-b97e-dce5d489f6ca",
+            "shape": "flow",
+            "zIndex": 5,
+            "visible": true,
+            "source": {
+              "cell": "368c286a-9c32-565a-8bcf-53a6e59a598e"
+            },
+            "target": {
+              "cell": "1950a2da-2f55-56c6-b36e-3cc2135fdf2d"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "API requests with bearer JWT and API key"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "API requests with bearer JWT and API key (HTTPS)",
+              "protocol": "HTTPS",
+              "isEncrypted": true,
+              "isPublicNetwork": true,
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          },
+          {
+            "id": "c7f9c0d8-6ed9-54b2-960f-d7b9cc1b6c6c",
+            "shape": "flow",
+            "zIndex": 6,
+            "visible": true,
+            "source": {
+              "cell": "1950a2da-2f55-56c6-b36e-3cc2135fdf2d"
+            },
+            "target": {
+              "cell": "c5eab427-029c-5d57-9edf-9beed6b78e2a"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "SQL queries and shipment records"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "SQL queries and shipment records (SQL) [encryption not stated]",
+              "protocol": "SQL",
+              "isEncrypted": false,
+              "isPublicNetwork": true,
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          },
+          {
+            "id": "91efd0b1-a496-5f8d-9f25-ab0cdd64a34f",
+            "shape": "flow",
+            "zIndex": 7,
+            "visible": true,
+            "source": {
+              "cell": "1950a2da-2f55-56c6-b36e-3cc2135fdf2d"
+            },
+            "target": {
+              "cell": "e3e799ac-a4d5-5033-8680-58975ac21f21"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "shipment data"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "shipment data (HTTP)",
+              "protocol": "HTTP",
+              "isEncrypted": false,
+              "isPublicNetwork": false,
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "1cd96e9b-eacc-56df-b466-54b040b7a89c",
+                  "threatId": "1cd96e9b-eacc-56df-b466-54b040b7a89c",
+                  "number": 7,
+                  "title": "Unencrypted Internal Cluster Communication",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "Partner API -> Internal Services with unencrypted HTTP transport within the cluster can expose sensitive data to network sniffers, leading to information disclosure on shipment data.\n\nDesign evidence: Inside the cluster the services call each other over HTTP.",
+                  "mitigation": "Enforce HTTPS/TLS for all internal service-to-service communications.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

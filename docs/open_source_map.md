@@ -62,6 +62,47 @@ python -m secai --out reports/bench review targets/benchmark_sample --no-llm [--
 python eval/evaluate.py reports/bench/code_review.json --truth eval/ground_truth_benchmarkpython.yaml
 ```
 
+## 2b. Đã đưa vào (vòng ba, 2026-10-26)
+Chi tiết giấy phép và commit: [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
+- **Gitleaks** (MIT): `third_party/gitleaks/gitleaks.toml` — **222 luật** (không phải ~130 như ước tính ở bảng trên) + trình thông dịch Python
+  [`secai/secrets.py`](../secai/secrets.py).
+- **pytm** (MIT): `third_party/pytm/threats.json` — 113 mẫu (không phải 114: một mục `DEPRECATED`), dùng cho báo cáo khoảng trống
+  [`secai/threatlib.py`](../secai/threatlib.py).
+- **OWASP ASVS 5.0.0** (CC BY-SA 4.0): [`policies/asvs_5.0.yaml`](../policies/asvs_5.0.yaml) (345 yêu cầu, 204 có CWE qua bảng ánh xạ chính thức
+  *be → 5.0.0*), sinh bằng [`scripts/import_asvs.py`](../scripts/import_asvs.py); các mục 3 (bộ kiểm tra catalog), 4 (nhập ASVS) và 6 (luật Gitleaks) của lộ trình dưới đây đã làm.
+- **Cloudflare security-audit-skill** (MIT) và **claude-code-security-review** (MIT): xem THIRD_PARTY_NOTICES.md.
+- **ReviewBench** (KyleSau, MIT) và bài của GitHub về chỉ số grounded/augmented (RQ2): lấy bộ so khớp tất định, ghép một-một, quy tắc "lỗi không phải
+  không thấy gì", Wilson, cổng hồi quy → `eval/pr_scoring.py` (ported); dữ liệu và cách dựng PR là của secai. Không lấy giám khảo LLM (chưa hiệu chỉnh với nhãn người).
+- Đã đọc nhưng không lấy gì: `claudecode/evals/` của claude-code-security-review — chỉ là trình chạy audit trên PR GitHub thật (ghi thành công,
+  thời gian, số finding), **không có đáp án chuẩn nên không chấm precision/recall**; mô tả trước đó của mình về nó là sai.
+- Chưa làm: xuất Threat Dragon JSON (mục 5), mẫu test RESTler / Schemathesis (7), đích vulpy / Juice Shop (8), lấy ngữ cảnh theo vòng (9).
+
+## 2c. Luật SAST cho các CWE bắt 0% (vòng bốn, 2026-10-26)
+Giấy phép các nguồn luật Python đã đọc từ file LICENSE (chi tiết ở THIRD_PARTY_NOTICES.md): semgrep-rules (Semgrep Rules License, không
+phải mã nguồn mở), trailofbits (AGPL-3.0), opengrep-rules (Commons Clause) — **không chép được**; dlint (BSD) trùng Bandit. Nên luật mới là
+**tự viết**: [`rules-candidates/python-taint.yaml`](../rules-candidates/python-taint.yaml) (8 luật taint cho Flask: CWE-22, 79, 94, 601, 611, 643, 90,
+501) và luật cookie CWE-614 trong `rules/python-security.yaml`.
+
+Đo bằng cách tái hiện đúng lệnh ở mục 2, **chỉ SAST, không LLM**, trên hai mẫu: *phát triển* (220 file, seed 42, mẫu cũ) và *giữ riêng*
+(673 file, seed 7, đã loại mọi file trùng mẫu phát triển; không có CWE-611 và gần như không có CWE-89/78, nên hai loại này chỉ kiểm được trên mẫu
+phát triển). Luật được viết và chỉnh chỉ dựa trên mẫu phát triển; mẫu giữ riêng được đo **6 lần** (baseline, bản luật đầu, bản cuối có/không luật ứng viên, rồi
+hai lần sau khi sửa nhãn Bandit để các hàng của bảng cùng điều kiện) — đó là số báo cáo, không dùng để chỉnh luật.
+
+| Cấu hình | Phát triển: recall · FPR · Youden | Giữ riêng: recall · FPR · Youden |
+|---|---|---|
+| Trước đây (Bandit + 7 luật cục bộ) | 0,32 · 0,15 · 0,17 | 0,36 · 0,02 · 0,34 |
+| Mặc định hiện tại (+ luật cookie CWE-614, + sửa nhãn Bandit eval/exec) | 0,47 · 0,23 · 0,24 | 0,45 · 0,09 · 0,37 |
+| Cùng cấu hình nhưng **chưa** sửa nhãn Bandit | 0,39 · 0,15 · 0,24 | 0,41 · 0,02 · 0,39 |
+| + luật ứng viên taint (`--candidate-rules on`; tự bật khi có LLM), cùng nhãn Bandit đã sửa | 0,70 · 0,43 · 0,26 | 0,67 · 0,30 · 0,37 |
+
+Đọc kết quả thật thà:
+- Luật cookie (CWE-614) là cải thiện sạch duy nhất: TPR 1,00, FPR 0 trên cả hai mẫu.
+- Sửa nhãn Bandit (`eval`/`exec` từ CWE-78 sang CWE-94) làm báo cáo **đúng hơn** (gợi ý CWE cho model đúng loại lỗi) nhưng **làm số đo xấu đi
+  một chút**: Bandit cờ cả 8/8 ca lỗi lẫn 8/8 bản an toàn, nay được tính đúng CWE-94 nên FPR của nhóm này là 1,00. Mình giữ nhãn đúng.
+- Luật taint đẩy recall từ ~0,45 lên ~0,7 nhưng FPR tăng gần bằng (0,09 lên 0,30 trên mẫu giữ riêng), **Youden gần như không đổi**: ở các nhóm 22, 79, 94, 601, 643 TPR ≈ FPR, tức luật chưa
+  phân biệt ca lỗi với bản an toàn song sinh (khác biệt nằm ở guard, nhánh hằng, phép cắt lát — Semgrep taint không giải được; cắt lát là giới hạn của engine,
+  đã thử khai báo bộ truyền taint mà không có tác dụng). Vì vậy chúng là *ứng viên* cho LLM lọc, **chưa đo được giá trị khi có LLM**.
+
 ## 3. Lộ trình cải thiện đề xuất (xếp theo giá trị / công sức)
 1. **Siết sandbox** (S): `--cap-drop ALL`, `no-new-privileges`, hệ thống tệp chỉ đọc + tmpfs, tùy chọn gVisor. Hiện mới có `--network none`, giới hạn RAM/CPU/process, user `nobody`.
 2. **Chạy AI trên mẫu Benchmark** (khi có API key): SAST → + AI → + lượt lọc → + kiểm tra bằng chứng, ≥ 3 lần mỗi cấu hình. Đây là số liệu chính của chương thực nghiệm.

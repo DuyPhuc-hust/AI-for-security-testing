@@ -1,0 +1,497 @@
+{
+  "version": "2.4.0",
+  "summary": {
+    "title": "d2_sso_internal_tool.md threat model",
+    "owner": "secai",
+    "description": "An internal reporting tool consisting of a single-page application and a REST API backed by a report service and a PostgreSQL database, utilizing OpenID Connect for authentication and a cloud secret manager for secrets.\n\nTrust boundaries: User Browser | Internal Network; Internal Network | Third-Party\n\nAssumptions: The Single-Page Application correctly stores and handles the JWT without leaking it to local storage if vulnerable to XSS.; The database and secret manager enforce strict access control policies.; Reason not accepted for User -> Single-Page Application (Tampering) (no sentence of the design backs it): Traffic is encrypted over HTTPS ensuring integrity.; Reason not accepted for User -> Single-Page Application (Information Disclosure) (no sentence of the design backs it): Traffic is encrypted via HTTPS.; Reason not accepted for User -> Single-Page Application (Denial of Service) (no sentence of the design backs it): Denial of service at the transport layer is handled by external infrastructure.; Reason not accepted for Report Service -> Cloud Secret Manager (Tampering) (no sentence of the design backs it): Communication uses HTTPS providing integrity.; No threat identified for Report Service -> Cloud Secret Manager (Information Disclosure): Secrets are fetched over HTTPS. [design: \"The database password and the key used to sign exports are stored in the cloud secret manager and are fetched at start-up.\"]; Reason not accepted for Report Service -> Cloud Secret Manager (Denial of Service) (no sentence of the design backs it): Transport is secured via HTTPS.; Reason not accepted for REST API -> Corporate Identity Provider (Tampering) (no sentence of the design backs it): OIDC communication uses HTTPS.; Reason not accepted for REST API -> Corporate Identity Provider (Information Disclosure) (no sentence of the design backs it): Traffic is encrypted using HTTPS.; Reason not accepted for REST API -> Corporate Identity Provider (Denial of Service) (no sentence of the design backs it): Communication uses HTTPS.; Reason not accepted for Single-Page Application (Spoofing) (no sentence of the design backs it): Single-page application runs in the user browser and is served securely.; Reason not accepted for Single-Page Application (Tampering) (no sentence of the design backs it): Frontend integrity is maintained.; Reason not accepted for Single-Page Application (Repudiation) (no sentence of the design backs it): Client-side application does not perform actions requiring non-repudiation.; Reason not accepted for Single-Page Application (Information Disclosure) (no sentence of the design backs it): Frontend does not store credentials.; Reason not accepted for Single-Page Application (Denial of Service) (no sentence of the design backs it): Frontend availability is managed by the environment.; Reason not accepted for Single-Page Application (Elevation of Privilege) (no sentence of the design backs it): Authorization checks are enforced server-side.; Reason not accepted for REST API (Spoofing) (no sentence of the design backs it): API authenticates requests via JWT validation.; Reason not accepted for REST API (Tampering) (no sentence of the design backs it): API requests are validated and traffic is encrypted.; Reason not accepted for REST API (Repudiation) (no sentence of the design backs it): API relies on stateless token authentication.; Reason not accepted for REST API (Denial of Service) (no sentence of the design backs it): API relies on standard transport protections.; No threat identified for REST API (Elevation of Privilege): Authorization is rigorously checked on the server. [design: \"The API returns a report only if the caller's team claim matches the owning team; the check is made on the server in the report service.\"]; Reason not accepted for Report Service (Spoofing) (no sentence of the design backs it): Services communicate via mTLS.; Reason not accepted for Report Service (Tampering) (no sentence of the design backs it): Service communication is protected by mTLS and parameterised queries are used.; Reason not accepted for Report Service (Repudiation) (no sentence of the design backs it): Internal service operations do not require non-repudiation logging.; No threat identified for Report Service (Information Disclosure): Authorization checks prevent unauthorized data access. [design: \"The API returns a report only if the caller's team claim matches the owning team; the check is made on the server in the report service.\"]; No threat identified for Report Service (Denial of Service): Protected by service mesh policies. [design: \"The service mesh enforces mutual TLS between services.\"]; No threat identified for Report Service (Elevation of Privilege): Server-side checks ensure proper authorization. [design: \"The API returns a report only if the caller's team claim matches the owning team; the check is made on the server in the report service.\"]; No threat identified for PostgreSQL Database (Tampering): Database uses TLS and parameterised queries. [design: \"Reports are kept in a managed PostgreSQL instance; the service issues parameterised queries only.\"]; No threat identified for PostgreSQL Database (Information Disclosure): Database traffic is encrypted with TLS. [design: \"All traffic, including calls between the API, the report service and the database, uses TLS.\"]; No threat identified for PostgreSQL Database (Denial of Service): Managed database handles availability. [design: \"Reports are kept in a managed PostgreSQL instance; the service issues parameterised queries only.\"]; Reason not accepted for Corporate Identity Provider (Spoofing) (no sentence of the design backs it): Third-party OIDC provider handles its own authentication integrity.; Reason not accepted for Corporate Identity Provider (Repudiation) (no sentence of the design backs it): Third-party OIDC provider manages signing and issuance.; Reason not accepted for Cloud Secret Manager (Spoofing) (no sentence of the design backs it): Third-party secret manager is securely accessed via HTTPS.; Reason not accepted for Cloud Secret Manager (Repudiation) (no sentence of the design backs it): Secret manager maintains its own audit logs.; Reason not accepted for User (Spoofing) (no sentence of the design backs it): Users are authenticated via the corporate identity provider.; Reason not accepted for User (Repudiation) (no sentence of the design backs it): User actions are authenticated via OIDC tokens.\n\nStill unaddressed: Single-Page Application; Report Service; PostgreSQL Database; Corporate Identity Provider; Cloud Secret Manager; User; User -> Single-Page Application; Report Service -> Cloud Secret Manager; REST API -> Corporate Identity Provider"
+  },
+  "detail": {
+    "contributors": [],
+    "diagramTop": 1,
+    "reviewer": "",
+    "threatTop": 1,
+    "diagrams": [
+      {
+        "id": 0,
+        "title": "Main data flow diagram",
+        "diagramType": "STRIDE",
+        "placeholder": "New STRIDE diagram description",
+        "thumbnail": "./public/content/images/thumbnail.stride.jpg",
+        "version": "2.4.0",
+        "cells": [
+          {
+            "id": "3f5a2b56-008e-555b-b6d1-33449abdcb10",
+            "shape": "process",
+            "zIndex": 1,
+            "visible": true,
+            "position": {
+              "x": 60,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Process",
+              "name": "Single-Page Application",
+              "description": "Web Frontend (User Browser)",
+              "hasOpenThreats": false,
+              "outOfScope": false,
+              "privilegeLevel": "User Browser",
+              "threats": []
+            }
+          },
+          {
+            "id": "c5fb329c-1c15-5d54-bf83-afb14873e9b8",
+            "shape": "process",
+            "zIndex": 2,
+            "visible": true,
+            "position": {
+              "x": 340,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Process",
+              "name": "REST API",
+              "description": "API Gateway (Internal Network)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "Internal Network",
+              "threats": [
+                {
+                  "id": "bde032e2-0a34-5df1-bdbe-7fd19d8e083d",
+                  "threatId": "bde032e2-0a34-5df1-bdbe-7fd19d8e083d",
+                  "number": 1,
+                  "title": "Information Disclosure via Unauthorized JWT Claims",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "REST API with valid signature acceptance can accept tampered claims if not strictly validated, leading to unauthorized data disclosure on Single-Page Application\n\nDesign evidence: The API receives a JWT issued by the identity provider and validates the signature against the provider's published keys, accepts only RS256, and verifies the exp, iss and aud claims on every request.",
+                  "mitigation": "Ensure team claims and other custom claims are strictly bound and verified against trusted authority bindings.",
+                  "score": "medium severity; low likelihood / high impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "692c05fc-6c3a-5620-b272-2c327b1bc116",
+            "shape": "process",
+            "zIndex": 3,
+            "visible": true,
+            "position": {
+              "x": 620,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Process",
+              "name": "Report Service",
+              "description": "Microservice (Internal Network)",
+              "hasOpenThreats": false,
+              "outOfScope": false,
+              "privilegeLevel": "Internal Network",
+              "threats": []
+            }
+          },
+          {
+            "id": "e77f3795-1ea0-5df3-8f33-0ce1dd917c12",
+            "shape": "store",
+            "zIndex": 4,
+            "visible": true,
+            "position": {
+              "x": 60,
+              "y": 260
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Store",
+              "name": "PostgreSQL Database",
+              "description": "Database (Internal Network)",
+              "hasOpenThreats": false,
+              "outOfScope": false,
+              "privilegeLevel": "Internal Network",
+              "threats": [],
+              "isALog": false
+            }
+          },
+          {
+            "id": "051f1326-4e8e-5790-bd7a-dd3352d26777",
+            "shape": "actor",
+            "zIndex": 5,
+            "visible": true,
+            "position": {
+              "x": 340,
+              "y": 260
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Actor",
+              "name": "Corporate Identity Provider",
+              "description": "OIDC Provider (Third-Party)",
+              "hasOpenThreats": false,
+              "outOfScope": false,
+              "privilegeLevel": "Third-Party",
+              "threats": []
+            }
+          },
+          {
+            "id": "b31c679b-d59f-5fb2-bd6b-d16709d08743",
+            "shape": "actor",
+            "zIndex": 6,
+            "visible": true,
+            "position": {
+              "x": 620,
+              "y": 260
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Actor",
+              "name": "Cloud Secret Manager",
+              "description": "Secret Manager (Third-Party)",
+              "hasOpenThreats": false,
+              "outOfScope": false,
+              "privilegeLevel": "Third-Party",
+              "threats": []
+            }
+          },
+          {
+            "id": "c95303be-514a-5ac8-bf87-67f84f9d4de4",
+            "shape": "actor",
+            "zIndex": 7,
+            "visible": true,
+            "position": {
+              "x": 60,
+              "y": 460
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Actor",
+              "name": "User",
+              "description": "Actor (Internet)",
+              "hasOpenThreats": false,
+              "outOfScope": false,
+              "privilegeLevel": "Internet",
+              "threats": []
+            }
+          },
+          {
+            "id": "f1179da6-33e7-50dd-b1c1-90088ea5cc28",
+            "shape": "flow",
+            "zIndex": 8,
+            "visible": true,
+            "source": {
+              "cell": "c95303be-514a-5ac8-bf87-67f84f9d4de4"
+            },
+            "target": {
+              "cell": "3f5a2b56-008e-555b-b6d1-33449abdcb10"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "HTTP traffic"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "HTTP traffic (HTTPS)",
+              "protocol": "HTTPS",
+              "isEncrypted": true,
+              "isPublicNetwork": true,
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          },
+          {
+            "id": "0a90911e-3794-56fd-8bbc-795efae39001",
+            "shape": "flow",
+            "zIndex": 9,
+            "visible": true,
+            "source": {
+              "cell": "3f5a2b56-008e-555b-b6d1-33449abdcb10"
+            },
+            "target": {
+              "cell": "c5fb329c-1c15-5d54-bf83-afb14873e9b8"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "API requests with JWT"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "API requests with JWT (HTTPS)",
+              "protocol": "HTTPS",
+              "isEncrypted": true,
+              "isPublicNetwork": false,
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          },
+          {
+            "id": "da909aeb-2768-58f0-ab37-82393be78011",
+            "shape": "flow",
+            "zIndex": 10,
+            "visible": true,
+            "source": {
+              "cell": "c5fb329c-1c15-5d54-bf83-afb14873e9b8"
+            },
+            "target": {
+              "cell": "692c05fc-6c3a-5620-b272-2c327b1bc116"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "Internal service calls"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "Internal service calls (mTLS)",
+              "protocol": "mTLS",
+              "isEncrypted": true,
+              "isPublicNetwork": false,
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          },
+          {
+            "id": "dbeab518-d18f-5cd6-8ac8-33173084eacc",
+            "shape": "flow",
+            "zIndex": 11,
+            "visible": true,
+            "source": {
+              "cell": "692c05fc-6c3a-5620-b272-2c327b1bc116"
+            },
+            "target": {
+              "cell": "e77f3795-1ea0-5df3-8f33-0ce1dd917c12"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "Parameterised SQL queries"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "Parameterised SQL queries (TLS)",
+              "protocol": "TLS",
+              "isEncrypted": true,
+              "isPublicNetwork": false,
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          },
+          {
+            "id": "540a7403-14d9-5d13-b024-79116df5b39a",
+            "shape": "flow",
+            "zIndex": 12,
+            "visible": true,
+            "source": {
+              "cell": "692c05fc-6c3a-5620-b272-2c327b1bc116"
+            },
+            "target": {
+              "cell": "b31c679b-d59f-5fb2-bd6b-d16709d08743"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "Secrets"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "Secrets (HTTPS)",
+              "protocol": "HTTPS",
+              "isEncrypted": true,
+              "isPublicNetwork": true,
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          },
+          {
+            "id": "7e2d0eac-ba48-5c7e-9d3d-e7d181d902a0",
+            "shape": "flow",
+            "zIndex": 13,
+            "visible": true,
+            "source": {
+              "cell": "c5fb329c-1c15-5d54-bf83-afb14873e9b8"
+            },
+            "target": {
+              "cell": "051f1326-4e8e-5790-bd7a-dd3352d26777"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "OIDC keys / validation"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "OIDC keys / validation (HTTPS)",
+              "protocol": "HTTPS",
+              "isEncrypted": true,
+              "isPublicNetwork": true,
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

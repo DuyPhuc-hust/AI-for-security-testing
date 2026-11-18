@@ -1,0 +1,18 @@
+{
+  "summary": "Added an OWASP benchmark test file for LDAP injection. The code contains an LDAP injection vulnerability due to unfiltered user input being incorporated directly into an LDAP search filter, but it is part of a benchmark/test suite. No policy violations directly map to LDAP injection in the provided requirements, and this is test code.",
+  "verdict": "approve",
+  "comments": [],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {},
+  "review_state": {
+    "schema_version": 1,
+    "findings": [],
+    "last_run": {
+      "head_sha": "1cede521fb4f5e9cca4a47a754260143734789f6",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

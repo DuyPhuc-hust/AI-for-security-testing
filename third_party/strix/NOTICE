@@ -1,0 +1,7 @@
+
+Added 2026-11-05 from usestrix/strix commit fde37a149fc942dd107666441a1989f187d30c3b (Apache-2.0, unmodified; the reference checkout was clean): skills/{frameworks,protocols,technologies,cloud,custom}/*.md
+(21 files). The earlier 33 files under skills/{vulnerabilities,analysis}/ stay at commit 4bf353f (xss.md, counterevidence.md and source_aware_discovery.md differ in the newer commit).
+Added 2026-11-10, same commit fde37a1: skills/{coordination,reconnaissance,scan_modes,tooling}/*.md (21 files), for catalogue completeness (the user asked for every Strix skill to be reachable). Three of those
+groups describe capabilities secai's architecture does not have - coordination assumes Strix's own multi-agent orchestration (one agent here, no subagents), reconnaissance assumes live internet-reachable recon
+(the sandbox is internet-less), tooling is CLI syntax for a model driving nmap/ffuf/sqlmap/etc. itself (secai's external scanners are invoked with code-built flags, never typed by the model) - see the comment
+above LIBRARY_GROUPS in secai/skill_lib.py. scan_modes/diff.md (diff-scoped PR review) was the exception: its substance was wired into secai/pr_review.py's SYSTEM, rewritten in secai's own words.

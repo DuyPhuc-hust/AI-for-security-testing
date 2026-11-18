@@ -1,0 +1,18 @@
+{
+  "summary": "The PR adds a test file containing a Flask route that reads a header name from incoming requests and passes it directly to `flask.redirect`, allowing open redirection based on user-controlled header input.",
+  "verdict": "approve",
+  "comments": [],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {},
+  "review_state": {
+    "schema_version": 1,
+    "findings": [],
+    "last_run": {
+      "head_sha": "dc2717df425fe21940edbee137a5e3d5cd8a7374",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

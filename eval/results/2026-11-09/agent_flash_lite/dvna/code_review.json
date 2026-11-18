@@ -1,0 +1,1132 @@
+{
+  "target": "/home/phuc.nguyen4/Desktop/AI for security testing/targets/dvna",
+  "findings": [
+    {
+      "id": "F001",
+      "source": "iac",
+      "rule_id": "iac.docker-runs-as-root",
+      "file": "Dockerfile",
+      "line": 3,
+      "severity": "low",
+      "message": "The final image runs as root (no `USER`, or `USER root`): a flaw in the service gives the attacker root inside the container.",
+      "cwe": "CWE-250",
+      "snippet": "FROM node:carbon",
+      "verdict": "true_positive",
+      "confidence": 1.0,
+      "rationale": "Docker container runs as root by default.",
+      "fix": "Add a non-root USER directive in Dockerfile.",
+      "evidence": "",
+      "evidence_verified": null,
+      "filter_keep": null,
+      "filter_confidence": null,
+      "filter_reason": null,
+      "verification": null,
+      "verification_reason": "",
+      "exploit_path": "",
+      "missing_fact": "",
+      "excluded_by": "",
+      "package": "",
+      "detail": ""
+    },
+    {
+      "id": "F002",
+      "source": "iac",
+      "rule_id": "iac.docker-runs-as-root",
+      "file": "Dockerfile-dev",
+      "line": 4,
+      "severity": "low",
+      "message": "The final image runs as root (no `USER`, or `USER root`): a flaw in the service gives the attacker root inside the container.",
+      "cwe": "CWE-250",
+      "snippet": "FROM node:carbon",
+      "verdict": "true_positive",
+      "confidence": 1.0,
+      "rationale": "Docker container runs as root by default.",
+      "fix": "Add a non-root USER directive in Dockerfile-dev.",
+      "evidence": "",
+      "evidence_verified": null,
+      "filter_keep": null,
+      "filter_confidence": null,
+      "filter_reason": null,
+      "verification": null,
+      "verification_reason": "",
+      "exploit_path": "",
+      "missing_fact": "",
+      "excluded_by": "",
+      "package": "",
+      "detail": ""
+    },
+    {
+      "id": "F003",
+      "source": "semgrep",
+      "rule_id": "js-sql-query-from-built-string",
+      "file": "core/appHandler.js",
+      "line": 10,
+      "severity": "high",
+      "message": "SQL text built by concatenation or a template string in a variable, then run - possible SQL injection.",
+      "cwe": "CWE-89",
+      "snippet": "module.exports.userSearch = function (req, res) {\n\tvar query = \"SELECT name,id FROM Users WHERE login='\" + req.body.login + \"'\";\n\tdb.sequelize.query(query, {",
+      "verdict": "true_positive",
+      "confidence": 1.0,
+      "rationale": "SQL query is built using string concatenation.",
+      "fix": "Use parameterized queries instead of string concatenation.",
+      "evidence": "",
+      "evidence_verified": null,
+      "filter_keep": null,
+      "filter_confidence": null,
+      "filter_reason": null,
+      "verification": null,
+      "verification_reason": "",
+      "exploit_path": "",
+      "missing_fact": "",
+      "excluded_by": "",
+      "package": "",
+      "detail": ""
+    },
+    {
+      "id": "F004",
+      "source": "semgrep",
+      "rule_id": "express-sql-injection",
+      "file": "core/appHandler.js",
+      "line": 11,
+      "severity": "high",
+      "message": "Request data reaches an SQL query call - possible SQL injection.",
+      "cwe": "CWE-89",
+      "snippet": "\tvar query = \"SELECT name,id FROM Users WHERE login='\" + req.body.login + \"'\";\n\tdb.sequelize.query(query, {\n\t\tmodel: db.User",
+      "verdict": "true_positive",
+      "confidence": 1.0,
+      "rationale": "Request data reaches sequelize.query with string concatenation.",
+      "fix": "Use parameterized queries instead of string concatenation.",
+      "evidence": "",
+      "evidence_verified": null,
+      "filter_keep": null,
+      "filter_confidence": null,
+      "filter_reason": null,
+      "verification": null,
+      "verification_reason": "",
+      "exploit_path": "",
+      "missing_fact": "",
+      "excluded_by": "",
+      "package": "",
+      "detail": ""
+    },
+    {
+      "id": "F005",
+      "source": "semgrep",
+      "rule_id": "express-command-injection, js-command-injection",
+      "file": "core/appHandler.js",
+      "line": 39,
+      "severity": "critical",
+      "message": "Request data reaches a command execution call - possible OS command injection.",
+      "cwe": "CWE-78",
+      "snippet": "module.exports.ping = function (req, res) {\n\texec('ping -c 2 ' + req.body.address, function (err, stdout, stderr) {\n\t\toutput = stdout + stderr",
+      "verdict": "true_positive",
+      "confidence": 1.0,
+      "rationale": "Request data reaches child_process.exec.",
+      "fix": "Avoid exec with user input or sanitize input.",
+      "evidence": "",
+      "evidence_verified": null,
+      "filter_keep": null,
+      "filter_confidence": null,
+      "filter_reason": null,
+      "verification": null,
+      "verification_reason": "",
+      "exploit_path": "",
+      "missing_fact": "",
+      "excluded_by": "",
+      "package": "",
+      "detail": ""
+    },
+    {
+      "id": "F006",
+      "source": "semgrep",
+      "rule_id": "express-nosql-injection",
+      "file": "core/appHandler.js",
+      "line": 85,
+      "severity": "high",
+      "message": "Request data reaches a MongoDB query - possible NoSQL injection.",
+      "cwe": "CWE-943",
+      "snippet": "\t} else {\n\t\tdb.Product.find({\n\t\t\twhere: {",
+      "verdict": "false_positive",
+      "confidence": 1.0,
+      "rationale": "Sequelize ORM is used with Op.like and an object parameter, not MongoDB. The tool misidentified Sequelize as a NoSQL database. [demoted by the per-file triage after the agent kept it]",
+      "fix": "Validate or sanitize user input before passing to NoSQL query.",
+      "evidence": "",
+      "evidence_verified": null,
+      "filter_keep": null,
+      "filter_confidence": null,
+      "filter_reason": null,
+      "verification": null,
+      "verification_reason": "",
+      "exploit_path": "",
+      "missing_fact": "",
+      "excluded_by": "",
+      "package": "",
+      "detail": ""
+    },
+    {
+      "id": "F007",
+      "source": "semgrep",
+      "rule_id": "express-nosql-injection",
+      "file": "core/appHandler.js",
+      "line": 107,
+      "severity": "high",
+      "message": "Request data reaches a MongoDB query - possible NoSQL injection.",
+      "cwe": "CWE-943",
+      "snippet": "\t}\n\tdb.Product.find({\n\t\twhere: {",
+      "verdict": "false_positive",
+      "confidence": 1.0,
+      "rationale": "Sequelize ORM find method using an object parameter, not MongoDB. [demoted by the per-file triage after the agent kept it]",
+      "fix": "Validate or sanitize user input before passing to NoSQL query.",
+      "evidence": "",
+      "evidence_verified": null,
+      "filter_keep": null,
+      "filter_confidence": null,
+      "filter_reason": null,
+      "verification": null,
+      "verification_reason": "",
+      "exploit_path": "",
+      "missing_fact": "",
+      "excluded_by": "",
+      "package": "",
+      "detail": ""
+    },
+    {
+      "id": "F008",
+      "source": "semgrep",
+      "rule_id": "express-nosql-injection",
+      "file": "core/appHandler.js",
+      "line": 145,
+      "severity": "high",
+      "message": "Request data reaches a MongoDB query - possible NoSQL injection.",
+      "cwe": "CWE-943",
+      "snippet": "module.exports.userEditSubmit = function (req, res) {\n\tdb.User.find({\n\t\twhere: {",
+      "verdict": "false_positive",
+      "confidence": 1.0,
+      "rationale": "Sequelize ORM find method using an object parameter, not MongoDB. [demoted by the per-file triage after the agent kept it]",
+      "fix": "Validate or sanitize user input before passing to NoSQL query.",
+      "evidence": "",
+      "evidence_verified": null,
+      "filter_keep": null,
+      "filter_confidence": null,
+      "filter_reason": null,
+      "verification": null,
+      "verification_reason": "",
+      "exploit_path": "",
+      "missing_fact": "",
+      "excluded_by": "",
+      "package": "",
+      "detail": ""
+    },
+    {
+      "id": "F009",
+      "source": "semgrep",
+      "rule_id": "express-open-redirect, js-open-redirect",
+      "file": "core/appHandler.js",
+      "line": 188,
+      "severity": "medium",
+      "message": "Request data is the target of a redirect - possible open redirect.",
+      "cwe": "CWE-601",
+      "snippet": "\tif (req.query.url) {\n\t\tres.redirect(req.query.url)\n\t} else {",
+      "verdict": "true_positive",
+      "confidence": 1.0,
+      "rationale": "req.query.url is passed directly to res.redirect.",
+      "fix": "Validate redirect URL against an allowlist or ensure it is relative.",
+      "evidence": "",
+      "evidence_verified": null,
+      "filter_keep": null,
+      "filter_confidence": null,
+      "filter_reason": null,
+      "verification": null,
+      "verification_reason": "",
+      "exploit_path": "",
+      "missing_fact": "",
+      "excluded_by": "",
+      "package": "",
+      "detail": ""
+    },
+    {
+      "id": "F010",
+      "source": "semgrep",
+      "rule_id": "js-unsafe-unserialize",
+      "file": "core/appHandler.js",
+      "line": 218,
+      "severity": "critical",
+      "message": "unserialize() of data (node-serialize and similar) can execute code embedded in the data.",
+      "cwe": "CWE-502",
+      "snippet": "\tif(req.files.products){\n\t\tvar products = serialize.unserialize(req.files.products.data.toString('utf8'))\n\t\tproducts.forEach( function (product) {",
+      "verdict": "true_positive",
+      "confidence": 1.0,
+      "rationale": "node-serialize unserializes untrusted file data.",
+      "fix": "Avoid node-serialize or use safe JSON parsing.",
+      "evidence": "",
+      "evidence_verified": null,
+      "filter_keep": null,
+      "filter_confidence": null,
+      "filter_reason": null,
+      "verification": null,
+      "verification_reason": "",
+      "exploit_path": "",
+      "missing_fact": "",
+      "excluded_by": "",
+      "package": "",
+      "detail": ""
+    },
+    {
+      "id": "F011",
+      "source": "semgrep",
+      "rule_id": "js-xml-external-entities-enabled",
+      "file": "core/appHandler.js",
+      "line": 235,
+      "severity": "high",
+      "message": "XML parsed with entity substitution enabled (noent) - XXE (file read, SSRF).",
+      "cwe": "CWE-611",
+      "snippet": "\tif (req.files.products && req.files.products.mimetype=='text/xml'){\n\t\tvar products = libxmljs.parseXmlString(req.files.products.data.toString('utf8'), {noent:true,noblanks:true})\n\t\tproducts.root().childNodes().forEach( product => {",
+      "verdict": "true_positive",
+      "confidence": 1.0,
+      "rationale": "libxmljs parses XML with entity substitution enabled.",
+      "fix": "Disable entity parsing when parsing XML.",
+      "evidence": "",
+      "evidence_verified": null,
+      "filter_keep": null,
+      "filter_confidence": null,
+      "filter_reason": null,
+      "verification": null,
+      "verification_reason": "",
+      "exploit_path": "",
+      "missing_fact": "",
+      "excluded_by": "",
+      "package": "",
+      "detail": ""
+    },
+    {
+      "id": "F012",
+      "source": "semgrep",
+      "rule_id": "express-nosql-injection",
+      "file": "core/authHandler.js",
+      "line": 21,
+      "severity": "high",
+      "message": "Request data reaches a MongoDB query - possible NoSQL injection.",
+      "cwe": "CWE-943",
+      "snippet": "\tif (req.body.login) {\n\t\tdb.User.find({\n\t\t\twhere: {",
+      "verdict": "false_positive",
+      "confidence": 1.0,
+      "rationale": "The code uses Sequelize ORM (models), not MongoDB. Semgrep incorrectly flagged this as a NoSQL injection. [demoted by the per-file triage after the agent kept it]",
+      "fix": "Validate query parameters before database lookup.",
+      "evidence": "",
+      "evidence_verified": null,
+      "filter_keep": null,
+      "filter_confidence": null,
+      "filter_reason": null,
+      "verification": null,
+      "verification_reason": "",
+      "exploit_path": "",
+      "missing_fact": "",
+      "excluded_by": "",
+      "package": "",
+      "detail": ""
+    },
+    {
+      "id": "F013",
+      "source": "semgrep",
+      "rule_id": "express-nosql-injection",
+      "file": "core/authHandler.js",
+      "line": 43,
+      "severity": "high",
+      "message": "Request data reaches a MongoDB query - possible NoSQL injection.",
+      "cwe": "CWE-943",
+      "snippet": "\tif (req.query.login) {\n\t\tdb.User.find({\n\t\t\twhere: {",
+      "verdict": "false_positive",
+      "confidence": 1.0,
+      "rationale": "The code uses Sequelize ORM (models), not MongoDB. Semgrep incorrectly flagged this as a NoSQL injection. [demoted by the per-file triage after the agent kept it]",
+      "fix": "Validate query parameters before database lookup.",
+      "evidence": "",
+      "evidence_verified": null,
+      "filter_keep": null,
+      "filter_confidence": null,
+      "filter_reason": null,
+      "verification": null,
+      "verification_reason": "",
+      "exploit_path": "",
+      "missing_fact": "",
+      "excluded_by": "",
+      "package": "",
+      "detail": ""
+    },
+    {
+      "id": "F014",
+      "source": "semgrep",
+      "rule_id": "express-nosql-injection",
+      "file": "core/authHandler.js",
+      "line": 72,
+      "severity": "high",
+      "message": "Request data reaches a MongoDB query - possible NoSQL injection.",
+      "cwe": "CWE-943",
+      "snippet": "\t\tif (req.body.password == req.body.cpassword) {\n\t\t\tdb.User.find({\n\t\t\t\twhere: {",
+      "verdict": "false_positive",
+      "confidence": 1.0,
+      "rationale": "The code uses Sequelize ORM (models), not MongoDB. Semgrep incorrectly flagged this as a NoSQL injection. [demoted by the per-file triage after the agent kept it]",
+      "fix": "Validate query parameters before database lookup.",
+      "evidence": "",
+      "evidence_verified": null,
+      "filter_keep": null,
+      "filter_confidence": null,
+      "filter_reason": null,
+      "verification": null,
+      "verification_reason": "",
+      "exploit_path": "",
+      "missing_fact": "",
+      "excluded_by": "",
+      "package": "",
+      "detail": ""
+    },
+    {
+      "id": "F015",
+      "source": "semgrep",
+      "rule_id": "js-express-session-literal-secret",
+      "file": "server.js",
+      "line": 23,
+      "severity": "medium",
+      "message": "Session secret written as a string literal in the source - anyone with the code can forge sessions.",
+      "cwe": "CWE-798",
+      "snippet": "// Intialize Session\napp.use(session({\n  secret: 'keyboard cat',",
+      "verdict": "true_positive",
+      "confidence": 1.0,
+      "rationale": "Session secret is hardcoded as a literal string.",
+      "fix": "Use an environment variable for the session secret.",
+      "evidence": "",
+      "evidence_verified": null,
+      "filter_keep": null,
+      "filter_confidence": null,
+      "filter_reason": null,
+      "verification": null,
+      "verification_reason": "",
+      "exploit_path": "",
+      "missing_fact": "",
+      "excluded_by": "",
+      "package": "",
+      "detail": ""
+    },
+    {
+      "id": "F016",
+      "source": "semgrep",
+      "rule_id": "js-insecure-cookie-or-session",
+      "file": "server.js",
+      "line": 27,
+      "severity": "low",
+      "message": "Session cookie without httpOnly or with secure/httpOnly turned off.",
+      "cwe": "CWE-614",
+      "snippet": "  saveUninitialized: true,\n  cookie: { secure: false }\n}))",
+      "verdict": "true_positive",
+      "confidence": 1.0,
+      "rationale": "Session cookie has secure: false.",
+      "fix": "Set secure: true on session cookies in production.",
+      "evidence": "",
+      "evidence_verified": null,
+      "filter_keep": null,
+      "filter_confidence": null,
+      "filter_reason": null,
+      "verification": null,
+      "verification_reason": "",
+      "exploit_path": "",
+      "missing_fact": "",
+      "excluded_by": "",
+      "package": "",
+      "detail": ""
+    },
+    {
+      "id": "L001",
+      "source": "llm",
+      "rule_id": "Missing Rate Limiting on Login Endpoint",
+      "file": "routes/main.js",
+      "line": 51,
+      "severity": "high",
+      "message": "Missing Rate Limiting on Login Endpoint",
+      "cwe": "CWE-307",
+      "snippet": "\n\trouter.post('/login', passport.authenticate('login', {\n\t\tsuccessRedirect: '/learn',",
+      "verdict": "true_positive",
+      "confidence": null,
+      "rationale": "The login endpoint lacks rate limiting, allowing brute force attacks against user passwords.",
+      "fix": "Implement rate limiting on the login endpoint using express-rate-limit.",
+      "evidence": "router.post('/login', passport.authenticate('login', {",
+      "evidence_verified": true,
+      "filter_keep": null,
+      "filter_confidence": null,
+      "filter_reason": null,
+      "verification": null,
+      "verification_reason": "",
+      "exploit_path": "",
+      "missing_fact": "",
+      "excluded_by": "",
+      "package": "",
+      "detail": ""
+    },
+    {
+      "id": "L002",
+      "source": "llm",
+      "rule_id": "Incomplete Session Termination on Logout",
+      "file": "routes/main.js",
+      "line": 40,
+      "severity": "medium",
+      "message": "Incomplete Session Termination on Logout",
+      "cwe": "CWE-613",
+      "snippet": "\n\trouter.get('/logout', function (req, res) {\n\t\treq.logout();",
+      "verdict": "true_positive",
+      "confidence": null,
+      "rationale": "The logout route only clears flash/redirects without destroying the express session server-side.",
+      "fix": "Call req.logout() and req.session.destroy() to properly destroy the session server-side.",
+      "evidence": "router.get('/logout', function (req, res) {",
+      "evidence_verified": true,
+      "filter_keep": null,
+      "filter_confidence": null,
+      "filter_reason": null,
+      "verification": null,
+      "verification_reason": "",
+      "exploit_path": "",
+      "missing_fact": "",
+      "excluded_by": "",
+      "package": "",
+      "detail": ""
+    }
+  ],
+  "files_scanned": [
+    "config/db.js",
+    "config/server.js",
+    "config/vulns.js",
+    "core/appHandler.js",
+    "core/authHandler.js",
+    "core/passport.js",
+    "entrypoint-dev.sh",
+    "entrypoint.sh",
+    "models/index.js",
+    "models/product.js",
+    "models/user.js",
+    "public/assets/fa/css/font-awesome.css",
+    "public/assets/fa/less/animated.less",
+    "public/assets/fa/less/bordered-pulled.less",
+    "public/assets/fa/less/core.less",
+    "public/assets/fa/less/fixed-width.less",
+    "public/assets/fa/less/font-awesome.less",
+    "public/assets/fa/less/icons.less",
+    "public/assets/fa/less/larger.less",
+    "public/assets/fa/less/list.less",
+    "public/assets/fa/less/mixins.less",
+    "public/assets/fa/less/path.less",
+    "public/assets/fa/less/rotated-flipped.less",
+    "public/assets/fa/less/screen-reader.less",
+    "public/assets/fa/less/stacked.less",
+    "public/assets/fa/less/variables.less",
+    "public/assets/fa/scss/_animated.scss",
+    "public/assets/fa/scss/_bordered-pulled.scss",
+    "public/assets/fa/scss/_core.scss",
+    "public/assets/fa/scss/_fixed-width.scss",
+    "public/assets/fa/scss/_icons.scss",
+    "public/assets/fa/scss/_larger.scss",
+    "public/assets/fa/scss/_list.scss",
+    "public/assets/fa/scss/_mixins.scss",
+    "public/assets/fa/scss/_path.scss",
+    "public/assets/fa/scss/_rotated-flipped.scss",
+    "public/assets/fa/scss/_screen-reader.scss",
+    "public/assets/fa/scss/_stacked.scss",
+    "public/assets/fa/scss/_variables.scss",
+    "public/assets/fa/scss/font-awesome.scss",
+    "routes/app.js",
+    "routes/main.js",
+    "server.js",
+    "startup.sh",
+    "wait-for-it.sh"
+  ],
+  "skipped_files": [],
+  "tool_errors": [
+    "language coverage - deep rules: JavaScript (12); line patterns written for the language (leads, not proved flows): Bash (4); only the language-independent patterns (leads, not proved flows): LessCss (14), SCSS (14), CSS (1)",
+    "infrastructure files read: 2 dockerfile"
+  ],
+  "refused_files": [],
+  "entry_points": [
+    {
+      "route": "/app/admin",
+      "methods": [
+        "GET"
+      ],
+      "handler": "admin",
+      "line": 36,
+      "auth": "role",
+      "inputs": [
+        "query/body",
+        "req.params"
+      ],
+      "sinks": [
+        "database query"
+      ],
+      "file": "routes/app.js",
+      "trust_level": "internal_value",
+      "trust_evidence": []
+    },
+    {
+      "route": "/login",
+      "methods": [
+        "POST"
+      ],
+      "handler": "login",
+      "line": 51,
+      "auth": "login",
+      "inputs": [
+        "req.body.username",
+        "req.body.password"
+      ],
+      "sinks": [
+        "authentication"
+      ],
+      "file": "routes/main.js",
+      "trust_level": "internal_value",
+      "trust_evidence": []
+    },
+    {
+      "route": "/logout",
+      "methods": [
+        "GET"
+      ],
+      "handler": "logout",
+      "line": 40,
+      "auth": "none",
+      "inputs": [
+        "none"
+      ],
+      "sinks": [
+        "session destroy"
+      ],
+      "file": "routes/main.js",
+      "trust_level": "internal_value",
+      "trust_evidence": []
+    }
+  ],
+  "checklist": [
+    {
+      "policy_id": "POL-01",
+      "status": "pass",
+      "rationale": "Passwords are hashed using bcrypt with a generated salt.",
+      "evidence": [
+        {
+          "location": "core/passport.js:86",
+          "detail": "bCrypt.hashSync(password, bCrypt.genSaltSync(10), null)"
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-12",
+      "status": "fail",
+      "rationale": "The login route lacks brute-force protection or rate limiting.",
+      "evidence": [
+        {
+          "location": "routes/main.js:51",
+          "detail": "router.post('/login', passport.authenticate('login', ...)) has no rate limiting middleware."
+        }
+      ],
+      "remediation": "Implement express-rate-limit or equivalent rate-limiting middleware on the /login endpoint."
+    },
+    {
+      "policy_id": "POL-14",
+      "status": "not_applicable",
+      "rationale": "The application uses server-side sessions via express-session rather than JSON Web Tokens (JWT).",
+      "evidence": [
+        {
+          "location": "server.js:23",
+          "detail": "app.use(session({...}))"
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-06",
+      "status": "fail",
+      "rationale": "The admin users endpoint does not verify user roles or ownership.",
+      "evidence": [
+        {
+          "location": "routes/app.js:44",
+          "detail": "router.get('/admin/users', authHandler.isAuthenticated, ...)"
+        }
+      ],
+      "remediation": "Add an authorization check to ensure req.user.role === 'admin' before rendering the admin users page."
+    },
+    {
+      "policy_id": "POL-03",
+      "status": "fail",
+      "rationale": "SQL query is constructed using string concatenation with user input.",
+      "evidence": [
+        {
+          "location": "core/appHandler.js:10",
+          "detail": "var query = \"SELECT name,id FROM Users WHERE login='\" + req.body.login + \"'\";"
+        }
+      ],
+      "remediation": "Use Sequelize parameterised query options or replacements instead of string concatenation."
+    },
+    {
+      "policy_id": "POL-04",
+      "status": "fail",
+      "rationale": "User input is directly concatenated into a child_process.exec shell command.",
+      "evidence": [
+        {
+          "location": "core/appHandler.js:39",
+          "detail": "exec('ping -c 2 ' + req.body.address, ...)"
+        }
+      ],
+      "remediation": "Use child_process.execFile or spawn with an argument array instead of passing a shell string containing user input."
+    },
+    {
+      "policy_id": "POL-05",
+      "status": "fail",
+      "rationale": "Untrusted file data is deserialised using node-serialize, which can execute embedded code.",
+      "evidence": [
+        {
+          "location": "core/appHandler.js:218",
+          "detail": "var products = serialize.unserialize(req.files.products.data.toString('utf8'))"
+        }
+      ],
+      "remediation": "Avoid node-serialize; parse untrusted file data safely using standard JSON parsers with schema validation."
+    },
+    {
+      "policy_id": "POL-07",
+      "status": "not_applicable",
+      "rationale": "The application does not serve or write files based on user input paths.",
+      "evidence": [
+        {
+          "location": "core/appHandler.js",
+          "detail": "No file path traversal handlers present in the core handler."
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-02",
+      "status": "fail",
+      "rationale": "Session secret is hardcoded as a string literal in source code.",
+      "evidence": [
+        {
+          "location": "server.js:24",
+          "detail": "secret: 'keyboard cat'"
+        }
+      ],
+      "remediation": "Load the session secret from an environment variable (e.g., process.env.SESSION_SECRET)."
+    },
+    {
+      "policy_id": "POL-08",
+      "status": "needs_review",
+      "rationale": "Configuration and code do not enforce TLS or secure cookies (cookie.secure is explicitly false).",
+      "evidence": [
+        {
+          "location": "server.js:27",
+          "detail": "cookie: { secure: false }"
+        }
+      ],
+      "remediation": "Ensure TLS is terminated at the reverse proxy/load balancer and set cookie secure: true when running in production."
+    },
+    {
+      "policy_id": "POL-15",
+      "status": "needs_review",
+      "rationale": "Uploaded files are processed directly from request memory/buffers without explicit validation of storage location or download response headers.",
+      "evidence": [
+        {
+          "location": "core/appHandler.js:217",
+          "detail": "if(req.files.products)"
+        }
+      ],
+      "remediation": "Ensure uploaded files are stored outside web roots, assigned server-generated names, and served with Content-Disposition and nosniff headers."
+    },
+    {
+      "policy_id": "POL-09",
+      "status": "pass",
+      "rationale": "Passwords and tokens are not explicitly written to logs; morgan logs HTTP requests using standard format.",
+      "evidence": [
+        {
+          "location": "server.js:15",
+          "detail": "app.use(morgan('tiny'))"
+        }
+      ],
+      "remediation": ""
+    },
+    {
+      "policy_id": "POL-10",
+      "status": "pass",
+      "rationale": "No explicit debug mode enabled; application uses standard error handling and flash messages.",
+      "evidence": [
+        {
+          "location": "server.js",
+          "detail": "Standard express setup without explicit error stack traces returned to users."
+        }
+      ],
+      "remediation": ""
+    }
+  ],
+  "exclusions": {},
+  "ledger": [
+    {
+      "coverage_id": "routes%2Fapp.js%23GET%20%2Fapp%2Fadmin::access-control",
+      "surface": "routes/app.js#GET /app/admin",
+      "file": "routes/app.js",
+      "line": 36,
+      "attack_class": "access-control",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "339023b38a30dc1d",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "routes%2Fapp.js%23GET%20%2Fapp%2Fadmin::business-logic",
+      "surface": "routes/app.js#GET /app/admin",
+      "file": "routes/app.js",
+      "line": 36,
+      "attack_class": "business-logic",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "339023b38a30dc1d",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "routes%2Fapp.js%23GET%20%2Fapp%2Fadmin::crypto-and-secrets",
+      "surface": "routes/app.js#GET /app/admin",
+      "file": "routes/app.js",
+      "line": 36,
+      "attack_class": "crypto-and-secrets",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "339023b38a30dc1d",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "routes%2Fapp.js%23GET%20%2Fapp%2Fadmin::feature-abuse",
+      "surface": "routes/app.js#GET /app/admin",
+      "file": "routes/app.js",
+      "line": 36,
+      "attack_class": "feature-abuse",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "339023b38a30dc1d",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "routes%2Fapp.js%23GET%20%2Fapp%2Fadmin::general",
+      "surface": "routes/app.js#GET /app/admin",
+      "file": "routes/app.js",
+      "line": 36,
+      "attack_class": "general",
+      "status": "covered",
+      "prior_status": "none",
+      "source_fingerprint": "339023b38a30dc1d",
+      "reviewed_paths": [
+        "routes/app.js"
+      ],
+      "checks": [
+        {
+          "kind": "triage",
+          "file": "routes/app.js",
+          "findings": []
+        }
+      ],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "routes%2Fapp.js%23GET%20%2Fapp%2Fadmin::injection",
+      "surface": "routes/app.js#GET /app/admin",
+      "file": "routes/app.js",
+      "line": 36,
+      "attack_class": "injection",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "339023b38a30dc1d",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "routes%2Fapp.js%23GET%20%2Fapp%2Fadmin::resource-and-file",
+      "surface": "routes/app.js#GET /app/admin",
+      "file": "routes/app.js",
+      "line": 36,
+      "attack_class": "resource-and-file",
+      "status": "not_applicable",
+      "prior_status": "none",
+      "source_fingerprint": "339023b38a30dc1d",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": "no file, path, URL or stream input or sink was recorded for this entry point"
+    },
+    {
+      "coverage_id": "routes%2Fmain.js%23GET%20%2Flogout::access-control",
+      "surface": "routes/main.js#GET /logout",
+      "file": "routes/main.js",
+      "line": 40,
+      "attack_class": "access-control",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "d10329f12ff7ce4f",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "routes%2Fmain.js%23GET%20%2Flogout::business-logic",
+      "surface": "routes/main.js#GET /logout",
+      "file": "routes/main.js",
+      "line": 40,
+      "attack_class": "business-logic",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "d10329f12ff7ce4f",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "routes%2Fmain.js%23GET%20%2Flogout::crypto-and-secrets",
+      "surface": "routes/main.js#GET /logout",
+      "file": "routes/main.js",
+      "line": 40,
+      "attack_class": "crypto-and-secrets",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "d10329f12ff7ce4f",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "routes%2Fmain.js%23GET%20%2Flogout::feature-abuse",
+      "surface": "routes/main.js#GET /logout",
+      "file": "routes/main.js",
+      "line": 40,
+      "attack_class": "feature-abuse",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "d10329f12ff7ce4f",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "routes%2Fmain.js%23GET%20%2Flogout::general",
+      "surface": "routes/main.js#GET /logout",
+      "file": "routes/main.js",
+      "line": 40,
+      "attack_class": "general",
+      "status": "candidate",
+      "prior_status": "none",
+      "source_fingerprint": "d10329f12ff7ce4f",
+      "reviewed_paths": [
+        "routes/main.js"
+      ],
+      "checks": [
+        {
+          "kind": "triage",
+          "file": "routes/main.js",
+          "findings": [
+            "L002"
+          ]
+        }
+      ],
+      "finding_ids": [
+        "L002"
+      ],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "routes%2Fmain.js%23GET%20%2Flogout::injection",
+      "surface": "routes/main.js#GET /logout",
+      "file": "routes/main.js",
+      "line": 40,
+      "attack_class": "injection",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "d10329f12ff7ce4f",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "routes%2Fmain.js%23GET%20%2Flogout::resource-and-file",
+      "surface": "routes/main.js#GET /logout",
+      "file": "routes/main.js",
+      "line": 40,
+      "attack_class": "resource-and-file",
+      "status": "not_applicable",
+      "prior_status": "none",
+      "source_fingerprint": "d10329f12ff7ce4f",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": "no file, path, URL or stream input or sink was recorded for this entry point"
+    },
+    {
+      "coverage_id": "routes%2Fmain.js%23POST%20%2Flogin::access-control",
+      "surface": "routes/main.js#POST /login",
+      "file": "routes/main.js",
+      "line": 51,
+      "attack_class": "access-control",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "d10329f12ff7ce4f",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "routes%2Fmain.js%23POST%20%2Flogin::business-logic",
+      "surface": "routes/main.js#POST /login",
+      "file": "routes/main.js",
+      "line": 51,
+      "attack_class": "business-logic",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "d10329f12ff7ce4f",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "routes%2Fmain.js%23POST%20%2Flogin::crypto-and-secrets",
+      "surface": "routes/main.js#POST /login",
+      "file": "routes/main.js",
+      "line": 51,
+      "attack_class": "crypto-and-secrets",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "d10329f12ff7ce4f",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "routes%2Fmain.js%23POST%20%2Flogin::feature-abuse",
+      "surface": "routes/main.js#POST /login",
+      "file": "routes/main.js",
+      "line": 51,
+      "attack_class": "feature-abuse",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "d10329f12ff7ce4f",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "routes%2Fmain.js%23POST%20%2Flogin::general",
+      "surface": "routes/main.js#POST /login",
+      "file": "routes/main.js",
+      "line": 51,
+      "attack_class": "general",
+      "status": "candidate",
+      "prior_status": "none",
+      "source_fingerprint": "d10329f12ff7ce4f",
+      "reviewed_paths": [
+        "routes/main.js"
+      ],
+      "checks": [
+        {
+          "kind": "triage",
+          "file": "routes/main.js",
+          "findings": [
+            "L001"
+          ]
+        }
+      ],
+      "finding_ids": [
+        "L001"
+      ],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "routes%2Fmain.js%23POST%20%2Flogin::injection",
+      "surface": "routes/main.js#POST /login",
+      "file": "routes/main.js",
+      "line": 51,
+      "attack_class": "injection",
+      "status": "planned",
+      "prior_status": "none",
+      "source_fingerprint": "d10329f12ff7ce4f",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": ""
+    },
+    {
+      "coverage_id": "routes%2Fmain.js%23POST%20%2Flogin::resource-and-file",
+      "surface": "routes/main.js#POST /login",
+      "file": "routes/main.js",
+      "line": 51,
+      "attack_class": "resource-and-file",
+      "status": "not_applicable",
+      "prior_status": "none",
+      "source_fingerprint": "d10329f12ff7ce4f",
+      "reviewed_paths": [],
+      "checks": [],
+      "finding_ids": [],
+      "unresolved": "no file, path, URL or stream input or sink was recorded for this entry point"
+    }
+  ],
+  "threat_coverage": [],
+  "verification": {},
+  "const_flow": {
+    "checked": 0,
+    "refuted": 0,
+    "inert_checked": 0,
+    "inert_refuted": 0
+  },
+  "retriage": {
+    "files": 5,
+    "demoted": 6,
+    "hedged": 0
+  },
+  "sink_coverage": {
+    "sinks": 18,
+    "accounted": 18,
+    "by_disposition": {
+      "tainted": 10,
+      "constant": 1,
+      "unreachable": 0,
+      "safe": 7,
+      "missing_control": 0
+    },
+    "unaccounted": [],
+    "tainted_without_finding": [
+      "S011 routes/main.js:57",
+      "S012 routes/main.js:63",
+      "S013 routes/main.js:65",
+      "S014 core/authHandler.js:49",
+      "S015 core/authHandler.js:78"
+    ],
+    "absent_controls": {
+      "findings": [],
+      "refuted": []
+    },
+    "variant_leads": []
+  },
+  "usage": {
+    "input_tokens": 404808,
+    "output_tokens": 13453,
+    "calls": 24
+  },
+  "second_pass": false
+}

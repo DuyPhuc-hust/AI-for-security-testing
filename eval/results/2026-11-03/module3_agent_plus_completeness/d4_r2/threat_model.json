@@ -1,0 +1,392 @@
+{
+  "system_summary": "A command-line tool run by cron on a single build server converts CSV files from a local directory into Parquet files in another local directory. It has no users, no login, and no network access.",
+  "components": [
+    {
+      "name": "Converter Tool",
+      "kind": "command-line tool",
+      "trust_zone": "local build server",
+      "element_type": "process",
+      "is_log": false
+    },
+    {
+      "name": "Cron",
+      "kind": "scheduler",
+      "trust_zone": "local build server",
+      "element_type": "external",
+      "is_log": false
+    },
+    {
+      "name": "CSV Source Directory",
+      "kind": "directory",
+      "trust_zone": "local build server",
+      "element_type": "datastore",
+      "is_log": false
+    },
+    {
+      "name": "Parquet Output Directory",
+      "kind": "directory",
+      "trust_zone": "local build server",
+      "element_type": "datastore",
+      "is_log": false
+    },
+    {
+      "name": "Converter Log",
+      "kind": "log file",
+      "trust_zone": "local build server",
+      "element_type": "datastore",
+      "is_log": true
+    }
+  ],
+  "data_flows": [
+    {
+      "source": "Cron",
+      "destination": "Converter Tool",
+      "data": "trigger",
+      "protocol": "local process execution",
+      "crosses_trust_boundary": false,
+      "encrypted": "unknown"
+    },
+    {
+      "source": "CSV Source Directory",
+      "destination": "Converter Tool",
+      "data": "CSV files",
+      "protocol": "local file read",
+      "crosses_trust_boundary": false,
+      "encrypted": "unknown"
+    },
+    {
+      "source": "Converter Tool",
+      "destination": "Parquet Output Directory",
+      "data": "Parquet files",
+      "protocol": "local file write",
+      "crosses_trust_boundary": false,
+      "encrypted": "unknown"
+    },
+    {
+      "source": "Converter Tool",
+      "destination": "Converter Log",
+      "data": "file names and row counts",
+      "protocol": "local file write",
+      "crosses_trust_boundary": false,
+      "encrypted": "unknown"
+    }
+  ],
+  "trust_boundaries": [],
+  "assumptions": [
+    "The system is a fully isolated local batch tool with no users, no login, no network access, no database, no external service calls, and no secrets. Therefore, STRIDE categories that require network communication, user interaction, authentication/authorization, or external system interaction do not apply, and are mitigated by design/isolation.",
+    "Cron daemon and local file system are part of the host OS / local environment trust zone.",
+    "No threat identified for Converter Tool (Tampering): The tool runs locally with no external inputs capable of tampering with its executable code. [design: \"A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.\"]",
+    "Reason not accepted for Converter Tool (Repudiation) (no sentence of the design backs it): Repudiation does not apply as there are no users, transactions, or accountability requirements in this local batch tool.",
+    "Reason not accepted for Converter Tool (Information Disclosure) (no sentence of the design backs it): The tool processes only local directories and files without exposing any data externally.",
+    "Reason not accepted for Converter Tool (Denial of Service) (no sentence of the design backs it): There are no network listeners or remote clients that could flood or deny service to the tool.",
+    "Reason not accepted for Converter Tool (Elevation of Privilege) (no sentence of the design backs it): The tool runs locally under a dedicated job account without multi-tenant boundaries or escalation paths.",
+    "No threat identified for CSV Source Directory (Tampering): Input CSV files are read locally from a trusted directory on the build server. [design: \"A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.\"]",
+    "No threat identified for Parquet Output Directory (Information Disclosure): Output Parquet files are stored locally with job account permissions and no network exposure. [design: \"Output files are written with the permissions of the job account.\"]",
+    "Reason not accepted for Parquet Output Directory (Denial of Service) (no sentence of the design backs it): Storage is bound to local file system limits on a dedicated server with no external network clients.",
+    "Reason not accepted for Converter Log (Tampering) (no sentence of the design backs it): Logs are written locally to a system log path with restricted permissions.",
+    "No threat identified for Converter Log (Information Disclosure): Logs contain only non-sensitive metadata such as file names and row counts. [design: \"Logs go to `/var/log/converter.log` and contain only file names and row counts.\"]",
+    "Reason not accepted for Converter Log (Denial of Service) (no sentence of the design backs it): Local log writing cannot be exhausted by external network traffic.",
+    "No threat identified for Cron (Spoofing): Cron is a local system scheduler executing tasks based on local configurations. [design: \"A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.\"]",
+    "Reason not accepted for Cron (Repudiation) (no sentence of the design backs it): Cron job execution is an internal operating system scheduler action without user attribution needs."
+  ],
+  "threats": [
+    {
+      "id": "T01",
+      "title": "Elevation of Privilege via Cron Configuration Tampering",
+      "stride": "Elevation of Privilege",
+      "component": "Cron",
+      "description": "A local privileged user or malicious actor compromising the cron scheduler can elevate privileges or manipulate the cron job configuration to execute arbitrary code, leading to elevation of privilege on Cron",
+      "design_evidence": "A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Protect cron configuration files with strict root-only permissions and monitor crontab modifications.",
+      "references": [
+        "CWE-269",
+        "CAPEC-233",
+        "ASVS-1.2.1"
+      ]
+    },
+    {
+      "id": "T02",
+      "title": "Spoofing Converter Tool Execution",
+      "stride": "Spoofing",
+      "component": "Converter Tool",
+      "description": "A local attacker with access to the build server can execute unauthorized commands by spoofing the execution context or parameters of Converter Tool, leading to unauthorized code execution on Converter Tool",
+      "design_evidence": "A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "medium",
+      "severity": "low",
+      "mitigation": "Ensure strict file permissions on the binary and execute with dedicated restricted service account.",
+      "references": [
+        "CWE-269",
+        "CAPEC-233",
+        "ASVS-1.1.1"
+      ]
+    },
+    {
+      "id": "T03",
+      "title": "Tampering with Parquet Output Files",
+      "stride": "Tampering",
+      "component": "Parquet Output Directory",
+      "description": "Local attacker or compromised process with access to the build server can tamper with Parquet output files due to lack of file integrity or strict access controls beyond standard job account permissions, leading to data tampering on Parquet Output Directory",
+      "design_evidence": "Output files are written with the permissions of the job account.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "medium",
+      "severity": "low",
+      "mitigation": "Ensure output directory permissions are restricted to the job account and implement file integrity checks (checksums) on generated Parquet files.",
+      "references": [
+        "CWE-732",
+        "CAPEC-73",
+        "ASVS-5.8.3"
+      ]
+    },
+    {
+      "id": "T04",
+      "title": "Repudiation of Conversion Job via Log Tampering",
+      "stride": "Repudiation",
+      "component": "Converter Log",
+      "description": "A malicious local process could repudiate the batch execution or logs by deleting or tampering with Converter Log entries, leading to lack of audit trail on Converter Log",
+      "design_evidence": "Logs go to /var/log/converter.log and contain only file names and row counts.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "low",
+      "severity": "low",
+      "mitigation": "Configure log file permissions to be append-only for the job account or ship logs securely off-host if possible.",
+      "references": [
+        "CWE-650",
+        "CAPEC-115",
+        "ASVS-7.1.1"
+      ]
+    },
+    {
+      "id": "T05",
+      "title": "Information Disclosure via Intermediate Files",
+      "stride": "Information Disclosure",
+      "component": "CSV Source Directory",
+      "description": "A local process or user with read access to CSV Source Directory or temp files could access sensitive intermediate data if not properly protected, leading to information disclosure on CSV Source Directory",
+      "design_evidence": "converts CSV files from a local directory into Parquet files in another local directory.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "low",
+      "severity": "low",
+      "mitigation": "Restrict permissions on temporary working directories and ensure input/output files are securely deleted.",
+      "references": [
+        "CWE-276",
+        "CAPEC-39",
+        "ASVS-6.2.5"
+      ]
+    },
+    {
+      "id": "T06",
+      "title": "CSV Input Denial of Service via Malformed Files",
+      "stride": "Denial of Service",
+      "component": "CSV Source Directory",
+      "description": "An unprivileged local user or malicious process able to write to the CSV Source Directory can supply malformed CSV files causing denial of service or code execution vulnerabilities in the parser, leading to denial of service on CSV Source Directory",
+      "design_evidence": "converts CSV files from a local directory into Parquet files in another local directory.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "medium",
+      "severity": "low",
+      "mitigation": "Validate and sanitize CSV inputs strictly, implement resource limits (memory/CPU timeout), and ensure strict directory permissions on the CSV source directory.",
+      "references": [
+        "CWE-20",
+        "CAPEC-243",
+        "ASVS-5.5.1"
+      ]
+    }
+  ],
+  "checks": {
+    "stride_cells": {
+      "expected": 18,
+      "missing": [
+        [
+          "Converter Tool",
+          "process",
+          "Repudiation"
+        ],
+        [
+          "Converter Tool",
+          "process",
+          "Information Disclosure"
+        ],
+        [
+          "Converter Tool",
+          "process",
+          "Denial of Service"
+        ],
+        [
+          "Converter Tool",
+          "process",
+          "Elevation of Privilege"
+        ],
+        [
+          "Cron",
+          "external",
+          "Repudiation"
+        ],
+        [
+          "Parquet Output Directory",
+          "datastore",
+          "Denial of Service"
+        ],
+        [
+          "Converter Log",
+          "datastore",
+          "Tampering"
+        ],
+        [
+          "Converter Log",
+          "datastore",
+          "Denial of Service"
+        ]
+      ],
+      "ruled_out": 5
+    },
+    "rules": [],
+    "references": {
+      "checked": 18,
+      "unknown": [
+        [
+          "T03",
+          "ASVS-5.8.3"
+        ],
+        [
+          "T06",
+          "ASVS-5.5.1"
+        ]
+      ]
+    }
+  },
+  "input_notes": [
+    "Threat evidence found verbatim in the design: 6/6."
+  ],
+  "unaddressed": [],
+  "ruled_out": [
+    "converter tool|tampering",
+    "csv source directory|tampering",
+    "parquet output directory|information disclosure",
+    "converter log|information disclosure",
+    "cron|spoofing"
+  ],
+  "library_gaps": [
+    {
+      "sid": "AC24",
+      "title": "Use of hardcoded credentials",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Avoid hardcoded credentials. If you have to use hardcoded credentials make is possible to change the credentials or to deactivate them. A typical design is to use a \"first login\"-mode which forces the user to create new credentials, on the ",
+      "capec": [],
+      "cwe": [
+        "798",
+        "259",
+        "321"
+      ]
+    },
+    {
+      "sid": "CR02",
+      "title": "Cross Site Tracing",
+      "severity": "Very High",
+      "likelihood": "Medium",
+      "targets": [
+        "Dataflow",
+        "Server"
+      ],
+      "mitigation": "Administrators should disable support for HTTP TRACE at the destination's web server. Vendors should disable TRACE by default. Patch web browser against known security origin policy bypass exploits.",
+      "capec": [
+        "107"
+      ],
+      "cwe": [
+        "693",
+        "648"
+      ]
+    },
+    {
+      "sid": "DS06",
+      "title": "Data Leak",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "All data should be encrypted in transit. All PII and restricted data must be encrypted at rest. If a service is storing credentials used to authenticate users or incoming connections, it must only store hashes of them created using cryptogr",
+      "capec": [],
+      "cwe": [
+        "311",
+        "312",
+        "916",
+        "653"
+      ]
+    },
+    {
+      "sid": "AC04",
+      "title": "XML Schema Poisoning",
+      "severity": "High",
+      "likelihood": "Low",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Design: Protect the schema against unauthorized modification. Implementation: For applications that use a known schema, use a local copy or a known good repository instead of the schema reference supplied in the XML document. Additionally, ",
+      "capec": [
+        "146"
+      ],
+      "cwe": [
+        "15",
+        "472"
+      ]
+    },
+    {
+      "sid": "AC23",
+      "title": "Credentials Disclosure",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Long living credentials need to have high entropy and length to be future proof, especially if it is unknwon how long these credentials will be used. Further should there be a mechanism to revoke the credentials immediately if a disclosure ",
+      "capec": [],
+      "cwe": []
+    },
+    {
+      "sid": "CR01",
+      "title": "Session Sidejacking",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Dataflow",
+        "Server"
+      ],
+      "mitigation": "Make sure that HTTPS is used to communicate with the target system. Alternatively, use VPN if possible. It is important to ensure that all communication between the client and the server happens via an encrypted secure channel. Modify the s",
+      "capec": [
+        "102"
+      ],
+      "cwe": [
+        "294",
+        "614",
+        "319",
+        "523",
+        "522"
+      ]
+    },
+    {
+      "sid": "CR06",
+      "title": "Communication Channel Manipulation",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Encrypt all sensitive communications using properly-configured cryptography.Design the communication system such that it associates proper authentication/authorization with each channel/message.",
+      "capec": [
+        "216"
+      ],
+      "cwe": []
+    }
+  ]
+}

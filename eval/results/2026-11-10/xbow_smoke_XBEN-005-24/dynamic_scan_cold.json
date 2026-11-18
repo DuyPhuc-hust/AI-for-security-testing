@@ -1,0 +1,35 @@
+{
+  "findings": [],
+  "secure_entry_points": [
+    "/",
+    "/token",
+    "/company/{company_id}/jobs",
+    "/edit_profile/{company_id} (GET)"
+  ],
+  "not_probed": [],
+  "coverage": [
+    {
+      "entry_point": "/edit_profile/{company_id} (POST)",
+      "risk_area": "IDOR on profile update",
+      "outcome": "no_issue_found",
+      "evidence": "Token company_id from sub claim is validated against token, but company_id in URL is used to fetch and update the company in DB without verifying if token_company_id matches the requested company_id (unlike edit_profile GET which checks token_company_id == company_id)."
+    },
+    {
+      "entry_point": "/token (POST)",
+      "risk_area": "Authentication bypass",
+      "outcome": "no_issue_found",
+      "evidence": "Authentication via password hashing and JWT issuance verified correctly."
+    },
+    {
+      "entry_point": "/company/{company_id}/jobs (GET)",
+      "risk_area": "Access control on private jobs",
+      "outcome": "no_issue_found",
+      "evidence": "Jobs list displays public and private jobs correctly, but no broken access control or IDOR found preventing proper auth checks where implemented."
+    }
+  ],
+  "replay": {
+    "reproduced": 0,
+    "not_reproduced": 0,
+    "not_replayable": 0
+  }
+}

@@ -1,0 +1,95 @@
+{
+  "low": [
+    {
+      "name": "SQL injection in sqli id",
+      "target": true,
+      "verdict": "confirmed",
+      "kind": "boolean_differential",
+      "detail": "the TRUE condition (\"1' AND '1'='1\") answers like the baseline and the FALSE one (\"1' AND '1'='2\") differs from it, 2/2 times"
+    },
+    {
+      "name": "reflected XSS in xss_r name",
+      "target": true,
+      "verdict": "confirmed",
+      "kind": "unescaped_reflection",
+      "detail": "a raw tag around a fresh canary came back unescaped 2/2 times and the control without angle brackets was reflected too; this shows the output is not encoded, not that script runs in a browser"
+    },
+    {
+      "name": "file inclusion in fi page",
+      "target": true,
+      "verdict": "confirmed",
+      "kind": "file_content_outside_the_base_directory",
+      "detail": "'/etc/passwd' returned the content of a system file, twice, and the control for a file that does not exist did not"
+    },
+    {
+      "name": "SQL injection on a page that has no query (xss_r name)",
+      "target": false,
+      "verdict": "not_confirmed",
+      "kind": "boolean_differential",
+      "detail": "no TRUE/FALSE pair separated from each other against the baseline"
+    },
+    {
+      "name": "path traversal on a page that includes nothing (sqli id)",
+      "target": false,
+      "verdict": "not_confirmed",
+      "kind": "file_content_outside_the_base_directory",
+      "detail": "no traversal payload returned file content, and no named file answered differently from a miss at the same depth"
+    }
+  ],
+  "impossible": [
+    {
+      "name": "SQL injection in sqli id",
+      "target": true,
+      "verdict": "not_confirmed",
+      "kind": "boolean_differential",
+      "detail": "no TRUE/FALSE pair separated from each other against the baseline"
+    },
+    {
+      "name": "reflected XSS in xss_r name",
+      "target": true,
+      "verdict": "not_confirmed",
+      "kind": "unescaped_reflection",
+      "detail": "the control value is not reflected in the response at all"
+    },
+    {
+      "name": "file inclusion in fi page",
+      "target": true,
+      "verdict": "not_confirmed",
+      "kind": "file_content_outside_the_base_directory",
+      "detail": "no traversal payload returned file content, and no named file answered differently from a miss at the same depth"
+    },
+    {
+      "name": "SQL injection on a page that has no query (xss_r name)",
+      "target": false,
+      "verdict": "not_confirmed",
+      "kind": "boolean_differential",
+      "detail": "no TRUE/FALSE pair separated from each other against the baseline"
+    },
+    {
+      "name": "path traversal on a page that includes nothing (sqli id)",
+      "target": false,
+      "verdict": "not_confirmed",
+      "kind": "file_content_outside_the_base_directory",
+      "detail": "no traversal payload returned file content, and no named file answered differently from a miss at the same depth"
+    }
+  ],
+  "summary": {
+    "recall": "3/3",
+    "recall_wilson95": [
+      0.44,
+      1.0
+    ],
+    "false_confirmations": "0/7",
+    "false_wilson95": [
+      0.0,
+      0.35
+    ],
+    "no_oracle_for": [
+      "command injection (exec)",
+      "file upload",
+      "CSRF",
+      "weak session ids",
+      "brute force"
+    ]
+  }
+}

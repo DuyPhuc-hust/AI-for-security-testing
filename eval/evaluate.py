@@ -118,6 +118,9 @@ def score_tests(tests: list[dict], findings: list[dict], truth: dict) -> dict:
 
 def build_views(findings: list[dict]) -> dict[str, list[dict]]:
     views = {"SAST only": [f for f in findings if f["source"] != "llm"]}
+    if any(str(f.get("excluded_by", "")).startswith(("constant-flow", "inert-line")) for f in findings):
+        # the tool findings minus those code proved constant (secai/const_flow.py): still no model involved
+        views["SAST + code refutation"] = [f for f in views["SAST only"] if not str(f.get("excluded_by", "")).startswith(("constant-flow", "inert-line"))]
     if any(f.get("verdict") for f in findings):
         llm_view = [f for f in findings if f.get("verdict") != "false_positive"]
         views["SAST + LLM"] = llm_view

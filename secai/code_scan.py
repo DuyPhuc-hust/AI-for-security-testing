@@ -10,6 +10,7 @@ Pipeline:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import subprocess
@@ -18,18 +19,26 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .evidence import verify_evidence
+from .paths import DATA_ROOT
+from .evidence import split_lines, verify_evidence
 from .hints import hints_block
-from .llm import UNTRUSTED_NOTE, LLMRefusal, StructuredLLM, wrap_artifact
-from .models import Finding, FilterBatch, PolicyResult, TriageBatch
+from . import ledger as cov
+from .hunters import hunt_file
+from .llm import NOISE_RULES, UNTRUSTED_NOTE, LLMRefusal, LLMTruncated, StructuredLLM, wrap_artifact
+from .languages import classify_files
+from .models import Finding, FilterBatch, NewIssue, PolicyResult, ThreatCheck, ThreatModel, TriageBatch
 
-SOURCE_SUFFIXES = {".py", ".js", ".ts", ".java", ".php", ".go", ".rb", ".cs"}
-SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", "dist", "build"}
+# (no list of suffixes: whether a file is source code, and in which language, is read from the file by secai/languages.py)
+# third-party code is not the project's own: dependencies (vendor/, composer, bower) and installed packages
+SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", "dist", "build", "vendor", "third_party",
+             "bower_components", "site-packages"}
 MAX_FILE_CHARS = 60_000  # larger files are reported as skipped, never truncated
 HARNESS_FILE = "secai_harness.py"  # test harness shipped with a target, not part of the review
 INFRA_FILES = {HARNESS_FILE, "secai_target_start.py"}  # secai's own test-infra files, never reviewed
 
-LOCAL_RULES = Path(__file__).resolve().parent.parent / "rules"
+LOCAL_RULES = DATA_ROOT / "rules"
+# High-recall, low-precision taint rules; loaded when an LLM filters the results (see rules-candidates/python-taint.yaml).
+CANDIDATE_RULES = DATA_ROOT / "rules-candidates"
 
 _SEMGREP_SEV = {"ERROR": "high", "WARNING": "medium", "INFO": "low"}
 _BANDIT_SEV = {"HIGH": "high", "MEDIUM": "medium", "LOW": "low"}
@@ -45,24 +54,50 @@ class ScanResult:
     refused_files: list[str] = field(default_factory=list)  # files the model declined to analyse
     entry_points: list[dict] = field(default_factory=list)
     checklist: list[PolicyResult] = field(default_factory=list)
+    exclusions: dict[str, int] = field(default_factory=dict)   # reason -> count, when exclusion rules ran
+    ledger: list[dict] = field(default_factory=list)           # coverage units (secai/ledger.py)
+    threat_coverage: list[dict] = field(default_factory=list)  # design threat -> what the code review found
+    verification: dict[str, int] = field(default_factory=dict)  # verdict counts when --verify was used
+    const_flow: dict = field(default_factory=dict)             # findings checked and refuted by secai/const_flow.py (a constant argument on every path)
+    retriage: dict = field(default_factory=dict)               # agent review: tool findings the per-file triage call demoted (agents.retriage_tool_findings)
+    sink_coverage: dict = field(default_factory=dict)          # agent review: sinks listed by code vs accounted for (secai/sinks.py)
 
 
 # --------------------------------------------------------------------------
 # SAST runners
 # --------------------------------------------------------------------------
 
+MINIFIED_LINE = 2000          # a source line this long is machine output, not something a person wrote or reviews
+MINIFIED_MEAN_LINE = 300      # ...or a file of more than a few KB whose lines average this many characters
+_BUNDLE_NAME = re.compile(r"\.(?:min|bundle|packed)\.(?:js|mjs|cjs|css)$|[.-](?:umd|esm)\.js$", re.I)
+
+
+def is_bundled(path: Path) -> bool:
+    """A minified or bundled file (jquery.min.js, a Google Charts loader, a webpack bundle). Rules and a model reading it only report
+    the library's own code (eval, Math.random, child_process in a vendored dependency), never the project's: measured on
+    we45/Vulnerable-Flask-App, a 110 KB minified loader.js gave 15 of the 43 findings. Judged by name, then by the shape of the text."""
+    if path.suffix not in {".js", ".mjs", ".cjs", ".ts", ".css"}:
+        return False
+    if _BUNDLE_NAME.search(path.name):
+        return True
+    try:
+        head = path.read_bytes()[:400_000].decode("utf-8", errors="replace")
+    except OSError:
+        return False
+    lines = head.split("\n")
+    return max((len(x) for x in lines), default=0) > MINIFIED_LINE or (len(head) > 5000 and len(head) / max(1, len(lines)) > MINIFIED_MEAN_LINE)
+
+
 def iter_source_files(root: Path) -> list[Path]:
-    files = []
-    for p in sorted(root.rglob("*")):
-        if (p.is_file() and p.suffix in SOURCE_SUFFIXES and p.name not in INFRA_FILES
-                and not (SKIP_DIRS & set(p.parts))):
-            files.append(p)
-    return files
+    from .polyglot import is_code
+    candidates = [p for p in sorted(root.rglob("*")) if p.is_file() and p.name not in INFRA_FILES and not (SKIP_DIRS & set(p.parts))]
+    detected = classify_files(candidates)
+    return [p for p in candidates if p in detected and is_code(detected[p]) and not is_bundled(p)]
 
 
 def _snippet(root: Path, rel: str, line: int, context: int = 1) -> str:
     try:
-        lines = (root / rel).read_text(encoding="utf-8", errors="replace").splitlines()
+        lines = split_lines((root / rel).read_text(encoding="utf-8", errors="replace"))
     except OSError:
         return ""
     lo, hi = max(0, line - 1 - context), min(len(lines), line + context)
@@ -103,9 +138,24 @@ def parse_semgrep(data: dict, root: Path) -> list[Finding]:
     return out
 
 
+# Bandit labels every eval/exec CWE-78 (OS command injection). That is wrong - they run attacker-supplied code, not a
+# shell command - and it matters here: CWE hints and the policy mapping are keyed by CWE, so the model was handed
+# guidance about shell commands for a code-injection finding. B102 exec_used and B307 eval -> CWE-94.
+_BANDIT_CWE_OVERRIDE = {"B102": "CWE-94", "B307": "CWE-94"}
+
+
+# B401-B415 are Bandit's "blacklist import" checks: the finding is the `import subprocess` / `import pickle` line itself, an informational "consider the
+# security implications", not a weakness. Reported as a finding (CWE-78 for subprocess) it flags every file that merely imports the module, safe or not
+# (measured on OWASP Benchmark for Python: 0 of those hits told a vulnerable file from its safe twin). The dangerous CALLS are still reported by B602/B603,
+# B301, B307 and the local rules.
+_BANDIT_IMPORT_CHECKS = {f"B4{n:02d}" for n in range(1, 16)}
+
+
 def parse_bandit(data: dict, root: Path) -> list[Finding]:
     out = []
     for r in data.get("results", []):
+        if r.get("test_id") in _BANDIT_IMPORT_CHECKS:
+            continue
         try:
             rel = str(Path(r["filename"]).resolve().relative_to(root))
         except ValueError:
@@ -118,20 +168,21 @@ def parse_bandit(data: dict, root: Path) -> list[Finding]:
             line=r["line_number"],
             severity=_BANDIT_SEV.get(r.get("issue_severity", ""), "medium"),
             message=r.get("issue_text", ""),
-            cwe=_norm_cwe((r.get("issue_cwe") or {}).get("id")),
+            cwe=_BANDIT_CWE_OVERRIDE.get(r["test_id"]) or _norm_cwe((r.get("issue_cwe") or {}).get("id")),
             snippet=_snippet(root, rel, r["line_number"]),
         ))
     return out
 
 
-def run_semgrep(root: Path, config: str | None) -> tuple[list[Finding], str | None]:
-    cfg = config or str(LOCAL_RULES)
+def run_semgrep(root: Path, config: str | None, candidates: bool = False) -> tuple[list[Finding], str | None]:
+    cfgs = [config] if config else [str(LOCAL_RULES)] + ([str(CANDIDATE_RULES)] if candidates else [])
     # --no-git-ignore: semgrep otherwise only scans files git-tracked in whatever repo happens to contain
     # `root` and respects that repo's .gitignore - nothing to do with the TARGET being reviewed. secai's own
     # web app extracts uploaded projects under a data dir that sits inside secai's own git-ignored data/
     # (see .gitignore), so without this flag every web-uploaded project was silently semgrep-scanning zero
     # files (falling back to bandit-only with no warning, since semgrep itself reports "success, 0 findings").
-    cmd = ["semgrep", "scan", "--config", cfg, "--no-git-ignore", "--json", "--quiet", "--metrics=off", str(root)]
+    cmd = ["semgrep", "scan", *[a for c in cfgs for a in ("--config", c)], "--no-git-ignore", "--json", "--quiet",
+           "--metrics=off", str(root)]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
     except FileNotFoundError:
@@ -197,6 +248,8 @@ analysis tools reported in it.
    line number and copy verbatim, into evidence, the single line of code that
    shows the weakness. Do not repeat tool findings and do not report style issues.
 
+{NOISE_RULES}
+
 {UNTRUSTED_NOTE}"""
 
 FILTER_SYSTEM = f"""You are a sceptical senior security reviewer giving candidate findings
@@ -218,10 +271,76 @@ For EVERY candidate decide keep or drop:
 
 
 def _numbered(text: str) -> str:
-    return "\n".join(f"{i:4d} | {line}" for i, line in enumerate(text.splitlines(), 1))
+    return "\n".join(f"{i:4d} | {line}" for i, line in enumerate(split_lines(text), 1))
 
 
-def triage_file(rel: str, source: str, findings: list[Finding], llm: StructuredLLM) -> TriageBatch:
+THREAT_NOTE = ("\n\nThreat-driven review: the design's threat model lists threats (below). For EVERY threat return one "
+               "threat_checks entry saying whether THIS file realises it (confirmed_in_code), contains the control "
+               "that stops it (mitigated), or is irrelevant to it (not_in_this_file). Cite file:line. A threat "
+               "realised in code and not already a tool finding is a new_issue.")
+
+
+def threats_block(threats: ThreatModel | None) -> str:
+    if threats is None or not threats.threats:
+        return ""
+    items = [{"id": t.id, "stride": t.stride, "component": t.component, "title": t.title,
+              "how": t.description[:300]} for t in threats.threats]
+    return "# Threats from the design's threat model (to check in this file)\n" + json.dumps(items) + "\n\n"
+
+
+_THREAT_RANK = {"confirmed_in_code": 2, "mitigated": 1, "not_in_this_file": 0}
+
+
+def summarize_threat_checks(threats: ThreatModel | None, checks: list[tuple[str, ThreatCheck]]) -> list[dict]:
+    """Per-file ThreatChecks -> one row per design threat: the strongest thing any file showed. A threat no file
+    confirmed or mitigated is `not_found_in_code`: the design names it, the review could not tie it to code -
+    a gap to look at, not proof of safety."""
+    if threats is None:
+        return []
+    valid = {t.id: t for t in threats.threats}
+    rows = {tid: {"threat_id": tid, "title": t.title, "stride": t.stride, "severity": t.severity,
+                  "status": "not_found_in_code", "evidence": [], "files": []} for tid, t in valid.items()}
+    for rel, c in checks:
+        row = rows.get(c.threat_id)
+        if row is None or c.status == "not_in_this_file":
+            continue
+        if _THREAT_RANK[c.status] > _THREAT_RANK.get(row["status"], -1):
+            row["status"] = c.status
+        row["files"].append(rel)
+        if c.evidence:
+            row["evidence"].append(f"{c.status}: {c.evidence}")
+    return list(rows.values())
+
+
+def _issue_to_finding(issue: NewIssue, fid: str, source: str, root: Path, rel: str, lines: list[str]) -> Finding:
+    """An LLM-reported issue -> a Finding, with the quoted evidence checked against the file (and the line number
+    corrected when the quote is found a few lines away)."""
+    verified, line = verify_evidence(lines, issue.line, issue.evidence)
+    rationale = issue.rationale + (f" (line corrected from {issue.line} by evidence check)"
+                                   if verified and line != issue.line else "")
+    return Finding(id=fid, source=source, rule_id=issue.title, file=rel, line=line, severity=issue.severity,
+                   message=issue.title, cwe=_norm_cwe(issue.cwe), snippet=_snippet(root, rel, line),
+                   verdict="true_positive", rationale=rationale, fix=issue.fix, evidence=issue.evidence,
+                   evidence_verified=verified)
+
+
+def _is_duplicate(issue: NewIssue, rel: str, findings: list[Finding], window: int = 3) -> bool:
+    """Already reported in this file by triage, a tool or another hunter: same CWE within a few lines."""
+    cwe = _norm_cwe(issue.cwe)
+    return any(f.file == rel and abs(f.line - issue.line) <= window and (f.cwe == cwe or f.message == issue.title)
+               for f in findings)
+
+
+def _prior_covered(prior: list[dict] | None, rel: str, cls: str, source: str) -> bool:
+    """True when the previous run covered (file, class) completely and the file is byte-identical now."""
+    mine = [u for u in prior or [] if u.get("file") == rel and u.get("attack_class") == cls
+            and u.get("status") != "not_applicable"]
+    fp = cov.fingerprint(source)
+    return bool(mine) and all(u.get("status") == "covered" and u.get("source_fingerprint") == fp for u in mine)
+
+
+def triage_file(rel: str, source: str, findings: list[Finding], llm: StructuredLLM,
+                threats: ThreatModel | None = None) -> TriageBatch:
     tool_findings = [
         {"finding_id": f.id, "tool": f.source, "rule": f.rule_id, "line": f.line,
          "cwe": f.cwe, "message": f.message}
@@ -229,10 +348,36 @@ def triage_file(rel: str, source: str, findings: list[Finding], llm: StructuredL
     ]
     user = (
         hints_block(f.cwe for f in findings)
+        + threats_block(threats)
         + f"Tool findings for {rel}:\n{json.dumps(tool_findings, indent=2)}\n\n"
         + wrap_artifact(rel, _numbered(source))
     )
-    return llm.structured(TRIAGE_SYSTEM, user, TriageBatch)
+    return llm.structured(TRIAGE_SYSTEM + (THREAT_NOTE if threats and threats.threats else ""), user, TriageBatch)
+
+
+def triage_checkpointed(rel: str, source: str, findings: list[Finding], llm: StructuredLLM,
+                        threats: ThreatModel | None, checkpoint: Path | None) -> TriageBatch:
+    """`triage_file` with a per-file result cache, so a long review that dies midway (quota, network) resumes where it
+    stopped instead of paying for every file again. The key covers everything the answer depends on - the file, the
+    findings and threats shown with it, the model and the prompt - so a stale entry can never be reused for a changed
+    input; a refusal or any error is not cached."""
+    if checkpoint is None:
+        return triage_file(rel, source, findings, llm, threats)
+    # every field that actually reaches the prompt (tool_findings includes f.source; threats_block includes
+    # stride/component/title/description, not just the id) has to be in the key, or a changed threat/finding
+    # with the same id and line replays a stale answer instead of asking the model again
+    material = json.dumps([rel, source, [(f.id, f.line, f.cwe, f.rule_id, f.message, f.source) for f in findings],
+                           [(t.id, t.stride, t.component, t.title, t.description[:300]) for t in threats.threats] if threats else [],
+                           getattr(llm, "model", ""), TRIAGE_SYSTEM], ensure_ascii=False)
+    path = checkpoint / f"{hashlib.sha256(material.encode()).hexdigest()[:32]}.json"
+    try:
+        return TriageBatch.model_validate_json(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    batch = triage_file(rel, source, findings, llm, threats)
+    checkpoint.mkdir(parents=True, exist_ok=True)
+    path.write_text(batch.model_dump_json(), encoding="utf-8")
+    return batch
 
 
 def filter_file(rel: str, source: str, candidates: list[Finding], llm: StructuredLLM) -> FilterBatch:
@@ -251,23 +396,76 @@ def scan_code(
     semgrep_config: str | None = None,
     use_semgrep: bool = True,
     use_bandit: bool = True,
+    use_secrets: bool = True,
     second_pass: bool = False,
+    verify: bool = False,
+    threats: ThreatModel | None = None,
+    exclusions: str | None = None,
+    hunt: list[str] | None = None,
+    prior_ledger: list[dict] | None = None,
+    candidate_rules: bool | None = None,
+    checkpoint: Path | None = None,
+    control_leads: bool = False,
+    agent_files: bool = False,
+    polyglot: bool = True,
+    iac: bool = True,
 ) -> ScanResult:
     root = root.resolve()
     files = iter_source_files(root)
     raw: list[Finding] = []
     errors: list[str] = []
     if use_semgrep:
-        found, err = run_semgrep(root, semgrep_config)
+        # candidate taint rules: on when an LLM reviews the results (it filters their false alarms), off for SAST-only
+        found, err = run_semgrep(root, semgrep_config, candidates=llm is not None if candidate_rules is None else candidate_rules)
         raw += found
         errors += [err] if err else []
     if use_bandit:
         found, err = run_bandit(root)
         raw += found
         errors += [err] if err else []
-    findings = dedupe([f for f in raw if Path(f.file).name not in INFRA_FILES])
+    if use_secrets:
+        from .secrets import scan_secrets
+        found, notes = scan_secrets(root)
+        raw += found
+        errors += notes
+    if polyglot:
+        from .polyglot import coverage_note, scan_polyglot
+        found, lang_cov = scan_polyglot(root)
+        raw += found
+        note = coverage_note(lang_cov)
+        if note:
+            errors.append(note)
+    if iac:
+        from .iac import scan_iac
+        found, kinds = scan_iac(root)           # pipelines, Dockerfiles, Kubernetes manifests and Terraform, found by their content
+        raw += found
+        if kinds:
+            errors.append("infrastructure files read: " + ", ".join(f"{n} {k}" for k, n in sorted(kinds.items())))
+    if agent_files:
+        from .agent_files import scan_agent_files
+        found, info = scan_agent_files(root)
+        raw += found
+        if info["files"]:
+            errors.append(f"agent files scanned with Agent Threat Rules ({info['rules']} rules): {', '.join(info['files'][:6])}{'...' if len(info['files']) > 6 else ''}")
+    if control_leads:
+        from .absent_controls import control_leads as _leads
+        raw += _leads(root, [f for f in raw if f.file not in INFRA_FILES])
+    bundled = {f.file for f in raw if is_bundled(root / f.file)}            # the tools scan these too; their findings are the library's, not the project's
+    findings = dedupe([f for f in raw if Path(f.file).name not in INFRA_FILES and f.file not in bundled])
+    if bundled:
+        errors.append(f"left out of the findings, minified or bundled: {', '.join(sorted(bundled)[:5])}{'...' if len(bundled) > 5 else ''}")
+    from .const_flow import refute_constant_sinks, refute_import_only
+    from .ownership import label_packages
+    label_packages(findings, root)                           # which findings sit in a nested package (a label for the report, not a filter)
+    const_flow = refute_constant_sinks(findings, root)      # code disproves what it can prove constant, before any model reads the findings
+    inert = refute_import_only(findings, root)
+    const_flow = {**const_flow, "inert_checked": inert["checked"], "inert_refuted": inert["refuted"]}
     result = ScanResult(str(root), findings, [str(p.relative_to(root)) for p in files], tool_errors=errors)
+    result.const_flow = const_flow
     if llm is None:
+        if exclusions:
+            from .exclusions import apply_exclusions
+            result.exclusions = apply_exclusions(findings, exclusions)
         return result
 
     by_file: dict[str, list[Finding]] = defaultdict(list)
@@ -275,47 +473,54 @@ def scan_code(
         by_file[f.file].append(f)
     by_id = {f.id: f for f in findings}
     new_count = 0
+    hunt_count = 0
+    threat_checks: list[tuple[str, ThreatCheck]] = []
+    passes: list[tuple[str, str, str, list[Finding]]] = []   # (file, class, kind, findings it reported) for the ledger
+    deferred: dict[str, str] = {}
 
     for path in files:
         rel = str(path.relative_to(root))
         source = path.read_text(encoding="utf-8", errors="replace")
         if len(source) > MAX_FILE_CHARS:
             result.skipped_files.append(f"{rel} ({len(source)} chars > {MAX_FILE_CHARS})")
+            deferred[rel] = f"file is {len(source)} characters, over the {MAX_FILE_CHARS} the model reads whole"
             continue
         try:
-            batch = triage_file(rel, source, by_file.get(rel, []), llm)
+            batch = triage_checkpointed(rel, source, by_file.get(rel, []), llm, threats, checkpoint)
         except LLMRefusal as e:
             result.refused_files.append(f"{rel}{f' ({e.category})' if e.category else ''}")
+            deferred[rel] = "the model declined to analyse this file"
             continue  # tool findings for this file stay un-triaged; the rest of the review goes on
+        except LLMTruncated:
+            result.skipped_files.append(f"{rel} (the model's answer was cut off at its output limit)")
+            deferred[rel] = "the model's answer was cut off at its output limit"
+            continue
         result.entry_points += [ep.model_dump() | {"file": rel} for ep in batch.entry_points]
+        threat_checks += [(rel, c) for c in batch.threat_checks]
         for v in batch.verdicts:
             f = by_id.get(v.finding_id)
             if f is None or f.file != rel:
                 continue  # ignore verdicts for ids that were not in this file
             f.verdict, f.confidence, f.severity = v.verdict, v.confidence, v.severity
             f.rationale, f.fix = v.rationale, v.fix
-        lines = source.splitlines()
+            from .demotion_guard import checked_verdict
+            f.verdict, f.rationale = checked_verdict(f.source, f.verdict, f.rationale, f.cwe)      # measured on vulpy: debug=True dismissed as bound to 127.0.1.1
+        lines = split_lines(source)
         for issue in batch.new_issues:
             new_count += 1
-            verified, line = verify_evidence(lines, issue.line, issue.evidence)
-            rationale = issue.rationale + (f" (line corrected from {issue.line} by evidence check)"
-                                           if verified and line != issue.line else "")
-            findings.append(Finding(
-                id=f"L{new_count:03d}",
-                source="llm",
-                rule_id=issue.title,
-                file=rel,
-                line=line,
-                severity=issue.severity,
-                message=issue.title,
-                cwe=_norm_cwe(issue.cwe),
-                snippet=_snippet(root, rel, line),
-                verdict="true_positive",
-                rationale=rationale,
-                fix=issue.fix,
-                evidence=issue.evidence,
-                evidence_verified=verified,
-            ))
+            findings.append(_issue_to_finding(issue, f"L{new_count:03d}", "llm", root, rel, lines))
+        passes.append((rel, "general", "triage", [f for f in findings if f.file == rel and f.verdict != "false_positive"]))
+        for cls in hunt or []:        # specialist pass: one class of weakness at a time (secai/hunters.py)
+            if _prior_covered(prior_ledger, rel, cls, source):
+                continue              # covered on byte-identical source in the previous run: nothing new to find
+            made = []
+            for issue in hunt_file(rel, source, cls, llm, _numbered(source)):
+                if _is_duplicate(issue, rel, findings):
+                    continue
+                hunt_count += 1
+                findings.append(_issue_to_finding(issue, f"H{hunt_count:03d}", f"llm-hunt:{cls}", root, rel, lines))
+                made.append(findings[-1])
+            passes.append((rel, cls, "hunt", made))
         if second_pass:
             candidates = [f for f in findings if f.file == rel and f.verdict in ("true_positive", "uncertain")]
             if candidates:
@@ -329,4 +534,18 @@ def scan_code(
                     f = allowed.get(d.finding_id)
                     if f is not None:
                         f.filter_keep, f.filter_confidence, f.filter_reason = d.keep, d.confidence, d.reason
+    result.threat_coverage = summarize_threat_checks(threats, threat_checks)
+    units = cov.seed(result.entry_points, root, prior=prior_ledger)       # every class: the un-hunted ones show as not examined
+    for rel, cls, kind, found in passes:
+        cov.close(units, rel, cls, kind, [(f.id, f.line) for f in found])
+    for rel, reason in deferred.items():
+        cov.defer_file(units, rel, reason)
+    result.ledger = [u.model_dump() for u in units]
+    result.tool_errors += [f"coverage ledger: {p}" for p in cov.validate(units, root)]
+    # Deterministic noise filter. Default: on when an LLM reviewed the code, off for the SAST-only baseline.
+    from .exclusions import apply_exclusions
+    result.exclusions = apply_exclusions(result.findings, exclusions or "default")
+    if verify:
+        from .verify import verify_findings
+        result.verification = verify_findings(result.findings, root, llm)
     return result

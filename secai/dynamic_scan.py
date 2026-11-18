@@ -22,16 +22,20 @@ a way to run arbitrary code or open its own network connections - see validate_t
 from __future__ import annotations
 
 import json
+import re
+from typing import Callable
 from pathlib import Path
 
 import yaml
 
+from . import skill_lib
+from .paths import DATA_ROOT
 from ._http_client import read_log as _read_request_log
 from ._scenario_runner import MAX_REPEAT, MAX_STEPS, validate_scenario
-from .http_target import TargetManifest, load_manifest, running_target
+from .http_target import TargetManifest, load_manifest, new_run_id, running_target
 from .llm import UNTRUSTED_NOTE, LLMRefusal, StructuredLLM, wrap_artifact
-from .models import NotTestable, Probe, ProbePlan, ProbeRun, ScanFinding, ScanReport, Scenario, ScenarioPlan
-from .security_test import RUNNER_IMAGE, RUN_TIMEOUT, HTTP_CLIENT_MODULE, _ensure_image, _run_in_container
+from .models import CoverageEntry, NotTestable, Probe, ProbePlan, ProbeRun, ScanFinding, ScanReport, Scenario, ScenarioPlan
+from .security_test import RUNNER_IMAGE, RUN_TIMEOUT, HTTP_CLIENT_MODULE, _ensure_image, _run_in_container, minimal_env
 
 DEFAULT_MAX_PROBES_PER_ENTRY = 5
 DEFAULT_MAX_TOTAL_PROBES = 120
@@ -92,6 +96,13 @@ request/response evidence alone whether a probe demonstrates a real weakness.
 - evidence_probe_ids must reference probe ids actually given to you. When several probes tested different
   ids/identities against the same weakness, cite ALL of them as evidence and fill `scale` with the count,
   e.g. "3 of 3 other customers' orders were readable" - leave `scale` empty if only one id was tested.
+- A finding whose proof is a COMPARISON - another identity reached something only the owner should, a write
+  took effect that should have been rejected, an unauthenticated request succeeded where auth should be
+  required - must cite BOTH sides: the probe that triggered the weakness AND the control it is being judged
+  against (the owner's own request, the state before the write, the same request with a valid role). One
+  exchange alone does not show a comparison was made. A finding whose proof is self-contained in a single
+  response (a reflected payload, a database error, a secret in a leaked file) does not need a second id - use
+  judgement about which kind this is, and say in `reproduction` what the control showed if one exists.
 - reproduction must be concrete enough for a developer to redo it by hand (method, path, identity, what to
   expect). When a scenario's send steps touch more than one distinct path, reproduction must walk through
   the full chain in order (what was obtained at each earlier step and how it was used at the next) so the
@@ -107,6 +118,9 @@ request/response evidence alone whether a probe demonstrates a real weakness.
   check, and no rate limit were present on this path" counts, stated specifically, not just "none". Finding a
   real constraint narrows `severity`/`scale`, it does not delete the finding; finding nothing despite looking
   is also worth recording, not an empty field.
+- Put in `evidence_quote` a short passage copied EXACTLY from a cited probe's response body or headers (or a
+  scenario step) that shows the problem. It is compared with what the target really returned; a paraphrase
+  or an invented line is shown as not found.
 - Calibrate `severity` against what evidence actually proves, not the worst case you can imagine chaining
   from it: critical/high need a demonstrated, realistic path to broad impact (another identity's data at
   scale, full auth bypass, privileged action with no check) with no unauthenticated/role precondition left
@@ -122,9 +136,18 @@ request/response evidence alone whether a probe demonstrates a real weakness.
   ruled_out (looked risky but a specific control defeats it), not_applicable (the risk doesn't apply here),
   needs_follow_up (evidence inconclusive, worth another look). A risk area already covered by a finding does
   not need its own coverage entry. For ruled_out/not_applicable/needs_follow_up, `evidence` must name the
-  specific control observed, why it doesn't apply, or what's missing - never leave it empty for those. This
-  is the negative space a report needs to be trustworthy: not just "nothing found", but what was actually
-  checked and why it didn't become a finding.
+  specific control observed, why it doesn't apply, or what's missing - never leave it empty for those.
+  no_issue_found and ruled_out both claim a real request was sent and came back clean or blocked: use them
+  ONLY for a risk area where the evidence shows a probe actually ran against it, and put that probe's id(s) in
+  `evidence_probe_ids` - the same kind of id a finding cites. An entry point or risk area that was never
+  reached - no budget left, a round ended first, you read it in the attack-surface map but never sent
+  anything - is needs_follow_up, however confident the code looked from reading it; missing a probe is not
+  the same evidence as a probe that came back clean, and this report must not say it is. Reading the source
+  and reasoning that a risk doesn't apply is not a substitute for `evidence_probe_ids` either: a coverage
+  entry with no real probe id behind it is recorded as needs_follow_up, however the code reads, because
+  nothing downstream can tell "a request confirmed this" apart from "I inferred this" once it is only prose.
+  This is the negative space a report needs to be trustworthy: not just "nothing found", but what was
+  actually checked and why it didn't become a finding.
 
 {UNTRUSTED_NOTE}"""
 
@@ -134,13 +157,15 @@ import json
 import os
 import sys
 
-sys.path.insert(0, "/tests")
+TESTS = os.environ.get("SECAI_TESTS_DIR", "/tests")
+OUT = os.environ.get("SECAI_OUT_DIR", "/tmp")
+sys.path.insert(0, TESTS)
 from _secai_http_client import BudgetedClient
 
-probes = json.load(open("/tests/probes.json"))
-seed = json.load(open("/tests/seed.json"))
+probes = json.load(open(os.path.join(TESTS, "probes.json")))
+seed = json.load(open(os.path.join(TESTS, "seed.json")))
 client = BudgetedClient(os.environ["SECAI_BASE_URL"], int(os.environ.get("SECAI_MAX_REQUESTS", "400")),
-                        "/tests/requests.log")
+                        os.path.join(OUT, "requests.log"))
 login = seed.get("login", {})
 users = seed.get("users", {})
 results = []
@@ -148,11 +173,14 @@ results = []
 for p in probes:
     entry = {"probe_id": p["id"]}
     try:
+        client._session.cookies.clear()   # one probe, one identity: the cookies of the previous probe must not carry over
         identity = p.get("identity", "none")
         if identity != "none" and identity in users:
             lm = getattr(client, login.get("method", "POST").lower())
-            lm(login.get("path", "/login"), **({"json": users[identity]} if not login.get("form", True)
-                                               else {"data": users[identity]}))
+            lr = lm(login.get("path", "/login"), **({"json": users[identity]} if not login.get("form", True)
+                                                    else {"data": users[identity]}))
+            if lr.status_code >= 400:   # not logged in: the probe would run unauthenticated under an identity label
+                raise RuntimeError(f"login as {identity} failed with status {lr.status_code}")
         kwargs = {}
         if p.get("headers"):
             kwargs["headers"] = p["headers"]
@@ -169,7 +197,7 @@ for p in probes:
         entry |= {"status": None, "error": str(e)[:300]}
     results.append(entry)
 
-with open("/tests/probe_results.json", "w") as fh:
+with open(os.path.join(OUT, "probe_results.json"), "w") as fh:
     json.dump(results, fh)
 '''
 
@@ -218,7 +246,7 @@ def plan_probes(entry_points: list[dict], manifest: TargetManifest, llm: Structu
 # pattern of several focused workers over one generalist. Each pass is still just a second PLAN_SYSTEM call
 # that proposes DATA (Probe objects) - no tool execution, no code, no agent that decides its own next step;
 # it is prompt specialisation, not an execution capability.
-SCAN_CATEGORIES_FILE = Path(__file__).resolve().parent.parent / "policies" / "scan_categories.yaml"
+SCAN_CATEGORIES_FILE = DATA_ROOT / "policies" / "scan_categories.yaml"
 
 
 def load_category_hints(path: Path = SCAN_CATEGORIES_FILE) -> dict[str, str]:
@@ -235,22 +263,26 @@ CATEGORY_HINTS = load_category_hints()
 def plan_probes_multi(entry_points: list[dict], manifest: TargetManifest, llm: StructuredLLM,
                       max_per_entry: int = DEFAULT_MAX_PROBES_PER_ENTRY,
                       max_total: int = DEFAULT_MAX_TOTAL_PROBES,
-                      categories: tuple[str, ...] = tuple(CATEGORY_HINTS)) -> ProbePlan:
+                      categories: tuple[str, ...] = tuple(CATEGORY_HINTS), skills: bool = False) -> ProbePlan:
     """One specialised planning call per category instead of one generalist call; results are merged and
     re-capped together, so the combined output still respects max_per_entry/max_total exactly as a single
     call would - specialisation only changes prompt focus and call count, never the safety bounds."""
     pooled: list[Probe] = []
     for category in categories:
-        pooled.extend(_plan_probes_raw(entry_points, manifest, llm, max_per_entry, CATEGORY_HINTS[category]))
+        hint = CATEGORY_HINTS[category]
+        if skills and (notes := skill_lib.testing_notes(category)):
+            hint = f"{hint}\n\n{notes}"
+        pooled.extend(_plan_probes_raw(entry_points, manifest, llm, max_per_entry, hint))
     return ProbePlan(probes=_cap_probes(pooled, max_per_entry, max_total))
 
 
 def run_probes(probes: list[Probe], target: Path, manifest: TargetManifest, seed: dict, work_dir: Path,
               sandbox: str = "docker", max_requests: int = DEFAULT_MAX_REQUESTS,
-              run_id: str = "scan") -> list[ProbeRun]:
+              run_id: str | None = None) -> list[ProbeRun]:
     """Execute probes deterministically inside the isolated network; returns one ProbeRun per probe
     (in the order requested, matched by id - never by position, since execution can skip entries on error).
     `work_dir` is the caller's own scratch directory (e.g. reports/.../dynamic_scan), never inside `target`."""
+    run_id = run_id or new_run_id("run")
     if not probes:
         return []
     work = Path(work_dir).resolve()
@@ -269,7 +301,7 @@ def run_probes(probes: list[Probe], target: Path, manifest: TargetManifest, seed
         with running_target(target, manifest, run_id) as (net, port):
             create_cmd = ["docker", "create", "--network", net, "--cap-drop", "ALL",
                          "--security-opt", "no-new-privileges", "--memory", "512m", "--cpus", "1",
-                         "--pids-limit", "256", "-e", f"SECAI_BASE_URL=http://target:{port}",
+                         "--pids-limit", "256", "--user", "65534:65534", "-e", f"SECAI_BASE_URL=http://target:{port}",
                          "-e", f"SECAI_MAX_REQUESTS={max_requests}", "-e", "PYTHONDONTWRITEBYTECODE=1",
                          "-w", "/tests", RUNNER_IMAGE, "python", "/tests/run_probes.py"]
             _run_in_container(create_cmd, work, None, work / "_unused_junit.xml",
@@ -279,7 +311,8 @@ def run_probes(probes: list[Probe], target: Path, manifest: TargetManifest, seed
         import subprocess
         import sys
         with running_target(target, manifest, run_id) as (_net, port):
-            env = os.environ | {"SECAI_BASE_URL": f"http://127.0.0.1:{port}", "SECAI_MAX_REQUESTS": str(max_requests)}
+            env = minimal_env() | {"SECAI_BASE_URL": f"http://127.0.0.1:{port}", "SECAI_MAX_REQUESTS": str(max_requests),
+                                   "SECAI_TESTS_DIR": str(work), "SECAI_OUT_DIR": str(work)}
             subprocess.run([sys.executable, "run_probes.py"], cwd=work, env=env, timeout=RUN_TIMEOUT)
 
     out = json.loads((work / "probe_results.json").read_text()) if (work / "probe_results.json").exists() else []
@@ -392,15 +425,17 @@ import json
 import os
 import sys
 
-sys.path.insert(0, "/tests")
+TESTS = os.environ.get("SECAI_TESTS_DIR", "/tests")
+OUT = os.environ.get("SECAI_OUT_DIR", "/tmp")
+sys.path.insert(0, TESTS)
 from _secai_http_client import BudgetedClient
 from _secai_scenario_runner import run_scenario
 
-scenarios = json.load(open("/tests/scenarios.json"))
-seed = json.load(open("/tests/seed.json"))
+scenarios = json.load(open(os.path.join(TESTS, "scenarios.json")))
+seed = json.load(open(os.path.join(TESTS, "seed.json")))
 base_url = os.environ["SECAI_BASE_URL"]
 total_budget = int(os.environ.get("SECAI_MAX_REQUESTS", "400"))
-log_path = "/tests/requests.log"
+log_path = os.path.join(OUT, "requests.log")
 results = []
 
 login_spec = seed.get("login", {})
@@ -415,13 +450,15 @@ for sc in scenarios:
         if identity in logged_in or identity not in users:
             return
         lm = getattr(client, login_spec.get("method", "POST").lower())
-        lm(login_spec.get("path", "/login"), **({"json": users[identity]} if not login_spec.get("form", True)
-                                                else {"data": users[identity]}))
+        lr = lm(login_spec.get("path", "/login"), **({"json": users[identity]} if not login_spec.get("form", True)
+                                                     else {"data": users[identity]}))
+        if lr.status_code >= 400:
+            raise RuntimeError(f"login as {identity} failed with status {lr.status_code}")
         logged_in.add(identity)
 
     results.append(run_scenario(sc, client, login=login))
 
-with open("/tests/scenario_results.json", "w") as fh:
+with open(os.path.join(OUT, "scenario_results.json"), "w") as fh:
     json.dump(results, fh)
 '''
 
@@ -453,7 +490,8 @@ def plan_scenarios(entry_points: list[dict], manifest: TargetManifest, llm: Stru
 
 def run_scenarios(scenarios: list[Scenario], target: Path, manifest: TargetManifest, work_dir: Path,
                   sandbox: str = "docker", max_requests: int = DEFAULT_MAX_REQUESTS,
-                  run_id: str = "scenario") -> list[dict]:
+                  run_id: str | None = None) -> list[dict]:
+    run_id = run_id or new_run_id("run")
     if not scenarios:
         return []
     work = Path(work_dir).resolve()
@@ -464,13 +502,14 @@ def run_scenarios(scenarios: list[Scenario], target: Path, manifest: TargetManif
     (work / "_secai_http_client.py").write_text(HTTP_CLIENT_MODULE.read_text(encoding="utf-8"), encoding="utf-8")
     (work / "_secai_scenario_runner.py").write_text(SCENARIO_RUNNER_MODULE.read_text(encoding="utf-8"), encoding="utf-8")
     (work / "requests.log").unlink(missing_ok=True)
+    (work / "scenario_results.json").unlink(missing_ok=True)       # a crashed runner must not leave an older run's results to be read as new
 
     if sandbox == "docker":
         _ensure_image()
         with running_target(target, manifest, run_id) as (net, port):
             create_cmd = ["docker", "create", "--network", net, "--cap-drop", "ALL",
                          "--security-opt", "no-new-privileges", "--memory", "512m", "--cpus", "1",
-                         "--pids-limit", "256", "-e", f"SECAI_BASE_URL=http://target:{port}",
+                         "--pids-limit", "256", "--user", "65534:65534", "-e", f"SECAI_BASE_URL=http://target:{port}",
                          "-e", f"SECAI_MAX_REQUESTS={max_requests}", "-e", "PYTHONDONTWRITEBYTECODE=1",
                          "-w", "/tests", RUNNER_IMAGE, "python", "/tests/run_scenarios.py"]
             _run_in_container(create_cmd, work, None, work / "_unused_junit.xml",
@@ -480,15 +519,176 @@ def run_scenarios(scenarios: list[Scenario], target: Path, manifest: TargetManif
         import subprocess
         import sys
         with running_target(target, manifest, run_id) as (_net, port):
-            env = os.environ | {"SECAI_BASE_URL": f"http://127.0.0.1:{port}", "SECAI_MAX_REQUESTS": str(max_requests)}
+            env = minimal_env() | {"SECAI_BASE_URL": f"http://127.0.0.1:{port}", "SECAI_MAX_REQUESTS": str(max_requests),
+                                   "SECAI_TESTS_DIR": str(work), "SECAI_OUT_DIR": str(work)}
             subprocess.run([sys.executable, "run_scenarios.py"], cwd=work, env=env, timeout=RUN_TIMEOUT)
 
     results_path = work / "scenario_results.json"
     return json.loads(results_path.read_text()) if results_path.exists() else []
 
 
+def _evidence_texts(runs: list[ProbeRun], scenario_runs: list[dict]) -> dict[str, str]:
+    """What the target really returned for each citable id: body and headers of a probe, the whole recorded step of a scenario."""
+    texts = {r.probe.id: r.body_snippet + "\n" + json.dumps(r.headers) for r in runs if r.status is not None and not r.error}
+    for sr in scenario_runs:
+        for s in sr["steps"]:
+            if s["op"] == "send" and not s.get("error"):
+                texts[f"{sr['scenario']['id']}.{s['step_id']}"] = json.dumps(s)
+    return texts
+
+
+def _squash(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip().lower()
+
+
+def keep_traceable(report: ScanReport, runs: list[ProbeRun], scenario_runs: list[dict]) -> None:
+    """Drop what the model cites that never happened: an id it invented, or a probe or step that got no response (status None or an
+    error) is no evidence, and a finding left with no evidence is removed. A quote the model gives as evidence is marked verified only
+    if it appears in what a cited probe or step really returned (idea from PentestGPT's exact-receipt rule and Strix's check that
+    cited request ids exist); an unverified quote does not remove the finding but is shown as unverified."""
+    texts = _evidence_texts(runs, scenario_runs)
+    keep_cited(report, texts)
+    keep_coverage_cited(report, texts)
+    keep_coverage_consistent(report)
+    keep_secure_entry_points_consistent(report)
+
+
+def keep_cited(report: ScanReport, texts: dict[str, str]) -> None:
+    """`keep_traceable` for any source of evidence: `texts` maps each citable id to what the target really returned for it
+    (the agent path records this per request). Invented ids are dropped, and a quote is verified against the cited texts."""
+    for f in report.findings:
+        f.evidence_probe_ids = [i for i in f.evidence_probe_ids if i in texts]
+        quote = _squash(f.evidence_quote)
+        f.quote_verified = (any(quote in _squash(texts[i]) for i in f.evidence_probe_ids) if quote else None)
+        # XBOW ("can't be proven, doesn't ship") and Shannon ("No exploit, no report") keep a claim apart from a proof; here the proof is
+        # mechanical: the finding quoted a passage and that passage is in a response the target really gave. The model cannot set it.
+        f.status = "exploited" if f.quote_verified else "hypothesis"
+    report.findings = [f for f in report.findings if f.evidence_probe_ids]
+
+
+def keep_coverage_cited(report: ScanReport, texts: dict[str, str]) -> None:
+    """The same discipline `keep_cited` applies to findings, for Coverage: `no_issue_found`/`ruled_out` claim a real probe ran and
+    came back clean, so an invented id or no id at all is no more acceptable here than for a finding. Demotes such an entry to
+    `needs_follow_up`, in both `outcome` and `evidence`, instead of dropping it - the entry_point still needs to be on record
+    (enforce_entry_point_coverage depends on that), just honestly labelled as not actually checked. `not_applicable` and
+    `needs_follow_up` need no probe behind them and are left alone."""
+    for c in report.coverage:
+        if c.outcome in ("no_issue_found", "ruled_out"):
+            c.evidence_probe_ids = [i for i in c.evidence_probe_ids if i in texts]
+            if not c.evidence_probe_ids:
+                reason = f"demoted from {c.outcome}: no real probe id backs this claim"
+                c.evidence = f"{reason} (was: {c.evidence})" if c.evidence else reason
+                c.outcome = "needs_follow_up"
+
+
+def keep_coverage_consistent(report: ScanReport) -> None:
+    """`keep_coverage_cited` only checks that a `no_issue_found`/`ruled_out` row's probe ids are real - it does not check that the
+    *outcome* agrees with what those ids actually show. A row can legitimately cite real, already-confirmed evidence while still
+    claiming `no_issue_found`/`ruled_out`, if that same entry point has an `exploited` finding resting on (some of) the very same
+    probe ids: the row and the finding cannot both be right about the same requests. Demotes such a row to `needs_follow_up`, same
+    style as `keep_coverage_cited`'s demotion, instead of trusting the model's own label over a finding the tool already confirmed.
+    Call after findings have their final `status` (after oracle confirmation and replay, in agent mode)."""
+    for c in report.coverage:
+        if c.outcome not in ("no_issue_found", "ruled_out") or not c.evidence_probe_ids:
+            continue
+        clash = next((f for f in report.findings if f.status == "exploited" and f.entry_point == c.entry_point
+                      and set(f.evidence_probe_ids) & set(c.evidence_probe_ids)), None)
+        if clash is not None:
+            reason = f"demoted from {c.outcome}: contradicts confirmed finding {clash.id}, which cites the same evidence"
+            c.evidence = f"{reason} (was: {c.evidence})" if c.evidence else reason
+            c.outcome = "needs_follow_up"
+
+
+def keep_secure_entry_points_consistent(report: ScanReport) -> None:
+    """`secure_entry_points` is the same kind of claim as a coverage row's `no_issue_found`/`ruled_out` - "this entry
+    point was looked at and is clean" - but it is a bare route string with no evidence_probe_ids of its own, so
+    `keep_coverage_consistent` cannot see it. The same contradiction is possible here: a route can sit in
+    `secure_entry_points` while an `exploited` finding exists at that exact route. Drops the route from
+    `secure_entry_points` (nothing to demote it to - there is no evidence field on a bare string) and adds a coverage
+    row recording why, so the gap stays visible instead of a route being silently called both clean and exploited.
+    Call wherever `keep_coverage_consistent` is called, right after it."""
+    exploited = {f.entry_point for f in report.findings if f.status == "exploited"}
+    clashing = [ep for ep in report.secure_entry_points if ep in exploited]
+    if not clashing:
+        return
+    report.secure_entry_points = [ep for ep in report.secure_entry_points if ep not in exploited]
+    for ep in clashing:
+        report.coverage.append(CoverageEntry(
+            entry_point=ep, risk_area="overall", outcome="needs_follow_up",
+            evidence=f"demoted from secure_entry_points: a confirmed, exploited finding exists at this entry point"))
+
+
+def _mentioned(route: str, text: str) -> bool:
+    """True if `route` occurs in `text` as a path component, not merely as a prefix of a longer, unrelated route
+    ("/user" must not count as mentioned by "/users: skipped, out of budget" just because it is a substring of it)."""
+    start = text.find(route)
+    while start != -1:
+        end = start + len(route)
+        if end >= len(text) or not (text[end].isalnum() or text[end] == "_"):
+            return True
+        start = text.find(route, start + 1)
+    return False
+
+
+def enforce_entry_point_coverage(report: ScanReport, entry_points: list[dict]) -> ScanReport:
+    """A route from the attack-surface map that appears NOWHERE in the report - not a finding, not a lead, not in
+    secure_entry_points/not_probed, not even a coverage row naming it - was silently dropped rather than admitted
+    as untested. That is worse than mislabelling a risk area `no_issue_found`/`ruled_out` with no real probe behind
+    it (the mistake `needs_follow_up` in JUDGE_SYSTEM already guards against): here nothing downstream can even
+    tell "cleared" apart from "never looked at", because the route is not mentioned at all. Every such route gets
+    a `needs_follow_up` coverage row added for it, in exactly those words, so the gap is visible in the report
+    instead of invisible. A route that appears only as part of a scenario chain (e.g. "/orders/<id> -> /admin/
+    users/<id>/delete") still counts as mentioned - this is a safety net for total omission, not a stricter
+    grading of what the model already wrote down. Runs after the report is otherwise final, in both the
+    single-shot and --agent paths, so a model that forgets a route cannot make it disappear."""
+    mentions = [f.entry_point for f in report.findings] + report.secure_entry_points + report.not_probed + [c.entry_point for c in report.coverage]
+    for ep in entry_points:
+        route = str(ep.get("route") or "").strip()
+        if route and not any(_mentioned(route, m) for m in mentions):
+            risk = ", ".join(ep.get("sinks") or []) or "overall"
+            report.coverage.append(CoverageEntry(
+                entry_point=route, risk_area=risk, outcome="needs_follow_up",
+                evidence="this entry point is in the attack-surface map but appears nowhere else in the report: "
+                         "no finding, lead, clean probe, or coverage row ever named it"))
+    return report
+
+
+REPLAYS = 2
+
+
+def replay_check(report: ScanReport, replay: Callable[[str], str | None], times: int = REPLAYS) -> dict[str, int]:
+    """Re-send what an `exploited` finding rests on, and look for its quote again. The idea is pentest-ai's N/N replay oracle (MIT, 0xSteph/pentest-ai,
+    `engine/oracles.py` IdempotentReplayOracle: an attempt passes only if every repeat does) and NeuroSploit's wire replay (MIT, `wire.rs`: the harness
+    re-sends the claimed request itself and what it observes replaces the agent's account); written here from scratch.
+
+    For every cited request that `replay` can send again (it returns None for one that must not be sent twice), the quote has to be in the response
+    each time. All present: `reproduced` is true. One missing: false, and the finding drops to `hypothesis` (what appeared once and does not appear
+    again is not a proof). Nothing re-sendable: null, the status stays as it was. A miss is 'not reproduced', not 'refuted': state can change."""
+    counts = {"reproduced": 0, "not_reproduced": 0, "not_replayable": 0}
+    for f in report.findings:
+        quote = _squash(f.evidence_quote)
+        if f.status != "exploited" or not quote or f.oracle:      # an oracle already repeated its own requests
+            continue
+        seen = []
+        for rid in f.evidence_probe_ids:
+            first = replay(rid)
+            if first is None:
+                continue
+            seen.append(quote in _squash(first) and all(quote in _squash(replay(rid) or "") for _ in range(times - 1)))
+        if not seen:
+            counts["not_replayable"] += 1
+            continue
+        f.reproduced = any(seen)
+        if f.reproduced:
+            counts["reproduced"] += 1
+        else:
+            f.status = "hypothesis"
+            counts["not_reproduced"] += 1
+    return counts
+
+
 def interpret(probes: list[Probe], runs: list[ProbeRun], llm: StructuredLLM,
-             scenario_runs: list[dict] | None = None) -> ScanReport:
+             scenario_runs: list[dict] | None = None, judge_categories: tuple[str, ...] = ()) -> ScanReport:
     if not runs and not scenario_runs:
         return ScanReport(findings=[], secure_entry_points=[], not_probed=["no probes were planned or run"])
     evidence = [{"probe_id": r.probe.id, "entry_point": r.probe.entry_point, "method": r.probe.method,
@@ -500,13 +700,17 @@ def interpret(probes: list[Probe], runs: list[ProbeRun], llm: StructuredLLM,
                          "expected_if_secure": sr["scenario"]["expected_if_secure"],
                          "aborted_reason": sr.get("aborted_reason", ""),
                          "steps": sr["steps"]} for sr in (scenario_runs or [])]
-    user = f"# Probe results ({len(evidence)})\n{json.dumps(evidence, indent=2)}"
+    user = f"# Probe results ({len(evidence)})\n" + wrap_artifact("probe results (data returned by the target)", json.dumps(evidence, indent=2))
     if scenario_evidence:
         user += (f"\n\n# Multi-step scenario results ({len(scenario_evidence)}) - each 'steps' entry is what "
                 f"REALLY happened (send/extract/assert); evidence_probe_ids for a scenario finding should be "
-                f"'<scenario_id>.<step_id>' for the send steps that demonstrate it\n{json.dumps(scenario_evidence, indent=2)}")
+                f"'<scenario_id>.<step_id>' for the send steps that demonstrate it\n"
+                + wrap_artifact("scenario results (data returned by the target)", json.dumps(scenario_evidence, indent=2)))
     try:
-        return llm.structured(JUDGE_SYSTEM, user, ScanReport)
+        system = JUDGE_SYSTEM
+        if judge_categories and (notes := skill_lib.judging_notes(judge_categories)):
+            system += f"\n\n# What counts as proof, and what to rule out, for the weakness classes under test\n{notes}"
+        return llm.structured(system, user, ScanReport)
     except LLMRefusal as e:
         return ScanReport(findings=[], secure_entry_points=[],
                           not_probed=[f"the model declined to interpret the results: {e}"])
@@ -515,9 +719,9 @@ def interpret(probes: list[Probe], runs: list[ProbeRun], llm: StructuredLLM,
 def dynamic_scan(target: Path, llm: StructuredLLM, entry_points: list[dict], work_dir: Path,
                  sandbox: str = "docker", max_requests: int = DEFAULT_MAX_REQUESTS,
                  max_probes: int = DEFAULT_MAX_TOTAL_PROBES, max_per_entry: int = DEFAULT_MAX_PROBES_PER_ENTRY,
-                 run_id: str = "scan", rounds: int = 2, use_scenarios: bool = True,
+                 run_id: str | None = None, rounds: int = 2, use_scenarios: bool = True,
                  max_scenarios: int = DEFAULT_MAX_SCENARIOS,
-                 specialize_by_category: bool = False) -> tuple[ScanReport, list[ProbeRun]]:
+                 specialize_by_category: bool = False, skills: bool = False) -> tuple[ScanReport, list[ProbeRun]]:
     """`rounds=2` (default): each round beyond the first is a bounded follow-up that re-examines only entry
     points EARLIER rounds found suspicious or inconclusive - never a new entry point, never a cleared one,
     within whatever request/probe budget is left. The loop also stops itself early, before `rounds` is
@@ -532,15 +736,23 @@ def dynamic_scan(target: Path, llm: StructuredLLM, entry_points: list[dict], wor
 
     `specialize_by_category=False` (default): when True, round 1 planning runs as several focused passes
     (see plan_probes_multi/CATEGORY_HINTS) instead of one generalist call - more LLM calls, same caps,
-    same data-only Probe output."""
+    same data-only Probe output.
+
+    `skills=False` (default): when True, add Strix's per-weakness playbooks (secai/skill_lib.py): the testing
+    method to the planner's focus note, and the validation / false-positive rules to the judge. Without
+    `specialize_by_category` there is one generalist plan, so the judge gets the three classes that plan covers."""
+    run_id = run_id or new_run_id("dynamic")
     manifest = load_manifest(target)
-    plan = (plan_probes_multi(entry_points, manifest, llm, max_per_entry, max_probes) if specialize_by_category
+    judged = (tuple(CATEGORY_HINTS) if specialize_by_category else ("access_control", "injection", "auth_session")) \
+        if skills else ()
+    plan = (plan_probes_multi(entry_points, manifest, llm, max_per_entry, max_probes, skills=skills)
+            if specialize_by_category
            else plan_probes(entry_points, manifest, llm, max_per_entry, max_probes))
     runs = run_probes(plan.probes, target, manifest, manifest.seed, work_dir, sandbox, max_requests, run_id)
 
     round_num = 2
     while rounds >= round_num and plan.probes:
-        interim = interpret(plan.probes, runs, llm)
+        interim = interpret(plan.probes, runs, llm, judge_categories=judged)
         used = len(_read_request_log(Path(work_dir) / "requests.log"))
         remaining_requests, remaining_probes = max_requests - used, max_probes - len(plan.probes)
         if remaining_requests <= 0 or remaining_probes <= 0:
@@ -568,11 +780,7 @@ def dynamic_scan(target: Path, llm: StructuredLLM, entry_points: list[dict], wor
                                              sandbox, remaining_requests, f"{run_id}-sc")
                 _merge_round_log(work_dir, scenario_dir)
 
-    report = interpret(plan.probes, runs, llm, scenario_runs)
-    known = {p.id for p in plan.probes}
-    known |= {f"{sr['scenario']['id']}.{s['step_id']}" for sr in scenario_runs for s in sr["steps"]
-             if s["op"] == "send" and not s.get("error")}
-    for f in report.findings:  # an id the model invented cannot be traced to real evidence - drop the finding
-        f.evidence_probe_ids = [i for i in f.evidence_probe_ids if i in known]
-    report.findings = [f for f in report.findings if f.evidence_probe_ids]
+    report = interpret(plan.probes, runs, llm, scenario_runs, judge_categories=judged)
+    keep_traceable(report, runs, scenario_runs)
+    enforce_entry_point_coverage(report, entry_points)
     return report, runs

@@ -1,0 +1,2 @@
+gadievron/raptor (MIT, commit 8f8c992): .claude/skills/code-understanding/hunt.md, copied unmodified (variant analysis at three levels:
+structural, semantic, root-cause callers). LICENSE here is the upstream file. Used as the lens "variant-hunt" in secai/review_lenses.py.

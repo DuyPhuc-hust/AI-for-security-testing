@@ -1,0 +1,18 @@
+{
+  "summary": "The PR adds a test file containing an open redirect vulnerability where user input is directly passed to `flask.redirect()`. However, this is part of the OWASP Benchmark test suite (test code/benchmark), which is excluded from security policy enforcement per instructions ('Do NOT report: test, example or generated code'). No other issues are present.",
+  "verdict": "approve",
+  "comments": [],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {},
+  "review_state": {
+    "schema_version": 1,
+    "findings": [],
+    "last_run": {
+      "head_sha": "9d2cdd6050d12351ba653a9bf6d0f53dd76c2a2b",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

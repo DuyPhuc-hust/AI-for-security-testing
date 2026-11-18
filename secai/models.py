@@ -22,6 +22,17 @@ class Component(BaseModel):
     name: str
     kind: str = Field(description="e.g. web app, API, database, queue, external service, user")
     trust_zone: str = Field(description="e.g. internet, DMZ, internal, third-party")
+    element_type: Literal["process", "datastore", "external", "unknown"] = Field(
+        default="unknown", description="the kind of element in the threat-modelling sense: process (code that runs: a "
+        "service, API, page, job), datastore (it keeps data: a database, cache, queue, bucket, log), external (an actor or "
+        "a system outside our control: a user, a partner, a third-party service). Say unknown only if the design does not "
+        "tell; threat modelling tools (Threat Dragon, pytm, Threagile) all make the modeller state this")
+    is_log: bool = Field(default=False, description="true for a datastore that is a log or audit trail "
+                                                    "(Microsoft's table adds Repudiation for those)")
+
+
+STRIDE_CATEGORIES = ("Spoofing", "Tampering", "Repudiation", "Information Disclosure", "Denial of Service",
+                     "Elevation of Privilege")
 
 
 class Threat(BaseModel):
@@ -37,12 +48,25 @@ class Threat(BaseModel):
     ]
     component: str = Field(description="Affected component or data flow")
     description: str = Field(description="How the threat arises from the design")
-    design_evidence: str = Field(description="Quote or paraphrase of the design text that causes it")
+    design_evidence: str = Field(description="One sentence copied verbatim from the design that causes it (it is checked "
+                                             "against the document; if no sentence shows it, put the guess in assumptions)")
+    evidence_verified: Optional[bool] = Field(default=None, description="Set by the tool, leave null")
     likelihood: Literal["high", "medium", "low"]
     impact: Literal["high", "medium", "low"]
     severity: Severity
     mitigation: str
     references: list[str] = Field(description="CWE / OWASP ASVS / CAPEC ids, e.g. CWE-319")
+    owasp_llm: str = Field(default="", description="only for a threat on a component that calls a language model: the OWASP Top 10 "
+                           "for LLM Applications 2025 item, LLM01 to LLM10 (LLM01 prompt injection, LLM02 sensitive information "
+                           "disclosure, LLM03 supply chain, LLM04 data and model poisoning, LLM05 improper output handling, LLM06 "
+                           "excessive agency, LLM07 system prompt leakage, LLM08 vector and embedding weaknesses, LLM09 "
+                           "misinformation, LLM10 unbounded consumption). Kept apart from `stride`: the two taxonomies are "
+                           "orthogonal. Empty for any other threat")
+    owasp_asi: str = Field(default="", description="only for a threat on an AI agent, its tools, memory or orchestration: the OWASP Top 10 "
+                           "for Agentic Applications item, ASI01 to ASI10 (ASI01 agent goal hijack, ASI02 tool misuse, ASI03 identity and "
+                           "privilege abuse, ASI04 agentic supply chain, ASI05 unexpected code execution, ASI06 memory and context "
+                           "poisoning, ASI07 insecure inter-agent communication, ASI08 cascading failures, ASI09 human-agent trust "
+                           "exploitation, ASI10 rogue agents). Separate from `stride` and from `owasp_llm`. Empty for any other threat")
 
 
 class DataFlow(BaseModel):
@@ -61,6 +85,31 @@ class ThreatModel(BaseModel):
     trust_boundaries: list[str] = Field(default_factory=list, description="e.g. internet | DMZ, DMZ | internal")
     assumptions: list[str] = Field(description="Things the design does not state that the analysis assumed")
     threats: list[Threat]
+    checks: dict = Field(default_factory=dict, description="deterministic completeness and validity checks "
+                                                           "(secai.threat_checks), filled by secai, not by the model")
+    input_notes: list[str] = Field(default_factory=list, description="what secai removed from the design before the "
+                                                                     "model read it (filled by secai, not by the model)")
+    unaddressed: list[str] = Field(
+        default_factory=list, description="components / flows still without a threat or a stated reason after the "
+        "completeness pass (filled by secai, not by the model)")
+    ruled_out: list[str] = Field(
+        default_factory=list, description="'element|category' keys (normalised; category empty for a whole element) for "
+        "cells the completeness pass explained away; only code writes this, so a model cannot clear its own gaps")
+
+
+class NotApplicable(BaseModel):
+    element: str = Field(description="exactly one of the listed elements")
+    reason: str = Field(description="why no STRIDE threat applies to it in THIS design")
+    category: str = Field(default="", description="when the list gives STRIDE categories per element: the one category "
+                                                  "that does not apply; empty when the whole element is meant")
+    evidence: str = Field(default="", description="ONE sentence copied verbatim from the design that shows why no threat "
+                                                  "applies (a control the design states, or that the element does not exist). "
+                                                  "Without a sentence of the design the reason is not accepted")
+
+
+class ThreatCompletion(BaseModel):
+    threats: list[Threat] = Field(description="threats for the listed elements only")
+    not_applicable: list[NotApplicable] = Field(default_factory=list)
 
 
 # --------------------------------------------------------------------------
@@ -91,11 +140,25 @@ class Finding(BaseModel):
     filter_keep: Optional[bool] = None
     filter_confidence: Optional[float] = None
     filter_reason: Optional[str] = None
+    # Optional adversarial verification (secai/verify.py): a fresh verifier tried to disprove the finding.
+    # needs_validation = not proven, not disproven; it stays reported but is labelled as such.
+    verification: Optional[Literal["confirmed", "needs_validation", "rejected"]] = None
+    verification_reason: str = ""
+    exploit_path: str = ""
+    missing_fact: str = ""
+    # Set by secai/exclusions.py: the deterministic rule that dropped this finding as a known noise class.
+    excluded_by: str = ""
+    # Set by secai/ownership.py: the nearest enclosing directory that declares itself a package (its own manifest), '' for the project's own files. A label, never a filter.
+    package: str = ""
+    # What is specific to THIS place (for a line-pattern finding: the call that matched, and why it was ranked as it was); `message` stays the description of the kind of issue, the same for every
+    # place of that kind, so the report can describe a kind once and list its places.
+    detail: str = ""
 
     @property
     def reported(self) -> bool:
-        """True if the finding survives triage and the optional second pass."""
-        return self.verdict != "false_positive" and self.filter_keep is not False
+        """True if the finding survives triage, the second pass, the verifier and the exclusion rules."""
+        return (self.verdict != "false_positive" and self.filter_keep is not False
+                and self.verification != "rejected" and not self.excluded_by)
 
 
 class TriageVerdict(BaseModel):
@@ -144,10 +207,22 @@ class EntryPoint(BaseModel):
     sinks: list[str] = Field(description="Sensitive operations reached, e.g. SQL, shell, file read, deserialise")
 
 
+class ThreatCheck(BaseModel):
+    """What this file shows about one threat from the design's threat model (module 3)."""
+
+    threat_id: str = Field(description="id of a threat given in the task, e.g. T03")
+    status: Literal["confirmed_in_code", "mitigated", "not_in_this_file"] = Field(
+        description="confirmed_in_code: the threat is realised by code in this file; mitigated: this file contains "
+        "the control that stops it; not_in_this_file: nothing here is relevant to it")
+    evidence: str = Field(default="", description="file:line and what it shows - required unless not_in_this_file")
+
+
 class TriageBatch(BaseModel):
     entry_points: list[EntryPoint]
     verdicts: list[TriageVerdict]
     new_issues: list[NewIssue]
+    threat_checks: list[ThreatCheck] = Field(
+        default_factory=list, description="one entry per threat given in the task; empty when none were given")
 
 
 # --------------------------------------------------------------------------
@@ -233,6 +308,18 @@ class ScanFinding(BaseModel):
     reproduction: str = Field(description="exact steps to reproduce from the evidence, for a developer")
     remediation: str
     confidence: float = Field(description="0.0-1.0")
+    evidence_quote: str = Field(default="", description="a short passage copied EXACTLY from the response body or headers of a cited "
+                                "probe/step that shows the problem (checked against what the target really returned; a paraphrase "
+                                "fails the check)")
+    quote_verified: Optional[bool] = Field(default=None, description="Set by the tool, leave null")
+    status: Literal["exploited", "hypothesis"] = Field(default="hypothesis", description="Set by the tool, leave as is: `exploited` only when "
+                                                       "a quote the finding gives is found in what the target really returned for a "
+                                                       "cited request; otherwise `hypothesis`")
+    oracle: str = Field(default="", description="Set by the tool, leave empty: the kind of deterministic check (secai.oracles) that confirmed "
+                        "this finding from requests code sent itself, e.g. unescaped_reflection, boolean_differential, cross_identity_read")
+    reproduced: Optional[bool] = Field(default=None, description="Set by the tool, leave null: the tool re-sent the safe (GET/HEAD) requests the "
+                                       "finding cites and looked for the quote again. true = it came back every time, false = it did not (the "
+                                       "finding is then `hypothesis`), null = nothing could be re-sent (a request that writes is never re-sent)")
     counterevidence: str = Field(default="", description="the strongest case AGAINST this being a real/severe "
                                  "finding that was actually checked (a specific control, precondition, or "
                                  "narrowed scope) and why it did not clear the finding - empty only if nothing "
@@ -251,6 +338,12 @@ class CoverageEntry(BaseModel):
     outcome: CoverageOutcome
     evidence: str = Field(default="", description="required in practice for ruled_out/not_applicable/"
                           "needs_follow_up - the control observed, the reason it doesn't apply, or what's missing")
+    evidence_probe_ids: list[str] = Field(default_factory=list, description="required in practice for "
+                                          "no_issue_found/ruled_out: ids of the real probes/requests whose "
+                                          "response is the evidence - the same kind of id ScanFinding cites. "
+                                          "Reading the source and reasoning that a risk shouldn't apply is not "
+                                          "a substitute and leaves this empty; a real request was sent for "
+                                          "this entry if and only if an id is here.")
 
 
 class ScanReport(BaseModel):
@@ -260,6 +353,8 @@ class ScanReport(BaseModel):
     coverage: list[CoverageEntry] = Field(default_factory=list, description="per (entry_point, risk_area) "
                                           "record of what was actually checked and how it closed, beyond "
                                           "the pass/fail summary in secure_entry_points")
+    replay: dict[str, int] = Field(default_factory=dict, description="Set by the tool: how many exploited findings were re-sent and came back "
+                                   "(reproduced), did not (not_reproduced) or could not be re-sent (not_replayable)")
 
 
 # --------------------------------------------------------------------------
@@ -392,6 +487,20 @@ class Policy(BaseModel):
                           "cryptography, secrets, files, api, logging, configuration, data-protection, "
                           "error-handling, architecture, dependencies, business-logic, ai")
     tags: list[str] = Field(default_factory=list, description="short lowercase keywords, e.g. jwt, owasp-a01")
+    level: Optional[int] = Field(default=None, ge=1, le=3, description="ASVS-style level (1 = every application, 3 = "
+                                 "high assurance; cumulative). Unset: derived from severity (see applicability.effective_level)")
+    requires_any: list[str] = Field(default_factory=list, description="project features (secai/applicability.py) any "
+                                    "one of which makes this policy apply; empty = applies to every project")
+    system_types: list[str] = Field(default_factory=list, description="web, api, mobile, cli: empty = every kind of system")
+    not_applicable_when: str = Field(default="", description="conditions the DOCUMENT must show for the policy not to apply; "
+                                     "silence about them is never 'not applicable'")
+    compliance_criteria: str = Field(default="", description="'Compliant if the design demonstrates... / Non-compliant if "
+                                     "... / Insufficient evidence if ...': what the judge checks (AWS Security Agent schema)")
+    criteria_source: list[str] = Field(default_factory=list, description="ids of the standard's items the criteria were "
+                                       "written from (every number / algorithm in them must appear in those or in the requirement)")
+    criteria_reviewed: bool = Field(default=False, description="a reviewer has read and approved the criteria; who is in criteria_reviewer")
+    criteria_reviewer: str = Field(default="", description="who approved the criteria, e.g. a person's name or 'AI (model), date'; "
+                                   "empty when nobody has")
 
 
 class Evidence(BaseModel):
@@ -428,15 +537,18 @@ class DesignFlaw(BaseModel):
     title: str
     severity: Severity
     description: str
-    design_evidence: str = Field(description="Quote or paraphrase of the design text")
+    design_evidence: str = Field(description="One sentence copied VERBATIM from the design that shows the flaw")
     recommendation: str
     policy_ids: list[str] = Field(description="Requirement ids this flaw violates, may be empty")
+    evidence_verified: Optional[bool] = Field(default=None, description="Set by the tool, leave null")
 
 
 class DesignReview(BaseModel):
     summary: str
     flaws: list[DesignFlaw]
     checklist: list[PolicyResult] = Field(description="One result per requirement supplied")
+    completeness: list[dict] = Field(default_factory=list, description="Set by the tool, leave empty: which basics the document shows (actors and actions, "
+                                     "external interfaces, network zones, a security assessment), each with the first sentence that answers it (secai.design_completeness)")
 
 
 # --------------------------------------------------------------------------
@@ -453,6 +565,9 @@ class PRComment(BaseModel):
     suggestion: str = Field(description="Concrete replacement code or change")
     evidence: str = Field(description="The exact changed line of code, copied verbatim, that this comment is about")
     evidence_verified: Optional[bool] = Field(default=None, description="Set by the tool, leave null")
+    verification: Optional[Literal["confirmed", "needs_validation", "rejected"]] = Field(
+        default=None, description="Set by the tool, leave null")
+    verification_reason: str = Field(default="", description="Set by the tool, leave empty")
 
 
 class PRReview(BaseModel):
@@ -461,6 +576,8 @@ class PRReview(BaseModel):
     comments: list[PRComment]
     fixed_finding_ids: list[str] = Field(description="Known findings (by id) this change fixes")
     remaining_finding_ids: list[str] = Field(description="Known findings in touched files still unfixed")
+    dropped_comments: list[PRComment] = Field(default_factory=list, description="Set by the tool, leave empty")
+    refinement: dict[str, int] = Field(default_factory=dict, description="Set by the tool, leave empty")
 
 
 class SelectedPolicy(BaseModel):

@@ -19,6 +19,7 @@ from secai import report  # noqa: E402
 from secai.code_scan import dedupe, parse_bandit, parse_semgrep, run_semgrep, scan_code  # noqa: E402
 from secai.design_review import review_design, threat_model  # noqa: E402
 from secai.models import (  # noqa: E402
+    Evidence,
     Component, DesignFlaw, DesignReview, EntryPoint, Finding, GeneratedSuite, NewIssue, Policy, PolicyBatch,
     PolicyDraft, PolicyResult, PRComment, PRReview, SecurityTest, Threat, ThreatModel, TriageBatch, TriageVerdict,
 )
@@ -48,8 +49,12 @@ def _f(file="app.py", line=1, cwe="CWE-89", source="semgrep", rule="r"):
 
 
 def docker_ready() -> bool:
-    return shutil.which("docker") is not None and subprocess.run(
-        ["docker", "info"], capture_output=True).returncode == 0
+    if shutil.which("docker") is None:
+        return False
+    try:                                              # a stuck Docker Desktop must skip the tests, not hang the collection
+        return subprocess.run(["docker", "info"], capture_output=True, timeout=15).returncode == 0
+    except subprocess.TimeoutExpired:
+        return False
 
 
 # --------------------------------------------------------------------------
@@ -57,20 +62,29 @@ def docker_ready() -> bool:
 # --------------------------------------------------------------------------
 
 def test_design_review_flaws_and_requirement_gaps():
+    from secai.criteria_judge import CriteriaJudgement, CriterionAnswer
+    doc = (ROOT / "samples" / "design" / "shop_design.md").read_text()
+    quote = next(l for l in doc.splitlines() if len(l) > 40)[:60]
+
     def handler(user, schema):
-        assert schema is DesignReview and "POL-08" in user and "POL-03" not in user  # design-only policies
+        if schema is CriteriaJudgement:        # policies with criteria are judged on their own, not in the batch
+            assert "compliance_criteria" in user
+            if "# Requirement POL-08" not in user:
+                return CriteriaJudgement(answers=[])                           # nothing shown: needs_review
+            return CriteriaJudgement(answers=[CriterionAnswer(kind="non_compliant", condition="plain HTTP", answer="yes",
+                                                              quote=quote)], remediation="mTLS")
+        assert schema is DesignReview and "POL-08" not in user and "POL-03" not in user  # design-only, batch part
         return DesignReview(summary="s", flaws=[
             DesignFlaw(id="D02", title="low", severity="low", description="d", design_evidence="e",
                        recommendation="r", policy_ids=[]),
             DesignFlaw(id="D01", title="plain HTTP", severity="high", description="d", design_evidence="e",
-                       recommendation="mTLS", policy_ids=["POL-08"])],
-            checklist=[PolicyResult(policy_id="POL-08", status="fail", rationale="plain HTTP",
-                                    evidence=[], remediation="mTLS")])
+                       recommendation="mTLS", policy_ids=["POL-08"])], checklist=[])
 
     dr = review_design(ROOT / "samples" / "design" / "shop_design.md", FakeLLM(handler), POLICIES)
     assert [f.id for f in dr.flaws] == ["D01", "D02"]  # sorted by severity
     assert [r.policy_id for r in dr.checklist] == [p.id for p in POLICIES if "design" in p.applies_to]
-    assert {r.policy_id: r.status for r in dr.checklist}["POL-08"] == "fail"
+    by = {r.policy_id: r for r in dr.checklist}
+    assert by["POL-08"].status == "fail" and by["POL-08"].remediation == "mTLS" and by["POL-08"].evidence[0].detail == quote
     assert "Security checklist" in report.design_markdown(dr, "shop_design.md", POLICIES)
 
 
@@ -108,6 +122,16 @@ def test_select_by_preset_resolves_categories():
 def test_select_by_preset_unknown_id_raises():
     with pytest.raises(ValueError, match="unknown preset"):
         select_by_preset("not-a-real-preset", POLICIES)
+
+
+def test_a_user_defined_preset_reusing_a_built_in_id_is_not_shadowed(monkeypatch):
+    """Found by review, 2026-11-17: the hardcoded cumulative-level presets (asvs-*, osps-*, ssdf, mcsb, nist-*)
+    ran before presets.yaml was ever consulted, so a user-defined preset reusing one of those ids would be
+    silently unreachable - select_by_preset must prefer what's actually configured."""
+    import secai.library as library
+    monkeypatch.setattr(library, "load_presets", lambda path=None: [
+        {"id": "mcsb", "ids": [POLICIES[0].id]}])
+    assert [p.id for p in select_by_preset("mcsb", POLICIES)] == [POLICIES[0].id]
 
 
 def test_requirements_validate_and_draft(tmp_path):
@@ -189,7 +213,7 @@ def test_review_triage_attack_surface_and_harness_excluded():
         assert schema is TriageBatch
         ids = json.loads(user.split("Tool findings for app.py:\n", 1)[1].split("\n\n<artifact", 1)[0])
         verdicts = [TriageVerdict(finding_id=f["finding_id"],
-                                  verdict="false_positive" if f["line"] in (86, 92) else "true_positive",
+                                  verdict="false_positive" if f["line"] in (88, 94) else "true_positive",
                                   confidence=0.9, severity="high", rationale="r", fix="")
                     for f in ids]
         return TriageBatch(
@@ -205,7 +229,11 @@ def test_review_triage_attack_surface_and_harness_excluded():
     assert scan.files_scanned == ["app.py"]  # secai_harness.py is not reviewed
     assert all(f.file == "app.py" for f in scan.findings)
     assert len(llm.calls) == 1 and "untrusted" in llm.calls[0][0]
-    assert {86, 92} <= {f.line for f in scan.findings if f.verdict == "false_positive"}
+    # line 88: a subprocess call with constant arguments (CWE-78, a data-flow claim): the model's dismissal stands.
+    # line 94: MD5 as a cache key (CWE-327): the finding is about what the code does, not a flow, so a model may not drop it; it stays `uncertain` with the refusal named (see demotion_guard.DATAFLOW_CWES).
+    assert 88 in {f.line for f in scan.findings if f.verdict == "false_positive"}
+    md5 = next(f for f in scan.findings if f.line == 94 and f.source != "llm")
+    assert md5.verdict == "uncertain" and "not accepted by code" in md5.rationale
     llm_issue = next(f for f in scan.findings if f.source == "llm")
     assert llm_issue.id == "L001" and llm_issue.evidence_verified is True and llm_issue.line == 58
     assert scan.entry_points[0]["file"] == "app.py"
@@ -219,7 +247,8 @@ def test_code_checklist_fills_missing_results_and_passes_hints():
     def handler(user, schema):
         assert schema is PolicyBatch and '"POL-03"' in user and "CWE-89" in user
         return PolicyBatch(results=[PolicyResult(policy_id="POL-03", status="fail", rationale="sqli",
-                                                 evidence=[], remediation="parameterise")])
+                                                 evidence=[Evidence(location="app.py:33", detail="query built with +")],
+                                                 remediation="parameterise")])
 
     results, _ = check_policies(POLICIES, FakeLLM(handler), code_root=SAMPLE, findings=[_f(line=33)])
     by_id = {r.policy_id: r.status for r in results}
@@ -270,7 +299,7 @@ def pr_repo(tmp_path):
 
 
 def test_parse_added_lines():
-    diff = "--- a/x.py\n+++ b/x.py\n@@ -1,3 +1,4 @@\n a\n+b\n c\n+d\n"
+    diff = "--- a/x.py\n+++ b/x.py\n@@ -1,2 +1,4 @@\n a\n+b\n c\n+d\n"
     assert parse_added_lines(diff) == {"x.py": {2, 4}}
 
 
@@ -280,7 +309,7 @@ def test_pr_review_anchors_comments_and_validates_known_ids(pr_repo):
 
     def handler(user, schema):
         assert schema is PRReview
-        assert "+++ b/app.py" in user and "F003" in user and "POL-14" in user
+        assert "## File: app.py" in user and "NEW file" in user and "F003" in user and "POL-14" in user
         return PRReview(summary="Fixes SQLi", verdict="comment", fixed_finding_ids=["F003", "F999"],
                         remaining_finding_ids=[], comments=[
                             PRComment(file="app.py", line=33, severity="low", policy_ids=[], comment="c", suggestion="s",
@@ -324,6 +353,7 @@ def test_validate_accepts_reference_tests():
 
 
 @pytest.mark.skipif(not docker_ready(), reason="docker not available")
+@pytest.mark.slow
 def test_security_test_end_to_end_in_sandbox(tmp_path):
     unsafe = SecurityTest(name="test_bad", targets=["F999"], cwe="CWE-0", title="bad", secure_behaviour="-",
                           code="def test_bad(client):\n    import socket\n")
@@ -352,3 +382,57 @@ def test_evaluate_scores():
     t = score_tests([{"status": "vulnerable", "targets": ["F001"], "valid": True},
                      {"status": "error", "targets": ["F002"], "valid": False}], fs, truth)
     assert t["confirmed"] == ["V03"] and t["valid"] == 1 and t["error"] == 1
+
+
+def test_drafted_requirements_get_new_unique_ids_and_a_slug_category_and_a_non_utf8_standard_is_read(tmp_path):
+    from secai.requirements import assign_ids
+    base = Policy(id="POL-07", title="Existing", requirement="Tokens must expire within one hour of issue.", applies_to=["code"])
+    mk = lambda i, title, cat="x y": Policy(id=i, title=title, requirement="Sessions must be invalidated on logout always.",  # noqa: E731
+                                            applies_to=["code"], category=cat)
+    out = assign_ids([mk("POL-01", "A"), mk("POL-01", "B"), mk("POL-02", "existing"), mk("POL-03", "a")], [base], start=3)
+    assert [p.id for p in out] == ["POL-08", "POL-09"]                      # after the highest existing number, duplicates dropped
+    assert {p.category for p in out} == {"x-y"} and mk("1", "z", "").category == ""
+    assert assign_ids([mk("P", "t", "!!")], [], 1)[0].category == "general"
+    std = tmp_path / "s.md"
+    std.write_bytes(b"All session tokens must expire \xff within one hour.")
+    llm = FakeLLM(lambda u, s: PolicyDraft(policies=[mk("POL-01", "Tokens expire")]))
+    assert [p.id for p in draft_requirements(std, llm, start=1, existing=[base])] == ["POL-08"]
+
+
+def test_single_shot_review_does_not_accept_a_dismissal_that_assumes_the_deployment(tmp_path):
+    (tmp_path / "app.py").write_text("import pickle\n\ndef load(b):\n    return pickle.loads(b)\n\nif __name__ == '__main__':\n    pass\n")
+
+    def handler(user, schema):
+        ids = json.loads(user.split("Tool findings for app.py:\n", 1)[1].split("\n\n<artifact", 1)[0])
+        return TriageBatch(entry_points=[], new_issues=[], verdicts=[TriageVerdict(
+            finding_id=f["finding_id"], verdict="false_positive", confidence=0.9, severity="low", fix="",
+            rationale="The app binds to 127.0.0.1 only, so this is not reachable remotely.") for f in ids])
+
+    scan = scan_code(tmp_path, llm=FakeLLM(handler), use_semgrep=True, use_bandit=False, use_secrets=False)
+    flagged = [f for f in scan.findings if f.source != "llm"]
+    assert flagged and all(f.verdict == "uncertain" and "dismissal not accepted by code" in f.rationale for f in flagged)
+
+
+def test_dismissal_check_names_the_kind_of_bad_reason():
+    from secai.demotion_guard import dismissal_check
+    assert dismissal_check("This is an intentionally vulnerable test fixture.") == "self"
+    assert dismissal_check("It only binds to 127.0.1.1.") == "context"
+    assert dismissal_check("It is probably unreachable.") == "hedge"
+    assert dismissal_check("The argument is a constant string on every path.") == ""
+
+
+def test_checked_verdict_keeps_a_tool_finding_the_model_dismissed_as_test_code():
+    from secai.demotion_guard import checked_verdict
+    assert checked_verdict("bandit", "false_positive", "Pseudo-random in test script.")[0] == "uncertain"
+    assert checked_verdict("bandit", "false_positive", "Hardcoded password in test app.")[0] == "uncertain"
+    assert checked_verdict("llm", "false_positive", "Pseudo-random in test script.")[0] == "false_positive"       # the model's own issue is not a tool finding
+    assert checked_verdict("bandit", "true_positive", "Pseudo-random in test script.")[0] == "true_positive"
+    assert checked_verdict("bandit", "false_positive", "The argument is a constant string.")[0] == "false_positive"
+
+
+def test_a_weak_generator_is_not_excused_by_length_or_hashing():
+    from secai.demotion_guard import checked_verdict, dismissal_check
+    why = "random.getrandbits(2048) is hashed with sha256, so the key is unpredictable."
+    assert checked_verdict("bandit", "false_positive", why, "CWE-330")[0] == "uncertain"
+    assert dismissal_check(why, "CWE-89") == ""                                    # only for weak-randomness findings
+    assert checked_verdict("bandit", "false_positive", "Wait, let's re-read: it is fine.", "CWE-89")[0] == "uncertain"

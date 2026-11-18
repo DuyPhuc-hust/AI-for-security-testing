@@ -1,0 +1,5 @@
+Agent Threat Rules (ATR), https://github.com/Agent-Threat-Rule/agent-threat-rules, commit 8dcd3a6d, MIT licence (LICENSE beside this file, Copyright (c) 2026 ATR Contributors).
+Copied UNMODIFIED: ATR rules of pattern tier (regular expressions only) that carry test cases, from rules/tool-poisoning, rules/skill-compromise (agent_source.type mcp_exchange, tool_call, skill_lifecycle) and rules/prompt-injection (all types), 313 YAML files of the 857 in the repository. Selected by scripts run once; no rule was edited.
+"pattern" (regular expressions only), and that carry test cases. 89 of the 857 YAML files in the repository. Selected by a script run once; no rule was edited.
+They are detection patterns written for runtime messages between an agent and its tools; secai/agent_files.py applies them, statically, to the agent configuration and instruction files of a
+code base (MCP configs, SKILL.md, AGENTS.md, CLAUDE.md, ...). Every rule is checked against its own test_cases by tests/test_agent_files.py.

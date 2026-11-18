@@ -1,5 +1,6 @@
 # Security review of every pull request: comments a verdict and line-anchored findings.
-# Requires the repository secret ANTHROPIC_API_KEY. The review runs on the PR diff only.
+# Requires the repository secret ANTHROPIC_API_KEY. The review runs on the PR diff only. Without the secret (or on a
+# fork PR, which GitHub gives no secrets) the job skips with a notice instead of failing the check.
 name: secai PR security review
 on:
   pull_request:
@@ -12,21 +13,54 @@ permissions:
 jobs:
   review:
     runs-on: ubuntu-latest
+    env:
+      HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}   # secrets cannot be read in `if:` directly
     steps:
+      - name: Skip notice
+        if: env.HAS_KEY != 'true'
+        run: echo "::notice::ANTHROPIC_API_KEY is not available to this run; secai review skipped."
       - uses: actions/checkout@v4
+        if: env.HAS_KEY == 'true'
         with:
           fetch-depth: 0
       - uses: actions/setup-python@v5
+        if: env.HAS_KEY == 'true'
         with:
           python-version: "3.12"
-      - run: pip install anthropic pydantic pyyaml
+      - run: pip install anthropic==2.3.0 pydantic==2.14.1 pyyaml==6.0.3 unidiff==0.7.5
+        if: env.HAS_KEY == 'true'
+      - name: Fetch the previous secai review of this PR (its hidden state marker lists earlier findings)
+        if: env.HAS_KEY == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p reports
+          # Only a comment written by this workflow's own bot counts: anyone who can comment on a PR can paste the marker,
+          # and a forged state would decide which findings are "resolved" (the author check pr-agent also makes).
+          gh pr view "${{ github.event.pull_request.number }}" --json comments \
+            --jq '[.comments[] | select(.author.login == "github-actions" and (.body | contains("<!-- secai-review-state")))] | last // empty' > reports/previous.json
+          if [ -s reports/previous.json ]; then
+            jq -r '.body' reports/previous.json > reports/previous_review.md
+            jq -r '.url | split("issuecomment-")[1]' reports/previous.json > reports/previous_id.txt
+          fi
       - name: Review pull request
+        if: env.HAS_KEY == 'true'
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           BASE_REF: origin/${{ github.base_ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: python -m secai --out reports pr . --base "$BASE_REF" --head "$HEAD_SHA"
-      - name: Post review as PR comment
+        run: |
+          PREV=""
+          [ -s reports/previous_review.md ] && PREV="--previous reports/previous_review.md"
+          python -m secai --out reports pr . --base "$BASE_REF" --head "$HEAD_SHA" $PREV
+      - name: Post the review (update the existing comment instead of adding a new one per push)
+        if: env.HAS_KEY == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh pr comment "${{ github.event.pull_request.number }}" --body-file reports/pr_review.md
+        run: |
+          if [ -s reports/previous_id.txt ]; then
+            gh api -X PATCH "repos/${{ github.repository }}/issues/comments/$(cat reports/previous_id.txt)" \
+              -F body=@reports/pr_review.md
+          else
+            gh pr comment "${{ github.event.pull_request.number }}" --body-file reports/pr_review.md
+          fi

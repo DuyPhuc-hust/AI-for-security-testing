@@ -1,0 +1,457 @@
+{
+  "views": {
+    "SAST only": {
+      "tp": 9,
+      "fp": 0,
+      "fn": 4,
+      "tn": 0,
+      "precision": 1.0,
+      "recall": 0.6923076923076923,
+      "f1": 0.8181818181818181,
+      "decoy_fpr": 0.0,
+      "youden": 0.6923076923076923,
+      "recall_ci": [
+        0.4236888781333764,
+        0.8731950283838191
+      ],
+      "decoy_fpr_ci": [
+        0.0,
+        0.0
+      ],
+      "found": [
+        "DS01",
+        "DS02",
+        "DS03",
+        "DS04",
+        "DS05",
+        "DS06",
+        "DS07",
+        "DS08",
+        "DS13"
+      ],
+      "missed": [
+        "DS09",
+        "DS10",
+        "DS11",
+        "DS12"
+      ],
+      "decoys_flagged": 0,
+      "false_positives": [],
+      "per_cwe": {
+        "CWE-1336": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 0.0,
+          "fpr": null
+        },
+        "CWE-134": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 0.0,
+          "fpr": null
+        },
+        "CWE-22": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-330": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-338": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-400": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 0.0,
+          "fpr": null
+        },
+        "CWE-502": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-601": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 0.0,
+          "fpr": null
+        },
+        "CWE-611": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-643": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-73": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-770": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 0.0,
+          "fpr": null
+        },
+        "CWE-78": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-79": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 0.0,
+          "fpr": null
+        },
+        "CWE-89": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-918": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-94": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-98": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        }
+      }
+    },
+    "SAST + LLM": {
+      "tp": 10,
+      "fp": 0,
+      "fn": 3,
+      "tn": 0,
+      "precision": 1.0,
+      "recall": 0.7692307692307693,
+      "f1": 0.8695652173913044,
+      "decoy_fpr": 0.0,
+      "youden": 0.7692307692307693,
+      "recall_ci": [
+        0.49743126004873084,
+        0.918206209075343
+      ],
+      "decoy_fpr_ci": [
+        0.0,
+        0.0
+      ],
+      "found": [
+        "DS01",
+        "DS02",
+        "DS03",
+        "DS04",
+        "DS05",
+        "DS06",
+        "DS07",
+        "DS08",
+        "DS09",
+        "DS13"
+      ],
+      "missed": [
+        "DS10",
+        "DS11",
+        "DS12"
+      ],
+      "decoys_flagged": 0,
+      "false_positives": [],
+      "per_cwe": {
+        "CWE-1336": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 0.0,
+          "fpr": null
+        },
+        "CWE-134": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 0.0,
+          "fpr": null
+        },
+        "CWE-22": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-330": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-338": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-400": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 0.0,
+          "fpr": null
+        },
+        "CWE-502": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-601": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 0.0,
+          "fpr": null
+        },
+        "CWE-611": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-643": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-73": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-770": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 0.0,
+          "fpr": null
+        },
+        "CWE-78": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-79": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-89": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-918": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-94": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-98": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        }
+      }
+    },
+    "+ evidence check": {
+      "tp": 10,
+      "fp": 0,
+      "fn": 3,
+      "tn": 0,
+      "precision": 1.0,
+      "recall": 0.7692307692307693,
+      "f1": 0.8695652173913044,
+      "decoy_fpr": 0.0,
+      "youden": 0.7692307692307693,
+      "recall_ci": [
+        0.49743126004873084,
+        0.918206209075343
+      ],
+      "decoy_fpr_ci": [
+        0.0,
+        0.0
+      ],
+      "found": [
+        "DS01",
+        "DS02",
+        "DS03",
+        "DS04",
+        "DS05",
+        "DS06",
+        "DS07",
+        "DS08",
+        "DS09",
+        "DS13"
+      ],
+      "missed": [
+        "DS10",
+        "DS11",
+        "DS12"
+      ],
+      "decoys_flagged": 0,
+      "false_positives": [],
+      "per_cwe": {
+        "CWE-1336": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 0.0,
+          "fpr": null
+        },
+        "CWE-134": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 0.0,
+          "fpr": null
+        },
+        "CWE-22": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-330": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-338": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-400": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 0.0,
+          "fpr": null
+        },
+        "CWE-502": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-601": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 0.0,
+          "fpr": null
+        },
+        "CWE-611": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-643": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-73": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-770": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 0.0,
+          "fpr": null
+        },
+        "CWE-78": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-79": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-89": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-918": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-94": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        },
+        "CWE-98": {
+          "vulns": 1,
+          "decoys": 0,
+          "tpr": 1.0,
+          "fpr": null
+        }
+      }
+    }
+  },
+  "line_anchor": {
+    "verified": 3,
+    "total": 3
+  },
+  "usage": {
+    "input_tokens": 55263,
+    "output_tokens": 2792,
+    "calls": 4
+  }
+}

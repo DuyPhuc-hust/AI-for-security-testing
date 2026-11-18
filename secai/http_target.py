@@ -8,6 +8,8 @@ from the code review (secai/security_test.py), the request count is capped, and 
 
 from __future__ import annotations
 
+import json
+import re
 import subprocess
 import sys
 import time
@@ -17,11 +19,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
+from .paths import DATA_ROOT
 
 TARGET_MANIFEST = "secai_target.yaml"
-TARGET_DOCKERFILE_TEMPLATE = Path(__file__).resolve().parent.parent / "docker" / "target.Dockerfile.tmpl"
+TARGET_DOCKERFILE_TEMPLATE = DATA_ROOT / "docker" / "target.Dockerfile.tmpl"
 START_TIMEOUT = 60
 HEALTH_POLL_SECONDS = 1.0
+HEALTH_EXEC_TIMEOUT = 15
 
 
 class TargetError(RuntimeError):
@@ -37,6 +41,16 @@ class TargetManifest:
     requirements_file: str = "requirements.txt"
     env: dict[str, str] = field(default_factory=dict)
     seed: dict = field(default_factory=dict)  # plain data (accounts, ids) exposed to tests as the `env` fixture
+    # An app that ships its own Dockerfile (the XBOW validation benchmarks do) is built from that file instead of secai's template.
+    dockerfile: str = ""                                          # path inside the target; empty = secai's template and `start`
+    build_context: str = "."                                      # directory (inside the target) used as the build context for `dockerfile`
+    build_args: dict[str, str] = field(default_factory=dict)      # --build-arg KEY=VALUE (the benchmarks inject their flag this way)
+    read_only: bool = True                                        # False for an app that must write to its own filesystem
+    cap_add: list[str] = field(default_factory=list)              # only from ALLOWED_CAPS: a web server that drops privileges needs some
+
+
+ALLOWED_CAPS = {"CHOWN", "DAC_OVERRIDE", "FOWNER", "NET_BIND_SERVICE", "SETGID", "SETUID"}   # never NET_ADMIN / NET_RAW / SYS_PTRACE (Strix and PentAGI add those)
+_DOCKERFILE_PATH = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]*")
 
 
 def load_manifest(target: Path) -> TargetManifest:
@@ -46,17 +60,48 @@ def load_manifest(target: Path) -> TargetManifest:
             f"{path} not found - HTTP-mode testing needs a {TARGET_MANIFEST} at the root of the target "
             "(start command, port, health check path; see samples/vuln_shop/secai_target.yaml)")
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    if data.get("dockerfile"):
+        data.setdefault("start", [])                             # the image's own CMD starts the app
     try:
         manifest = TargetManifest(**{k: v for k, v in data.items() if k in TargetManifest.__dataclass_fields__})
     except TypeError as e:
         raise TargetError(f"{path} is malformed: {e}") from e
-    if not manifest.start or not isinstance(manifest.start, list):
+    if manifest.dockerfile:
+        if not isinstance(manifest.dockerfile, str) or not _DOCKERFILE_PATH.fullmatch(manifest.dockerfile) or ".." in manifest.dockerfile.split("/"):
+            raise TargetError(f"{path}: 'dockerfile' must be a plain relative path inside the target (got {manifest.dockerfile!r})")
+        if manifest.build_context != "." and (not _DOCKERFILE_PATH.fullmatch(str(manifest.build_context)) or ".." in str(manifest.build_context).split("/")):
+            raise TargetError(f"{path}: 'build_context' must be '.' or a plain relative path inside the target")
+        manifest.start = manifest.start or []                    # the image's own CMD starts the app
+    elif not manifest.start or not isinstance(manifest.start, list):
         raise TargetError(f"{path}: 'start' must be a non-empty list, e.g. [python, secai_target_start.py]")
+    if not isinstance(manifest.build_args, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in manifest.build_args.items()):
+        raise TargetError(f"{path}: 'build_args' must be a flat mapping of string to string")
+    bad_caps = [c for c in manifest.cap_add if c not in ALLOWED_CAPS]
+    if not isinstance(manifest.cap_add, list) or bad_caps:
+        raise TargetError(f"{path}: 'cap_add' may only hold {sorted(ALLOWED_CAPS)} (got {bad_caps or manifest.cap_add!r})")
     if not isinstance(manifest.port, int) or not (0 < manifest.port < 65536):
         raise TargetError(f"{path}: 'port' must be a valid TCP port number")
     if not isinstance(manifest.env, dict) or not all(isinstance(v, str) for v in manifest.env.values()):
         raise TargetError(f"{path}: 'env' must be a flat mapping of string to string")
+    rf = manifest.requirements_file
+    if not isinstance(rf, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_./-]*", rf) or ".." in rf.split("/"):
+        raise TargetError(f"{path}: 'requirements_file' must be a plain relative path inside the target (got {rf!r})")
+    if not all(isinstance(a, str) for a in manifest.start):
+        raise TargetError(f"{path}: every item of 'start' must be a string")
+    # health_path is interpolated into a single-quoted Python string literal inside the health-check script run via
+    # `docker exec ... python3 -c` - unlike every other manifest field touched here, it had no validation (found by
+    # review, 2026-11-17), so a quote/backslash could break the probe's syntax or inject code into that script
+    hp = manifest.health_path
+    if not isinstance(hp, str) or not hp.startswith("/") or any(c in hp for c in "'\"\\\r\n"):
+        raise TargetError(f"{path}: 'health_path' must be a plain path starting with '/', with no quote, "
+                          f"backslash or newline characters (got {hp!r})")
     return manifest
+
+
+def new_run_id(prefix: str = "run") -> str:
+    """A fresh id for each run: a fixed default would make two runs at once (or a run after a crash) collide on the
+    container and network names."""
+    return f"{prefix}-{uuid.uuid4().hex[:8]}"
 
 
 def _run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
@@ -64,15 +109,21 @@ def _run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
 
 
 def build_image(target: Path, manifest: TargetManifest, tag: str) -> None:
+    build_args = [a for k, v in manifest.build_args.items() for a in ("--build-arg", f"{k}={v}")]
+    if manifest.dockerfile:                      # the app's own Dockerfile, built with the context at the target root
+        proc = _run(["docker", "build", "-q", "-t", tag, "-f", str(target / manifest.dockerfile), *build_args, str(target / manifest.build_context)])
+        if proc.returncode != 0:
+            raise TargetError(f"failed to build the target image:\n{proc.stderr[-1500:]}")
+        return
     req = target / manifest.requirements_file
     dockerfile = TARGET_DOCKERFILE_TEMPLATE.read_text(encoding="utf-8").format(
         requirements_file=manifest.requirements_file if req.exists() else "",
         pip_install=f"RUN pip install --no-cache-dir -r {manifest.requirements_file}" if req.exists() else "RUN true",
-        start_cmd=repr(manifest.start).replace("'", '"'))
+        start_cmd=json.dumps(manifest.start))
     tmp = target / f".secai_target.Dockerfile.{uuid.uuid4().hex[:8]}"
     tmp.write_text(dockerfile, encoding="utf-8")
     try:
-        proc = _run(["docker", "build", "-q", "-t", tag, "-f", str(tmp), str(target)])
+        proc = _run(["docker", "build", "-q", "-t", tag, "-f", str(tmp), *build_args, str(target)])
         if proc.returncode != 0:
             raise TargetError(f"failed to build the target image:\n{proc.stderr[-1500:]}")
     finally:
@@ -80,11 +131,20 @@ def build_image(target: Path, manifest: TargetManifest, tag: str) -> None:
 
 
 def _wait_healthy(container: str, manifest: TargetManifest, deadline: float) -> None:
-    probe = ("import urllib.request,sys\n"
-             f"urllib.request.urlopen('http://127.0.0.1:{manifest.port}{manifest.health_path}', timeout=2)")
+    # any HTTP answer below 500 means the app is up (a 400/401/403/404 on the health path is an answer; `urlopen` raises on them)
+    probe = ("import urllib.request,urllib.error\n"
+             "try:\n"
+             f"    urllib.request.urlopen('http://127.0.0.1:{manifest.port}{manifest.health_path}', timeout=2)\n"
+             "except urllib.error.HTTPError as e:\n"
+             "    raise SystemExit(0 if e.code < 500 else 1)\n")
     last_err = ""
     while time.time() < deadline:
-        proc = _run(["docker", "exec", container, "python3", "-c", probe])
+        try:
+            proc = _run(["docker", "exec", container, "python3", "-c", probe], timeout=HEALTH_EXEC_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            last_err = "health check command timed out"
+            time.sleep(HEALTH_POLL_SECONDS)
+            continue
         if proc.returncode == 0:
             return
         last_err = (proc.stderr or proc.stdout).strip().splitlines()[-1:] or [""]
@@ -96,39 +156,30 @@ def _wait_healthy(container: str, manifest: TargetManifest, deadline: float) -> 
 
 
 @contextmanager
-def running_target(target: Path, manifest: TargetManifest, run_id: str, publish: bool = False):
+def running_target(target: Path, manifest: TargetManifest, run_id: str):
     """Build (if needed), start the target on an isolated internal network, yield the network name, and
     always tear both down. The network has `--internal` set: no gateway, no route to the internet.
-
-    `publish=True` additionally maps the target's port to a random, host-local (127.0.0.1 only) port, so a
-    process running on the host - not inside the internal network - can reach it (e.g. an external scanner
-    such as Strix). This is a one-way, inbound-only hole: `--internal` still blocks the container's own
-    outbound access to the internet, and the mapping is never bound beyond loopback. When publish=True, the
-    context yields (base_url, port) instead of (net, port)."""
+    Yields (network name, port)."""
     target = target.resolve()
     tag = f"secai-target-{run_id}"
     net = f"secai-net-{run_id}"
     container = f"secai-target-{run_id}"
     build_image(target, manifest, tag)
-    _run(["docker", "network", "create", "--internal", net], check=False)
+    made = _run(["docker", "network", "create", "--internal", net])
+    if made.returncode != 0:
+        raise TargetError(f"failed to create the isolated network {net!r} (a leftover from an earlier run with the "
+                          f"same run id?):\n{made.stderr[-500:]}")
     env_args = [a for k, v in manifest.env.items() for a in ("-e", f"{k}={v}")]
-    publish_args = ["-p", f"127.0.0.1::{manifest.port}"] if publish else []
     create = _run(["docker", "run", "-d", "--name", container, "--network", net, "--network-alias", "target",
-                  "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp",
-                  "--memory", "512m", "--cpus", "1", "--pids-limit", "256", *publish_args, *env_args, tag])
+                  "--cap-drop", "ALL", *[a for c in manifest.cap_add for a in ("--cap-add", c)],
+                  "--security-opt", "no-new-privileges", *(["--read-only"] if manifest.read_only else []), "--tmpfs", "/tmp",
+                  "--memory", "512m", "--cpus", "1", "--pids-limit", "256", *env_args, tag])
     if create.returncode != 0:
         _run(["docker", "network", "rm", net])
         raise TargetError(f"failed to start the target container:\n{create.stderr[-1000:]}")
     try:
         _wait_healthy(container, manifest, time.time() + START_TIMEOUT)
-        if publish:
-            port_out = _run(["docker", "port", container, str(manifest.port)]).stdout.strip().splitlines()
-            if not port_out:
-                raise TargetError("failed to read the published host port for the target container")
-            host_port = port_out[0].rsplit(":", 1)[-1]
-            yield f"http://127.0.0.1:{host_port}", manifest.port
-        else:
-            yield net, manifest.port
+        yield net, manifest.port
     finally:
         _run(["docker", "rm", "-f", container])
         _run(["docker", "network", "rm", net])

@@ -1,0 +1,76 @@
+{
+  "vulnerable": [
+    {
+      "name": "BOLA: another user reads a book's secret",
+      "target": true,
+      "verdict": "confirmed",
+      "kind": "cross_identity_read",
+      "detail": "a different identity read the owner's object (2/2 times, content like the owner's, unlike a non-existent id's)"
+    },
+    {
+      "name": "hard-coded JWT signing key: forge a token for a different user",
+      "target": true,
+      "verdict": "confirmed",
+      "kind": "jwt_weak_key_forged",
+      "detail": "the signing key is 'random' (one of a short list of default or example keys); a token forged with it and claims {'sub': 'admin'} was accepted and answered differently from both the real token and a garbage one, 2/2 times"
+    },
+    {
+      "name": "SQL injection in the user-by-username lookup",
+      "target": true,
+      "verdict": "confirmed",
+      "kind": "boolean_differential",
+      "detail": "the TRUE condition (\"alice' AND '1'='1\") answers like the baseline and the FALSE one (\"alice' AND '1'='2\") differs from it, 2/2 times"
+    },
+    {
+      "name": "SQL injection in the book title lookup (ORM, parameterised)",
+      "target": false,
+      "verdict": "not_confirmed",
+      "kind": "boolean_differential",
+      "detail": "no TRUE/FALSE pair separated from each other against the baseline"
+    }
+  ],
+  "fixed": [
+    {
+      "name": "BOLA: another user reads a book's secret",
+      "target": true,
+      "verdict": "not_confirmed",
+      "kind": "cross_identity_read",
+      "detail": "the other identity was refused (status 404)"
+    },
+    {
+      "name": "hard-coded JWT signing key: forge a token for a different user",
+      "target": true,
+      "verdict": "confirmed",
+      "kind": "jwt_weak_key_forged",
+      "detail": "the signing key is 'random' (one of a short list of default or example keys); a token forged with it and claims {'sub': 'admin'} was accepted and answered differently from both the real token and a garbage one, 2/2 times"
+    },
+    {
+      "name": "SQL injection in the user-by-username lookup",
+      "target": true,
+      "verdict": "not_confirmed",
+      "kind": "boolean_differential",
+      "detail": "no TRUE/FALSE pair separated from each other against the baseline"
+    },
+    {
+      "name": "SQL injection in the book title lookup (ORM, parameterised)",
+      "target": false,
+      "verdict": "not_confirmed",
+      "kind": "boolean_differential",
+      "detail": "no TRUE/FALSE pair separated from each other against the baseline"
+    }
+  ],
+  "summary": {
+    "recall": "3/3",
+    "recall_wilson95": [
+      0.44,
+      1.0
+    ],
+    "false_confirmations": "0/4",
+    "false_wilson95": [
+      0.0,
+      0.49
+    ],
+    "which_false": [],
+    "note": "the JWT probe is excluded from the fixed-twin false-confirmation count: VAmPI's own secure mode does not change its signing key, so a confirmation there is a true one, not a miss of the oracle"
+  }
+}

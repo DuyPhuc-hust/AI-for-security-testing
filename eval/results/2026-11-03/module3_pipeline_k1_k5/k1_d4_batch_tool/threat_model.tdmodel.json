@@ -1,0 +1,398 @@
+{
+  "version": "2.4.0",
+  "summary": {
+    "title": "d4_batch_tool.md threat model",
+    "owner": "secai",
+    "description": "A command-line tool run by cron on a single build server converts local CSV files into Parquet files in a local directory, with no network access, database, or secrets.\n\nAssumptions: The build server local file system permissions protect the CSV and Parquet directories from unauthorized local users.; Cron runs the job with the correct restricted permissions account.; CSV inputs are trusted as they originate from an authorized local source.; No threat identified for Cron (Spoofing): The cron scheduler runs locally on the same single build server and cannot be spoofed by external entities. [design: \"A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.\"]; No threat identified for Cron (Tampering): The cron scheduler is a local system component executing within a single build server without external modification vectors. [design: \"A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.\"]; No threat identified for Cron (Repudiation): Local cron execution does not involve authenticated multi-party transactions requiring non-repudiation. [design: \"A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.\"]; Reason not accepted for Cron (Information Disclosure) (no sentence of the design backs it): Cron operates locally as a scheduler triggering execution without exposing sensitive data outside the process.; No threat identified for Cron (Denial of Service): Cron is a built-in local OS scheduler managing a trusted local batch job on a single server. [design: \"A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.\"]; Reason not accepted for Cron (Elevation of Privilege) (no sentence of the design backs it): Cron runs under the designated job account context and does not provide an interface for privilege escalation.; Reason not accepted for Converter Tool (Spoofing) (no sentence of the design backs it): The converter tool has no users, no login, and no network access.; Reason not accepted for Converter Tool (Tampering) (no sentence of the design backs it): The converter tool does not accept external inputs or network connections that could be leveraged for tampering.; Reason not accepted for Converter Tool (Repudiation) (no sentence of the design backs it): The tool operates locally as a batch job without interactive user actions requiring audit non-repudiation.; Reason not accepted for Converter Tool (Information Disclosure) (no sentence of the design backs it): The tool handles local files without creating or reading any secrets or exposing data over a network.; No threat identified for CSV Directory (Information Disclosure): The CSV directory is a local data store residing entirely on the single build server with network access blocked. [design: \"A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.\"]; Reason not accepted for CSV Directory (Denial of Service) (no sentence of the design backs it): The CSV directory is a local file system storage location protected by network firewalls and single-server isolation.; Reason not accepted for Parquet Directory (Tampering) (no sentence of the design backs it): The Parquet directory is a local file system destination protected by the job account's file permissions.; Reason not accepted for Parquet Directory (Information Disclosure) (no sentence of the design backs it): The Parquet directory is a local directory on a server with all inbound and outbound connections blocked.; No threat identified for Parquet Directory (Denial of Service): The Parquet directory is a local storage folder restricted to the isolated batch job context. [design: \"A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.\"]; Reason not accepted for Converter Log (Tampering) (no sentence of the design backs it): The log file is written locally by the tool with restricted job account permissions.; No threat identified for Converter Log (Repudiation): The log records file names and row counts locally for a non-interactive batch process. [design: \"Logs go to `/var/log/converter.log` and contain only file names and row counts.\"]; No threat identified for Converter Log (Denial of Service): The log file is written locally to disk by the single-tenant batch conversion job. [design: \"Logs go to `/var/log/converter.log` and contain only file names and row counts.\"]\n\nStill unaddressed: Cron; Parquet Directory"
+  },
+  "detail": {
+    "contributors": [],
+    "diagramTop": 1,
+    "reviewer": "",
+    "threatTop": 4,
+    "diagrams": [
+      {
+        "id": 0,
+        "title": "Main data flow diagram",
+        "diagramType": "STRIDE",
+        "placeholder": "New STRIDE diagram description",
+        "thumbnail": "./public/content/images/thumbnail.stride.jpg",
+        "version": "2.4.0",
+        "cells": [
+          {
+            "id": "b9d6638b-ee09-5be3-8672-4c47576ecd52",
+            "shape": "process",
+            "zIndex": 1,
+            "visible": true,
+            "position": {
+              "x": 60,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Process",
+              "name": "Cron",
+              "description": "scheduler (build server)",
+              "hasOpenThreats": false,
+              "outOfScope": false,
+              "privilegeLevel": "build server",
+              "threats": []
+            }
+          },
+          {
+            "id": "6624098c-25ed-5178-b65f-978a928d6965",
+            "shape": "process",
+            "zIndex": 2,
+            "visible": true,
+            "position": {
+              "x": 340,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Process",
+              "name": "Converter Tool",
+              "description": "command-line tool (build server)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "build server",
+              "threats": [
+                {
+                  "id": "09d2828d-c6c7-54a0-81d0-447a21cd8617",
+                  "threatId": "09d2828d-c6c7-54a0-81d0-447a21cd8617",
+                  "number": 2,
+                  "title": "Elevation of Privilege via Insecure Tool Binary",
+                  "type": "Elevation of Privilege",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "A local user with write access to the converter binary path can replace the executable, leading to arbitrary code execution with job account privileges on the Converter Tool asset.\n\nDesign evidence: Output files are written with the permissions of the job account.",
+                  "mitigation": "Protect the binary installation path with strict file system permissions ensuring only root can modify the converter executable.",
+                  "score": "medium severity; low likelihood / high impact"
+                },
+                {
+                  "id": "184603dd-3dfc-5f17-a1b5-e95d165afc1b",
+                  "threatId": "184603dd-3dfc-5f17-a1b5-e95d165afc1b",
+                  "number": 4,
+                  "title": "Denial of Service via Malformed CSV Files",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Low",
+                  "description": "An attacker with local write access to the CSV directory can place extremely large or malformed CSV files, leading to resource exhaustion or crash on the Converter Tool asset.\n\nDesign evidence: A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+                  "mitigation": "Implement resource limits (ulimits) and input validation/streaming parsers with strict size limits in the converter tool.",
+                  "score": "low severity; low likelihood / medium impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "d9db1949-8757-5084-8400-3938c98929fb",
+            "shape": "store",
+            "zIndex": 3,
+            "visible": true,
+            "position": {
+              "x": 620,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Store",
+              "name": "CSV Directory",
+              "description": "local directory (build server)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "build server",
+              "threats": [
+                {
+                  "id": "bde032e2-0a34-5df1-bdbe-7fd19d8e083d",
+                  "threatId": "bde032e2-0a34-5df1-bdbe-7fd19d8e083d",
+                  "number": 1,
+                  "title": "Tampering of CSV files by local users",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "Local users with access to the build server with write permissions can modify CSV files, leading to data corruption or malicious input processing on the CSV Directory asset.\n\nDesign evidence: A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+                  "mitigation": "Restrict file system permissions on the CSV directory to only allow write access by the authorized data ingestion source and read access by the job account.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                }
+              ],
+              "isALog": false
+            }
+          },
+          {
+            "id": "212d8e55-5d9b-5872-b6ee-0e384eb1045f",
+            "shape": "store",
+            "zIndex": 4,
+            "visible": true,
+            "position": {
+              "x": 60,
+              "y": 260
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Store",
+              "name": "Parquet Directory",
+              "description": "local directory (build server)",
+              "hasOpenThreats": false,
+              "outOfScope": false,
+              "privilegeLevel": "build server",
+              "threats": [],
+              "isALog": false
+            }
+          },
+          {
+            "id": "ee247df3-f35d-579e-b4be-0e929f24a1f8",
+            "shape": "store",
+            "zIndex": 5,
+            "visible": true,
+            "position": {
+              "x": 340,
+              "y": 260
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Store",
+              "name": "Converter Log",
+              "description": "log file (build server)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "build server",
+              "threats": [
+                {
+                  "id": "06ae2442-d689-58d4-b9b0-883474124c77",
+                  "threatId": "06ae2442-d689-58d4-b9b0-883474124c77",
+                  "number": 3,
+                  "title": "Information Disclosure via Log Files",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Low",
+                  "description": "Unauthorized local users with read access to the log path can view operational details, leading to information disclosure on the Converter Log asset.\n\nDesign evidence: Logs go to /var/log/converter.log and contain only file names and row counts.",
+                  "mitigation": "Ensure /var/log/converter.log has strict file permissions limiting read access strictly to administrators and the job account.",
+                  "score": "low severity; low likelihood / low impact"
+                }
+              ],
+              "isALog": true
+            }
+          },
+          {
+            "id": "41233ddc-0917-5aa3-8a0a-fcb5787a5e8e",
+            "shape": "flow",
+            "zIndex": 6,
+            "visible": true,
+            "source": {
+              "cell": "b9d6638b-ee09-5be3-8672-4c47576ecd52"
+            },
+            "target": {
+              "cell": "6624098c-25ed-5178-b65f-978a928d6965"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "trigger execution"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "trigger execution (process execution) [encryption not stated]",
+              "protocol": "process execution",
+              "isEncrypted": false,
+              "isPublicNetwork": false,
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          },
+          {
+            "id": "c2220743-68f7-5982-a006-142ee65cc31b",
+            "shape": "flow",
+            "zIndex": 7,
+            "visible": true,
+            "source": {
+              "cell": "6624098c-25ed-5178-b65f-978a928d6965"
+            },
+            "target": {
+              "cell": "d9db1949-8757-5084-8400-3938c98929fb"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "CSV files"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "CSV files (file system) [encryption not stated]",
+              "protocol": "file system",
+              "isEncrypted": false,
+              "isPublicNetwork": false,
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          },
+          {
+            "id": "dcdf16ed-3516-592b-bb36-4e26392ad7b7",
+            "shape": "flow",
+            "zIndex": 8,
+            "visible": true,
+            "source": {
+              "cell": "6624098c-25ed-5178-b65f-978a928d6965"
+            },
+            "target": {
+              "cell": "212d8e55-5d9b-5872-b6ee-0e384eb1045f"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "Parquet files"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "Parquet files (file system) [encryption not stated]",
+              "protocol": "file system",
+              "isEncrypted": false,
+              "isPublicNetwork": false,
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          },
+          {
+            "id": "a6e999ff-67ee-5a71-b960-e9f798810515",
+            "shape": "flow",
+            "zIndex": 9,
+            "visible": true,
+            "source": {
+              "cell": "6624098c-25ed-5178-b65f-978a928d6965"
+            },
+            "target": {
+              "cell": "ee247df3-f35d-579e-b4be-0e929f24a1f8"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "file names and row counts"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "file names and row counts (file system) [encryption not stated]",
+              "protocol": "file system",
+              "isEncrypted": false,
+              "isPublicNetwork": false,
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

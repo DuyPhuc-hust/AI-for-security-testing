@@ -206,11 +206,18 @@ def test_run_rejects_malformed_options_before_queuing(client):
 
 
 def test_design_run_uses_snapshot_of_selected_policies(make_client):
+    from secai.criteria_judge import CriteriaJudgement, CriterionAnswer
+    doc = (ROOT / "samples/design/shop_design.md").read_text()
+    quote = next(l for l in doc.splitlines() if len(l) > 40)[:60]
+
     def handler(user, schema):
-        assert schema is DesignReview and "POL-08" in user and "POL-01" not in user  # only the selection
+        if schema is CriteriaJudgement:        # the selected policy has criteria: its own call
+            assert "POL-08" in user and "POL-01" not in user                       # only the selection
+            return CriteriaJudgement(answers=[CriterionAnswer(kind="non_compliant", condition="HTTP", answer="yes", quote=quote)],
+                                     remediation="x")
+        assert schema is DesignReview and "POL-08" not in user and "POL-01" not in user
         return DesignReview(summary="s", flaws=[DesignFlaw(id="D01", title="HTTP", severity="high", description="d",
-                            design_evidence="e", recommendation="TLS", policy_ids=["POL-08"])],
-                            checklist=[PolicyResult(policy_id="POL-08", status="fail", rationale="r", evidence=[], remediation="x")])
+                            design_evidence="e", recommendation="TLS", policy_ids=["POL-08"])], checklist=[])
 
     client = make_client(handler)
     pid = new_project(client)
@@ -218,7 +225,7 @@ def test_design_run_uses_snapshot_of_selected_policies(make_client):
     client.put(f"/api/projects/{pid}/selection", json={"policy_ids": ["POL-08"]}, headers=H)
     run = client.post(f"/api/projects/{pid}/runs", json={"module": "design"}, headers=H).json()
     done = client.get(f"/api/runs/{run['id']}").json()
-    assert done["status"] == "done" and done["policy_ids"] == ["POL-08"] and done["usage"]["calls"] == 1
+    assert done["status"] == "done" and done["policy_ids"] == ["POL-08"] and done["usage"]["calls"] == 2
     assert "Design flaws" in done["markdown"] and "D01" in done["markdown"]
     assert [p["id"] for p in done["policies"]] == ["POL-08"]
     md = client.get(f"/api/runs/{run['id']}/download", params={"format": "md"})
@@ -228,9 +235,11 @@ def test_design_run_uses_snapshot_of_selected_policies(make_client):
 
 def test_recommend_filters_unknown_ids(make_client):
     def handler(user, schema):
-        assert schema is PolicySelection and "POL-14" in user and "design.md" not in user.split("<artifact")[0]
-        return PolicySelection(selected=[SelectedPolicy(policy_id="POL-14", reason="uses JWT"),
-                                         SelectedPolicy(policy_id="POL-14", reason="dup"),
+        # POL-14 (JWT) is selected by code from the design text, so the model is only asked about the rest
+        assert schema is PolicySelection and "POL-14" not in user and "POL-30" in user
+        return PolicySelection(selected=[SelectedPolicy(policy_id="POL-30", reason="resets exist"),
+                                         SelectedPolicy(policy_id="POL-30", reason="dup"),
+                                         SelectedPolicy(policy_id="POL-14", reason="already chosen by code"),
                                          SelectedPolicy(policy_id="POL-999", reason="invented")])
 
     client = make_client(handler)
@@ -241,7 +250,10 @@ def test_recommend_filters_unknown_ids(make_client):
     client.post(f"/api/projects/{pid}/design", data={"text": "Tokens are JWTs signed with HS256."}, headers=H)
     run = client.post(f"/api/projects/{pid}/runs", json={"module": "recommend"}, headers=H).json()
     done = client.get(f"/api/runs/{run['id']}").json()
-    assert [s["policy_id"] for s in done["data"]["selected"]] == ["POL-14"]
+    chosen = {s["policy_id"]: s["reason"] for s in done["data"]["selected"]}
+    assert len(done["data"]["selected"]) == len(chosen)                      # no duplicates
+    assert chosen["POL-14"].startswith("Automatic: detected jwt") and chosen["POL-30"] == "resets exist"
+    assert "POL-999" not in chosen
 
 
 def test_review_without_llm_then_policy_filtered_tests_need_matching_findings(make_client):
@@ -282,7 +294,7 @@ def test_pr_module_diffs_source_against_patched(make_client):
     run = client.post(f"/api/projects/{pid}/runs", json={"module": "pr"}, headers=H).json()
     done = client.get(f"/api/runs/{run['id']}").json()
     assert done["status"] == "done", done["error"]
-    assert "+++ b/app.py" in seen["diff"] and "pbkdf2_hmac" in seen["diff"]
+    assert "## File: app.py" in seen["diff"] and "+" in seen["diff"] and "pbkdf2_hmac" in seen["diff"]
 
 
 def test_delete_project_removes_files_and_runs(client, tmp_path):
@@ -315,3 +327,31 @@ def test_missing_credentials_become_a_readable_run_error(tmp_path):
         for k, v in saved.items():
             if v is not None:
                 os.environ[k] = v
+
+
+def test_threat_run_can_be_downloaded_for_threat_dragon(make_client):
+    from secai.models import Component, Threat, ThreatModel
+    tm = ThreatModel(system_summary="s", assumptions=[], components=[Component(name="API", kind="api", trust_zone="DMZ")],
+                     threats=[Threat(id="T01", title="Tamper", stride="Tampering", component="API", description="d",
+                                     design_evidence="e", likelihood="high", impact="high", severity="high",
+                                     mitigation="m", references=[])])
+    client = make_client(lambda user, schema: tm if schema is ThreatModel else schema(threats=[]))
+    pid = new_project(client)
+    client.post(f"/api/projects/{pid}/design", data={"text": "design text"}, headers=H)
+    run = client.post(f"/api/projects/{pid}/runs", json={"module": "threats"}, headers=H).json()
+    r = client.get(f"/api/runs/{run['id']}/download", params={"format": "tdmodel"})
+    assert r.status_code == 200 and r.headers["content-disposition"].endswith('.tdmodel.json"')
+    cells = r.json()["detail"]["diagrams"][0]["cells"]
+    assert cells[0]["data"]["threats"][0]["title"] == "Tamper"
+    # only a threat model has this export
+    design = client.post(f"/api/projects/{pid}/runs", json={"module": "recommend"}, headers=H).json()
+    assert client.get(f"/api/runs/{design['id']}/download", params={"format": "tdmodel"}).status_code in (404, 409)
+    assert client.get("/favicon.ico").status_code == 204
+
+
+def test_static_files_are_revalidated_so_an_upgrade_is_not_hidden_by_the_browser_cache(tmp_path):
+    from fastapi.testclient import TestClient
+    from secai.web import create_app
+    client = TestClient(create_app(tmp_path))
+    for path in ("/app.css", "/app.js", "/", "/api/health"):
+        assert client.get(path).headers.get("cache-control") == "no-cache", path

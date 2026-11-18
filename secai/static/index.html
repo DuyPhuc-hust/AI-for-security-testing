@@ -3,27 +3,31 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>secai — AI Security Agent</title>
+  <title>secai: AI security agent</title>
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
-  <header class="top">
-    <div class="brand">secai <span>AI security agent</span></div>
+  <div class="app">
+  <aside class="side">
+    <div class="brand">secai<span class="tag">AI security agent</span></div>
+    <div class="side-label">Project</div>
     <div class="project-bar">
       <select id="project-select" aria-label="Project"></select>
-      <button id="new-project" class="btn">New project</button>
-      <button id="delete-project" class="btn ghost" title="Delete this project">Delete</button>
+      <div class="row">
+        <button id="new-project" class="btn small">New project</button>
+        <button id="delete-project" class="btn small ghost" title="Delete this project">Delete</button>
+      </div>
     </div>
+    <nav class="tabs" id="tabs" aria-label="Steps">
+      <button data-tab="policies" class="active"><span class="step">1</span>Policies</button>
+      <button data-tab="inputs"><span class="step">2</span>Inputs</button>
+      <button data-tab="run"><span class="step">3</span>Run modules</button>
+      <button data-tab="results"><span class="step">4</span>Results</button>
+      <button data-tab="settings" class="push"><span class="step">+</span>Settings</button>
+    </nav>
     <div id="health" class="health"></div>
-  </header>
+  </aside>
 
-  <nav class="tabs" id="tabs">
-    <button data-tab="policies" class="active">1 · Policies</button>
-    <button data-tab="inputs">2 · Inputs</button>
-    <button data-tab="run">3 · Run modules</button>
-    <button data-tab="results">4 · Results</button>
-    <button data-tab="settings" style="margin-left:auto">Settings</button>
-  </nav>
 
   <main>
     <div id="banner" class="banner" hidden></div>
@@ -33,6 +37,7 @@
     <section id="tab-results" hidden></section>
     <section id="tab-settings" hidden></section>
   </main>
+</div>
 
   <dialog id="dialog"><form method="dialog" id="dialog-form"></form></dialog>
   <script src="app.js"></script>

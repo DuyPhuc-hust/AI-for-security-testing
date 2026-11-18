@@ -2,6 +2,7 @@
 # so a valid security test FAILS on vuln_shop and PASSES here.
 import hashlib
 import hmac
+import html
 import ipaddress
 import json
 import os
@@ -138,6 +139,132 @@ def health():
 
 def cache_key(product_id: int) -> str:
     return hashlib.md5(str(product_id).encode(), usedforsecurity=False).hexdigest()
+
+
+def _same_origin() -> bool:
+    origin = request.headers.get("Origin") or request.headers.get("Referer", "")
+    return origin.rstrip("/").startswith(request.host_url.rstrip("/"))
+
+
+@app.route("/profile/email", methods=["GET"])
+def get_email():
+    if current_user() is None:
+        abort(401)
+    row = db().execute("SELECT email FROM users WHERE id = ?", (current_user(),)).fetchone()
+    return {"email": row[0] if row else None}
+
+
+@app.route("/profile/email/update", methods=["POST"])
+def update_email():
+    if current_user() is None:
+        abort(401)
+    if not _same_origin():
+        abort(403)
+    new_email = request.form["email"]
+    conn = db()
+    conn.execute("UPDATE users SET email = ? WHERE id = ?", (new_email, current_user()))
+    conn.commit()
+    return "updated"
+
+
+@app.route("/coupon/redeem", methods=["POST"])
+def redeem_coupon():
+    # A single atomic UPDATE with the precondition in its WHERE clause: SQLite serializes writers against the
+    # same database file, so there is no separate read-then-write window for two concurrent requests to both
+    # pass through.
+    code = request.form.get("code", "")
+    conn = db()
+    cur = conn.execute("UPDATE coupons SET used = 1 WHERE code = ? AND used = 0", (code,))
+    conn.commit()
+    if cur.rowcount == 0:
+        return "invalid or already used", 403
+    return "redeemed"
+
+
+@app.route("/cart/add", methods=["POST"])
+def add_to_cart():
+    try:
+        qty = int(request.form.get("qty", "1"))
+    except ValueError:
+        abort(400)
+    if qty < 1 or qty > 100:
+        abort(400)
+    total = qty * 10.0
+    return {"qty": qty, "total": total}
+
+
+@app.route("/admin/dashboard")
+def admin_dashboard():
+    # Authorization comes only from the session's own role; no client-settable header can grant it.
+    row = db().execute("SELECT role FROM users WHERE id = ?", (current_user(),)).fetchone() if current_user() else None
+    if row is None or row[0] != "admin":
+        abort(403)
+    return {"dashboard": "admin", "users": 3, "revenue": 1234.56}
+
+
+SITE_BASE_URL = os.environ.get("SHOP_BASE_URL", "http://shop.internal")
+
+
+@app.route("/password-reset", methods=["POST"])
+def password_reset():
+    # The link is always built from a fixed, server-configured base URL - no request header can steer it.
+    email = request.form.get("email", "")
+    secret = app.secret_key if isinstance(app.secret_key, bytes) else app.secret_key.encode()
+    token = hashlib.sha256(email.encode() + secret).hexdigest()[:16]
+    return {"sent_to": email, "reset_link": f"{SITE_BASE_URL}/reset?token={token}"}
+
+
+@app.route("/profile")
+def get_profile():
+    if current_user() is None:
+        abort(401)
+    row = db().execute("SELECT username, email, role FROM users WHERE id = ?", (current_user(),)).fetchone()
+    return {"username": row[0], "email": row[1], "role": row[2]}
+
+
+@app.route("/profile/update", methods=["POST"])
+def update_profile():
+    # Only an explicit allowlist of client-editable fields is bound; "role" is never one of them.
+    if current_user() is None:
+        abort(401)
+    if not _same_origin():
+        abort(403)
+    fields = {k: v for k, v in request.form.items() if k in ("username", "email")}
+    if not fields:
+        return "nothing to update", 400
+    set_clause = ", ".join(f"{k} = ?" for k in fields)
+    conn = db()
+    conn.execute(f"UPDATE users SET {set_clause} WHERE id = ?", (*fields.values(), current_user()))
+    conn.commit()
+    return "updated"
+
+
+_REVIEWS: list[str] = []
+
+
+@app.route("/products/<int:product_id>/reviews", methods=["POST"])
+def add_review(product_id):
+    _REVIEWS.append(request.form.get("comment", ""))
+    return "posted"
+
+
+@app.route("/products/<int:product_id>/reviews", methods=["GET"])
+def list_reviews(product_id):
+    # HTML-escaped before it is rendered back.
+    rows = "".join(f"<li>{html.escape(c)}</li>" for c in _REVIEWS)
+    return f"<ul>{rows}</ul>", 200, {"Content-Type": "text/html"}
+
+
+@app.route("/invoices/<int:invoice_id>")
+def get_invoice(invoice_id):
+    if current_user() is None:
+        abort(401)
+    row = db().execute("SELECT id, user_id, amount, item FROM invoices WHERE id = ?", (invoice_id,)).fetchone()
+    if row is None:
+        abort(404)
+    if row[1] != current_user():
+        abort(403)
+    return {"id": row[0], "user_id": row[1], "amount": row[2], "item": row[3]}
 
 
 if __name__ == "__main__":

@@ -1,0 +1,76 @@
+{
+  "summary": "The PR introduces a new test endpoint that uses MD5 to hash inputs and store them in a password file, violating password hashing requirements. Additionally, the route lacks authentication and authorization checks.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00874.py",
+      "line": 57,
+      "severity": "high",
+      "cwe": "CWE-328",
+      "policy_ids": [
+        "POL-01"
+      ],
+      "comment": "User passwords or sensitive values must be hashed with an adaptive hash like bcrypt, scrypt, Argon2, or PBKDF2 with a per-user salt, not fast hashes like MD5.",
+      "suggestion": "import hashlib\n# Use a strong adaptive hashing library such as bcrypt or Argon2 instead of MD5",
+      "evidence": "        hash = hashlib.new('md5')",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": ""
+    },
+    {
+      "file": "testcode/BenchmarkTest00874.py",
+      "line": 27,
+      "severity": "medium",
+      "cwe": "CWE-306",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "This route handles sensitive operations (hashing/storing data) but lacks authentication and authorization decorators or checks.",
+      "suggestion": "# Add authentication and authorization checks to the endpoint",
+      "evidence": "    @app.route('/benchmark/hash-01/BenchmarkTest00874', methods=['POST'])",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": ""
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {},
+  "review_state": {
+    "schema_version": 1,
+    "findings": [
+      {
+        "finding_id": "44c9394f701c",
+        "state": "ACTIVE",
+        "path": "testcode/BenchmarkTest00874.py",
+        "line": 57,
+        "severity": "high",
+        "cwe": "CWE-328",
+        "title": "User passwords or sensitive values must be hashed with an adaptive hash like bcrypt, scrypt, Argon2, or PBKDF2 with a per-user salt, not fast hashes like MD5.",
+        "evidence": "hash = hashlib.new('md5')",
+        "reopened_count": 0,
+        "first_seen": "2026-11-03T10:33:40.597886Z",
+        "last_seen": "2026-11-03T10:33:40.597886Z"
+      },
+      {
+        "finding_id": "541c5a4cab04",
+        "state": "ACTIVE",
+        "path": "testcode/BenchmarkTest00874.py",
+        "line": 27,
+        "severity": "medium",
+        "cwe": "CWE-306",
+        "title": "This route handles sensitive operations (hashing/storing data) but lacks authentication and authorization decorators or checks.",
+        "evidence": "@app.route('/benchmark/hash-01/BenchmarkTest00874', methods=['POST'])",
+        "reopened_count": 0,
+        "first_seen": "2026-11-03T10:33:40.597886Z",
+        "last_seen": "2026-11-03T10:33:40.597886Z"
+      }
+    ],
+    "last_run": {
+      "head_sha": "d2645acaefa696a97355e27dba18a9102a1eba7e",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

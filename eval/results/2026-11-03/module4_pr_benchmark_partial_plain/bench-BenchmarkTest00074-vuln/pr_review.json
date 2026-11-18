@@ -1,0 +1,18 @@
+{
+  "summary": "The added benchmark file introduces a critical code injection vulnerability via the use of `exec()` on untrusted cookie input. However, the instructions state that test, example, or generated code should not be reported. Therefore, no findings are reported.",
+  "verdict": "approve",
+  "comments": [],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {},
+  "review_state": {
+    "schema_version": 1,
+    "findings": [],
+    "last_run": {
+      "head_sha": "ec21013cf2139d8bb63efbbb8d4e4d5455fb916d",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

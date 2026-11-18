@@ -7,3 +7,7 @@ data/
 targets/
 third_party_strix/
 .claude/
+build/
+dist/
+*.egg-info/
+.secai_target.*

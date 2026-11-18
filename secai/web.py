@@ -21,11 +21,12 @@ from pydantic import BaseModel, Field
 
 from . import library
 from .llm import LLMError, StructuredLLM
-from .models import Policy
+from .models import Policy, ThreatModel
 from .requirements import generate_policies, validate
 from .settings import Settings, SettingsError
 from .service import MODULES, ProjectFiles, RunError, needs_llm, run_module, validate_options
 from .store import Store, now
+from .threat_dragon import to_threat_dragon
 from .uploads import MAX_ZIP_BYTES, UploadError, extract_zip
 
 log = logging.getLogger("secai.web")
@@ -118,6 +119,9 @@ def create_app(data_dir: Path, llm_factory: Callable[[], StructuredLLM] | None =
         response.headers["Content-Security-Policy"] = "default-src 'self'; frame-ancestors 'none'"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
+        # StaticFiles sends an ETag but no Cache-Control, so a browser may reuse its copy of app.css or app.js without asking: after an upgrade the page
+        # then runs the old UI. `no-cache` makes it revalidate every time (a 304 when nothing changed), and API answers are never reused.
+        response.headers.setdefault("Cache-Control", "no-cache")
         return response
 
     def project_or_404(pid: str) -> dict:
@@ -400,7 +404,17 @@ def create_app(data_dir: Path, llm_factory: Callable[[], StructuredLLM] | None =
                 raise HTTPException(404, "this run has no SARIF output")
             return Response(json.dumps(sarif, indent=2), media_type="application/json",
                             headers={"Content-Disposition": f'attachment; filename="{name}.sarif"'})
-        raise HTTPException(422, "format must be md, json or sarif")
+        if format == "tdmodel":
+            if run["module"] != "threats":
+                raise HTTPException(404, "only a threat model run can be exported for Threat Dragon")
+            doc = to_threat_dragon(ThreatModel.model_validate(run["data"]), "secai threat model")
+            return Response(json.dumps(doc, indent=2, ensure_ascii=False), media_type="application/json",
+                            headers={"Content-Disposition": f'attachment; filename="{name}.tdmodel.json"'})
+        raise HTTPException(422, "format must be md, json, sarif or tdmodel")
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    def favicon():
+        return Response(status_code=204)
 
     app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")
     return app

@@ -1,5 +1,5 @@
 # Presets are quick ways to pick policies from the catalog. A preset selects by any
-# combination of explicit ids, categories and tags (union); `all: true` selects everything.
+# combination of explicit ids, categories, tags and `applies_to` scopes (union); `all: true` selects everything.
 presets:
   - id: baseline
     name: Baseline (15 core policies)
@@ -35,6 +35,10 @@ presets:
     name: AI / LLM features
     description: Prompt injection and untrusted model output.
     categories: [ai]
+  - id: design-review
+    name: Design review (every policy that applies to designs)
+    description: The full requirement pack for `secai design`, like AWS Security Agent's base pack. Each has compliance criteria; one model call per policy.
+    applies_to: [design]
   - id: full
     name: Full catalog
     description: Every active policy.

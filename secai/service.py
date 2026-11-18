@@ -21,7 +21,10 @@ from .policy import check_policies
 from .pr_review import review_pr
 from .requirements import recommend_policies
 from .dynamic_scan import dynamic_scan
-from .security_test import security_test
+from .security_test import finding_outcomes, security_test
+from .threatlib import library_gaps
+from . import agents
+from .agent import AgentRun, trace_data, trace_markdown
 
 MODULES = ("recommend", "design", "threats", "review", "pr", "test", "scan")
 LLM_FREE = {"review"}  # review can run as a SAST-only baseline when options.no_llm is set
@@ -36,15 +39,26 @@ class RunError(RuntimeError):
 # POST /runs (see web.py's start_run) instead of surfacing as a run that goes straight from "running" to
 # "error" once execute() hits `int(options.get(...))` - same outcome, just visible immediately instead of
 # only after polling the run.
+_AGENT_OPTIONS = {"max_steps": (1, 200), "max_agent_tokens": (10_000, 5_000_000)}
 _NUMERIC_OPTIONS: dict[str, dict[str, tuple[int, int]]] = {
-    "test": {"max_requests": (1, 100_000)},
+    **{m: dict(_AGENT_OPTIONS) for m in ("recommend", "design", "threats", "review", "pr")},
+    "recommend": {"level": (1, 3), **_AGENT_OPTIONS},
+    "test": {"max_requests": (1, 100_000), **_AGENT_OPTIONS},
     "scan": {"max_requests": (1, 100_000), "max_probes": (1, 10_000), "max_probes_per_entry": (1, 1_000),
-            "rounds": (1, 8)},
+            "rounds": (1, 8), **_AGENT_OPTIONS},
 }
 
 
 def validate_options(module: str, options: dict) -> str | None:
     """Return an error message, or None if `options` is well-formed enough to run `module`."""
+    if options.get("hunt"):
+        try:
+            _hunt_option(options)
+        except ValueError as e:
+            return f"options.hunt: {e}"
+    for name, allowed in (("exclusions", ("off", "default", "strict")), ("candidate_rules", ("on", "off"))):
+        if options.get(name) not in (None, "", *allowed):
+            return f"options.{name} must be one of {', '.join(allowed)}, got {options[name]!r}"
     if module == "test":
         mode = options.get("mode", "inprocess")
         if mode not in ("inprocess", "http"):
@@ -102,7 +116,13 @@ def project_summary(files: ProjectFiles, max_design: int = 8000) -> str:
     """Compact description of a project for policy recommendation."""
     parts = []
     if files.design.exists():
-        parts.append("## Design document\n" + files.design.read_text(encoding="utf-8", errors="replace")[:max_design])
+        from .design_input import DesignInputError, read_design_file_checked
+        try:                                    # the visible text only: hidden content is not part of the design
+            design = read_design_file_checked(files.design)[0]
+        except DesignInputError:
+            design = ""
+        if design.strip():
+            parts.append("## Design document\n" + design[:max_design])
     if files.source.exists():
         names = [str(p.relative_to(files.source)) for p in sorted(files.source.rglob("*")) if p.is_file()][:200]
         parts.append("## Source files\n" + "\n".join(names))
@@ -156,34 +176,115 @@ def _known_findings(latest_review: dict | None) -> list[Finding]:
     return [Finding.model_validate(f) for f in latest_review["data"]["findings"]]
 
 
+def _candidate_option(options: dict) -> bool | None:
+    return {"on": True, "off": False}.get(options.get("candidate_rules"))
+
+
+def _hunt_option(options: dict) -> list[str] | None:
+    """options.hunt: true / "all" / "injection,access-control" / [..] -> attack-class keys, or None when off."""
+    from .hunters import parse_classes
+    spec = options.get("hunt")
+    return None if not spec else parse_classes("all" if spec is True else spec)
+
+
+def _agent_limits(options: dict) -> dict:
+    return {"max_steps": int(options.get("max_steps", 30)), "max_tokens": int(options.get("max_agent_tokens", 600_000))}
+
+
+def _with_trace(result: "Result", *runs: AgentRun) -> "Result":
+    """Agent mode: keep what the agent did with the result, so the run page can show it."""
+    result.markdown += "\n" + "\n".join(trace_markdown(r) for r in runs)
+    result.data = {**result.data, "agent": [trace_data(r) for r in runs]} if isinstance(result.data, dict) else result.data
+    return result
+
+
+# What a web run does on its own. The user supplies a key and a provider and presses Run: every step below has a
+# reason to be on (verify: measured; the rest: cheap, or scoped to what the design/code actually contains) and none
+# multiplies calls by the size of the project (so no hunters, no per-class planning). `economy` turns them all off for
+# a small quota; a key set explicitly in `options` always wins.
+AUTO_ADVANCED = {
+    "design": {"guides": True},
+    "threats": {"catalog": True, "complete": True},
+    "review": {"verify": True},
+    "pr": {"verify": True, "tiered": True, "exclusions": "default"},
+    "scan": {"skills": True},
+}
+
+
+def effective_options(module: str, options: dict) -> dict:
+    return dict(options) if options.get("economy") else {**AUTO_ADVANCED.get(module, {}), **options}
+
+
 def run_module(module: str, files: ProjectFiles, policies: list[Policy], options: dict, llm: StructuredLLM | None,
                workdir: Path, latest: dict[str, dict | None]) -> Result:
     """`latest` maps module name -> latest finished run (used by pr and test for prior findings/threats)."""
     workdir.mkdir(parents=True, exist_ok=True)
+    options = effective_options(module, options)
+    agent = bool(options.get("agent")) and llm is not None
+    lim = _agent_limits(options) if agent else {}
+    runs: list[AgentRun] = []
 
     if module == "recommend":
-        selected = recommend_policies(project_summary(files), policies, llm)
+        from .applicability import detect_profile
+        profile = detect_profile(files.design if files.design.exists() else None,
+                                 files.source if files.source.exists() else None)
+        if agent:
+            selected, run = agents.agent_recommend(project_summary(files), policies, llm, profile=profile, workdir=workdir,
+                                                   level=int(options["level"]) if options.get("level") else None, **lim)
+            if run is not None:
+                runs.append(run)
+        else:
+            selected = recommend_policies(project_summary(files), policies, llm, profile=profile,
+                                          level=int(options["level"]) if options.get("level") else None)
         by_id = {p.id: p for p in policies}
         md = ["# Recommended policies", "", f"{len(selected)} of {len(policies)} policies apply to this project.", "",
               "| Policy | Title | Why |", "|---|---|---|"]
         md += [f"| {s.policy_id} | {by_id[s.policy_id].title} | {s.reason.replace('|', '/')} |" for s in selected]
-        return Result("\n".join(md) + "\n", {"selected": [s.model_dump() for s in selected]})
+        res = Result("\n".join(md) + "\n", {"selected": [s.model_dump() for s in selected]})
+        return _with_trace(res, *runs) if runs else res
 
     if module == "design":
         design = _require(files.design, "a design document")
-        dr = review_design(design, llm, policies)
+        if agent:
+            dr, run = agents.agent_design(design, llm, policies, **lim)
+            return _with_trace(Result(report.design_markdown(dr, design.name, policies), dr.model_dump()), run)
+        dr = review_design(design, llm, policies, guides=bool(options.get("guides")))
         return Result(report.design_markdown(dr, design.name, policies), dr.model_dump())
 
     if module == "threats":
         design = _require(files.design, "a design document")
-        tm = threat_model(design, llm)
-        return Result(report.threats_markdown(tm, design.name), tm.model_dump())
+        catalog = bool(options.get("catalog"))
+        if agent:
+            tm, run = agents.agent_threats(design, llm, catalog=catalog, **lim)
+        else:
+            tm, run = threat_model(design, llm, catalog=catalog, complete=bool(options.get("complete"))), None
+        gaps = library_gaps(tm)
+        res = Result(report.threats_markdown(tm, design.name, gaps), tm.model_dump() | {"library_gaps": gaps})
+        return _with_trace(res, run) if run else res
 
     if module == "review":
         source = _require(files.source, "source code (zip)")
-        scan = scan_code(source, llm=llm if not options.get("no_llm") else None,
-                         use_semgrep=not options.get("no_semgrep"), use_bandit=not options.get("no_bandit"),
-                         second_pass=bool(options.get("second_pass")))
+        threats = ThreatModel.model_validate(latest["threats"]["data"]) if latest.get("threats") else None
+        checkpoint = workdir.parent.parent / "checkpoints" / "review"     # only the single-shot path writes it; the agent path has none
+        if agent and not options.get("no_llm"):
+            scan, run = agents.agent_review(source, llm, threats=threats, use_semgrep=not options.get("no_semgrep"),
+                                            use_bandit=not options.get("no_bandit"),
+                                            verify=bool(options.get("verify")),
+                                            exclusions=options.get("exclusions") or None,
+                                            use_secrets=not options.get("no_secrets"), skills=not options.get("no_skills"), **lim)
+            runs.append(run)
+        else:
+            # per-file results survive a failed run (quota, network), so running the module again continues from there
+            scan = scan_code(source, llm=llm if not options.get("no_llm") else None,
+                             use_semgrep=not options.get("no_semgrep"), use_bandit=not options.get("no_bandit"),
+                             second_pass=bool(options.get("second_pass")), verify=bool(options.get("verify")),
+                             threats=threats if not options.get("no_llm") else None,
+                             exclusions=options.get("exclusions") or None, hunt=_hunt_option(options),
+                             use_secrets=not options.get("no_secrets"), candidate_rules=_candidate_option(options),
+                             prior_ledger=((latest.get("review") or {}).get("data") or {}).get("ledger")
+                             if options.get("incremental") else None,
+                             checkpoint=checkpoint)
+        shutil.rmtree(checkpoint, ignore_errors=True)   # reached only when the review finished; a failed one resumes
         if llm is not None and not options.get("no_llm"):
             try:
                 scan.checklist, _ = check_policies(policies, llm, code_root=source, findings=scan.findings)
@@ -193,16 +294,23 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
         data = asdict(scan) | {"findings": [f.model_dump() for f in scan.findings],
                                "checklist": [r.model_dump() for r in scan.checklist],
                                "usage": getattr(llm, "usage", None), "second_pass": bool(options.get("second_pass"))}
-        return Result(report.code_markdown(scan, policies), data, report.code_sarif(scan))
+        res = Result(report.code_markdown(scan, policies), data, report.code_sarif(scan))
+        return _with_trace(res, *runs) if runs else res
 
     if module == "pr":
         _require(files.source, "source code (the base version)")
         _require(files.patched, "a patched/PR version of the source code (zip)")
         repo = _make_pr_repo(files, workdir)
         known = _known_findings(latest.get("review"))
-        review, change = review_pr(repo, "main", "pr", llm, policies, known)
-        md = report.pr_markdown(review, change, {f.id: f for f in known})
-        return Result(md, review.model_dump())
+        if agent:
+            review, change, run = agents.agent_pr(repo, "main", "pr", llm, policies, known, verify=bool(options.get("verify")),
+                                                  exclusions=options.get("exclusions") or None, **lim)
+            runs.append(run)
+        else:
+            review, change = review_pr(repo, "main", "pr", llm, policies, known, tiered=bool(options.get("tiered")),
+                                       verify=bool(options.get("verify")), exclusions=options.get("exclusions") or None)
+        res = Result(report.pr_markdown(review, change, {f.id: f for f in known}), review.model_dump())
+        return _with_trace(res, *runs) if runs else res
 
     if module == "test":
         mode = options.get("mode", "inprocess")
@@ -228,12 +336,18 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
             raise RunError("Docker is required to run generated tests safely in a sandbox.")
         threats = ThreatModel.model_validate(latest["threats"]["data"]) if latest.get("threats") else None
         tests_dir = workdir / "security_tests"
-        results, not_testable = security_test(source, findings, llm, tests_dir, threats=threats, sandbox="docker",
-                                              fixed=files.patched if files.patched.exists() else None, mode=mode,
-                                              max_requests=int(options.get("max_requests", 200)))
+        kw = dict(threats=threats, sandbox="docker", fixed=files.patched if files.patched.exists() else None,
+                  mode=mode, max_requests=int(options.get("max_requests", 200)))
+        if agent:
+            results, not_testable, runs = agents.agent_tests(source, findings, llm, tests_dir, **kw, **lim)
+        else:
+            results, not_testable = security_test(source, findings, llm, tests_dir, **kw)
+        outcomes = finding_outcomes([f.id for f in findings if f.reported], results, not_testable)
         data = {"results": [r.model_dump() | {"valid": r.valid} for r in results],
-                "not_testable": [n.model_dump() for n in not_testable], "tested_findings": [f.id for f in findings]}
-        return Result(report.tests_markdown(results, not_testable, tests_dir), data)
+                "not_testable": [n.model_dump() for n in not_testable], "tested_findings": [f.id for f in findings],
+                "finding_outcomes": outcomes}
+        res = Result(report.tests_markdown(results, not_testable, tests_dir, outcomes), data)
+        return _with_trace(res, *runs) if runs else res
 
     if module == "scan":
         source = _require(files.source, "source code (zip) containing secai_target.yaml")
@@ -247,11 +361,32 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
             raise RunError("Docker is required to run the scan safely in a sandbox.")
         entry_points = review["data"]["entry_points"]
         scan_dir = workdir / "dynamic_scan"
-        scan_report, _runs = dynamic_scan(source, llm, entry_points, scan_dir, sandbox="docker",
-                                          max_requests=int(options.get("max_requests", 400)),
-                                          max_probes=int(options.get("max_probes", 60)),
-                                          max_per_entry=int(options.get("max_probes_per_entry", 3)),
-                                          rounds=int(options.get("rounds", 2)))
-        return Result(report.scan_markdown(scan_report, scan_dir), scan_report.model_dump())
+        if agent:
+            scan_report, run = agents.agent_scan(source, llm, entry_points, scan_dir,
+                                                 max_requests=int(options.get("max_requests", 400)),
+                                                 skills=bool(options.get("skills")), **lim)
+        else:
+            scan_report, _runs = dynamic_scan(source, llm, entry_points, scan_dir, sandbox="docker",
+                                              max_requests=int(options.get("max_requests", 400)),
+                                              max_probes=int(options.get("max_probes", 60)),
+                                              max_per_entry=int(options.get("max_probes_per_entry", 3)),
+                                              rounds=int(options.get("rounds", 2)),
+                                              specialize_by_category=bool(options.get("specialize")),
+                                              skills=bool(options.get("skills")))
+            run = None
+        # The external DAST tool suite (nuclei, nikto, sqlmap, wapiti) runs against the same sandboxed target
+        # automatically, in both modes: a model is not reliable about choosing to call run_scanner itself
+        # (measured), so comprehensive coverage cannot depend on that choice. Its failure is a note, not a
+        # crash of the scan - Docker's own absence was already checked above, before either path ran.
+        if not options.get("no_external_tools"):
+            from .external_scanners import run_external_scanners
+            try:
+                ext, tool_errors = run_external_scanners(source, workdir / "dynamic_scan_tools", start=len(scan_report.findings) + 1)
+                scan_report.findings += ext
+                scan_report.not_probed += [f"external tool note: {e}" for e in tool_errors]
+            except Exception as e:  # tools are a bonus layer; their failure must not lose the probe-based report
+                scan_report.not_probed.append(f"external tools skipped: {type(e).__name__}: {e}")
+        result = Result(report.scan_markdown(scan_report, scan_dir), scan_report.model_dump())
+        return _with_trace(result, run) if run else result
 
     raise RunError(f"unknown module {module!r}")

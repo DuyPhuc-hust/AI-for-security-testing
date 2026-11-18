@@ -1,0 +1,696 @@
+# Candidate rules: taint rules (request data -> sink) for Flask, Django, aiohttp, Starlette/FastAPI and http.server handlers with HIGH RECALL AND LOW PRECISION.
+#
+# Measured on OWASP Benchmark for Python (SAST only, no LLM), they find many more vulnerable files but flag roughly
+# as many safe twins, because the difference between the two is a guard, a constant branch or a slice that Semgrep's
+# taint engine does not resolve. They are therefore NOT in the default rule set: secai loads them when an LLM reviews
+# the code (triage / --verify filter the false alarms) or with `review --candidate-rules on`.
+#
+# Written by the secai authors from public knowledge of Flask's request API and of each sink; not copied from any rule
+# set (the community sets are under licences that do not allow redistribution - see THIRD_PARTY_NOTICES.md).
+rules:
+  # A sanitizer is any call whose name says it escapes, sanitises, quotes or encodes; a guard such as
+  # `if ".." in x: return` is NOT modelled, so a validated flow can still be reported. Container mutation
+  # (`conf.set(..., x)`, `lst.append(x)`) carries taint to the container; slicing (`x[4:-4]`) is a known Semgrep
+  # limitation and drops it.
+  - id: flask-path-traversal
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: Request data reaches a file operation - possible path traversal.
+    metadata: {cwe: ["CWE-22"]}
+    pattern-sources:
+      - pattern-either:
+          - pattern: request.args
+          - pattern: request.form
+          - pattern: request.values
+          - pattern: request.cookies
+          - pattern: request.headers
+          - pattern: request.data
+          - pattern: request.json
+          - pattern: request.files
+          - pattern: request.path
+          - pattern: request.url
+          - pattern: request.query_string
+          - pattern: request.get_json(...)
+          - pattern: request.get_data(...)
+          # Django
+          - pattern: request.GET
+          - pattern: request.POST
+          - pattern: request.COOKIES
+          - pattern: request.META
+          - pattern: request.body
+          - pattern: request.FILES
+          # aiohttp, Starlette, FastAPI
+          - pattern: request.query
+          - pattern: request.rel_url.query
+          - pattern: request.match_info
+          - pattern: request.query_params
+          - pattern: request.path_params
+          - pattern: request.post(...)
+          - pattern: request.json(...)
+          - pattern: request.text(...)
+          - pattern: request.read(...)
+          # http.server request handlers
+          - pattern: self.path
+          - pattern: self.headers
+          - pattern: self.rfile.read(...)
+          # the arguments of a route function (a path or query value the framework passes in)
+          - patterns:
+              - pattern-inside: |
+                  @$APP.$M(...)
+                  def $F(..., $X, ...):
+                      ...
+              - focus-metavariable: $X
+              - metavariable-regex:
+                  metavariable: $X
+                  regex: ^(?!self$|cls$|request$|req$|db$|session$|response$|background_tasks$|current_user$|user$)
+    pattern-propagators:
+      - pattern: $C.set(..., $X)
+        from: $X
+        to: $C
+      - pattern: $C.append($X)
+        from: $X
+        to: $C
+      - pattern: $C.add($X)
+        from: $X
+        to: $C
+      - pattern: $C.extend($X)
+        from: $X
+        to: $C
+      - pattern: $C.update($X)
+        from: $X
+        to: $C
+      - pattern: $C.insert(..., $X)
+        from: $X
+        to: $C
+      - pattern: $C.setdefault(..., $X)
+        from: $X
+        to: $C
+    pattern-sinks:
+      - pattern-either:
+          - pattern: open(...)
+          - pattern: codecs.open(...)
+          - pattern: io.open(...)
+          - pattern: send_file(...)
+          - pattern: os.remove(...)
+          - pattern: os.unlink(...)
+          - pattern: os.listdir(...)
+          - pattern: os.makedirs(...)
+          - pattern: shutil.$F(...)
+          - pattern: pathlib.Path(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: os.path.basename(...)
+          - pattern: secure_filename(...)
+          - pattern: werkzeug.utils.secure_filename(...)
+
+  - id: flask-xss
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: Request data is returned in an HTTP response without escaping - possible cross-site scripting.
+    metadata: {cwe: ["CWE-79"]}
+    pattern-sources:
+      - pattern-either:
+          - pattern: request.args
+          - pattern: request.form
+          - pattern: request.values
+          - pattern: request.cookies
+          - pattern: request.headers
+          - pattern: request.data
+          - pattern: request.json
+          - pattern: request.files
+          - pattern: request.path
+          - pattern: request.url
+          - pattern: request.query_string
+          - pattern: request.get_json(...)
+          - pattern: request.get_data(...)
+          # Django
+          - pattern: request.GET
+          - pattern: request.POST
+          - pattern: request.COOKIES
+          - pattern: request.META
+          - pattern: request.body
+          - pattern: request.FILES
+          # aiohttp, Starlette, FastAPI
+          - pattern: request.query
+          - pattern: request.rel_url.query
+          - pattern: request.match_info
+          - pattern: request.query_params
+          - pattern: request.path_params
+          - pattern: request.post(...)
+          - pattern: request.json(...)
+          - pattern: request.text(...)
+          - pattern: request.read(...)
+          # http.server request handlers
+          - pattern: self.path
+          - pattern: self.headers
+          - pattern: self.rfile.read(...)
+          # the arguments of a route function (a path or query value the framework passes in)
+          - patterns:
+              - pattern-inside: |
+                  @$APP.$M(...)
+                  def $F(..., $X, ...):
+                      ...
+              - focus-metavariable: $X
+              - metavariable-regex:
+                  metavariable: $X
+                  regex: ^(?!self$|cls$|request$|req$|db$|session$|response$|background_tasks$|current_user$|user$)
+    pattern-propagators:
+      - pattern: $C.set(..., $X)
+        from: $X
+        to: $C
+      - pattern: $C.append($X)
+        from: $X
+        to: $C
+      - pattern: $C.add($X)
+        from: $X
+        to: $C
+      - pattern: $C.extend($X)
+        from: $X
+        to: $C
+      - pattern: $C.update($X)
+        from: $X
+        to: $C
+      - pattern: $C.insert(..., $X)
+        from: $X
+        to: $C
+      - pattern: $C.setdefault(..., $X)
+        from: $X
+        to: $C
+    pattern-sinks:
+      - pattern-either:
+          - pattern: return $X
+          - pattern: make_response($X, ...)
+          - pattern: Response($X, ...)
+          - pattern: render_template_string($X, ...)
+          - pattern: Markup($X)
+    pattern-sanitizers:
+      - patterns:
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: (?i)^(.*\.)?[a-z_]*(escape|sanitiz|sanitis|bleach|clean|quote|encode|urlencode|html)[a-z_]*$
+
+  - id: flask-code-injection
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: Request data reaches eval/exec/compile - possible code injection.
+    metadata: {cwe: ["CWE-94"]}
+    pattern-sources:
+      - pattern-either:
+          - pattern: request.args
+          - pattern: request.form
+          - pattern: request.values
+          - pattern: request.cookies
+          - pattern: request.headers
+          - pattern: request.data
+          - pattern: request.json
+          - pattern: request.files
+          - pattern: request.path
+          - pattern: request.url
+          - pattern: request.query_string
+          - pattern: request.get_json(...)
+          - pattern: request.get_data(...)
+          # Django
+          - pattern: request.GET
+          - pattern: request.POST
+          - pattern: request.COOKIES
+          - pattern: request.META
+          - pattern: request.body
+          - pattern: request.FILES
+          # aiohttp, Starlette, FastAPI
+          - pattern: request.query
+          - pattern: request.rel_url.query
+          - pattern: request.match_info
+          - pattern: request.query_params
+          - pattern: request.path_params
+          - pattern: request.post(...)
+          - pattern: request.json(...)
+          - pattern: request.text(...)
+          - pattern: request.read(...)
+          # http.server request handlers
+          - pattern: self.path
+          - pattern: self.headers
+          - pattern: self.rfile.read(...)
+          # the arguments of a route function (a path or query value the framework passes in)
+          - patterns:
+              - pattern-inside: |
+                  @$APP.$M(...)
+                  def $F(..., $X, ...):
+                      ...
+              - focus-metavariable: $X
+              - metavariable-regex:
+                  metavariable: $X
+                  regex: ^(?!self$|cls$|request$|req$|db$|session$|response$|background_tasks$|current_user$|user$)
+    pattern-propagators:
+      - pattern: $C.set(..., $X)
+        from: $X
+        to: $C
+      - pattern: $C.append($X)
+        from: $X
+        to: $C
+      - pattern: $C.add($X)
+        from: $X
+        to: $C
+      - pattern: $C.extend($X)
+        from: $X
+        to: $C
+      - pattern: $C.update($X)
+        from: $X
+        to: $C
+      - pattern: $C.insert(..., $X)
+        from: $X
+        to: $C
+      - pattern: $C.setdefault(..., $X)
+        from: $X
+        to: $C
+    pattern-sinks:
+      - pattern-either:
+          - pattern: eval(...)
+          - pattern: exec(...)
+          - pattern: compile(...)
+          - pattern: __import__(...)
+
+  - id: flask-open-redirect
+    mode: taint
+    languages: [python]
+    severity: WARNING
+    message: Request data is used as a redirect target - possible open redirect.
+    metadata: {cwe: ["CWE-601"]}
+    pattern-sources:
+      - pattern-either:
+          - pattern: request.args
+          - pattern: request.form
+          - pattern: request.values
+          - pattern: request.cookies
+          - pattern: request.headers
+          - pattern: request.data
+          - pattern: request.json
+          - pattern: request.files
+          - pattern: request.path
+          - pattern: request.url
+          - pattern: request.query_string
+          - pattern: request.get_json(...)
+          - pattern: request.get_data(...)
+          # Django
+          - pattern: request.GET
+          - pattern: request.POST
+          - pattern: request.COOKIES
+          - pattern: request.META
+          - pattern: request.body
+          - pattern: request.FILES
+          # aiohttp, Starlette, FastAPI
+          - pattern: request.query
+          - pattern: request.rel_url.query
+          - pattern: request.match_info
+          - pattern: request.query_params
+          - pattern: request.path_params
+          - pattern: request.post(...)
+          - pattern: request.json(...)
+          - pattern: request.text(...)
+          - pattern: request.read(...)
+          # http.server request handlers
+          - pattern: self.path
+          - pattern: self.headers
+          - pattern: self.rfile.read(...)
+          # the arguments of a route function (a path or query value the framework passes in)
+          - patterns:
+              - pattern-inside: |
+                  @$APP.$M(...)
+                  def $F(..., $X, ...):
+                      ...
+              - focus-metavariable: $X
+              - metavariable-regex:
+                  metavariable: $X
+                  regex: ^(?!self$|cls$|request$|req$|db$|session$|response$|background_tasks$|current_user$|user$)
+    pattern-propagators:
+      - pattern: $C.set(..., $X)
+        from: $X
+        to: $C
+      - pattern: $C.append($X)
+        from: $X
+        to: $C
+      - pattern: $C.add($X)
+        from: $X
+        to: $C
+      - pattern: $C.extend($X)
+        from: $X
+        to: $C
+      - pattern: $C.update($X)
+        from: $X
+        to: $C
+      - pattern: $C.insert(..., $X)
+        from: $X
+        to: $C
+      - pattern: $C.setdefault(..., $X)
+        from: $X
+        to: $C
+    pattern-sinks:
+      - pattern-either:
+          - pattern: redirect(...)
+          - pattern: flask.redirect(...)
+
+  - id: flask-xxe
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: Request data is parsed as XML by a parser that may resolve external entities - possible XXE.
+    metadata: {cwe: ["CWE-611"]}
+    pattern-sources:
+      - pattern-either:
+          - pattern: request.args
+          - pattern: request.form
+          - pattern: request.values
+          - pattern: request.cookies
+          - pattern: request.headers
+          - pattern: request.data
+          - pattern: request.json
+          - pattern: request.files
+          - pattern: request.path
+          - pattern: request.url
+          - pattern: request.query_string
+          - pattern: request.get_json(...)
+          - pattern: request.get_data(...)
+          # Django
+          - pattern: request.GET
+          - pattern: request.POST
+          - pattern: request.COOKIES
+          - pattern: request.META
+          - pattern: request.body
+          - pattern: request.FILES
+          # aiohttp, Starlette, FastAPI
+          - pattern: request.query
+          - pattern: request.rel_url.query
+          - pattern: request.match_info
+          - pattern: request.query_params
+          - pattern: request.path_params
+          - pattern: request.post(...)
+          - pattern: request.json(...)
+          - pattern: request.text(...)
+          - pattern: request.read(...)
+          # http.server request handlers
+          - pattern: self.path
+          - pattern: self.headers
+          - pattern: self.rfile.read(...)
+          # the arguments of a route function (a path or query value the framework passes in)
+          - patterns:
+              - pattern-inside: |
+                  @$APP.$M(...)
+                  def $F(..., $X, ...):
+                      ...
+              - focus-metavariable: $X
+              - metavariable-regex:
+                  metavariable: $X
+                  regex: ^(?!self$|cls$|request$|req$|db$|session$|response$|background_tasks$|current_user$|user$)
+    pattern-propagators:
+      - pattern: $C.set(..., $X)
+        from: $X
+        to: $C
+      - pattern: $C.append($X)
+        from: $X
+        to: $C
+      - pattern: $C.add($X)
+        from: $X
+        to: $C
+      - pattern: $C.extend($X)
+        from: $X
+        to: $C
+      - pattern: $C.update($X)
+        from: $X
+        to: $C
+      - pattern: $C.insert(..., $X)
+        from: $X
+        to: $C
+      - pattern: $C.setdefault(..., $X)
+        from: $X
+        to: $C
+    pattern-sinks:
+      - pattern-either:
+          - pattern: lxml.etree.fromstring(...)
+          - pattern: lxml.etree.XML(...)
+          - pattern: lxml.etree.parse(...)
+          - pattern: etree.fromstring(...)
+          - pattern: etree.XML(...)
+          - pattern: etree.parse(...)
+          - pattern: xml.sax.parseString(...)
+          - pattern: xml.sax.parse(...)
+          - pattern: xml.dom.minidom.parseString(...)
+          - pattern: xml.dom.pulldom.parseString(...)
+          - pattern: xml.etree.ElementTree.fromstring(...)
+          - pattern: ET.fromstring(...)
+
+  - id: flask-xpath-injection
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: Request data is used in an XPath expression - possible XPath injection.
+    metadata: {cwe: ["CWE-643"]}
+    pattern-sources:
+      - pattern-either:
+          - pattern: request.args
+          - pattern: request.form
+          - pattern: request.values
+          - pattern: request.cookies
+          - pattern: request.headers
+          - pattern: request.data
+          - pattern: request.json
+          - pattern: request.files
+          - pattern: request.path
+          - pattern: request.url
+          - pattern: request.query_string
+          - pattern: request.get_json(...)
+          - pattern: request.get_data(...)
+          # Django
+          - pattern: request.GET
+          - pattern: request.POST
+          - pattern: request.COOKIES
+          - pattern: request.META
+          - pattern: request.body
+          - pattern: request.FILES
+          # aiohttp, Starlette, FastAPI
+          - pattern: request.query
+          - pattern: request.rel_url.query
+          - pattern: request.match_info
+          - pattern: request.query_params
+          - pattern: request.path_params
+          - pattern: request.post(...)
+          - pattern: request.json(...)
+          - pattern: request.text(...)
+          - pattern: request.read(...)
+          # http.server request handlers
+          - pattern: self.path
+          - pattern: self.headers
+          - pattern: self.rfile.read(...)
+          # the arguments of a route function (a path or query value the framework passes in)
+          - patterns:
+              - pattern-inside: |
+                  @$APP.$M(...)
+                  def $F(..., $X, ...):
+                      ...
+              - focus-metavariable: $X
+              - metavariable-regex:
+                  metavariable: $X
+                  regex: ^(?!self$|cls$|request$|req$|db$|session$|response$|background_tasks$|current_user$|user$)
+    pattern-propagators:
+      - pattern: $C.set(..., $X)
+        from: $X
+        to: $C
+      - pattern: $C.append($X)
+        from: $X
+        to: $C
+      - pattern: $C.add($X)
+        from: $X
+        to: $C
+      - pattern: $C.extend($X)
+        from: $X
+        to: $C
+      - pattern: $C.update($X)
+        from: $X
+        to: $C
+      - pattern: $C.insert(..., $X)
+        from: $X
+        to: $C
+      - pattern: $C.setdefault(..., $X)
+        from: $X
+        to: $C
+    pattern-sinks:
+      - pattern-either:
+          - pattern: $T.xpath(...)
+          - pattern: $T.find(...)
+          - pattern: $T.findall(...)
+          - pattern: $T.iterfind(...)
+          - pattern: $T.findtext(...)
+          - pattern: etree.XPath(...)
+          - pattern: lxml.etree.XPath(...)
+
+  - id: flask-ldap-injection
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: Request data is used in an LDAP search filter - possible LDAP injection.
+    metadata: {cwe: ["CWE-90"]}
+    pattern-sources:
+      - pattern-either:
+          - pattern: request.args
+          - pattern: request.form
+          - pattern: request.values
+          - pattern: request.cookies
+          - pattern: request.headers
+          - pattern: request.data
+          - pattern: request.json
+          - pattern: request.files
+          - pattern: request.path
+          - pattern: request.url
+          - pattern: request.query_string
+          - pattern: request.get_json(...)
+          - pattern: request.get_data(...)
+          # Django
+          - pattern: request.GET
+          - pattern: request.POST
+          - pattern: request.COOKIES
+          - pattern: request.META
+          - pattern: request.body
+          - pattern: request.FILES
+          # aiohttp, Starlette, FastAPI
+          - pattern: request.query
+          - pattern: request.rel_url.query
+          - pattern: request.match_info
+          - pattern: request.query_params
+          - pattern: request.path_params
+          - pattern: request.post(...)
+          - pattern: request.json(...)
+          - pattern: request.text(...)
+          - pattern: request.read(...)
+          # http.server request handlers
+          - pattern: self.path
+          - pattern: self.headers
+          - pattern: self.rfile.read(...)
+          # the arguments of a route function (a path or query value the framework passes in)
+          - patterns:
+              - pattern-inside: |
+                  @$APP.$M(...)
+                  def $F(..., $X, ...):
+                      ...
+              - focus-metavariable: $X
+              - metavariable-regex:
+                  metavariable: $X
+                  regex: ^(?!self$|cls$|request$|req$|db$|session$|response$|background_tasks$|current_user$|user$)
+    pattern-propagators:
+      - pattern: $C.set(..., $X)
+        from: $X
+        to: $C
+      - pattern: $C.append($X)
+        from: $X
+        to: $C
+      - pattern: $C.add($X)
+        from: $X
+        to: $C
+      - pattern: $C.extend($X)
+        from: $X
+        to: $C
+      - pattern: $C.update($X)
+        from: $X
+        to: $C
+      - pattern: $C.insert(..., $X)
+        from: $X
+        to: $C
+      - pattern: $C.setdefault(..., $X)
+        from: $X
+        to: $C
+    pattern-sinks:
+      - pattern-either:
+          - pattern: $C.search_s(...)
+          - pattern: $C.search_st(...)
+          - pattern: $C.search_ext_s(...)
+          - pattern: $C.search(...)
+    pattern-sanitizers:
+      - patterns:
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: (?i)^(.*\.)?[a-z_]*(escape|sanitiz|sanitis|bleach|clean|quote|encode|urlencode|html)[a-z_]*$
+
+  - id: flask-trust-boundary-session
+    mode: taint
+    languages: [python]
+    severity: WARNING
+    message: Request data is stored in the server-side session unvalidated - trust boundary violation.
+    metadata: {cwe: ["CWE-501"]}
+    pattern-sources:
+      - pattern-either:
+          - pattern: request.args
+          - pattern: request.form
+          - pattern: request.values
+          - pattern: request.cookies
+          - pattern: request.headers
+          - pattern: request.data
+          - pattern: request.json
+          - pattern: request.files
+          - pattern: request.path
+          - pattern: request.url
+          - pattern: request.query_string
+          - pattern: request.get_json(...)
+          - pattern: request.get_data(...)
+          # Django
+          - pattern: request.GET
+          - pattern: request.POST
+          - pattern: request.COOKIES
+          - pattern: request.META
+          - pattern: request.body
+          - pattern: request.FILES
+          # aiohttp, Starlette, FastAPI
+          - pattern: request.query
+          - pattern: request.rel_url.query
+          - pattern: request.match_info
+          - pattern: request.query_params
+          - pattern: request.path_params
+          - pattern: request.post(...)
+          - pattern: request.json(...)
+          - pattern: request.text(...)
+          - pattern: request.read(...)
+          # http.server request handlers
+          - pattern: self.path
+          - pattern: self.headers
+          - pattern: self.rfile.read(...)
+          # the arguments of a route function (a path or query value the framework passes in)
+          - patterns:
+              - pattern-inside: |
+                  @$APP.$M(...)
+                  def $F(..., $X, ...):
+                      ...
+              - focus-metavariable: $X
+              - metavariable-regex:
+                  metavariable: $X
+                  regex: ^(?!self$|cls$|request$|req$|db$|session$|response$|background_tasks$|current_user$|user$)
+    pattern-propagators:
+      - pattern: $C.set(..., $X)
+        from: $X
+        to: $C
+      - pattern: $C.append($X)
+        from: $X
+        to: $C
+      - pattern: $C.add($X)
+        from: $X
+        to: $C
+      - pattern: $C.extend($X)
+        from: $X
+        to: $C
+      - pattern: $C.update($X)
+        from: $X
+        to: $C
+      - pattern: $C.insert(..., $X)
+        from: $X
+        to: $C
+      - pattern: $C.setdefault(..., $X)
+        from: $X
+        to: $C
+    pattern-sinks:
+      - patterns:
+          - pattern: session[$K] = $VALUE
+          - focus-metavariable: $VALUE
+      - patterns:
+          - pattern: flask.session[$K] = $VALUE
+          - focus-metavariable: $VALUE
+

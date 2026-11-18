@@ -1,0 +1,567 @@
+{
+  "version": "2.4.0",
+  "summary": {
+    "title": "d2_sso_internal_tool.md threat model",
+    "owner": "secai",
+    "description": "An internal reporting tool comprising a single-page application and a backend REST API with a report service backed by a managed PostgreSQL database, utilizing OpenID Connect for authentication and a cloud secret manager for secrets.\n\nTrust boundaries: internet | browser; browser | internal; internal | third-party\n\nAssumptions: The corporate identity provider correctly validates user credentials and issues legitimate tokens.; The cloud secret manager access is restricted to the report service via IAM roles.; The single-page application is served securely over HTTPS and properly handles JWT tokens in memory or secure storage.; Reason not accepted for Staff User (Spoofing) (no sentence of the design backs it): Staff users are external human actors and cannot experience spoofing or repudiation within the system architecture itself.; Reason not accepted for Staff User (Repudiation) (no sentence of the design backs it): Staff users are external human actors and cannot experience spoofing or repudiation within the system architecture itself.; No threat identified for PostgreSQL Database (Tampering): The database uses parameterised queries only, preventing tampering and protecting stored information. [design: \"Reports are kept in a managed PostgreSQL instance; the service issues parameterised queries only.\"]; No threat identified for PostgreSQL Database (Information Disclosure): The database uses parameterised queries only, preventing tampering and protecting stored information. [design: \"Reports are kept in a managed PostgreSQL instance; the service issues parameterised queries only.\"]; No threat identified for PostgreSQL Database (Denial of Service): Denial of service at the database layer is mitigated by managed database infrastructure scaling and availability guarantees. [design: \"Reports are kept in a managed PostgreSQL instance; the service issues parameterised queries only.\"]; Reason not accepted for Staff User -> Single-Page Application (Tampering) (no sentence of the design backs it): All traffic uses HTTPS, ensuring confidentiality and integrity for user interactions.; Reason not accepted for Staff User -> Single-Page Application (Information Disclosure) (no sentence of the design backs it): All traffic uses HTTPS, ensuring confidentiality and integrity for user interactions.; Reason not accepted for Staff User -> Single-Page Application (Denial of Service) (no sentence of the design backs it): Denial of service attacks on the transport layer are addressed by infrastructure-level controls.; No threat identified for Single-Page Application -> REST API (Tampering): All traffic uses HTTPS, ensuring confidentiality and integrity for API requests. [design: \"All traffic, including calls between the API, the report service and the database, uses TLS.\"]; No threat identified for Single-Page Application -> REST API (Information Disclosure): All traffic uses HTTPS, ensuring confidentiality and integrity for API requests. [design: \"All traffic, including calls between the API, the report service and the database, uses TLS.\"]; No threat identified for Single-Page Application -> REST API (Denial of Service): Denial of service on this flow is mitigated by transport and infrastructure controls. [design: \"All traffic, including calls between the API, the report service and the database, uses TLS.\"]; No threat identified for Report Service -> Cloud Secret Manager (Tampering): All traffic uses HTTPS, ensuring confidentiality and integrity for secret fetching. [design: \"All traffic, including calls between the API, the report service and the database, uses TLS.\"]; No threat identified for Report Service -> Cloud Secret Manager (Information Disclosure): All traffic uses HTTPS, ensuring confidentiality and integrity for secret fetching. [design: \"All traffic, including calls between the API, the report service and the database, uses TLS.\"]; Reason not accepted for Report Service -> Cloud Secret Manager (Denial of Service) (no sentence of the design backs it): Denial of service on secret retrieval is mitigated by cloud provider availability.; No threat identified for REST API -> Corporate Identity Provider (Tampering): All traffic uses HTTPS, ensuring confidentiality and integrity when fetching validation keys. [design: \"All traffic, including calls between the API, the report service and the database, uses TLS.\"]; No threat identified for REST API -> Corporate Identity Provider (Information Disclosure): All traffic uses HTTPS, ensuring confidentiality and integrity when fetching validation keys. [design: \"All traffic, including calls between the API, the report service and the database, uses TLS.\"]; No threat identified for REST API -> Corporate Identity Provider (Denial of Service): Denial of service on this integration flow is handled by provider SLAs. [design: \"All traffic, including calls between the API, the report service and the database, uses TLS.\"]; Reason not accepted for Single-Page Application (Spoofing) (no sentence of the design backs it): The SPA does not authenticate users directly or handle credentials locally.; Reason not accepted for Single-Page Application (Repudiation) (no sentence of the design backs it): The SPA does not perform actions requiring non-repudiation proofs.; Reason not accepted for Single-Page Application (Information Disclosure) (no sentence of the design backs it): The SPA contains no sensitive server-side data that could be disclosed.; Reason not accepted for Single-Page Application (Denial of Service) (no sentence of the design backs it): Denial of service for the static client application is handled by hosting infrastructure.; Reason not accepted for Single-Page Application (Elevation of Privilege) (no sentence of the design backs it): The client application runs in the browser with no elevated privileges.; Reason not accepted for REST API (Spoofing) (no sentence of the design backs it): Authentication is fully delegated to the corporate identity provider via JWT.; Reason not accepted for REST API (Repudiation) (no sentence of the design backs it): The API performs validation of JWT claims rather than maintaining state requiring non-repudiation.; Reason not accepted for REST API (Information Disclosure) (no sentence of the design backs it): The API does not store sensitive data locally, preventing local information disclosure.; Reason not accepted for REST API (Elevation of Privilege) (no sentence of the design backs it): The API operates with least privilege behind service meshes and authentication boundaries.; No threat identified for Report Service (Spoofing): Authentication for services is handled via mutual TLS and valid tokens. [design: \"The service mesh enforces mutual TLS between services.\"]; Reason not accepted for Report Service (Tampering) (no sentence of the design backs it): Data tampering is prevented by cryptographic verification and parameterised queries.; No threat identified for Report Service (Information Disclosure): Information disclosure is prevented by strict authorization checks in the report service. [design: \"The API returns a report only if the caller's team claim matches the owning team; the check is made on the server in the report service.\"]; No threat identified for Report Service (Denial of Service): Denial of service is mitigated by service mesh resilience and container scaling. [design: \"The service mesh enforces mutual TLS between services.\"]; Reason not accepted for Corporate Identity Provider (Repudiation) (no sentence of the design backs it): Repudiation of authentication events is handled by the external identity provider's audit logs.; Reason not accepted for Cloud Secret Manager (Tampering) (no sentence of the design backs it): Tampering of secrets is prevented by cloud secret manager access controls and TLS.; Reason not accepted for Cloud Secret Manager (Denial of Service) (no sentence of the design backs it): Denial of service for the secret manager is managed by cloud provider high availability.\n\nStill unaddressed: Staff User; PostgreSQL Database; Staff User -> Single-Page Application; Single-Page Application -> REST API; Report Service -> Cloud Secret Manager; REST API -> Corporate Identity Provider"
+  },
+  "detail": {
+    "contributors": [],
+    "diagramTop": 1,
+    "reviewer": "",
+    "threatTop": 6,
+    "diagrams": [
+      {
+        "id": 0,
+        "title": "Main data flow diagram",
+        "diagramType": "STRIDE",
+        "placeholder": "New STRIDE diagram description",
+        "thumbnail": "./public/content/images/thumbnail.stride.jpg",
+        "version": "2.4.0",
+        "cells": [
+          {
+            "id": "0a28856e-548e-5d0b-a14e-415260cbf3dc",
+            "shape": "actor",
+            "zIndex": 1,
+            "visible": true,
+            "position": {
+              "x": 60,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Actor",
+              "name": "Staff User",
+              "description": "user (internet)",
+              "hasOpenThreats": false,
+              "outOfScope": false,
+              "privilegeLevel": "internet",
+              "threats": []
+            }
+          },
+          {
+            "id": "4258725f-ba3d-5148-be64-ae41f80213fa",
+            "shape": "process",
+            "zIndex": 2,
+            "visible": true,
+            "position": {
+              "x": 340,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Process",
+              "name": "Single-Page Application",
+              "description": "web app (browser)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "browser",
+              "threats": [
+                {
+                  "id": "bde032e2-0a34-5df1-bdbe-7fd19d8e083d",
+                  "threatId": "bde032e2-0a34-5df1-bdbe-7fd19d8e083d",
+                  "number": 1,
+                  "title": "Token Replay or Manipulation if Token Storage is Insecure",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "An attacker with access to the user's browser session with local storage abuse can tamper with or steal stored tokens, leading to unauthorized access on Single-Page Application.\n\nDesign evidence: Staff of the company use a single-page application backed by a REST API to read internal reports.",
+                  "mitigation": "Store JWTs in secure, httpOnly cookies or volatile memory rather than localStorage/sessionStorage, and enforce short token lifespans.",
+                  "score": "high severity; medium likelihood / high impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "23e105cd-c509-54cb-9eb0-01eed9f0c995",
+            "shape": "process",
+            "zIndex": 3,
+            "visible": true,
+            "position": {
+              "x": 620,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Process",
+              "name": "REST API",
+              "description": "API (internal)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "internal",
+              "threats": [
+                {
+                  "id": "09d2828d-c6c7-54a0-81d0-447a21cd8617",
+                  "threatId": "09d2828d-c6c7-54a0-81d0-447a21cd8617",
+                  "number": 2,
+                  "title": "Improper OIDC Key Caching Leading to Denial of Service",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker with network capability can flood the Corporate Identity Provider by forcing signature key fetches on every request, leading to availability impact on REST API.\n\nDesign evidence: The API receives a JWT issued by the identity provider and validates the signature against the provider's published keys, accepts only RS256, and verifies the exp, iss and aud claims on every request.",
+                  "mitigation": "Implement robust local caching of OIDC public keys with appropriate TTL and rate limiting.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "1cce9327-2811-535b-8296-7283cd26845f",
+            "shape": "process",
+            "zIndex": 4,
+            "visible": true,
+            "position": {
+              "x": 60,
+              "y": 260
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Process",
+              "name": "Report Service",
+              "description": "microservice (internal)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "internal",
+              "threats": [
+                {
+                  "id": "06ae2442-d689-58d4-b9b0-883474124c77",
+                  "threatId": "06ae2442-d689-58d4-b9b0-883474124c77",
+                  "number": 3,
+                  "title": "Unauthorized Report Access via Missing Team Claim Validation",
+                  "type": "Elevation of Privilege",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker with valid authentication but incorrect team membership can read reports, leading to unauthorized data access on Report Service.\n\nDesign evidence: The API returns a report only if the caller's team claim matches the owning team; the check is made on the server in the report service.",
+                  "mitigation": "Ensure unit and integration tests strictly verify team claim enforcement for every report query.",
+                  "score": "medium severity; low likelihood / high impact"
+                },
+                {
+                  "id": "344d3a40-8851-5064-8dd8-c2d90408115e",
+                  "threatId": "344d3a40-8851-5064-8dd8-c2d90408115e",
+                  "number": 6,
+                  "title": "Repudiation of Report Access Actions",
+                  "type": "Repudiation",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Low",
+                  "description": "A malicious user with valid credentials can deny accessing sensitive reports, leading to lack of audit trail on Report Service.\n\nDesign evidence: The API returns a report only if the caller's team claim matches the owning team; the check is made on the server in the report service.",
+                  "mitigation": "Implement comprehensive audit logging for all report access requests including user identity, timestamp, and report ID.",
+                  "score": "low severity; low likelihood / low impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "3245e0a4-ab37-541d-812a-a3689688aebc",
+            "shape": "store",
+            "zIndex": 5,
+            "visible": true,
+            "position": {
+              "x": 340,
+              "y": 260
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Store",
+              "name": "PostgreSQL Database",
+              "description": "database (internal)",
+              "hasOpenThreats": false,
+              "outOfScope": false,
+              "privilegeLevel": "internal",
+              "threats": [],
+              "isALog": false
+            }
+          },
+          {
+            "id": "c3a79c50-7acd-5aa0-b5e2-5c1a5a44b5e2",
+            "shape": "actor",
+            "zIndex": 6,
+            "visible": true,
+            "position": {
+              "x": 620,
+              "y": 260
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Actor",
+              "name": "Corporate Identity Provider",
+              "description": "OIDC provider (third-party)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "third-party",
+              "threats": [
+                {
+                  "id": "2f4f34d6-e272-5ac9-80ce-92c77e12a706",
+                  "threatId": "2f4f34d6-e272-5ac9-80ce-92c77e12a706",
+                  "number": 5,
+                  "title": "Spoofing of Corporate Identity Provider",
+                  "type": "Spoofing",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An external entity with network control can spoof the identity provider if issuer validation is bypassed, leading to forged authentication tokens on Corporate Identity Provider.\n\nDesign evidence: Sign-in is delegated entirely to the corporate identity provider (OpenID Connect).",
+                  "mitigation": "Strictly validate the 'iss' claim against the hardcoded trusted identity provider URL.",
+                  "score": "medium severity; low likelihood / high impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "2678a2a8-9d80-561d-961a-b65d8ed160e7",
+            "shape": "store",
+            "zIndex": 7,
+            "visible": true,
+            "position": {
+              "x": 60,
+              "y": 460
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Store",
+              "name": "Cloud Secret Manager",
+              "description": "secret manager (third-party)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "third-party",
+              "threats": [
+                {
+                  "id": "184603dd-3dfc-5f17-a1b5-e95d165afc1b",
+                  "threatId": "184603dd-3dfc-5f17-a1b5-e95d165afc1b",
+                  "number": 4,
+                  "title": "Information Disclosure via Misconfigured Secret Manager Access",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker with compromised infrastructure credentials can read database credentials and export signing keys, leading to complete database compromise on Cloud Secret Manager.\n\nDesign evidence: The database password and the key used to sign exports are stored in the cloud secret manager and are fetched at start-up.",
+                  "mitigation": "Apply strict cloud IAM least-privilege policies to ensure only the report service can retrieve secrets.",
+                  "score": "medium severity; low likelihood / high impact"
+                }
+              ],
+              "isALog": false
+            }
+          },
+          {
+            "id": "572071c2-4d10-56b5-a3bb-e37268c4ef0b",
+            "shape": "flow",
+            "zIndex": 8,
+            "visible": true,
+            "source": {
+              "cell": "0a28856e-548e-5d0b-a14e-415260cbf3dc"
+            },
+            "target": {
+              "cell": "4258725f-ba3d-5148-be64-ae41f80213fa"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "user interaction"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "user interaction (HTTPS)",
+              "protocol": "HTTPS",
+              "isEncrypted": true,
+              "isPublicNetwork": true,
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          },
+          {
+            "id": "0a90911e-3794-56fd-8bbc-795efae39001",
+            "shape": "flow",
+            "zIndex": 9,
+            "visible": true,
+            "source": {
+              "cell": "4258725f-ba3d-5148-be64-ae41f80213fa"
+            },
+            "target": {
+              "cell": "23e105cd-c509-54cb-9eb0-01eed9f0c995"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "JWT and requests"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "JWT and requests (HTTPS)",
+              "protocol": "HTTPS",
+              "isEncrypted": true,
+              "isPublicNetwork": true,
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          },
+          {
+            "id": "da909aeb-2768-58f0-ab37-82393be78011",
+            "shape": "flow",
+            "zIndex": 10,
+            "visible": true,
+            "source": {
+              "cell": "23e105cd-c509-54cb-9eb0-01eed9f0c995"
+            },
+            "target": {
+              "cell": "1cce9327-2811-535b-8296-7283cd26845f"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "API requests"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "API requests (gRPC/HTTP over mTLS)",
+              "protocol": "gRPC/HTTP over mTLS",
+              "isEncrypted": true,
+              "isPublicNetwork": false,
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          },
+          {
+            "id": "dbeab518-d18f-5cd6-8ac8-33173084eacc",
+            "shape": "flow",
+            "zIndex": 11,
+            "visible": true,
+            "source": {
+              "cell": "1cce9327-2811-535b-8296-7283cd26845f"
+            },
+            "target": {
+              "cell": "3245e0a4-ab37-541d-812a-a3689688aebc"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "parameterised queries"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "parameterised queries (SQL over TLS)",
+              "protocol": "SQL over TLS",
+              "isEncrypted": true,
+              "isPublicNetwork": false,
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          },
+          {
+            "id": "540a7403-14d9-5d13-b024-79116df5b39a",
+            "shape": "flow",
+            "zIndex": 12,
+            "visible": true,
+            "source": {
+              "cell": "1cce9327-2811-535b-8296-7283cd26845f"
+            },
+            "target": {
+              "cell": "2678a2a8-9d80-561d-961a-b65d8ed160e7"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "database password and export signing key"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "database password and export signing key (HTTPS)",
+              "protocol": "HTTPS",
+              "isEncrypted": true,
+              "isPublicNetwork": true,
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          },
+          {
+            "id": "7e2d0eac-ba48-5c7e-9d3d-e7d181d902a0",
+            "shape": "flow",
+            "zIndex": 13,
+            "visible": true,
+            "source": {
+              "cell": "23e105cd-c509-54cb-9eb0-01eed9f0c995"
+            },
+            "target": {
+              "cell": "c3a79c50-7acd-5aa0-b5e2-5c1a5a44b5e2"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "JWT validation keys"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "JWT validation keys (HTTPS)",
+              "protocol": "HTTPS",
+              "isEncrypted": true,
+              "isPublicNetwork": true,
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

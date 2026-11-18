@@ -86,15 +86,21 @@ class Store:
             r = db.execute("SELECT * FROM policies WHERE id = ?", (policy_id,)).fetchone()
         return json.loads(r["data"]) | {"source": r["source"], "status": r["status"]} if r else None
 
-    def next_policy_id(self, source: str) -> str:
+    def _next_policy_id(self, db, source: str) -> str:
         prefix = PREFIX[source]
-        nums = [int(m.group(1)) for p in self.list_policies(source=source)
-                if (m := re.fullmatch(rf"{prefix}-(\d+)", p["id"]))]
+        rows = db.execute("SELECT id FROM policies WHERE source = ?", (source,)).fetchall()
+        nums = [int(m.group(1)) for r in rows if (m := re.fullmatch(rf"{prefix}-(\d+)", r["id"]))]
         return f"{prefix}-{max(nums, default=0) + 1:03d}"
 
-    def add_policy(self, policy: Policy, source: str, status: str = "active") -> dict:
-        policy = policy.model_copy(update={"id": self.next_policy_id(source)})
+    def next_policy_id(self, source: str) -> str:
         with self._db() as db:
+            return self._next_policy_id(db, source)
+
+    def add_policy(self, policy: Policy, source: str, status: str = "active") -> dict:
+        # id and insert must share one locked _db() scope (not next_policy_id() then a separate _db()): otherwise two
+        # concurrent calls can both compute the same next id before either inserts (found by review, 2026-11-18).
+        with self._db() as db:
+            policy = policy.model_copy(update={"id": self._next_policy_id(db, source)})
             db.execute("INSERT INTO policies VALUES (?, ?, ?, ?)", (policy.id, source, status, policy.model_dump_json()))
         return self.get_policy(policy.id)
 
@@ -179,12 +185,17 @@ class Store:
                        "VALUES (?, ?, ?, 'queued', ?, ?, ?)", (rid, project_id, module, now(), json.dumps(options), json.dumps(policies)))
         return rid
 
+    RUN_COLUMNS = {"status", "finished", "markdown", "data", "sarif", "error", "usage"}   # what a run may update later
+
     def update_run(self, rid: str, **fields) -> None:
         json_cols = {"data", "sarif", "usage"}
+        unknown = set(fields) - self.RUN_COLUMNS
+        if unknown:   # column names go into the SQL text, so they must never come from anything but this list
+            raise ValueError(f"cannot update run column(s): {', '.join(sorted(unknown))}")
         sets = ", ".join(f"{k} = ?" for k in fields)
         vals = [json.dumps(v) if k in json_cols and v is not None else v for k, v in fields.items()]
         with self._db() as db:
-            db.execute(f"UPDATE runs SET {sets} WHERE id = ?", [*vals, rid])
+            db.execute(f"UPDATE runs SET {sets} WHERE id = ?", [*vals, rid])  # nosec B608 # nosemgrep: sql-string-formatting - names checked against RUN_COLUMNS
 
     @staticmethod
     def _run(r: sqlite3.Row, full: bool) -> dict:

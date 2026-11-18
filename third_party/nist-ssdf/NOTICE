@@ -1,0 +1,3 @@
+NIST SP 800-218 Secure Software Development Framework (SSDF) version 1.1, OSCAL JSON catalog, copied unmodified from https://github.com/usnistgov/oscal-content (commit f0de6d8),
+path nist.gov/SP800-218/ver1/json/NIST_SP800-218_ver1_catalog.json. Licence: public domain (a work of the United States government) with a worldwide CC0 1.0 waiver; LICENSE.md is that
+project's own file. Used by scripts/import_ssdf.py to generate policies/nist_ssdf.yaml.

@@ -1,0 +1,351 @@
+# Third-party notices
+
+secai includes material from the open-source projects below. Each keeps its own licence; the full licence text of every
+one is in its folder under [`third_party/`](third_party/). Files in `third_party/` are **unmodified copies** of the
+upstream files at the commit named here. Code in `secai/` that reads or derives from them is secai's own and says so in
+its module docstring.
+
+| Project | Licence | Copyright | Upstream commit | Vendored (unmodified) | Used by |
+|---|---|---|---|---|---|
+| [gitleaks/gitleaks](https://github.com/gitleaks/gitleaks) | MIT | (c) 2019 Zachary Rice | `5f6ec56` | `third_party/gitleaks/gitleaks.toml` (222 secret-detection rules + allowlists) | [`secai/secrets.py`](secai/secrets.py): module 4 secret scan. The interpreter is ours; the rules are theirs. |
+| [OWASP/pytm](https://github.com/OWASP/pytm) | MIT | (c) 2018 Main Project Contributors | `381dea0` | `third_party/pytm/threats.json` (113 threats, CAPEC-derived) | [`secai/threatlib.py`](secai/threatlib.py): module 3 catalog block and gap report. pytm's `condition` expressions are not executed. |
+| [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill) | MIT | (c) 2025-2026 Cloudflare, Inc. | `c1c8a8c` | `third_party/security-audit-skill/` (ATTACK-CLASSES, WEB-PROTOCOL-AND-AUTH, AI-AND-LLM, CLIENT-SIDE, DATA-ISOLATION-AND-LIFECYCLE, CLOUD-AND-DEPLOYMENT) | [`secai/guides.py`](secai/guides.py) / [`secai/hunters.py`](secai/hunters.py): module 4 specialist hunters (`review --hunt`) and module 2 domain rules (`design --guides`). The verifier ([`secai/verify.py`](secai/verify.py)) and the three-verdict scheme follow the skill's design but the prompts are secai's own. [`secai/trace_check.py`](secai/trace_check.py) is **ported from** the semantic checks of `validate-findings.cjs` (`isSafeRelativeSourcePath`, the entrypoint -> propagation -> sink trace rule); the check against the real files is added. [`secai/ledger.py`](secai/ledger.py) is **ported from** the coverage-ledger design in `RECONNAISSANCE.md` and the rules of `validate-coverage-ledger.cjs` (non-lossy percent-encoded `coverage_id`, the status table, path safety, carry-over for repeat runs), scaled down from their multi-agent protocol to one process; the content fingerprint and incremental skip are added. |
+| [qodo-ai/pr-agent](https://github.com/qodo-ai/pr-agent) | MIT | (c) 2026 The PR Agent | `0624ad2` | `third_party/pr-agent/LICENSE` only (code is adapted, not copied as a file) | [`secai/pr_state.py`](secai/pr_state.py): **derived from** `pr_agent/algo/review_finding_state.py` and `inline_comment_dedup.py` - fingerprint, hidden versioned state marker with `-->` escaping, ACTIVE/RESOLVED + reopen counter, resolved cap, conservative resolution. Rewritten for secai's `PRComment`; findings are identified by file + CWE + quoted code rather than by wording. |
+| [reviewdog/reviewdog](https://github.com/reviewdog/reviewdog) | MIT | (c) 2016 haya14busa | `237e1c7` | `third_party/reviewdog/LICENSE` only | [`secai/pr_review.py`](secai/pr_review.py) `unquote_c_style`: port to Python of `unquoteCStyle` in `diff/parse.go` (itself a port of git's `quote.c`). |
+| [matiasb/python-unidiff](https://github.com/matiasb/python-unidiff) `unidiff` | MIT | (c) 2012 Matias Bordese | n/a (installed as a dependency, not copied) | none | `secai/pr_review.py` `parse_added_lines` reads the diff with it. |
+| [KyleSau/reviewbench](https://github.com/KyleSau/reviewbench) | MIT | (c) 2026 Kyle Saunders | `71104b4` | `third_party/reviewbench/LICENSE` only | [`eval/pr_scoring.py`](eval/pr_scoring.py): **ported from** `matching.py`, `metrics.py` and `gate.py` - the deterministic matcher (same file, line window, compatible weakness), one-to-one greedy assignment by distance with duplicates counted against the reviewer, errored / refused runs never scored as "found nothing", `None` for a zero denominator, Wilson intervals, clean-PR false-alarm rate, and the regression gate that refuses to compare different datasets. Adapted to CWE equivalence tables; the changed-line, evidence, known-finding and verdict metrics are secai's own. |
+| [gemini-cli-extensions/security](https://github.com/gemini-cli-extensions/security) | Apache-2.0 | Copyright 2025 Google LLC (source-file headers) | `2227f3c` | `third_party/gemini-cli-extensions-security/LICENSE` only | [`secai/verify.py`](secai/verify.py) `FinalFilter`: the five-question final review filter of `GEMINI.md` (executable non-test code, exact lines, direct evidence, fixable in this code, plausible impact), **rewritten** as five booleans decided by code; and [`secai/allowlist.py`](secai/allowlist.py): the idea of `vuln_allowlist.txt` (a disagreement becomes a recorded suppression with a justification), in secai's own YAML format. **Changed:** the filter is structured output checked by code, not a prose checklist. |
+| [GitHubSecurityLab/seclab-taskflows](https://github.com/GitHubSecurityLab/seclab-taskflows) | MIT | Copyright GitHub, Inc. | `29c49a9` | `third_party/seclab-taskflows/LICENSE` only | [`secai/verify.py`](secai/verify.py) `INTENDED_USE`: the rules of `prompts/audit/audit_issue.yaml` that intended functionality is not a vulnerability (admin UI, CLI for trusted users, dashboards), that credentials stolen outside the code are out of scope, and that a vulnerability needs an attack scenario with file, line, input and privilege gained; **paraphrased** in secai's wording. |
+| [ellipse2v/SecOpsTM](https://github.com/ellipse2v/SecOpsTM) | Apache-2.0 | Copyright 2025 ellipse2v (source-file header) | `9313b63` | `third_party/SecOpsTM/LICENSE` only | [`secai/threat_grounding.py`](secai/threat_grounding.py) (flag a CVE the input never supplied, a technology the design never mentions) and `run_stability` in [`eval/evaluate_design.py`](eval/evaluate_design.py) (run-to-run Dice and recurrence): the ideas of `ai_threat_grounding.score_grounding` and `docs/evaluation.md`, **re-implemented**, no code copied. |
+| [xbow-engineering/validation-benchmarks](https://github.com/xbow-engineering/validation-benchmarks) | Apache-2.0 | Copyright 2024- XBOW USA Inc. (its NOTICE) | `a16cb1b` | **not vendored**: fetched on demand into the git-ignored `targets/xbow` by `scripts/fetch_targets.sh xbow` (the challenges are intentionally vulnerable) | [`eval/xbow_kit.py`](eval/xbow_kit.py): lists the single-service challenges, prepares a copy without the hint files and with a random flag kept outside it, and scores flag capture; no benchmark code or data is copied into the repository. |
+| [securego/gosec](https://github.com/securego/gosec) | Apache-2.0 | Copyright 2016 Hewlett Packard Enterprise Development LP and contributors (its source headers) | `14c7134` | **not vendored**: read from a checkout the person fetches | The list of Go constructs it audits (rules G101-G507) guided the `go-*` rules of [`secai/polyglot.py`](secai/polyglot.py), which are written here as line patterns (gosec itself is AST/SSA code and is not copied); its per-rule code samples, with the number of issues it expects, are read by [`eval/gosec_samples.py`](eval/gosec_samples.py) as an out-of-sample test of those patterns (the samples are not copied into the repository). |
+| [GreyDGL/PentestGPT](https://github.com/GreyDGL/PentestGPT) | MIT | (c) 2023 Grey_D | `e8b1bb7` | `third_party/PentestGPT/LICENSE` only | `ScanFinding.evidence_quote` / `keep_traceable` in [`secai/dynamic_scan.py`](secai/dynamic_scan.py): evidence must be an exact quote of what the runtime recorded (idea of `execution.py _exact_receipt_slice`), re-implemented. |
+| [vxcontrol/pentagi](https://github.com/vxcontrol/pentagi) | MIT | (c) 2025 PentAGI Development Team (its `EULA.md` was not read) | `cffed94` | `third_party/pentagi/LICENSE` only | [`secai/agent.py`](secai/agent.py) `MAX_REPEATS` / `MAX_STATEFUL_REPEATS`: the idea of `repeatingDetector` (the same call repeated is answered with the earlier result, then aborted), re-implemented. |
+| [anthropics/claude-code-security-review](https://github.com/anthropics/claude-code-security-review) | MIT | (c) 2025 Anthropic | `0c6a49f` | `third_party/claude-code-security-review/LICENSE` only | [`secai/exclusions.py`](secai/exclusions.py): the "hard exclusions" and "precedents" of `findings_filter.py` and `.claude/commands/security-review.md`, **rewritten** for secai's finding model (derived work); and [`secai/llm.py`](secai/llm.py) `PRECEDENTS`: eight items of the PRECEDENTS and HARD EXCLUSIONS lists in `claudecode/claude_api_client.py` (UUIDs, environment variables, React XSS, client-side permission checks, `../` over HTTP, hardening, crashes, MEDIUM only if concrete), copied in substance and given to the verifier only; the items that contradict a secai requirement (rate limiting, secrets on disk, audit logs) were left out. |
+| [OWASP/ASVS](https://github.com/OWASP/ASVS) 5.0.0 | **CC BY-SA 4.0** | (c) OWASP Foundation | `2b47a9d` | `third_party/asvs/` (flat JSON, CWE mapping, be->5.0.0 mapping, licence) | [`policies/asvs_5.0.yaml`](policies/asvs_5.0.yaml) (generated by [`scripts/import_asvs.py`](scripts/import_asvs.py)) reproduces the requirement text verbatim, so **that file is CC BY-SA 4.0** (ShareAlike applies to it, not to the rest of secai). Changes are listed in its header. |
+| [OWASP/threat-dragon](https://github.com/OWASP/threat-dragon) | Apache-2.0 | (c) OWASP Threat Dragon contributors | `main` (fetched 2026-10) | `third_party/threat-dragon/threat-dragon-v2.schema.json` (unmodified) | [`secai/threat_dragon.py`](secai/threat_dragon.py): module 3 export as a Threat Dragon v2 model; the test validates the output against this schema. |
+| MITRE [CWE](https://cwe.mitre.org) / [CAPEC](https://capec.mitre.org) | MITRE terms of use (royalty-free; MITRE's copyright and licence must be reproduced in any copy) | (c) The MITRE Corporation | CWE 5.0 XML, CAPEC 3.9 XML, downloaded 2026-10-31 | `third_party/mitre/ids.json`: **derived table** (984 CWE and 615 CAPEC ids with names and status; no descriptions), made by [`scripts/import_mitre_ids.py`](scripts/import_mitre_ids.py); `third_party/mitre/NOTICE.txt` reproduces the notice | [`secai/threat_checks.py`](secai/threat_checks.py): module 3 checks that the ids in a threat's `references` exist. |
+| [mitre-atlas/atlas-data](https://github.com/mitre-atlas/atlas-data) | Apache-2.0 | (c) 2021-2026 MITRE | `dist/ATLAS.yaml` v5.6.0, fetched 2026-10-31 | `third_party/mitre/ids.json` (170 technique ids and names, **derived**) + `third_party/mitre/ATLAS-LICENSE.txt` (MITRE's header and the Apache-2.0 text) | same: AI/LLM technique ids (AML.T####) in module 3 references. |
+| [usestrix/strix](https://github.com/usestrix/strix) | Apache-2.0 | (c) Strix contributors | `fde37a1` | `third_party/strix/skills/{vulnerabilities,analysis,frameworks,protocols,technologies,cloud,custom,coordination,reconnaissance,scan_modes,tooling}/` - every skill group Strix ships, 75 files, unmodified (see `third_party/strix/NOTICE`) + `LICENSE` | [`secai/skill_lib.py`](secai/skill_lib.py): module 5b `scan --skills`. Reads the files as reference text: *Testing Methodology* / *Key Vulnerabilities* go to the planner, *Validation* / *False Positives* to the judge, mapped per weakness class in `policies/scan_categories.yaml`; the rest are reachable through `get_skill` for catalogue completeness, though `coordination` (multi-agent orchestration), `reconnaissance` (live internet recon) and `tooling` (CLI syntax for a model driving nmap/ffuf/sqlmap itself) describe capabilities secai's architecture does not have (one agent, an internet-less sandbox, code-built external-scanner flags) - see the comment above `LIBRARY_GROUPS` in `skill_lib.py`. secai's own prompts, probe schema and sandbox limits are unchanged and still decide what can be sent. (The counter-evidence and severity-calibration discipline in `JUDGE_SYSTEM` was earlier rewritten in secai's own words from `analysis/`; 2026-11-10, `scan_modes/diff.md`'s diff-review scope rules were wired directly into `secai/pr_review.py`'s `SYSTEM`, also rewritten, not copied - see the entry below.) |
+| [visa/visa-vulnerability-agentic-harness](https://github.com/visa/visa-vulnerability-agentic-harness) | Apache-2.0 (its `NOTICE` and every file header say so; its `LICENSE` file holds only the licence boilerplate with "Copyright 2026 VISA, Inc.", and GitHub reports NOASSERTION) | Copyright 2026 Visa, Inc. | `0e6f00d` | `third_party/visa-vulnerability-agentic-harness/` (`LICENSE`, `NOTICE`, and two skills copied unmodified: `missing-controls.md`, `sibling-instances.md`, from `vvaharness/skills/*/SKILL.md`) | [`secai/review_lenses.py`](secai/review_lenses.py): served to the `review --agent` model by the `get_lens` tool |
+| [openai/codex-security](https://github.com/openai/codex-security) | Apache-2.0 | Copyright 2025 OpenAI | `main` (fetched 2026-11-11) | not vendored - one documented GitHub convention, read and applied | [`secai/report.py`](secai/report.py) `_SARIF_SECURITY_SEVERITY`/`code_sarif`: GitHub code scanning's `security-severity` rule property (a 0-10 score its UI ranks/filters alerts by, separate from SARIF `level`, which alone collapsed critical/high into one bucket and low/info into another in secai's existing export). The exact scores (9.5/8.0/5.0/2.0, `info` omits the property) are GitHub's own documented convention, read here from `plugins/codex-security/references/sarif-adapter.md`, which states them cleanly; nothing else from this repo is used. |
+| [dolevf/graphql-cop](https://github.com/dolevf/graphql-cop) | MIT | (c) 2022 Dolev Farhi | `1.16` | two checks re-implemented (see below) **and** the real tool itself, installed and run as-is: `docker/scanner.Dockerfile` clones tag `1.16` to `/opt/graphql-cop`, unmodified | [`secai/oracles.py`](secai/oracles.py) `graphql_introspection` and `graphql_mutation_over_get`: the idea of `lib/tests/info_introspect.py` (query `__schema { types { name fields { name } } }`) and `lib/tests/info_get_based_mutation.py` (a mutation sent as a GET request is CSRF-class), re-implemented with a control added (graphql-cop's own checks have none: a single query, checked for a keyword in the response). **Separately**, the real `graphql-cop` CLI is installed and run as one more entry in the `run_scanner`/`run_external_scanners` suite ([`secai/external_scanners.py`](secai/external_scanners.py) `parse_graphql_cop`, alongside nuclei/nikto/sqlmap/wapiti) for the DoS-shaped checks (alias/batch/directive overloading) that don't fit the oracle payload+control shape - no code copied for that part, the tool runs unmodified inside the isolated scanner container. |
+| [SnailSploit/Claude-Red](https://github.com/SnailSploit/Claude-Red) | MIT | (c) 2024-2025 SnailSploit / Kai Aizen | `fd81441` | `third_party/claude-red/LICENSE` only; the 79 `SKILL.md` files themselves are copied unmodified into `policies/claude_red_skills/` (secai's own data tree, not `third_party/`) | [`secai/skill_lib.py`](secai/skill_lib.py) `_claude_red_entries`/`catalogue`/`skill_text`: reachable through the agent's `get_skill` tool, for catalogue completeness (same reasoning as four of Strix's own groups, above); not wired into `policies/scan_categories.yaml`'s planning/judging mechanism. Separately, two ideas from it (`waf-bypass`, `parameter-pollution`) were rewritten, not just copied, as `policies/secai_skills/vulnerabilities/*.md` - see the entries below for both. |
+
+## External tools invoked (installed, not vendored)
+
+The optional external DAST suite ([`secai/external_scanners.py`](secai/external_scanners.py), module 5b) does
+**not** copy or link any of these projects' code into secai. They are installed as separate programs in a
+dedicated Docker image ([`docker/scanner.Dockerfile`](docker/scanner.Dockerfile)) and **invoked as independent
+processes** against secai's own sandboxed target; secai only reads their textual/JSON output. This is mere
+aggregation / use, not derivation, so no source is redistributed here - but the tools are listed for
+transparency. Each is pinned in the Dockerfile; bump deliberately. A user who builds the scanner image obtains
+these under their own licences from upstream.
+
+| Tool | Licence | Invoked as | Output parsed by |
+|---|---|---|---|
+| [projectdiscovery/nuclei](https://github.com/projectdiscovery/nuclei) | MIT | `nuclei -u <target> -jsonl` (templates baked offline at build) | `parse_nuclei` |
+| [sullo/nikto](https://github.com/sullo/nikto) | **GPL-2.0** | `nikto -h <target> -Format json` | `parse_nikto` |
+| [sqlmapproject/sqlmap](https://github.com/sqlmapproject/sqlmap) | **GPL-2.0+** | `sqlmap -u <target> --batch ...` | `parse_sqlmap` |
+| [wapiti-scanner/wapiti](https://github.com/wapiti-scanner/wapiti) | **GPL-2.0** | `wapiti -u <target> -f json` | `parse_wapiti` |
+
+The target they scan is always the application secai itself builds and runs in a disposable container on an
+`--internal` network (no internet, no host access), never an external URL - the same scope as the rest of
+module 5.
+
+## Examined, nothing copied
+
+Read for ideas only (licence confirmed from the cloned `LICENSE` file); no code, prompt or data was taken from these:
+
+- The rest of qodo-ai/pr-agent (beyond the two files above): its large-PR / diff-compression code was not read; the
+  batch-by-file PR review in [`secai/pr_review.py`](secai/pr_review.py) is secai's own design.
+- `claudecode/evals/` of [anthropics/claude-code-security-review](https://github.com/anthropics/claude-code-security-review) (MIT, `0c6a49f`; the
+  repository's *other* files are used, see above). Read in full: it is a **runner** for auditing real GitHub PRs (clone, git
+  worktrees, locks, timeouts) that records success, runtime and the number of findings. It has **no ground truth and no
+  precision/recall**, so it is not a scoring harness and nothing was taken from it. (An earlier plan in this repository's
+  notes described it as a scoring design; that was wrong.) secai's scoring stays in `eval/` against OWASP Benchmark
+  and `vuln_shop`.
+- [Threagile/threagile](https://github.com/Threagile/threagile) - MIT (`74e323e`). No file or code copied. Five of its risk-rule ids (unencrypted-communication, unguarded-direct-datastore-access, dos-risky-access-across-trust-boundary, missing-authentication, unencrypted-asset) and their CWE numbers are cited in [`secai/threat_checks.py`](secai/threat_checks.py); the rules there are re-implemented by the secai authors over secai's own schema.
+- Hernan, Lambert, Ostwald, Shostack, *Uncover Security Design Flaws Using The STRIDE Approach*, MSDN Magazine, 2006 (Figure 5, which STRIDE categories apply to which element type): a four-row fact table, cited in `secai/threat_checks.py`; no text copied.
+- [awslabs/threat-designer](https://github.com/awslabs/threat-designer) - Apache-2.0 (`2bec24e`). Not used.
+
+### Rule sources checked for the SAST layer (licence read from each cloned `LICENSE`), none vendored
+
+| Source | Licence | Decision |
+|---|---|---|
+| semgrep/semgrep-rules (`16b9e6d`) | Semgrep Rules License v1.0 (not an open-source licence) | not copied |
+| trailofbits/semgrep-rules (`31390b3`) | AGPL-3.0 | not copied (strong copyleft) |
+| opengrep/opengrep-rules (`f1d2b56`) | Commons Clause condition on top of the licence | not copied |
+| duo-labs/dlint (`b6029c4`) | BSD 3-clause | permissive, but 37 Python checks that overlap Bandit (already run), none mapped to a CWE; not integrated |
+| PyCQA/bandit (`68ebe11`) | Apache-2.0 | used as an external tool, as before |
+
+So the Flask taint rules in [`rules-candidates/python-taint.yaml`](rules-candidates/python-taint.yaml) and the cookie rule in
+[`rules/python-security.yaml`](rules/python-security.yaml) are **written by the secai authors**, from public knowledge of
+Flask's request API and of each sink - no rule text was copied from any of the sources above.
+
+Earlier rounds of reading (stride-gpt, iris, vulnhuntr, ...) are recorded in
+[`docs/related_work.md`](docs/related_work.md) and [`docs/open_source_map.md`](docs/open_source_map.md). AGPL/GPL projects
+(vulnhuntr, Kodus, OWASP Benchmark for Python and for Java, the latter fetched only to measure the Java rules) are never copied or vendored.
+
+## secai's own licence
+
+This repository does not yet contain a `LICENSE` file for secai's own code; add one before publishing. The MIT/Apache
+notices above only require that the licence texts in `third_party/` travel with the copied files, which they do.
+
+### Module 3 research round (2026-10-31): sources read, licence from each cloned file, nothing else vendored
+
+| Source | Licence | Decision |
+|---|---|---|
+| awslabs/threat-composer (`6c13dfa`) | Apache-2.0 (header of the LICENSE file) | schema and `eval/` design are candidates; not vendored: Threat Dragon is already the export target. Idea kept: expected-quality thresholds per fixture. |
+| RedHatProductSecurity/agentic-threat-modeling (`2a4cf72`) | Apache-2.0 | idea only (per-STRIDE question lists, data-classification table, citation rule); mostly prose, nothing copied |
+| philocyber/argus-tm (`ca3aef5`), emmanuelgjr/llm-threat-modeling-agents (`3a3c0df`), castlebbs/llm-threat-modeling (`b43901c`) | Apache-2.0 + NOTICE, MIT, MIT | ideas only (evidence-backed findings, MAESTRO-layer tagging, abuse-case to asset step); 2-3 stars each, quality unverified |
+| OWASP/threat-model-cookbook (`83f391f`) | CC BY 4.0 | example models as PlantUML; possible test designs later, with attribution; not vendored |
+| threatspec/threatspec (`0c03d60`) | MIT | idea only (threats as code annotations); dead since 2020 |
+| OWASP Top 10 for LLM Applications repo | **CC BY-SA 4.0** | not copied (ShareAlike); ids cited only |
+| OWASP AI Security and Privacy Guide repo | no LICENSE file found | not copied; cite only |
+| CloudSecurityAlliance/MAESTRO repo | README says MIT, no LICENSE file; the repo is a web app, not the framework text | skipped |
+| mitre/cti (ATT&CK, CAPEC STIX) | MITRE licence text (reproduce copyright + licence) | not needed: CAPEC ids come from the CAPEC XML above |
+| ACSE-Eval dataset (Hugging Face) | dataset licence not stated in the paper; code MIT | not downloaded; metrics (framework coverage, ROUGE-L, embedding similarity) cited in docs/related_work.md |
+
+### Sixth research round (2026-11-04): sources read, licence from each cloned LICENSE file, nothing vendored
+
+No file, prompt, schema or data was copied from these; each mechanism was rewritten in secai's own words. Idea sources are named in the docstring that uses them.
+
+- cisco-open/ai-deep-sast (Apache-2.0, `741a9e0`), google/mantis (Apache-2.0, `1e15346`), vercel-labs/deepsec (Apache-2.0, `4fa6722`), gadievron/raptor (MIT, `8f8c992`): module 4 (`secai/call_context.py`, `sinks.CLASS_NOTES`, `agents.HEDGE`).
+- 0xSteph/pentest-ai (MIT, `97bc34c`), JoasASantos/NeuroSploit (MIT, `92e8959`): module 5 replay (`dynamic_scan.replay_check`).
+- mrwadams/stride-gpt (MIT, `17f6ebf`): module 3 agentic check (`threat_checks.asi_check`).
+- Read for ideas only because of the licence: trailofbits/skills (CC BY-SA 4.0), OWASP LLM Top 10 repository (CC BY-SA 4.0), Keygraph/Shannon (AGPL-3.0), straylabs-ai/deadend-cli (AGPL-3.0), trailofbits/buttercup (AGPL-3.0), Team-Atlanta/aixcc-afc-atlantis (LICENSE file GPL-3.0), Yrek/TMSupportAgent (Business Source License 1.1).
+- usnistgov/oscal-content (public domain, CC0, `f0de6d8`): **vendored unmodified** in `third_party/nist-800-53/` (the SP 800-53 Rev 5.2.0 LOW, MODERATE and HIGH baseline resolved-profile catalogs, minified OSCAL JSON, with that project's LICENSE.md and a NOTICE); `scripts/import_nist80053.py` derives `policies/nist_800_53_moderate.yaml` from it.
+- Ideas rewritten with no text copied, added after the first list: raptor `trust_level` (`secai/trust.py`), stride-gpt `drawio_parser` (`secai/drawio.py`), llm-threat-modeling-agents `utils/diff.py` (`secai/threat_diff.py`), pentest-ai and NeuroSploit oracles (`secai/oracles.py`), Trail of Bits variant-analysis (idea only, CC BY-SA) and raptor `hunt.md` (`sinks.variant_leads`), ai-deep-sast coverage guide (`agents.HIGH_PRIORITY`).
+
+### Copied unmodified in the seventh round (2026-11-04), licence file and NOTICE beside each
+
+| Directory | Source | Licence | Used by |
+|---|---|---|---|
+| `third_party/project-codeguard/` (23 markdown rules) | Project CodeGuard, (c) 2025 Cisco Systems, Inc., as shipped in cisco-open/ai-deep-sast `config/codeguard/` | CC BY 4.0 (attribution only, no ShareAlike; credit and link kept in the NOTICE and in every tool result) | `secai/guidance.py` `get_guidance` (module 4 agent) |
+| `third_party/threat-modeling-agent-skills/` (`stride.md`, `dread.md`, `pasta.md`) | ivan-sincek/threat-modeling-agent-skills, (c) 2026 Ivan Sincek | MIT | `secai/guidance.py` `get_method` (module 3 agent) |
+| `third_party/deepsec/slug-notes.ts` | vercel-labs/deepsec | Apache-2.0 | `secai/guidance.py` `deepsec_note` (three notes shown with the authz-endpoint notes) |
+| `third_party/raptor/hunt.md` | gadievron/raptor | MIT | `secai/review_lenses.py` lens `variant-hunt` |
+
+Considered and not copied: raptor `stage-f-review.md` (bound to raptor's own output files), mantis `SKILL.md` files (bound to its sub-agent and state plumbing), stride-gpt `agentic.md` (MIT file, but it paraphrases OWASP text whose licence is CC BY-SA).
+
+### Copied unmodified in the eighth round (2026-11-05, modules 1 to 3), licence file and NOTICE beside each
+
+| Directory | Source | Licence | Used by |
+|---|---|---|---|
+| `third_party/threat-composer/` (`threatStatementExamples.json`, `GenAIChatbot.threatpack.json`) | awslabs/threat-composer | Apache-2.0 | `secai/threat_knowledge.py`: example threat statements per STRIDE letter; reference GenAI chatbot threats for a design that uses a language model |
+| `third_party/threat-designer/prompts.py` | awslabs/threat-designer | Apache-2.0 | `secai/threat_knowledge.py` reads its `<quality_guidance>` block and the THREAT SOURCES / TRUST BOUNDARIES / DATA FLOWS paragraphs of `<methodology>` as text (the module is not imported) |
+| `third_party/mcsb/Microsoft_cloud_security_benchmark_v1.xlsx` | Microsoft cloud security benchmark v1, MicrosoftDocs/SecurityBenchmarks | CC BY 4.0 (attribution only; credit, link and "changes were made" are in the NOTICE and the generated file's header) | `scripts/import_mcsb.py` -> `policies/mcsb_v1.yaml` (86 controls); `secai/design_knowledge.py` |
+| `third_party/ossf-security-baseline/` (`OSPS-*.yaml`, `mappings/`) | ossf/security-baseline | Apache-2.0 | `scripts/import_ossf_osps.py` -> `policies/ossf_osps_baseline.yaml` (67 requirements, maturity levels, cross-walks) |
+| `third_party/nist-ssdf/NIST_SP800-218_ver1_catalog.json` | usnistgov/oscal-content, NIST SP 800-218 SSDF | public domain, CC0 waiver | `scripts/import_ssdf.py` -> `policies/nist_ssdf.yaml` (42 tasks) |
+
+Considered and not copied: Threagile (MIT; its 43 risk rules are Go code, and its checks need model fields secai's schema lacks, so they stay a reference), center-for-threat-informed-defense/mappings-explorer
+(Apache-2.0, NIST 800-53 to ATT&CK, 2 MB; a threat cites CAPEC and CWE ids here, not ATT&CK techniques, so nothing consumes it yet), OpenThreatModel (CC BY-SA), CSA MAESTRO (no LICENSE file), OpenCRE data (the data
+licence was not verified), OWASP AI Exchange (repository and licence not verified), NIST SP 800-53 SA-8 enhancements (abstract; would add "insufficient evidence"), the CNCF security whitepaper and
+obsTR threat-modeling-templates (single-author, not authoritative; not copied yet).
+
+### Written for secai, not copied (2026-11-05)
+
+`rules/javascript-security.yaml` (13 Semgrep rules for JavaScript and TypeScript) was written by the secai authors from public knowledge of the Node and Express APIs. No rule text was taken from the Semgrep registry
+(Semgrep Rules License, not redistributable), from opengrep-rules (Commons Clause), from Trail of Bits (AGPL-3.0) or from any other rule set. Developed while reading OWASP NodeGoat (Apache-2.0, fetched by
+`scripts/fetch_targets.sh nodegoat`, never copied into this repository); `eval/ground_truth_nodegoat.yaml` records only file names, CWE ids and line numbers.
+
+
+### Web UI design guidance and fonts (2026-11-05)
+
+| Path | Source | Licence | Use |
+|---|---|---|---|
+| `third_party/ui-design-skills/frontend-design/` | anthropics/skills, frontend-design | Apache-2.0 | reading material for the UI redesign; not shipped |
+| `third_party/ui-design-skills/jakubkrehel-skills/` | jakubkrehel/skills | MIT | same |
+| `third_party/ui-design-skills/ui-ux-pro-max/` (two CSV files) | nextlevelbuilder/ui-ux-pro-max-skill | MIT | same; its scripts were not run |
+| `secai/static/fonts/` (IBM Plex Sans 400/500/600, IBM Plex Mono 400, latin subset) | IBM Plex, via Fontsource | SIL OFL 1.1 (licence files beside the fonts) | served same-origin by the web app |
+
+### Agent Threat Rules (2026-11-05)
+
+| Path | Source | Licence | Use |
+|---|---|---|---|
+| `third_party/atr/rules/` (89 YAML files: `tool-poisoning` and `skill-compromise`, pattern tier, with test cases) | Agent-Threat-Rule/agent-threat-rules, commit 8dcd3a6d | MIT (`third_party/atr/LICENSE`) | `secai/agent_files.py`, `review --agent-files on`: static scan of MCP configs, SKILL.md and agent instruction files. Copied unmodified; 79 are used (7 are not reproduced by secai's engine on their own examples, 3 are noisy on documentation). |
+
+Read and not copied: Aguara (garagon/aguara, Apache-2.0 per its listings; 177 rules in a Go scanner; licence file not opened), Agentic Radar (splx-ai/agentic-radar, Apache-2.0 per its listings; maps LangGraph/CrewAI/AutoGen
+workflows to OWASP risks; licence file not opened), CVE-Bench (uiuc-kang-lab/cve-bench, Apache-2.0 per its listings; 40 Docker-hosted CVEs for exploit agents; a candidate benchmark for module 5, not fetched, it
+needs a model).
+- cncf/tag-security (documentation CC BY 4.0; the repository LICENSE.md also holds an Apache-2.0 text, so GitHub reports no single licence, 5fb87f4): **49 project self-assessments vendored unmodified** in `third_party/cncf-tag-security/` with LICENSE.md and a NOTICE (attribution to the CNCF TAG Security community and each file's named authors). Used as real design documents to test `secai/design_completeness.py`; no labels.
+- tuhh-softsec/microSecEnD (Apache-2.0 per its LICENSE file, whose header says "Copyright 2021 Google LLC", apparently inherited from a template; `63653e0`): **34 data files copied unmodified** into `third_party/microsecend/` (for each of 17 microservice apps, the annotated dataflow diagram JSON and the rules/verdicts JSON), with LICENSE and a NOTICE that carries the citation the authors ask for (Schneider, Ozen, Chen, Scandariato, MSR 2023). Used by `eval/microsecend.py` as independent labels for module 2 (425 cells).
+- michenriksen/drawio-threatmodeling (MIT, Copyright (c) 2018 Michael Henriksen, `0e94e31`): **two example diagrams copied unmodified** into `third_party/drawio-threatmodeling/` with LICENSE.txt and a NOTICE, used as real draw.io files in `tests/test_drawio.py`.
+- Module 4 rules added 2026-11-06 (`rules/*-security.yaml`, `secai/polyglot.py`): **no rule text was copied**; each rule is written from the public behaviour of the language, framework or API it describes. Sources consulted for *which constructs matter*, ideas only: Bandit and eslint-plugin-security (Apache-2.0), WordPress Coding Standards and Psalm and Progpilot (MIT), eslint-plugin-no-unsanitized (MPL-2.0), find-sec-bugs, njsscan, SpotBugs (LGPL), Trail of Bits semgrep-rules (AGPL), phpcs-security-audit and VIP coding standards (GPL), the OWASP Cheat Sheet Series and ASVS (CC BY-SA). Two of the four research agents wrote their licence statements from memory without opening the files, so none of these licences was relied on: nothing is copied.
+- Pygments (BSD-2-Clause, https://pygments.org): a **runtime dependency**, not copied. `secai/languages.py` uses its lexers to recognise a file's language by name and content and to tokenise a file, so that no list of languages or suffixes is kept in secai.
+
+### Path and redirect payload corpora (2026-11-10)
+
+The traversal-depth/encoding list and the open-redirect filter-bypass forms in `secai/oracles.py` (`_UP`, `_TARGETS`, `_SENSITIVE_NAMES`, `_REDIRECT_FORMS`) are attack strings, not
+creative text or code: each one is the one or near-only way to express that technique (`../`, `%2e%2e%2f`, `//host`, `..;/`), so copyright does not attach to them the way it
+does to a function body or a paragraph of prose. Read for which forms matter, verbatim where quoted here since nothing turns on the wording: `zaproxy/zap-extensions`
+(Apache-2.0, `PathTraversalScanRule.java`: the Windows/`*NIX`/WEB-INF payload families and their evidence regexes, e.g. `root:.:0:0`, `\[drivers\]`, `</web-app>`) and
+`swisskyrepo/PayloadsAllTheThings` (no licence statement found on the page as read; used for which bypass forms exist, not copied: `....//`, `%252e%252e%252f` double encoding,
+`%c0%ae%c0%ae%c0%af` overlong UTF-8, `..;/` reverse-proxy form; `//host`, `https:host`, `host@trusted`, `trusted.host.evil` for open redirect).
+
+### Command-injection payload corpus (2026-11-10)
+
+The shell injection separators in `secai/oracles.py` (`_SHELL_FORMS`) are attack strings, not creative text: `;`, `|`, `&&`, `&`, a backtick, `$()`, a bare newline, and
+`cmd.exe`'s `set /a`. Public, standard forms; the detection itself (multiply two random numbers inside the separator, confirm the product and not the factors, reproduced
+twice) was written for secai, not copied from any source.
+
+### VAmPI (2026-11-10)
+
+erev0s/VAmPI (MIT): the public Docker image `erev0s/vampi:latest` run unmodified for `eval/oracle_vampi.py` (an out-of-sample measurement, nothing copied into this
+repository); its source files (`config.py`, `models/user_model.py`) were read, not copied, to confirm which weakness is gated by its `vulnerable` flag and which is not.
+
+### Weak JWT signing keys (2026-11-10)
+
+`_WEAK_JWT_KEYS` in `secai/oracles.py` is a short list of default/example HMAC keys seen across tutorials and starter code (`secret`, `changeme`, `random`, and similar);
+public, well-known strings (CWE-321), not copied from any one wordlist.
+
+### Comparison-proof discipline for module 5 (2026-11-10)
+
+`secai/agents.py` (`COMPARISON_CWES`, the new `scan_gate` check) and the matching `JUDGE_SYSTEM`/`AGENT_SCAN_SYSTEM`
+wording were written for secai, not copied: the idea that a finding of this kind needs a cited control exchange, not
+just the triggering one, was read from usestrix/strix's system prompt (Apache-2.0, `third_party_strix/strix/agents/
+prompts/system_prompt.jinja`, the "HTTP EVIDENCE" rule: "the request that triggers the vulnerability plus the
+baseline/control request it differs from").
+
+### PR-review diff scope, from Strix's diff skill (2026-11-10)
+
+`secai/pr_review.py` `SYSTEM`'s new paragraph on diff scope (a pre-existing sink the diff newly reaches, a shared
+control weakened at sibling call sites, a control the diff removes being a finding with no new code to point at) is
+rewritten in secai's own words, not copied, from reading `third_party_strix/strix/skills/scan_modes/diff.md`
+(usestrix/strix, Apache-2.0, vendored unmodified at `third_party/strix/skills/scan_modes/diff.md` alongside it).
+
+### Eleventh research round (2026-11-11): four parallel surveys, one module each, licence read from each fetched LICENSE file
+
+Looking for new source material across all four modules, now that ~10 earlier rounds have covered most obvious
+ground. Net result: one real addition (graphql-cop, above); everything else examined was either already covered,
+too tightly coupled to its own unrelated framework to lift out, architecturally mismatched to secai's sandbox, or
+failed the licence bar. Recorded here, including the negative results, so the ground is not re-walked next time.
+
+**Vendored:** dolevf/graphql-cop (MIT) - see the table above.
+
+**Read, NOT vendored (architecture mismatch, not a licence problem):**
+- defparam/smuggler (MIT, (c) 2020 Evan Custodio) - its CL.TE/TE.CL/TE.TE mutation-matrix generation logic needs
+  raw-socket control over duplicate/conflicting Content-Length and Transfer-Encoding headers and exact byte
+  framing; `TargetHTTP._send` goes through `urllib.request` inside a `docker exec`'d script, which normalises
+  headers and cannot produce the ambiguous framing the technique depends on. A genuine request-smuggling oracle
+  would need a different transport (raw sockets) before this is revisitable; not attempted this round.
+- Hackmanit/Web-Cache-Vulnerability-Scanner (Apache-2.0) - its unkeyed-header/cache-buster catalogue is real and
+  usable license-wise, but secai's module 5 sandbox is one container with no cache/CDN layer in front of it, so
+  there is nothing for a cache-poisoning oracle to poison. Revisit only if the sandbox ever puts a cache in front
+  of the target.
+- doyensec/inql (Apache-2.0) - query-depth/batching-attack generation overlaps graphql-cop's `dos_batch.py`
+  (already read, not vendored: DoS-class, not a clean confirm/deny oracle signal) and `dos_alias_overloading.py`;
+  no additional, distinct, vendorable technique over what graphql-cop already gave.
+- jmanico/grim-prompter (MIT, (c) 2026 Manicode Security, 411 stars, active) - a large (405-file), genuinely
+  well-written library, but every file read (`helpers/evidence-guide.md`, `reference/scope-and-evidence-pattern.md`,
+  `methods/csa-maestro.md`, `methods/linddun-go.md`) turned out to be a role-prompt for grim-prompter's OWN
+  multi-stage pipeline (`SYSTEM_UNDER_REVIEW.md` bundles, `method-<name>.json` envelopes, stable record IDs,
+  revision/parent lineage, tombstones) - the actual threat-modeling content is a small fraction of each file, the
+  rest is bookkeeping protocol secai has no equivalent of and does not need. Lifting a method file in would import
+  mostly irrelevant schema text for no benefit; the generic ideas worth keeping (a stable per-fact evidence label,
+  "a path is a locator, not proof it was read", keeping caller claims/proposed designs/observations in separate
+  categories) are already closer to what `secai/threat_grounding.py` and the Coverage `evidence_probe_ids` design
+  (this same day, `keep_coverage_cited`) do than to anything worth copying from this source.
+
+**Skipped (licence):** s0md3v/Arjun (AGPL-3.0), aliasrobotics/cai (proprietary research/non-commercial licence for
+the actual agent logic, MIT only for a thin forked slice), PortSwigger Turbo Intruder / racepwn (licence
+unverified - not fetched, treated as non-permissive by default), mozilla/eslint-plugin-no-unsanitized (MPL-2.0),
+CIS Controls (CC BY-NC-ND 4.0), OWASP Threat Modeling Cheat Sheet (CC BY-SA 4.0, same exclusion as
+OpenThreatModel). Checkov/Terrascan/KICS (all Apache-2.0, confirmed) and tfsec (Apache-2.0, confirmed but
+archived/merged into Trivy) were read but skipped as a poor fit: IaC manifests are a different artifact class from
+the call-site/sink model `secai/sinks.py` and `secai/polyglot.py` are built around.
+
+**Idea-only (permissive, but technique not text - nothing copied):** facebook/pyre-check's Pysa taint-config
+vocabulary and protectai/vulnhuntr's caller/callee-expansion technique (AGPL-3.0, so idea only regardless) for
+`secai/call_context.py`; ipa-lab/hackingBuddyGPT's in-context-learning agent loop for `secai/agents.py`;
+OWASP CSRFGuard's (BSD-3-Clause) synchronizer-token model for a future missing-CSRF oracle; OWASP MASVS and
+Proactive Controls (both CC BY-SA 4.0, confirmed) - usable like ASVS was, but MASVS only matters if mobile
+support becomes a real goal and Proactive Controls duplicates ASVS/OSPS/SSDF already vendored, so neither was
+pulled in.
+
+**Nothing new found:** module-1/2 labelled design-doc datasets beyond cncf-tag-security/microSecEnD (the EVerest
+dataset's licence could not be pinned to one authoritative source - CC BY 4.0 on one record, Apache-2.0 claimed
+elsewhere - and it is a narrow embedded/IoT case study besides); module-3 threat-model-quality benchmarks beyond
+ACSE-Eval; coverage-ledger/negative-space prior art beyond what secai already has.
+
+### nikto, installed from source, not apt (2026-11-10)
+
+`docker/scanner.Dockerfile` now clones `sullo/nikto` (GPL-2.0, pinned tag `2.6.1`) directly from GitHub instead
+of `apt-get install nikto`: Debian has never packaged nikto (confirmed with `apt-cache search nikto` inside the
+image - zero results), so the previous Dockerfile could not have built successfully since it was written. The
+invocation (`nikto -h <target> -Format json`, parsed by `parse_nikto`) and licence are unchanged from the
+existing THIRD_PARTY_NOTICES.md entry for it.
+
+### SnailSploit/Claude-Red, copied unmodified into secai's own data tree, plus two ideas rewritten for secai (2026-11-14)
+
+All 79 `SKILL.md` files of SnailSploit/Claude-Red (MIT, (c) 2024-2025 SnailSploit / Kai Aizen, commit
+`fd81441b613c7d4fab39256720a31c96859d138b`) are copied unmodified into `policies/claude_red_skills/` - secai's own
+data tree, the same place ASVS/OSPS/SSDF/MCSB data already lives, rather than a separate `third_party/` subtree;
+`third_party/claude-red/LICENSE` holds the required licence text (the pattern already used for `pr-agent`,
+`reviewdog`, `reviewbench` and others above: a licence-only folder under `third_party/`, the actual content inside
+secai's own directories). Two upstream formats coexist in the source repository itself, not a secai choice: 51 files
+use native Claude-Skills frontmatter (`---\nname: offensive-x\ndescription: "..."\n---`); 27 files (each migrated,
+per its own `Source:` line, from the same author's `SnailSploit/offensive-checklist`) use an older `# SKILL:
+.../## Metadata/## Description/## Instructions for Claude/## Full Methodology` layout with no frontmatter at all.
+`secai/skill_lib.py`'s `_claude_red_entries` reads both without altering either: every catalogue key is the skill's
+own directory name (unique across all 79, already `offensive-`-prefixed, so it cannot collide with a Strix or
+secai-authored key), and the description comes from the `description:` field or the `## Description` section
+depending on format. A framing constant, `CLAUDE_RED_FRAMING`, is prepended whenever the text is served
+(`skill_text`): it states plainly that this is third-party material, not secai's own writing, and explicitly names
+and overrides the older format's own "Instructions for Claude: load and apply the full methodology... track
+completed items" - that section addresses a general-purpose agent, not secai's, which still decides what it may do
+from its own tools and limits regardless of what a copied playbook tells it to do.
+
+Most topics already existed in Strix's library under a different name (SQLi, XSS, SSRF, SSTI, XXE, IDOR, file
+upload, RCE, deserialization, race conditions, request smuggling, open redirect, GraphQL, business logic, JWT,
+OAuth, mass assignment) and are kept as separate catalogue entries rather than merged or deduplicated across the two
+independent third-party sources. The remainder (wireless, Active Directory, mobile, IoT/hardware, binary exploit
+development, fuzzing, C2, physical/social engineering) describe capabilities secai's architecture does not have -
+one agent, an HTTP-only sandbox, no wireless/AD/mobile/binary target - kept for catalogue completeness only, same
+reasoning already applied to four of Strix's own groups. Not wired into `policies/scan_categories.yaml`'s
+planning/judging mechanism (that stays scoped to Strix's `vulnerabilities` group and secai's own two skills, whose
+section headings it expects); reachable only through the agent's general `get_skill` tool, same as most of Strix's
+non-`vulnerabilities` groups already are.
+
+Separately, two ideas from Claude-Red - `waf-bypass` and `parameter-pollution` - were additionally rewritten, not
+just copied, as `policies/secai_skills/vulnerabilities/waf_bypass.md` and `parameter_pollution.md`: same frontmatter/
+section format as Strix's skills (`## Attack Surface`, `## Key Vulnerabilities`, `## Testing Methodology`,
+`## Validation`, `## False Positives`), written for secai, genuinely secai's own prose, since these two needed to
+participate in `policies/scan_categories.yaml`'s planning/judging mechanism (which the raw copies above do not).
+`request_tampering` lists `parameter_pollution` alongside its existing skills (its hint already described HTTP
+parameter pollution in secai's own words before this skill file existed to back it); `waf_bypass` is catalogue-only,
+since it is a delivery technique for another weakness's payload, not itself a vulnerability class the planner tests
+for.
+
+**Follow-up the same day:** asked whether Claude-Red's content is actually used, not just reachable. It was not -
+`secai/skill_lib.py` now auto-injects real Claude-Red content wherever a genuine signal exists (`_STACK` gained
+entries for `offensive-ai-security`, `offensive-crypto-attacks`, `offensive-tls-attacks`, `offensive-cloud`,
+`offensive-k8s-attacks`; `_FILE_MARKERS` detects CI/CD, supply-chain and container topics by file presence, since
+those are config files `secai/polyglot.py` itself judges as not-code, invisible to the existing content-regex path;
+`offensive-api-abuse`/`offensive-api-security` are always included for `agent_scan`, since that agent always tests
+an HTTP API), falls back to the whole file when a Claude-Red entry has none of the section headings `preload_notes`
+looks for (true of most of its 79 files), and puts a condensed index of the full 156-entry catalogue directly in
+the task (`skill_index`) so the model never has to spend a call just to see what exists - closing the gap a 2026-11-09
+measurement found (a small model called `get_skill` once, with no name, and then read no skill at all). The ~50 of
+Claude-Red's 79 files with no detectable signal in an HTTP-only sandbox (wireless, Active Directory, mobile,
+IoT/hardware, binary exploit development, fuzzing, C2, physical/social engineering) stay reachable only by name,
+honestly: there is no automatic trigger for "this web target needs a wireless assessment".
+
+### Five new oracles from pentest-ai, idea only (2026-11-14)
+
+`secai/oracles.py` gained `trusted_header_bypass`, `host_header_poisoning`, `mass_assignment`, `stored_xss`,
+`sequential_idor`. Idea from 0xSteph/pentest-ai (MIT, `engine/oracles.py`, read at commit current as of
+2026-11-14: `_build_trusted_header_oracle`, `_build_host_header_oracle`, `_build_mass_assignment_oracle`,
+`_build_stored_xss_oracle`, `_build_sequential_idor_oracle`) - the differential/control discipline each check
+uses (with-header vs without, poisoned vs legitimate host, privileged-vs-control re-read, raw-vs-escaped canary,
+distinct-content-from-one-session), not its code: pentest-ai's checks are built on its own `recipe`/`session`/
+async shape and a known-schema identity-field extraction (for IDOR); secai's rewrite is synchronous, built on
+this file's `send`/`Resp`/`OracleResult` shape, and `sequential_idor` reads distinctness through the existing
+`differs()` helper instead of parsing an identity field, so it needs no assumption about response shape. See
+each function's docstring for the specific idea credited. `samples/vuln_shop/app.py` and `vuln_shop_fixed/app.py`
+gained five matching routes (V14-V18: an admin dashboard trusting `X-Forwarded-For`, a password-reset link built
+from `X-Forwarded-Host`, a profile update binding an unintended `role` field, unescaped product reviews, and
+sequential invoice ids with no ownership check) and an `invoices` table in both apps' seed data, written for
+secai, not copied, to measure the new oracles the same way `eval/oracle_eval.py` already measures the first
+thirteen (recall 14/14 on the vulnerable build, 0/28 false confirmations on the fixed twin and the safe probes).

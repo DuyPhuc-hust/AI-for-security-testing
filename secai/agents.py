@@ -1,0 +1,941 @@
+"""Agent-mode variant of every module (`--agent`): the same typed result as the single-shot module, produced
+by an AgentLoop (secai/agent.py) that decides for itself what to read, query or request next.
+
+Each function mirrors its single-shot counterpart's signature plus the loop limits, and returns
+(result, AgentRun). The deterministic post-processing the single-shot modules do - evidence checks, id
+filtering, sandboxed test execution - is kept, so an agent cannot make a result less grounded than before.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import uuid
+from pathlib import Path
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from .agent import (DEFAULT_MAX_STEPS, DEFAULT_MAX_TOKENS, DEFAULT_TIMEOUT, AgentLoop, AgentRun, Tool, TargetHTTP,
+                    _schema, docker_transport, file_tools, policy_tools, shell_tool)
+from .code_scan import (INFRA_FILES, iter_source_files, THREAT_NOTE, TRIAGE_SYSTEM, ScanResult, _norm_cwe, _snippet, dedupe, scan_code,
+                        summarize_threat_checks, threats_block)
+from .criteria_judge import judge_policy
+from .design_facts import FactStore, fact_names, question
+from .design_input import load_design_checked
+from .design_review import DESIGN_SYSTEM, THREAT_SYSTEM, distrust_unchecked, finish_threat_model, flaw_quality, verify_flaws
+from .dynamic_scan import DEFAULT_MAX_REQUESTS, JUDGE_SYSTEM
+from .evidence import split_lines, verify_evidence
+from .http_target import load_manifest, new_run_id, running_target
+from .llm import wrap_artifact
+from .models import (SEVERITY_ORDER, ThreatCheck, DesignReview, EntryPoint, Finding, GeneratedSuite, NewIssue, NotTestable,
+                     Policy, PolicyResult, PolicySelection, PRReview, ScanReport, SecurityTestResult,
+                     ThreatModel, TriageVerdict)
+from .pr_review import SYSTEM as PR_SYSTEM
+from .diff_view import deleted_files, numbered_hunks
+from .pr_review import Change, _git, add_hidden_character_comments, enforce_verdict, load_change, not_reviewed_notice, split_diff
+from .requirements import RECOMMEND_SYSTEM
+from .review_lenses import lens_read, lens_tool
+from .file_rank import rank_files
+from .call_context import call_context_tool
+from .guidance import deepsec_note, guidance_for, guidance_tool, method_tool
+from .sinks import CWE_OF, class_notes, control_present, sink_inventory, variant_leads
+from .security_test import SYSTEM_HTTP, SYSTEM_INPROCESS, execute, harness_description
+
+
+HIGH_PRIORITY, MAX_MUST_READ = 2.5, 12     # a file this high in secai.file_rank must be read before the agent submits (at most this many)
+MIN_FILES_READ = 5        # the coverage gate asks a code-review agent to open at least this many files
+
+
+def _loop(llm, tools, limits: dict) -> AgentLoop:
+    return AgentLoop(llm, tools, max_steps=limits.get("max_steps", DEFAULT_MAX_STEPS),
+                     max_tokens=limits.get("max_tokens", DEFAULT_MAX_TOKENS),
+                     timeout=limits.get("timeout", DEFAULT_TIMEOUT), budget=limits.get("budget"))
+
+
+def _opened(run: AgentRun, tool: str = "read_file") -> set[str]:
+    """Paths the agent actually read (a call that errored does not count)."""
+    return {str(s.input.get("path", "")).strip().removeprefix("./") for s in run.trace if s.tool == tool and not s.error}
+
+
+def _inside(root: Path, rel: str) -> bool:
+    """A file the model named, that exists inside the project: `../secret.py` is a real file too, but not the project's."""
+    try:
+        return (root / rel).resolve().is_relative_to(root.resolve()) and (root / rel).is_file()
+    except (OSError, ValueError):
+        return False
+
+
+def _unread(wanted: list[str], opened: set[str], cap: int = 10) -> str:
+    left = [f for f in dict.fromkeys(wanted) if f not in opened]
+    return ", ".join(left[:cap]) + (f" (+{len(left) - cap} more)" if len(left) > cap else "")
+
+
+def document_tools(path: Path, text: str | None = None) -> list[Tool]:
+    """read_document / search_document for one text file (design doc, project summary). `text` is the document as the
+    reviewer may see it (hidden content already removed); without it the file is read as UTF-8 text."""
+    lines = split_lines(path.read_text(encoding="utf-8") if text is None else text)
+
+    def read(args: dict) -> str:
+        start = max(int(args.get("start", 1)), 1)
+        end = min(int(args.get("end", start + 299)), start + 299, len(lines))
+        body = "\n".join(f"{i:4d} | {lines[i - 1]}" for i in range(start, end + 1))
+        return wrap_artifact(f"{path.name}:{start}-{end} of {len(lines)}", body)
+
+    def search(args: dict) -> str:
+        rx = re.compile(str(args.get("pattern", "")), re.IGNORECASE)
+        hits = [f"{i}: {l.strip()[:200]}" for i, l in enumerate(lines, 1) if rx.search(l)][:40]
+        return wrap_artifact("search", "\n".join(hits) or "no matches")
+
+    return [Tool("read_document", f"Read {path.name} with line numbers (max 300 lines per call).",
+                 _schema(start={"type": "integer", "optional": True}, end={"type": "integer", "optional": True}), read),
+            Tool("search_document", "Case-insensitive regex search; returns line: text.",
+                 _schema(pattern={"type": "string"}), search)]
+
+
+# --------------------------------------------------------------------------
+# 1. recommend policies
+# --------------------------------------------------------------------------
+
+def agent_recommend(project_summary: str, library: list[Policy], llm, profile=None, level: int | None = None, **limits):
+    """With a `profile` (applicability.detect_profile) the clear cases are decided by code first, with their evidence
+    quoted, and the agent only works on the policies whose feature the detector could not find (none left: no agent
+    run, `run` is None). Without a profile the agent chooses from the whole library, as before."""
+    from .applicability import classify_all
+    from .models import SelectedPolicy
+    workdir = Path(limits.pop("workdir"))
+    out: list = []
+    candidates = library
+    if profile is not None:
+        groups = classify_all(library, profile, level)
+        out = [SelectedPolicy(policy_id=p.id, reason=f"Automatic: {why}") for p, why in groups["applicable"]]
+        candidates = [p for p, _ in groups["uncertain"]]
+        if not candidates:
+            return out, None
+    summary = workdir / "project.md"
+    summary.parent.mkdir(parents=True, exist_ok=True)
+    summary.write_text(project_summary, encoding="utf-8")
+    run = _loop(llm, [*document_tools(summary), *policy_tools(candidates)], limits).run(
+        RECOMMEND_SYSTEM, "Select the library policies that apply to this project. Read the project summary "
+        "(read_document), look policies up with list_policies/get_policy, then submit.", PolicySelection)
+    valid, seen = {p.id for p in candidates}, {s.policy_id for s in out}
+    for s in run.result.selected:
+        if s.policy_id in valid and s.policy_id not in seen:
+            seen.add(s.policy_id)
+            out.append(s)
+    return out, run
+
+
+# --------------------------------------------------------------------------
+# 2 + 3. design review and threat model
+# --------------------------------------------------------------------------
+
+def facts_tools(store: FactStore) -> list[Tool]:
+    """record_fact / list_facts: the agent states facts about the system, each with a sentence of the design. A fact that fails a
+    check comes back as an error with the reason (and the lines that contradict it), so the agent can correct it or give it up."""
+    def record(args: dict) -> str:
+        present = args.get("present")
+        if not isinstance(present, bool):
+            raise ValueError("present must be true (the design shows it) or false (the design says it is absent)")
+        return store.record(str(args.get("name", "")), present, str(args.get("quote", "")))
+
+    def list_facts(args: dict) -> str:
+        rows = [f"{n}: {question(n)}  [{'yes' if f.present else 'no'}]" if (f := store.facts.get(n)) else f"{n}: {question(n)}  [not recorded]"
+                for n in fact_names()]
+        return "\n".join(rows)
+
+    return [Tool("list_facts", "The facts you may record about the system, and which are recorded.", _schema(), list_facts),
+            Tool("record_fact", "Record a fact: name (from list_facts), present (true if the design shows it, false if the design "
+                 "says it is absent) and quote (ONE sentence copied exactly from the design). A claim of absence is checked hard: "
+                 "the sentence must say so plainly and nothing else in the design may mention the thing. Requirements the "
+                 "recorded facts switch off are decided by code and need no judging.",
+                 _schema(name={"type": "string"}, present={"type": "boolean"}, quote={"type": "string"}), record)]
+
+
+def judge_tool(policies: list[Policy], text: str, name: str, llm, results: dict[str, PolicyResult],
+               store: FactStore | None = None) -> Tool:
+    """judge_requirement: the agent asks for a requirement to be checked; the verdict comes from the criteria judge
+    (code-derived, quotes verified in the document), never from the agent's own say-so."""
+    by_id = {p.id: p for p in policies if p.compliance_criteria}
+
+    def judge(args: dict) -> str:
+        p = by_id.get(str(args.get("id")))
+        if p is None:
+            raise KeyError(f"no requirement with criteria {args.get('id')!r}")
+        if store is not None:
+            verdict, reason, evidence = store.decide(p)
+            if verdict == "not_applicable":          # the recorded facts rule it out: no model call, and the facts are the evidence
+                results[p.id] = r = PolicyResult(policy_id=p.id, status="not_applicable", evidence=evidence, remediation="",
+                                                 rationale=reason)
+                return json.dumps(r.model_dump())
+        results[p.id] = r = judge_policy(p, text, name, llm)
+        return json.dumps(r.model_dump())
+
+    return Tool("judge_requirement", "Check one requirement against the design with its criteria. Returns the verified "
+                "verdict (pass/fail/not_applicable/needs_review) and its evidence; it cannot be overridden.",
+                _schema(id={"type": "string"}), judge)
+
+
+def _by_facts(p: Policy, store: FactStore) -> PolicyResult | None:
+    verdict, reason, evidence = store.decide(p)
+    return (PolicyResult(policy_id=p.id, status="not_applicable", evidence=evidence, remediation="", rationale=reason)
+            if verdict == "not_applicable" else None)
+
+
+def agent_design(design_path: Path, llm, requirements: list[Policy], **limits) -> tuple[DesignReview, AgentRun]:
+    """The agent reads the design and hunts for flaws on its own. Requirements with criteria are judged by the criteria
+    judge (the agent may ask for any of them while it works; the rest are judged afterwards), so a verdict is never the
+    agent's word. Hidden content is removed before the agent sees the document, and flaw evidence is verified."""
+    policies = [p for p in requirements if "design" in p.applies_to]
+    text, input_notes = load_design_checked(design_path)
+    judged: dict[str, PolicyResult] = {}
+    store = FactStore(text)
+    run = _loop(llm, [*document_tools(design_path, text), *policy_tools(policies), *facts_tools(store),
+                      judge_tool(policies, text, design_path.name, llm, judged, store)], limits).run(
+        DESIGN_SYSTEM, f"Review the design document {design_path.name}. Read all of it (read_document). Then record the facts "
+        "about the system that the design states (list_facts, record_fact): search the text first (search_document) for what you "
+        "are about to call absent, and copy the sentence exactly; if the design says the system is a command-line tool, a batch job "
+        "or a scheduled job, record is_command_line_tool with that sentence. A requirement that the facts rule out is decided by code. "
+        "Then check each remaining requirement (list_policies/get_policy; judge_requirement for the ones with criteria) and "
+        "submit one checklist entry per requirement id.", DesignReview)
+    review = run.result
+    review.flaws.sort(key=lambda f: SEVERITY_ORDER[f.severity])
+    verify_flaws(review, text)
+    from .design_completeness import design_completeness
+    review.completeness = design_completeness(text)
+    if review.flaws:
+        review.summary += f" [Flaw evidence found verbatim in the design: {flaw_quality(review)['evidence_verified']}/{len(review.flaws)}.]"
+    if input_notes:
+        review.summary += " [The design was changed before review (hidden content removed or bytes replaced): " + "; ".join(input_notes) + ".]"
+    got = {r.policy_id: r for r in review.checklist}
+    for p in policies:
+        if p.compliance_criteria:
+            got[p.id] = judged.get(p.id) or _by_facts(p, store) or judge_policy(p, text, design_path.name, llm)
+    distrust_unchecked(got, [p for p in policies if not p.compliance_criteria])    # the agent's own word, as in the single-shot review
+    review.checklist = [got.get(p.id) or PolicyResult(
+        policy_id=p.id, status="needs_review", evidence=[], remediation="",
+        rationale="The agent returned no result for this requirement.") for p in policies]
+    return review, run
+
+
+def threat_gate(tm: ThreatModel, text: str, supplied: str = "") -> str | None:
+    """Why a submitted threat model is sent back, or None. Code names what it found, as for a rejected judge answer: threats whose
+    design quote is not in the document, and elements or STRIDE cells that hold no threat. The agent cannot rule a cell out
+    (that stays with the completeness check); it may add threats the design supports, or submit anyway after the gate's limit."""
+    from .design_review import stride_gaps, uncovered_elements
+    from .criteria_judge import quote_in
+    parts = []
+    bad = [t for t in tm.threats if not quote_in(text, t.design_evidence)]
+    if bad:
+        parts.append("these threats quote a design sentence that is not in the document (copy one sentence exactly, found with "
+                     "search_document, or leave the quote out of the claim): "
+                     + "; ".join(f"{t.id} {t.title[:50]!r}" for t in bad[:8]))
+    from .threat_grounding import ground_threats
+    ungrounded = ground_threats(tm, text, supplied)
+    if ungrounded:
+        parts.append("these threats rest on something the design does not hold (remove the claim, or quote the sentence that "
+                     "supports it): " + "; ".join(f"{i}: {'; '.join(r)}" for i, r in list(ungrounded.items())[:6]))
+    left = uncovered_elements(tm)
+    if left:
+        parts.append("no threat names these components or boundary-crossing flows: " + ", ".join(left[:10])
+                     + ". Add a threat for each the design supports.")
+    gaps = stride_gaps(tm)
+    if gaps and not left:
+        parts.append("STRIDE categories that apply to an element and hold no threat yet: "
+                     + "; ".join(f"{e}: {', '.join(c)}" for e, c in list(gaps.items())[:8])
+                     + ". Add a threat where the design supports one; do not invent one.")
+    if not left and not gaps:
+        from .threat_checks import asi_check
+        asked = [f"{r['element']}: {', '.join(r['missing'])}" for r in asi_check(tm)["components"] if r["missing"]]
+        if asked:
+            parts.append("OWASP Top 10 for Agentic Applications items no threat names yet, per agent component (set owasp_asi on a threat the design "
+                         "supports; where an item does not apply, leave it, do not invent one): " + "; ".join(asked[:6]) + ".")
+    return " ".join(parts) or None
+
+
+def agent_threats(design_path: Path, llm, catalog: bool = False, complete: bool = True, knowledge: bool = True, **limits) -> tuple[ThreatModel, AgentRun]:
+    from .threatlib import catalog_block
+    from .threat_knowledge import system_addition, user_addition
+    text, input_notes = load_design_checked(design_path)
+    run = _loop(llm, [*document_tools(design_path, text), method_tool()], limits).run(
+        THREAT_SYSTEM + (system_addition() if knowledge else ""), (catalog_block() if catalog else "") + (user_addition(text) if knowledge else "") + f"Build a STRIDE threat model of {design_path.name}. Read all of it (read_document) "
+        "before you submit; use search_document to find every mention of a component or data flow. Call `get_method` with 'stride' "
+        "first: it is a written method (decompose, trust boundaries, per-element threats) to follow.", ThreatModel,
+        gate=lambda result, _run: threat_gate(result, text, catalog_block() if catalog else ""))
+    if complete:
+        # the agent may stop early (three measured runs on one design gave 23, 6 and 6 threats, two of them with elements still
+        # uncovered after only two tool calls): the completeness pass is code-owned and always follows, as for the pipeline's --complete
+        from .design_review import complete_threat_model
+        run.result = complete_threat_model(run.result, text, llm, design_path.name, cells=True)
+    run.result.threats.sort(key=lambda t: SEVERITY_ORDER[t.severity])
+    finish_threat_model(run.result, text, input_notes)
+    return run.result, run
+
+
+# --------------------------------------------------------------------------
+# 4a. code review
+# --------------------------------------------------------------------------
+
+class AgentEntryPoint(EntryPoint):
+    file: str
+
+
+class AgentThreatCheck(ThreatCheck):
+    file: str = Field(default="", description="the file the evidence is in")
+
+
+class SinkDisposition(BaseModel):
+    sink_id: str = Field(description="an id S001... from the sink list in the task")
+    disposition: Literal["tainted", "constant", "unreachable", "safe", "missing_control"] = Field(
+        description="tainted: attacker input reaches it and nothing stops it (also report it as a finding); constant: its argument is "
+        "fixed or never attacker-controlled; unreachable: no entry point leads to it; safe: a control on the path stops the attack; "
+        "missing_control: for a credential-endpoint, logout, cookie or authz-endpoint site, the control that belongs there (rate limit or "
+        "lockout, session invalidation, cookie flags, an ownership or role check on the object or action) is absent (code checks that claim)")
+    reason: str = Field(description="one sentence: what you read that shows it (file:line of the input, the constant or the control)")
+
+
+class AgentReview(BaseModel):
+    entry_points: list[AgentEntryPoint] = Field(description="the attack surface: every entry point, with its file")
+    verdicts: list[TriageVerdict] = Field(description="one verdict per SAST finding id given in the task")
+    new_issues: list[NewIssue] = Field(description="real vulnerabilities the SAST tools did not report")
+    threat_checks: list[AgentThreatCheck] = Field(
+        default_factory=list, description="one entry per design threat given in the task (empty when none were given)")
+    sink_dispositions: list[SinkDisposition] = Field(
+        default_factory=list, description="one entry per sink id in the sink list of the task (empty when no list was given)")
+
+
+CONTROL_NAME = {"credential-endpoint": "rate limit or lockout", "logout": "session invalidation", "cookie": "cookie flags",
+                "authz-endpoint": "ownership or role check"}
+
+
+def absent_control_findings(scan: ScanResult, root: Path, sinks: list[dict], given: dict) -> dict:
+    """One finding per site the agent called `missing_control`, unless code refutes the claim. The site and its line come from code (the
+    inventory), so the evidence is real by construction; what the agent claims is the ABSENCE, and code searches for the control
+    (`sinks.control_present`): a rate limiter, a lockout or session termination anywhere in the project, cookie flags on the write itself.
+    A refuted claim makes no finding and is listed with where the control was found. A site that already has a finding within 3 lines is
+    not reported twice."""
+    from .sinks import CWE_OF, control_present
+    made, refuted, n = [], [], 0
+    for x in sinks:
+        d = given.get(x["id"])
+        if d is None or d.disposition != "missing_control" or x["kind"] not in CWE_OF:
+            continue
+        where = control_present(x["kind"], root, x)
+        if where:
+            refuted.append(f"{x['id']} {x['file']}:{x['line']} (control found at {where})")
+            continue
+        if any(f.file == x["file"] and abs(f.line - x["line"]) <= 3 and f.verdict != "false_positive" for f in scan.findings):
+            continue
+        n += 1
+        scan.findings.append(Finding(
+            id=f"A{n:03d}", source="llm", rule_id=f"absent-control:{x['kind']}", file=x["file"], line=x["line"], severity="medium",
+            message=f"No {CONTROL_NAME[x['kind']]} "
+                    f"at this {x['kind'].replace('-', ' ')}: {d.reason}", cwe=CWE_OF[x["kind"]], snippet=x["code"], verdict="true_positive",
+            rationale=d.reason, evidence=x["code"], evidence_verified=True))
+        made.append(f"{x['id']} {x['file']}:{x['line']}")
+    return {"findings": made, "refuted": refuted}
+
+
+from .demotion_guard import CONTEXT_ASSUMPTION, HEDGE, SELF_DESCRIPTION, checked_verdict, dismissal_check   # when a model may not drop a tool finding (shared with the single-shot review)
+
+
+def retriage_tool_findings(scan: ScanResult, root: Path, llm) -> dict:
+    """A second opinion on the SAST findings the agent kept: the per-file triage call of the single-shot review (the same prompt and
+    schema) judges each file's tool findings, and it may only DEMOTE one to false_positive, never promote it.
+    Why: measured on vuln_shop with the same model, three runs each, the agent kept the high-recall candidate rules' noise (precision
+    0.56 +- 0.04, recall 0.80 +- 0.10) that the per-file triage rejects (precision 1.00, recall 0.80): the agent triages twenty findings in
+    one long conversation and is less sceptical of each. The agent keeps what it is good at (entry points, new issues, absent controls,
+    sink accounting) and the measured triage keeps the verdicts on tool findings. A refusal or a cut-off answer leaves that file's
+    agent verdicts as they were."""
+    from .code_scan import MAX_FILE_CHARS, triage_file
+    from .llm import LLMRefusal, LLMTruncated
+    root, by_file, demoted, files, hedged = root.resolve(), {}, 0, 0, 0
+    for f in scan.findings:
+        if f.source != "llm" and f.verdict != "false_positive":
+            by_file.setdefault(f.file, []).append(f)
+    for rel, findings in by_file.items():
+        path = (root / rel).resolve()
+        if not path.is_file() or not path.is_relative_to(root):
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if len(text) > MAX_FILE_CHARS:
+            continue
+        try:
+            batch = triage_file(rel, text, findings, llm)
+        except (LLMRefusal, LLMTruncated):
+            continue
+        files += 1
+        by_id = {f.id: f for f in findings}
+        for v in batch.verdicts:
+            f = by_id.get(v.finding_id)
+            if f is not None and v.verdict == "false_positive" and f.verdict != "false_positive":
+                why = dismissal_check(v.rationale, f.cwe)
+                if why in ("class", "self", "context", "crypto"):
+                    continue          # not a data-flow claim (nothing to refute), the code's own description of itself, an assumption about where it runs, or a wrong crypto excuse is not evidence it is safe
+                if why == "hedge":
+                    f.verdict, f.rationale = "uncertain", f"{v.rationale} [the per-file triage wanted to demote it but hedged: kept as uncertain]"
+                    hedged += 1
+                    continue
+                f.verdict, f.rationale = "false_positive", f"{v.rationale} [demoted by the per-file triage after the agent kept it]"
+                demoted += 1
+    return {"files": files, "demoted": demoted, "hedged": hedged}
+
+
+def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep: bool = True,
+                 use_bandit: bool = True, verify: bool = False, threats: ThreatModel | None = None,
+                 use_secrets: bool = True, exclusions: str | None = None, retriage: bool = True, skills: bool = True,
+                 **limits) -> tuple[ScanResult, AgentRun]:
+    """SAST baseline first (same as the single-shot review); the agent then reads the code on its own,
+    triages every tool finding and hunts for what SAST misses, following data flow across files."""
+    scan = scan_code(root, llm=None, semgrep_config=semgrep_config, use_semgrep=use_semgrep, use_bandit=use_bandit,
+                     use_secrets=use_secrets, candidate_rules=True)    # an LLM reviews the results: use the high-recall rules
+    candidates = [{"finding_id": f.id, "tool": f.source, "rule": f.rule_id, "file": f.file, "line": f.line,
+                   "cwe": f.cwe, "message": f.message} for f in scan.findings]
+    task = (threats_block(threats) + f"Review the code base. SAST findings to triage (a verdict for EACH id):\n"
+            f"{json.dumps(candidates, indent=2) if candidates else 'none'}\n\n"
+            "Start with list_files, read the entry points and follow user input across files into its sinks "
+            "(read_file, grep). Then submit.")
+    system = TRIAGE_SYSTEM + (THREAT_NOTE if threats and threats.threats else "") + ("\n\nYou may read ANY file of the project and follow calls across files, which a "
+                              "single-file review cannot: use that to confirm or refute reachability. Report "
+                              "entry_points for the whole project, with the file of each.")
+    system += ("\n\nSAST only reports constructs it has a rule for, so it never points at a missing check. Before you submit, "
+               "call `get_lens` for `missing-controls` and apply it: list every login, reset, logout, cookie write and "
+               "state-changing handler, and report each one that lacks its control (with the quote of the line a fix would edit). Before you say a "
+               "check is missing, use `call_context` on the handler: the check may live in a caller or a callee. When you have a confirmed finding, "
+               "call `get_lens` for `variant-hunt` and search for the same mistake elsewhere.")
+    flagged = [f.file for f in scan.findings]
+    sinks = sink_inventory(root)
+    if sinks:
+        task += ("\n\nSinks found by code (every call of a dangerous kind with a non-constant argument; a net, not a verdict). Give EACH id a "
+                 "`sink_dispositions` entry (tainted / constant / unreachable / safe, with the reason you read), and report every "
+                 "tainted one as a finding. A credential-endpoint, logout, cookie or authz-endpoint line (a route on an object id or a privileged action: who may use it?) is a SITE where a control belongs, not a dangerous "
+                 "call: answer missing_control or safe for it (see the missing-controls lens):\n" + "\n".join(f"{x['id']} {x['kind']} {x['file']}:{x['line']}  {x['code']}" for x in sinks))
+    if sinks:
+        notes = class_notes(sinks)
+        if any(x["kind"] == "authz-endpoint" for x in sinks):      # deepsec's one-line reviewer notes for the same question
+            notes += "\n" + "\n".join(f"- (deepsec) {deepsec_note(s)}" for s in ("missing-auth", "auth-bypass", "cross-tenant-id") if deepsec_note(s))
+        task += "\n\nWhat to check before you decide each kind of site (notes for the kinds listed above only):\n" + notes
+        rules = guidance_for(x["kind"] for x in sinks)
+        if rules:
+            task += ("\n\nWritten rules to compare the code with (call `get_guidance` with the topic): "
+                     + "; ".join(f"{t} (for {ks})" for t, ks in rules.items()) + ".")
+    ranked = rank_files(root, flagged)
+    sources = [r["file"] for r in ranked]                    # highest priority first: the gate's floor of files to read follows this order
+    if ranked:
+        task += ("\n\nFiles in the order they are worth reading (priority = attacker-facing code, how many files import it, whether an "
+                 "entry point reaches it; computed by code, a hint and not a verdict):\n"
+                 + "\n".join(f"{r['priority']:.1f} {r['file']}" for r in ranked[:40]) + (f"\n... and {len(ranked) - 40} more" if len(ranked) > 40 else ""))
+
+    def gate(result: AgentReview, run: AgentRun) -> str | None:
+        # An agent that submits after reading one file has not reviewed a project. Hold it to the files SAST flagged,
+        # the entry points it names, and a floor of a few files; the budget limits still end the run regardless.
+        opened = _opened(run)
+        must = [r["file"] for r in ranked if r["priority"] >= HIGH_PRIORITY][:MAX_MUST_READ]      # attacker-facing and reachable, flagged or not
+        wanted = [f for f in dict.fromkeys((*flagged, *must, *(e.file for e in result.entry_points))) if f in sources]  # only real files
+        left = _unread(wanted, opened)
+        if left:
+            return f"you have not read (read_file) these files that carry a finding or an entry point: {left}."
+        if sources and len(opened) < min(len(sources), MIN_FILES_READ):
+            return (f"you read {len(opened)} file(s); read at least {min(len(sources), MIN_FILES_READ)} "
+                    f"(for example: {_unread(sources, opened, 5)}).")
+        missing = [x["id"] for x in sinks if x["id"] not in {d.sink_id for d in result.sink_dispositions}]
+        if missing:
+            return (f"{len(missing)} of the {len(sinks)} sinks in the list have no entry in sink_dispositions ({', '.join(missing[:12])}"
+                    f"{'...' if len(missing) > 12 else ''}). Read each one (read_file) and give it a disposition and a reason.")
+        claimed = {d.sink_id: d for d in result.sink_dispositions}
+        unsupported = [x for x in sinks if x["kind"] in CWE_OF and claimed.get(x["id"]) is not None
+                       and claimed[x["id"]].disposition != "missing_control" and not control_present(x["kind"], root, x)]
+        if unsupported:
+            return ("code searched the project and found NO " + "; no ".join(sorted({
+                    {"credential-endpoint": "rate limit, lockout or captcha", "logout": "session invalidation",
+                     "cookie": "HttpOnly + Secure/SameSite flags on the cookie write",
+                     "authz-endpoint": "ownership, role or permission check in the handler"}[x["kind"]] for x in unsupported}))
+                    + f", yet you answered something other than missing_control for: "
+                    + ", ".join(f"{x['id']} ({x['file']}:{x['line']})" for x in unsupported[:8])
+                    + ". Either answer missing_control, or give the file:line of the control in the reason and read that file.")
+        if not lens_read(run):
+            return ("you have not applied the absent-control lens: call get_lens with name 'missing-controls', then check each "
+                    "site it lists (login, password reset, logout, cookie writes, debug settings) and report the ones that lack the control.")
+        return None
+
+    tools = [*file_tools(root), lens_tool(), call_context_tool(root), guidance_tool()]
+    if skills:
+        from .skill_lib import preload_notes, skill_index, stack_hints
+        tools.append(_skill_tool())
+        hints = stack_hints(root)
+        notes = preload_notes({x["kind"] for x in sinks}, hints)
+        if notes:
+            task += "\n\nPlaybook notes for the kinds of site and frameworks found (background; what proves a finding, what to rule out):\n" + notes
+        task += ("\n\nEvery reference playbook available via `get_skill` (name: truncated description, grouped by source - the full text of any "
+                 "one is one call away):\n" + skill_index())
+        task += ("\n\nYou can read a reference playbook with `get_skill` (no name lists them): one per weakness class (for example the class of a sink you are unsure about) "
+                 "and per framework or service." + (f" This project appears to use: {', '.join(hints)}; read those first." if hints else ""))
+    run = _loop(llm, tools, limits).run(system, task, AgentReview, gate=gate)
+    root = root.resolve()
+    by_id = {f.id: f for f in scan.findings}
+    for v in run.result.verdicts:
+        f = by_id.get(v.finding_id)
+        if f is not None:
+            f.verdict, f.confidence, f.severity, f.rationale, f.fix = v.verdict, v.confidence, v.severity, v.rationale, v.fix
+            f.verdict, f.rationale = checked_verdict(f.source, f.verdict, f.rationale, f.cwe)     # the agent's own dismissal, e.g. 'Hardcoded password in test app' (measured on vulpy)
+    if retriage:
+        scan.retriage = retriage_tool_findings(scan, root, llm)
+    from .trust import audit_entry_points
+    scan.entry_points = audit_entry_points(root, [ep.model_dump() for ep in run.result.entry_points if _inside(root, ep.file)])
+    scan.threat_coverage = summarize_threat_checks(
+        threats, [(c.file or "(project)", ThreatCheck(**c.model_dump(exclude={"file"}))) for c in run.result.threat_checks])
+    for n, issue in enumerate((i for i in run.result.new_issues if _inside(root, i.file)
+                               and Path(i.file).name not in INFRA_FILES), 1):
+        lines = split_lines((root / issue.file).read_text(encoding="utf-8", errors="replace"))
+        verified, line = verify_evidence(lines, issue.line, issue.evidence)
+        scan.findings.append(Finding(
+            id=f"L{n:03d}", source="llm", rule_id=issue.title, file=issue.file, line=line, severity=issue.severity,
+            message=issue.title, cwe=_norm_cwe(issue.cwe), snippet=_snippet(root, issue.file, line),
+            verdict="true_positive", rationale=issue.rationale, fix=issue.fix, evidence=issue.evidence,
+            evidence_verified=verified))
+    # Coverage: only files the agent actually opened with read_file count as reviewed (an entry point it merely named
+    # does not), and only for the "general" class - an agent run has no per-class passes.
+    from . import ledger as cov
+    units = cov.seed(scan.entry_points, root)
+    opened = {str(s.input.get("path", "")).strip() for s in run.trace if s.tool == "read_file" and not s.error}
+    for rel in sorted(opened):
+        cov.close(units, rel, "general", "triage",
+                  [(f.id, f.line) for f in scan.findings if f.file == rel and f.verdict != "false_positive"])
+    known = {x["id"] for x in sinks}
+    given = {d.sink_id: d for d in run.result.sink_dispositions if d.sink_id in known}      # an id that is not in the list counts for nothing
+    scan.sink_coverage = {"sinks": len(sinks), "accounted": len(given),
+                          "by_disposition": {k: sum(1 for d in given.values() if d.disposition == k)
+                                             for k in ("tainted", "constant", "unreachable", "safe", "missing_control")},
+                          "unaccounted": [f"{x['id']} {x['file']}:{x['line']}" for x in sinks if x["id"] not in given],
+                          "tainted_without_finding": [f"{x['id']} {x['file']}:{x['line']}" for x in sinks if x["id"] in given
+                                                      and given[x["id"]].disposition == "tainted"
+                                                      and not any(f.file == x["file"] and abs(f.line - x["line"]) <= 3 and f.verdict != "false_positive"
+                                                                  for f in scan.findings)]}
+    scan.sink_coverage["absent_controls"] = absent_control_findings(scan, root, sinks, given)
+    scan.sink_coverage["variant_leads"] = variant_leads(sinks, given, scan.findings)
+    scan.ledger = [u.model_dump() for u in units]
+    scan.tool_errors += [f"coverage ledger: {p}" for p in cov.validate(units, root)]
+    from .exclusions import apply_exclusions
+    scan.exclusions = apply_exclusions(scan.findings, exclusions or "default")
+    if verify:
+        from .verify import verify_findings
+        scan.verification = verify_findings(scan.findings, root, llm)
+    return scan, run
+
+
+# --------------------------------------------------------------------------
+# 4b. PR review
+# --------------------------------------------------------------------------
+
+def _pr_tools(repo: Path, change: Change) -> list[Tool]:
+    repo = repo.resolve()
+    refs = {"base": change.base, "head": change.head}
+
+    def read(args: dict) -> str:
+        ref, path = refs.get(str(args.get("version", "head"))), str(args.get("path", ""))
+        if ref is None or path.startswith(("-", "/")) or ".." in Path(path).parts:
+            raise ValueError("version must be 'base' or 'head'; path must be repository-relative")
+        text = _git(repo, "show", f"{ref}:{path}")
+        lines = split_lines(text)
+        start = max(int(args.get("start", 1)), 1)
+        end = min(int(args.get("end", start + 399)), start + 399, len(lines))
+        return wrap_artifact(f"{path}@{args.get('version', 'head')}:{start}-{end} of {len(lines)}",
+                             "\n".join(f"{i:4d} | {lines[i - 1]}" for i in range(start, end + 1)))
+
+    def grep(args: dict) -> str:
+        ref = refs.get(str(args.get("version", "head")))
+        pattern = str(args.get("pattern", ""))
+        if ref is None or not pattern or len(pattern) > 200:
+            raise ValueError("version must be 'base' or 'head'; pattern 1-200 chars")
+        try:
+            out = _git(repo, "grep", "-n", "-I", "-E", "-e", pattern, ref, "--").splitlines()[:60]
+        except ValueError:  # git grep exits 1 when nothing matches
+            out = []
+        return wrap_artifact("grep", "\n".join(out) or "no matches")
+
+    def get_diff(args: dict) -> str:
+        per_file, path = split_diff(change.diff), args.get("path")
+        if path:
+            if path not in per_file:
+                raise KeyError(f"{path!r} is not a changed file; see list_changed_files")
+            return wrap_artifact("diff", numbered_hunks(per_file[path], path) or "(no hunks: a mode change or a binary file)")
+        gone = "".join(f"\n\n## File '{p}' was DELETED by this change" for p in deleted_files(per_file))
+        return wrap_artifact("diff", "\n\n".join(h for h in (numbered_hunks(t, p) for p, t in per_file.items()) if h) + gone)
+
+    return [
+        Tool("get_diff", "The change as hunks of the NEW file with absolute line numbers (removed lines listed apart). "
+             "Pass `path` for one file; without it, every changed file.",
+             _schema(path={"type": "string", "optional": True}), get_diff),
+        Tool("list_changed_files", "Files the change adds or modifies, with the changed line numbers.", _schema(),
+             lambda a: json.dumps({f: sorted(change.added_lines.get(f, ())) for f in change.files})),
+        Tool("read_file", "Read a file as of the base or head version, with line numbers.",
+             _schema(path={"type": "string"}, version={"type": "string", "enum": ["base", "head"], "optional": True},
+                     start={"type": "integer", "optional": True}, end={"type": "integer", "optional": True}), read),
+        Tool("grep", "Regex search (git grep -E) in the base or head version.",
+             _schema(pattern={"type": "string"}, version={"type": "string", "enum": ["base", "head"], "optional": True}),
+             grep),
+    ]
+
+
+def agent_pr(repo: Path, base: str, head: str, llm, requirements: list[Policy],
+             known: list[Finding] | None = None, verify: bool = False, exclusions: str | None = None,
+             **limits) -> tuple[PRReview, Change, AgentRun]:
+    change = load_change(repo, base, head)          # a big change is fine here: the agent reads it file by file
+    if not change.files:                            # as in review_pr: no model call, and no "approve" for an empty review
+        listed = ", ".join(change.not_reviewed[:30]) or "none"
+        empty = PRReview(summary="No changed file of a reviewed type, so nothing was reviewed. Changed files not read: " + listed,
+                         verdict="comment", comments=[], fixed_finding_ids=[], remaining_finding_ids=[])
+        return empty, change, AgentRun(result=empty, stopped="nothing_to_review")
+    policies = [p for p in requirements if "code" in p.applies_to]
+    touched = [{"id": f.id, "file": f.file, "line": f.line, "cwe": f.cwe, "issue": f.message}
+               for f in known or [] if f.file in change.files and f.reported]
+    task = (f"Review the change {base}...{head}. Known findings in touched files: "
+            f"{json.dumps(touched) if touched else 'none'}.\nStart with get_diff and list_changed_files, then read "
+            "the touched code and what it calls (also unchanged files, and the base version, to judge whether a "
+            "fix is complete). Comments must land on changed lines of the NEW file." + not_reviewed_notice(change))
+    def gate(result: PRReview, run: AgentRun) -> str | None:
+        # The diff alone is what the single-shot review already sees; an agent earns its cost by reading the
+        # surrounding code, so every file it comments on (and at least one changed file) must have been opened.
+        opened = _opened(run)
+        wanted = [c.file for c in result.comments] or sorted(change.files)[:1]
+        left = _unread(wanted, opened)
+        return (f"read (read_file, head or base version) the code around your findings before you report them: {left}."
+                if left else None)
+
+    run = _loop(llm, [*_pr_tools(repo, change), *policy_tools(policies)], limits).run(PR_SYSTEM, task, PRReview, gate=gate)
+    review = run.result
+    if run.stopped not in ("submitted", "structured_fallback"):
+        # a review cut off by a step/token/time limit covered an unknown part of the change: it neither approves nor resolves
+        change.skipped.append(f"the agent stopped early ({run.stopped}); the review of this change is partial")
+    for c in review.comments:
+        text = change.files.get(c.file)
+        if text is None:
+            c.evidence_verified = False
+            continue
+        c.evidence_verified, c.line = verify_evidence(split_lines(text), c.line, c.evidence, change.added_lines.get(c.file))
+    if verify or exclusions:
+        from .pr_verify import refine_review
+        refine_review(review, change.files, llm, verify=verify, exclusions=exclusions)
+    add_hidden_character_comments(review, change)
+    enforce_verdict(review, change)
+    known_ids = {f.id for f in known or []}
+    review.fixed_finding_ids = [i for i in review.fixed_finding_ids if i in known_ids]
+    review.remaining_finding_ids = [i for i in review.remaining_finding_ids if i in known_ids]
+    return review, change, run
+
+
+# --------------------------------------------------------------------------
+# 5a. confirmation tests: the agent explores, secai validates and runs in the sandbox, the agent repairs
+# --------------------------------------------------------------------------
+
+MAX_REPAIR_ROUNDS = 2
+
+
+def agent_tests(target: Path, findings: list[Finding], llm, out_dir: Path, threats: ThreatModel | None = None,
+                sandbox: str = "docker", fixed: Path | None = None, mode: str = "inprocess",
+                max_requests: int = 200, **limits
+                ) -> tuple[list[SecurityTestResult], list[NotTestable], list[AgentRun]]:
+    """Write -> run -> repair loop. The agent may poke the live sandboxed target (http mode) to learn real
+    response shapes before writing a test. Its tests still pass the same AST allow-list and run in the same
+    container as the single-shot module; tests that error, are rejected, or come back 'secure' on a weakness
+    the review reported are handed back with the real outcome, up to MAX_REPAIR_ROUNDS times."""
+    target = target.resolve()
+    manifest = load_manifest(target) if mode == "http" else None
+    active = [f for f in findings if f.reported]
+    items = [{"id": f.id, "file": f.file, "line": f.line, "cwe": f.cwe, "severity": f.severity,
+              "issue": f.message, "analysis": f.rationale} for f in active]
+    if threats:
+        items += [{"id": t.id, "stride": t.stride, "component": t.component, "issue": t.title,
+                   "analysis": t.description} for t in threats.threats]
+    harness = (f"# Target manifest\n{manifest.description}\n\nSeed data (the `env` fixture):\n"
+               f"{json.dumps(manifest.seed, indent=2)}" if manifest
+               else f"# Test harness\n{harness_description(target)}")
+    runs: list[AgentRun] = []
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    def explore(task: str) -> GeneratedSuite:
+        tools = file_tools(target)
+        if manifest is None:
+            run = _loop(llm, tools, limits).run(SYSTEM_INPROCESS, task, GeneratedSuite)
+        else:  # explore a live copy of the target, then discard it; the real run starts its own
+            rid = f"agt{uuid.uuid4().hex[:8]}"
+            with running_target(target, manifest, rid) as (_net, port):
+                http = TargetHTTP(docker_transport(f"secai-target-{rid}", port), manifest.seed,
+                                  min(max_requests, 100), out_dir.parent / f"{out_dir.name}_agent_requests.log")   # outside out_dir: write_suite empties it
+                run = _loop(llm, [*tools, http.tool()], limits).run(SYSTEM_HTTP, task, GeneratedSuite)
+        runs.append(run)
+        return run.result
+
+    task = (f"{harness}\n\n# Weaknesses to verify\n{json.dumps(items, indent=2)}\n\nRead the code (list_files, "
+            "read_file, grep) and, if http_request is available, try the endpoint once to see the real response "
+            "shape, then submit the suite.")
+    suite = explore(task)
+    run_id = uuid.uuid4().hex[:10]
+    results = execute(suite, target, out_dir, sandbox, mode, manifest, max_requests, run_id)
+    for round_ in range(MAX_REPAIR_ROUNDS):
+        bad = [r for r in results if r.status in ("error", "rejected") or (r.status == "secure" and r.fixed_status is None)]
+        if not bad:
+            break
+        code = {t.name: t for t in suite.tests}
+        report_ = [{"name": r.name, "targets": r.targets, "outcome": r.status, "detail": r.detail[:1500],
+                    "code": code[r.name].code if r.name in code else ""} for r in bad]
+        task = (f"{harness}\n\nThese tests did not give a usable result when run against the target. 'error' / "
+                f"'rejected': fix the test (detail says why). 'secure': the reviewed weakness was NOT reproduced - "
+                f"check the code and the real behaviour again; either correct the test, or move the target to "
+                f"not_testable with the reason if the review finding looks wrong.\n{json.dumps(report_, indent=2)}\n\n"
+                "Submit ONLY the corrected tests (same names) and not_testable entries.")
+        patch = explore(task)
+        if not patch.tests and not patch.not_testable:
+            break
+        by_name = {t.name: t for t in suite.tests}
+        by_name.update({t.name: t for t in patch.tests})
+        dropped = {n.target for n in patch.not_testable}
+        patched = {t.name for t in patch.tests}
+        retired = {r.name for r in bad if r.name not in patched and set(r.targets) <= dropped}
+        suite = GeneratedSuite(tests=[t for n, t in by_name.items() if n not in retired],
+                               not_testable=suite.not_testable + patch.not_testable)
+        results = execute(suite, target, out_dir, sandbox, mode, manifest, max_requests, run_id)
+    if fixed is not None:
+        fixed_manifest = load_manifest(fixed) if mode == "http" else None
+        on_fixed = {r.name: r.status for r in execute(suite, fixed, out_dir.with_name(out_dir.name + "_fixed"),
+                                                      sandbox, mode, fixed_manifest, max_requests, run_id + "f")}
+        for r in results:
+            r.fixed_status = on_fixed.get(r.name)
+    return results, suite.not_testable, runs
+
+
+# --------------------------------------------------------------------------
+# 5b. dynamic scan
+# --------------------------------------------------------------------------
+
+AGENT_SCAN_SYSTEM = f"""You are a security tester running a DYNAMIC SCAN of a web application in the user's own
+isolated sandbox (no internet, no real users, no real data), as an agent: you decide which request to send next
+from what the previous responses showed. You only have the `http_request` tool (path-only, budgeted, logged) and
+read-only file tools for the source.
+
+Method: take each entry point from the attack-surface map (prioritise auth "none"/"unknown" and any that take
+ids), form a hypothesis (IDOR, missing authentication, injection signal, mass assignment, business-logic or
+rate-limit weakness, security misconfiguration, ...), test it with the smallest request that can confirm or
+refute it, and follow up where a response is suspicious - e.g. quantify how many other identities' records are
+exposed, or chain a value from one response into the next request. Stop deepening an entry point once it is
+confirmed or cleared. Harmless proof values only: never delete, corrupt or exfiltrate data, never send a volume
+of requests that could amount to a denial of service, and never guess real credentials.
+
+THIS IS A DYNAMIC SCAN: a finding is judged from a REAL response, not from reading the source. Reading the code
+tells you WHERE to look and WHAT to send; it is never by itself the evidence you report. Before you submit a
+finding, you must have actually sent the request that would prove it, and either (a) `run_oracle` confirmed it
+(no quote needed), or (b) you can quote an exact passage from a real response that only appears because the
+weakness is real - for a write-then-check weakness (privilege escalation, mass assignment, a value another
+identity should not be able to set), that means sending the write AND a follow-up read, and quoting the read
+that shows the change took effect. A finding that only cites a GET you read for reconnaissance, with no write
+or follow-up that demonstrates the effect, is not proof - send the missing request before you submit, or say
+plainly in `counterevidence` why no real request could confirm it (e.g. it needs credentials you do not have)
+and leave it as a lead. `run_oracle` is not only for injection and reflection: it also covers an object or
+action one identity should not reach but another can (`cross_identity_read`), a signing key short enough to
+guess (`jwt_weak_key_forgery`), and a signature not checked at all (`jwt_signature_not_verified`) - check it
+before assuming no oracle applies.
+
+A finding whose proof is a COMPARISON (another identity reached something only the owner should, a write took
+effect that should have been rejected, an unauthenticated request succeeded where auth should be required)
+must cite BOTH sides in `evidence_probe_ids`: the request that triggered the weakness AND the control it is
+judged against (the owner's own request, the state before the write, the same request with a valid role).
+One exchange alone does not show a comparison was made - send the control request too, even when you are
+confident of the answer. For IDOR (CWE-639) specifically, citing two exchanges you judged "different enough"
+yourself is NOT enough on its own, however confident you are: call `run_oracle` with `cross_identity_read`
+(two identities, one object) or `sequential_idor` (one identity, several ids) and cite its request ids, even
+if the verdict comes back not_confirmed - your own reading of two responses is not proof for this one CWE.
+
+When done, submit the report. In it, `evidence_probe_ids` are the request ids (R01, R02...) returned by
+http_request - cite only ids you really received. A "probe" below means one of your requests.
+
+{JUDGE_SYSTEM}"""
+
+
+def _playbook_tool() -> Tool:
+    from .skill_lib import category_skills, judging_notes, testing_notes
+
+    def playbook(args: dict) -> str:
+        category = str(args.get("category", ""))
+        if category not in category_skills():
+            raise ValueError(f"unknown category {category!r}; one of: {', '.join(category_skills())}")
+        text = testing_notes(category) + "\n\n" + judging_notes([category], limit=2500)
+        return wrap_artifact(f"playbook:{category}", text.strip() or "no playbook for this category")
+
+    return Tool("get_playbook", "Pentesting playbook for one weakness category: how to test it, what counts as proof, "
+                "what to rule out.", _schema(category={"type": "string"}), playbook)
+
+
+def _skill_tool() -> Tool:
+    """`get_skill(name)`: the text of one playbook from the catalogue (frameworks, protocols, services, weakness classes, analysis discipline -
+    see secai/skill_lib.py's module docstring for its three sources: Strix, secai's own, Claude-Red); no name lists them."""
+    from .skill_lib import skill_list, skill_text
+
+    def skill(args: dict) -> str:
+        name = str(args.get("name", "")).strip()
+        if not name or name == "list":
+            return wrap_artifact("skills", skill_list())
+        return wrap_artifact(f"skill:{name}", skill_text(name))
+
+    return Tool("get_skill", "Reference playbook for a framework, protocol, cloud service or weakness class: attack surface, what to test, what counts as "
+                "proof, what to rule out. Call with no name to list them. Read it when the code uses that framework or you are unsure how to confirm a class.",
+                _schema(name={"type": "string"}), skill)
+
+
+# Weaknesses whose proof is inherently a COMPARISON - another identity reached something only the owner should,
+# a write took effect that should have been rejected, an unauthenticated caller succeeded where a role was
+# required - rather than one response showing the problem by itself (a reflected payload, a leaked secret, a
+# database error). A finding tagged with one of these, not confirmed by run_oracle, and citing only one
+# exchange is sent back once for the control exchange, the same payload-and-control discipline secai.oracles
+# already applies mechanically (idea read from usestrix/strix's system prompt, Apache-2.0: "the request that
+# triggers the vulnerability plus the baseline/control request it differs from"; this check, not their code).
+COMPARISON_CWES = frozenset({"CWE-639", "CWE-862", "CWE-863", "CWE-285", "CWE-269", "CWE-287", "CWE-306", "CWE-352", "CWE-640", "CWE-441"})
+
+# CWE-639 (IDOR) is the one COMPARISON_CWES class secai has oracles that cover comprehensively (cross_identity_read:
+# two identities, one id; sequential_idor: one identity, several ids) - measured 2026-11-14 (README, XBEN-005-24
+# smoke test, twice on two different days) to be exactly where the agent repeatedly finds the right vulnerability
+# and the right location, cites two exchanges it judged "different enough" itself, and never calls run_oracle at
+# all: the two-exchange escape hatch below lets it skip the oracle the project exists to require. Only CWE-639 is
+# tightened, not the whole set - the other nine are broader categories (missing-role/CSRF have their own oracles
+# too, but also legitimate shapes neither oracle fits; forcing one there risks a finding stuck with no satisfiable
+# proof, where MAX_GATE_REFUSALS only caps the cost, it does not fix the complaint).
+_IDOR_ORACLE_KINDS = frozenset({"cross_identity_read", "sequential_idor"})
+
+
+def scan_gate(report: ScanReport, http: TargetHTTP) -> str | None:
+    """Why a submitted scan report is sent back, or None. The check is the one `keep_cited` runs afterwards (cited ids must be real
+    requests, a quoted passage must be in what that response showed), run BEFORE the report is final so the agent can repair it with the
+    real response in front of it (Aider's lint-then-reflect loop: a deterministic verifier, the error handed back, at most the gate's
+    MAX_GATE_REFUSALS rounds). A finding the agent cannot repair stays a `hypothesis`; it is never dropped for a quote."""
+    from .dynamic_scan import _squash
+    problems = []
+    confirmed = {rid for r in http.oracle_results if r.verdict == "confirmed" for rid in r.requests}
+    idor_oracle_results = [r for r in http.oracle_results if r.kind in _IDOR_ORACLE_KINDS]
+    for f in report.findings:
+        unreal = [i for i in f.evidence_probe_ids if i not in http.texts]
+        if unreal:
+            problems.append(f"{f.id}: {', '.join(unreal)} is not a request you made (ids you received: "
+                            f"{', '.join(sorted(http.texts)[:8])}{'...' if len(http.texts) > 8 else ''})")
+            continue
+        quote = _squash(f.evidence_quote)
+        if quote and not any(quote in _squash(http.texts[i]) for i in f.evidence_probe_ids):
+            shown = http.texts[f.evidence_probe_ids[0]] if f.evidence_probe_ids else ""
+            problems.append(f"{f.id}: the quote {f.evidence_quote[:80]!r} is not in the response to {', '.join(f.evidence_probe_ids)}, which "
+                            f"showed: {shown[:240]!r}. Copy a passage exactly from a cited response, or leave evidence_quote empty "
+                            "(the finding is then a hypothesis, not proven).")
+            continue
+        cwe = (f.cwe or "").strip().upper()
+        if cwe == "CWE-639":
+            cited = set(f.evidence_probe_ids)
+            # >=2 ids shared with the SAME individual oracle call, not just any one id that happens to appear somewhere
+            # across every IDOR oracle call made all scan long - one coincidental shared id (e.g. a login request an
+            # unrelated cross_identity_read call also used) must not let a finding about a different object borrow proof
+            # that was never run against it.
+            backed_by_oracle = any(len(cited & set(r.requests)) >= 2 for r in idor_oracle_results)
+            if not (cited & confirmed) and not backed_by_oracle:
+                problems.append(f"{f.id}: a CWE-639 (IDOR) finding cites {', '.join(f.evidence_probe_ids) or '(nothing)'}, none of them from "
+                                "run_oracle. Reading two responses yourself and judging them 'different enough' is not proof here - call "
+                                "run_oracle with kind cross_identity_read (two identities, one object) or sequential_idor (one identity, "
+                                "several ids) and cite its request ids, even if the verdict comes back not_confirmed.")
+        elif cwe in COMPARISON_CWES and not (set(f.evidence_probe_ids) & confirmed) and len(set(f.evidence_probe_ids)) < 2:
+            problems.append(f"{f.id}: a {f.cwe} finding cites only {', '.join(f.evidence_probe_ids) or '(nothing)'}. This weakness is proven by a COMPARISON, not one "
+                            "exchange - send the control request too (the owner's own request, the state before the write, the same call with a valid role) and cite "
+                            "both ids, or confirm it with run_oracle instead.")
+    return "; ".join(problems[:6]) + ("" if len(problems) <= 6 else f"; ... {len(problems) - 6} more") if problems else None
+
+
+def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_requests: int = DEFAULT_MAX_REQUESTS,
+               run_id: str | None = None, allow_shell: bool = False, allow_tools: bool = True,
+               skills: bool = False, **limits) -> tuple[ScanReport, AgentRun]:
+    """`allow_shell=True` (opt-in, secai scan --agent --shell): also give the agent `run_in_target`, which runs
+    an arbitrary shell command INSIDE the sandboxed target container (never on the host). The container is the
+    project's existing sandbox - `--internal` network, no host access, cap-dropped, read-only but /tmp - so
+    this widens what the agent may do against the target without widening the blast radius beyond that box.
+
+    `allow_tools=True` (default): also give the agent `run_scanner`, which fires one external DAST scanner
+    (nuclei/nikto/sqlmap/wapiti) at the same target from inside the isolated network. The agent gets the
+    tools' coverage mid-loop; everything it finds is still cited with real http_request ids and judged by the
+    same ScanReport discipline. Turned off by `secai scan --no-external-tools`.
+
+    `skills=True` (`secai scan --skills`): also give the agent `get_skill`/`get_playbook` (a per-weakness playbook -
+    Strix's or secai's own, see policies/scan_categories.yaml - for one category, on demand). Unlike `get_playbook`'s
+    categories, playbook CONTENT for the frameworks/services the target's own source uses (`stack_hints`) and for
+    API testing in general (always relevant here, so always included) is put directly in the task - no tool call
+    needed; the condensed name+description of every other skill in the catalogue (`skill_index`) is too, so the
+    model never has to guess a name blind. See secai/skill_lib.py's module docstring for what is and is not
+    auto-included (most of Claude-Red's 79 files have no detectable trigger in an HTTP-only sandbox and stay
+    reachable only by name)."""
+    run_id = run_id or new_run_id("agent")
+    from .external_scanners import scanner_tool
+    from .oracles import KINDS as ORACLE_KINDS
+
+    target = target.resolve()
+    manifest = load_manifest(target)
+    work_dir = Path(work_dir)
+    work_dir.mkdir(parents=True, exist_ok=True)
+    (work_dir / "requests.log").unlink(missing_ok=True)
+    extra = ("You also have `run_in_target`: run a shell command inside the target container (no host, no "
+             "internet) to inspect the app from the inside when an HTTP response alone cannot confirm a "
+             "weakness. Cite the http_request ids (R01...) for findings; describe any run_in_target evidence "
+             "in the reproduction.\n\n") if allow_shell else ""
+    if allow_tools:
+        extra += ("You also have `run_scanner`: run an external DAST tool (nuclei/nikto/sqlmap/wapiti) against "
+                  "the target for broad coverage, then confirm anything interesting it reports with your own "
+                  "http_request before filing it.\n\n")
+    extra += ("You also have `run_oracle` (kinds: " + ", ".join(ORACLE_KINDS) + "): when you suspect reflected output, SQL or XPath injection, a "
+              "command reaching a shell, template injection, an open redirect, file path traversal, SSRF, an XML external entity, a JWT whose "
+              "signature is not checked or whose signing key is weak enough to guess, or an object/action one identity should not reach but "
+              "another can, ask it to confirm: CODE sends a payload and a control, repeated, and answers from the responses (a finding that "
+              "cites its request_ids is exploited, no quote needed). Use it instead of judging one response by eye; not_confirmed is not proof "
+              "of safety.\n\n")
+    if skills:
+        from .skill_lib import category_skills, preload_notes, skill_index, stack_hints
+        hints = [*stack_hints(target), "offensive-api-abuse", "offensive-api-security"]    # the last two unconditionally: this agent always tests an HTTP API
+        notes = preload_notes(set(), hints)                     # no sink kinds here (no static code-scan sink inventory for this entry point); frameworks/services/API only
+        if notes:
+            extra += "Playbook notes for the frameworks and services found (background; what proves a finding, what to rule out):\n" + notes + "\n\n"
+        extra += ("You also have `get_skill` (the full reference playbook of a framework, protocol, service or weakness class; no name lists them) and `get_playbook`: a pentesting playbook for one weakness category (" +
+                  ", ".join(category_skills()) + "). Fetch it before testing a class you are unsure how to prove "
+                  "or rule out.\n\n"
+                  "Every reference playbook available via `get_skill` (name: truncated description, grouped by source - the full text of any "
+                  "one is one call away):\n" + skill_index() + "\n\n")
+    if entry_points:
+        surface = (f"# Attack surface (from code review)\n{json.dumps(entry_points, separators=(',', ':'))}\n\n")
+    else:
+        surface = ("# Attack surface\nNone was provided - discover it yourself: read the source (list_files/"
+                   "read_file/grep) to find routes, crawl with run_scanner, and probe likely paths with "
+                   "http_request. Report only what a real response demonstrates.\n\n")
+    task = (f"# Target\n{manifest.description}\n\nSeed identities: {json.dumps(manifest.seed.get('users', {}))}\n\n"
+            f"{surface}{extra}Request budget: {max_requests}. Scan it, then submit the report.")
+    with running_target(target, manifest, run_id) as (net, port):
+        http = TargetHTTP(docker_transport(f"secai-target-{run_id}", port), manifest.seed, max_requests,
+                          work_dir / "requests.log")
+        http.port = port                       # the oracles that make the target fetch its own URL need to know where it listens
+        from .oracles import oracle_tool
+        tools = [*file_tools(target), http.tool(), oracle_tool(http)]
+        if allow_shell:
+            tools.append(shell_tool(f"secai-target-{run_id}"))
+        if allow_tools:
+            tools.append(scanner_tool(net, port, work_dir / "scanner_out"))
+        if skills:
+            tools.append(_playbook_tool())
+            tools.append(_skill_tool())
+        run = _loop(llm, tools, limits).run(AGENT_SCAN_SYSTEM, task, ScanReport, gate=lambda result, _run: scan_gate(result, http))
+        report = run.result
+        # an id the agent invented cannot be traced to a real response, and a quote must be in what that response showed
+        from .dynamic_scan import (enforce_entry_point_coverage, keep_cited, keep_coverage_cited, keep_coverage_consistent,
+                                    keep_secure_entry_points_consistent, replay_check)
+        keep_cited(report, http.texts)
+        keep_coverage_cited(report, http.texts)
+        confirmed = {rid: r.kind for r in http.oracle_results if r.verdict == "confirmed" for rid in r.requests}
+        for f in report.findings:          # a finding resting on requests an oracle confirmed is proven by the oracle, not by a quote
+            kinds = [confirmed[i] for i in f.evidence_probe_ids if i in confirmed]
+            f.oracle = kinds[0] if kinds else ""  # the model can write anything here despite the schema's "leave empty" - never trust it, only code sets this
+            if kinds:
+                f.status = "exploited"
+        # then code sends the safe requests of each proof again, while the target is still up: a quote that does not come back is no proof
+        report.replay = replay_check(report, http.replay)
+        keep_coverage_consistent(report)
+        keep_secure_entry_points_consistent(report)
+        enforce_entry_point_coverage(report, entry_points)
+    return report, run

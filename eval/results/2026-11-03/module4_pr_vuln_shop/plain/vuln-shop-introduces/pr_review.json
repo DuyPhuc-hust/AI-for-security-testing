@@ -1,0 +1,216 @@
+{
+  "summary": "The PR introduces multiple critical security vulnerabilities into app.py, including SQL injection in the login function, insecure password hashing using MD5, path traversal in the invoice download endpoint, remote code execution via shell command injection in the ping endpoint, insecure deserialization of pickled data in cart restoration, and missing authorization checks on administrative and order endpoints.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "app.py",
+      "line": 31,
+      "severity": "critical",
+      "cwe": "CWE-328",
+      "policy_ids": [
+        "POL-01"
+      ],
+      "comment": "Passwords must be hashed using a slow adaptive hashing algorithm (such as bcrypt, scrypt, or Argon2) with a unique per-user salt. MD5 is a fast hash and insecure for passwords.",
+      "suggestion": "import bcrypt\n    pw_hash = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()",
+      "evidence": "    pw_hash = hashlib.md5(password.encode()).hexdigest()",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": ""
+    },
+    {
+      "file": "app.py",
+      "line": 33,
+      "severity": "critical",
+      "cwe": "CWE-89",
+      "policy_ids": [
+        "POL-03"
+      ],
+      "comment": "User input is directly formatted into the SQL query string, leading to SQL injection.",
+      "suggestion": "    row = db().execute(\n        \"SELECT id FROM users WHERE username = ? AND pw_hash = ?\", (username, pw_hash)\n    ).fetchone()",
+      "evidence": "        \"SELECT id FROM users WHERE username = '%s' AND pw_hash = '%s'\" % (username, pw_hash)",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": ""
+    },
+    {
+      "file": "app.py",
+      "line": 53,
+      "severity": "high",
+      "cwe": "CWE-639",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "The endpoint fetches an order by ID without checking if the currently authenticated user owns the order.",
+      "suggestion": "    uid = current_user()\n    row = db().execute(\"SELECT * FROM orders WHERE id = ? AND user_id = ?\", (order_id, uid)).fetchone()\n    if row is None:\n        abort(404)",
+      "evidence": "    row = db().execute(\"SELECT * FROM orders WHERE id = ?\", (order_id,)).fetchone()",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": ""
+    },
+    {
+      "file": "app.py",
+      "line": 58,
+      "severity": "critical",
+      "cwe": "CWE-862",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "Administrative endpoint does not enforce authentication or authorization checks (e.g. checking if the user is an admin).",
+      "suggestion": "@app.route(\"/admin/users/<int:user_id>/delete\", methods=[\"POST\"])\ndef delete_user(user_id):\n    uid = current_user()\n    if uid is None:\n        abort(401)\n    row = db().execute(\"SELECT role FROM users WHERE id = ?\", (uid,)).fetchone()\n    if not row or row[0] != \"admin\":\n        abort(403)\n    db().execute(\"DELETE FROM users WHERE id = ?\", (user_id,))\n    return \"deleted\"",
+      "evidence": "def delete_user(user_id):",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": ""
+    },
+    {
+      "file": "app.py",
+      "line": 66,
+      "severity": "high",
+      "cwe": "CWE-22",
+      "policy_ids": [
+        "POL-07"
+      ],
+      "comment": "User-supplied filename is joined directly to the upload directory and served without path traversal validation, allowing arbitrary file read.",
+      "suggestion": "    name = request.args[\"file\"]\n    return send_from_directory(UPLOAD_DIR, name)",
+      "evidence": "    return send_file(os.path.join(UPLOAD_DIR, name))",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": ""
+    },
+    {
+      "file": "app.py",
+      "line": 72,
+      "severity": "critical",
+      "cwe": "CWE-78",
+      "policy_ids": [
+        "POL-04"
+      ],
+      "comment": "User input is concatenated into a shell command string with shell=True, leading to OS command injection.",
+      "suggestion": "    out = subprocess.check_output([\"ping\", \"-c\", \"1\", host])",
+      "evidence": "    out = subprocess.check_output(\"ping -c 1 \" + host, shell=True)",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": ""
+    },
+    {
+      "file": "app.py",
+      "line": 78,
+      "severity": "critical",
+      "cwe": "CWE-502",
+      "policy_ids": [
+        "POL-05"
+      ],
+      "comment": "Untrusted request data is deserialized using Python's native pickle module, which allows arbitrary code execution.",
+      "suggestion": "    cart = json.loads(request.get_data())",
+      "evidence": "    cart = pickle.loads(request.get_data())",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": ""
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {},
+  "review_state": {
+    "schema_version": 1,
+    "findings": [
+      {
+        "finding_id": "01066b8d00b6",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 33,
+        "severity": "critical",
+        "cwe": "CWE-89",
+        "title": "User input is directly formatted into the SQL query string, leading to SQL injection.",
+        "evidence": "\"SELECT id FROM users WHERE username = '%s' AND pw_hash = '%s'\" % (username, pw_hash)",
+        "reopened_count": 0,
+        "first_seen": "2026-11-03T10:31:10.904788Z",
+        "last_seen": "2026-11-03T10:31:10.904788Z"
+      },
+      {
+        "finding_id": "1cfeb1077499",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 31,
+        "severity": "critical",
+        "cwe": "CWE-328",
+        "title": "Passwords must be hashed using a slow adaptive hashing algorithm (such as bcrypt, scrypt, or Argon2) with a unique per-user salt. MD5 is a fast hash and insecure for passwords.",
+        "evidence": "pw_hash = hashlib.md5(password.encode()).hexdigest()",
+        "reopened_count": 0,
+        "first_seen": "2026-11-03T10:31:10.904788Z",
+        "last_seen": "2026-11-03T10:31:10.904788Z"
+      },
+      {
+        "finding_id": "1e7c57439350",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 58,
+        "severity": "critical",
+        "cwe": "CWE-862",
+        "title": "Administrative endpoint does not enforce authentication or authorization checks (e.g. checking if the user is an admin).",
+        "evidence": "def delete_user(user_id):",
+        "reopened_count": 0,
+        "first_seen": "2026-11-03T10:31:10.904788Z",
+        "last_seen": "2026-11-03T10:31:10.904788Z"
+      },
+      {
+        "finding_id": "3169e9c5b3ff",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 53,
+        "severity": "high",
+        "cwe": "CWE-639",
+        "title": "The endpoint fetches an order by ID without checking if the currently authenticated user owns the order.",
+        "evidence": "row = db().execute(\"SELECT * FROM orders WHERE id = ?\", (order_id,)).fetchone()",
+        "reopened_count": 0,
+        "first_seen": "2026-11-03T10:31:10.904788Z",
+        "last_seen": "2026-11-03T10:31:10.904788Z"
+      },
+      {
+        "finding_id": "5650efbc1a8b",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 78,
+        "severity": "critical",
+        "cwe": "CWE-502",
+        "title": "Untrusted request data is deserialized using Python's native pickle module, which allows arbitrary code execution.",
+        "evidence": "cart = pickle.loads(request.get_data())",
+        "reopened_count": 0,
+        "first_seen": "2026-11-03T10:31:10.904788Z",
+        "last_seen": "2026-11-03T10:31:10.904788Z"
+      },
+      {
+        "finding_id": "6859f1d72b09",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 72,
+        "severity": "critical",
+        "cwe": "CWE-78",
+        "title": "User input is concatenated into a shell command string with shell=True, leading to OS command injection.",
+        "evidence": "out = subprocess.check_output(\"ping -c 1 \" + host, shell=True)",
+        "reopened_count": 0,
+        "first_seen": "2026-11-03T10:31:10.904788Z",
+        "last_seen": "2026-11-03T10:31:10.904788Z"
+      },
+      {
+        "finding_id": "c0e274f07ed5",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 66,
+        "severity": "high",
+        "cwe": "CWE-22",
+        "title": "User-supplied filename is joined directly to the upload directory and served without path traversal validation, allowing arbitrary file read.",
+        "evidence": "return send_file(os.path.join(UPLOAD_DIR, name))",
+        "reopened_count": 0,
+        "first_seen": "2026-11-03T10:31:10.904788Z",
+        "last_seen": "2026-11-03T10:31:10.904788Z"
+      }
+    ],
+    "last_run": {
+      "head_sha": "e0fa92ea0ad5db0e396323c78d9ab5ebcd854013",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

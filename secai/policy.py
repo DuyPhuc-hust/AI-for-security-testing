@@ -35,8 +35,16 @@ def load_policies(path: Path) -> list[Policy]:
     return [Policy(**p) for p in data["policies"]]
 
 
+MAX_TOTAL_CODE_CHARS = 150_000  # the whole codebase goes into ONE request (unlike code review, which is one call
+                                 # per file); unbounded concatenation on a large repo means a request that can
+                                 # never succeed (too many tokens for the model or the account's rate limit) and
+                                 # retries forever with nothing to show for it - cut it off like a single oversized
+                                 # file already is, instead of growing it without limit
+
+
 def _collect_code(root: Path) -> tuple[str, list[str]]:
     parts, skipped = [], []
+    total = 0
     for p in iter_source_files(root):
         rel = str(p.relative_to(root))
         text = p.read_text(encoding="utf-8", errors="replace")
@@ -44,7 +52,15 @@ def _collect_code(root: Path) -> tuple[str, list[str]]:
             skipped.append(rel)
             continue
         numbered = "\n".join(f"{i:4d} | {l}" for i, l in enumerate(text.splitlines(), 1))
-        parts.append(wrap_artifact(rel, numbered))
+        artifact = wrap_artifact(rel, numbered)
+        # the budget must track what is actually appended (artifact + line-number prefixes), not the raw file
+        # text - those add real, non-trivial overhead per line and per file, so counting raw text undercounts
+        # the request actually sent and lets it grow past MAX_TOTAL_CODE_CHARS anyway
+        if total + len(artifact) > MAX_TOTAL_CODE_CHARS:
+            skipped.append(f"{rel} (over the {MAX_TOTAL_CODE_CHARS}-char total budget for the policy checklist)")
+            continue
+        total += len(artifact)
+        parts.append(artifact)
     return "\n\n".join(parts), skipped
 
 
@@ -90,7 +106,12 @@ def check_policies(
     got = {r.policy_id: r for r in batch.results}
     results = []
     for p in applicable:
-        results.append(got.get(p.id) or PolicyResult(
+        r = got.get(p.id)
+        if r is not None and r.status in ("pass", "fail") and not r.evidence:
+            # a verdict nobody can check: "pass" or "fail" must point at a place in the artefacts
+            r = r.model_copy(update={"status": "needs_review", "rationale": f"The model said {r.status} without citing "
+                                     f"any place in the artefacts, so it is not accepted. Its reason: {r.rationale}"})
+        results.append(r or PolicyResult(
             policy_id=p.id, status="needs_review", evidence=[], remediation="",
             rationale="The model returned no result for this policy.",
         ))

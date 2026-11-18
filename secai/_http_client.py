@@ -30,6 +30,9 @@ class BudgetedClient:
         self.budget = budget
         self.timeout = timeout
         self.count = 0
+        self.current_test: str | None = None  # set by the conftest's autouse fixture before each test; tags every
+        # logged request with the test that made it, so "did a request happen" can be asked per test, not just
+        # for the whole (session-scoped, shared) run
         self._session = requests.Session()
         self._requests = requests
         self._log_path = Path(log_path)
@@ -39,8 +42,12 @@ class BudgetedClient:
             raise RequestBudgetExceeded(
                 f"request budget of {self.budget} exceeded - the test tried to send another {method.upper()} "
                 f"request to {path!r}. Narrow the test or raise --max-requests.")
+        if not path.startswith("/") or path.startswith("//") or "://" in path or "@" in path.split("?")[0] \
+                or any(c in path for c in "\r\n "):
+            raise ValueError(f"path must be a path on the target only, starting with a single '/' (got {path!r})")
         self.count += 1
-        url = self.base_url + path if path.startswith("/") else path
+        url = self.base_url + path
+        kwargs["allow_redirects"] = False      # a redirect could lead to another host; the test sees the 3xx and may ask for the Location path
         kwargs.setdefault("timeout", self.timeout)
         started = time.time()
         try:
@@ -54,7 +61,7 @@ class BudgetedClient:
 
     def _log(self, entry: dict) -> None:
         with open(self._log_path, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(entry) + "\n")
+            fh.write(json.dumps({**entry, "test": self.current_test}) + "\n")
 
     def __getattr__(self, name: str):
         if name in METHODS:

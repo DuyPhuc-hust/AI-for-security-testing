@@ -98,16 +98,19 @@ def _two_pass_handler(drop_line):
 
 def test_second_pass_drops_findings_and_keeps_both_verdicts():
     plain = scan_code(SAMPLE, llm=FakeLLM(_two_pass_handler(None)), use_semgrep=False)
-    llm = FakeLLM(_two_pass_handler(86))
+    llm = FakeLLM(_two_pass_handler(88))
     scan = scan_code(SAMPLE, llm=llm, use_semgrep=False, second_pass=True)
     assert len(llm.calls) == 2  # one triage + one filter call for the single file
     dropped = [f for f in scan.findings if f.filter_keep is False]
-    assert [f.line for f in dropped] == [86] and dropped[0].verdict == "true_positive"  # first-pass verdict preserved
-    assert not dropped[0].reported and all(f.reported for f in plain.findings)
+    assert [f.line for f in dropped] == [88] and dropped[0].verdict == "true_positive"  # first-pass verdict preserved
+    assert not dropped[0].reported
+    # the one finding code excludes before any model reads it is the same constant-argument call (secai/const_flow.py): code and the sceptical pass agree
+    unreported = [f for f in plain.findings if not f.reported]
+    assert [f.line for f in unreported] == [88] and unreported[0].excluded_by.startswith("constant-flow:")
     md = report.code_markdown(scan)
-    assert "Dropped by the second sceptical pass: 1" in md and "constant argument list" in md and "Second pass:" in md
+    assert "Dropped by the second sceptical pass: 1" in md and "constant-flow: the argument of check_output()" in md and "Second pass:" in md
     views = build_views([f.model_dump() for f in scan.findings])
-    assert list(views) == ["SAST only", "SAST + LLM", "+ second pass"]
+    assert list(views) == ["SAST only", "SAST + code refutation", "SAST + LLM", "+ second pass"]
     assert len(views["+ second pass"]) == len(views["SAST + LLM"]) - 1
 
 
@@ -119,7 +122,7 @@ def test_second_pass_refusal_skips_only_that_step():
 
     scan = scan_code(SAMPLE, llm=FakeLLM(handler), use_semgrep=False, second_pass=True)
     assert any("second pass skipped" in e for e in scan.tool_errors)
-    assert all(f.filter_keep is None and f.reported for f in scan.findings)
+    assert all(f.filter_keep is None and (f.reported or f.excluded_by.startswith("constant-flow:")) for f in scan.findings)
 
 
 # ---------------- threat model structure ----------------
@@ -137,8 +140,8 @@ def _tm():
                              crosses_trust_boundary=False, encrypted="no"),
                     DataFlow(source="Database", destination="Backup bucket", data="dump", protocol="S3",
                              crosses_trust_boundary=True, encrypted="unknown")],
-        threats=[threat("T01", "Web App login", "Spoofing", "high", "high"),
-                 threat("T02", "Web App login", "Tampering", "low", "medium")])
+        threats=[threat("T01", "Web App (login)", "Spoofing", "high", "high"),
+                 threat("T02", "Web App (login)", "Tampering", "low", "medium")])
 
 
 def test_dfd_is_built_from_structure_and_cannot_be_broken_by_labels():
@@ -166,13 +169,14 @@ def test_old_threat_models_without_flows_still_load():
 # ---------------- evaluation metrics ----------------
 
 def test_decoy_fpr_youden_and_aggregation():
+    n = len(TRUTH["vulnerabilities"])      # fractions below are read against the ground truth's current count, not a fixed number
     hit = lambda line, cwe: {"id": "x", "source": "semgrep", "file": "app.py", "line": line, "cwe": cwe, "rule_id": "r"}
     noisy = score([hit(33, "CWE-89"), hit(86, "CWE-78"), hit(92, "CWE-327")], TRUTH)      # 1 real, 2 of 3 decoys
     clean = score([hit(33, "CWE-89"), hit(72, "CWE-78")], TRUTH)                         # 2 real, 0 decoys
-    assert noisy["decoy_fpr"] == pytest.approx(2 / 3) and noisy["youden"] == pytest.approx(0.1 - 2 / 3)
-    assert clean["decoy_fpr"] == 0 and clean["youden"] == pytest.approx(0.2)
+    assert noisy["decoy_fpr"] == pytest.approx(2 / 3) and noisy["youden"] == pytest.approx(1 / n - 2 / 3)
+    assert clean["decoy_fpr"] == 0 and clean["youden"] == pytest.approx(2 / n)
     agg = aggregate([{"v": noisy}, {"v": clean}])["v"]
-    assert agg["runs"] == 2 and agg["recall"]["mean"] == pytest.approx(0.15) and agg["recall"]["std"] > 0
+    assert agg["runs"] == 2 and agg["recall"]["mean"] == pytest.approx(1.5 / n) and agg["recall"]["std"] > 0
     assert aggregate([{"v": clean}])["v"]["f1"]["std"] == 0.0
 
 
@@ -214,3 +218,32 @@ def test_benchmark_sample_is_reproducible_stratified_and_facts_only(tmp_path):
     assert truth["mode"] == "file" and truth["source"]["commit"] == "abc123" and "GPL-3.0" in truth["source"]["license"]
     assert set(truth["vulnerabilities"][0]) == {"id", "file", "cwe", "title"}      # only facts, no code
     assert all(v["file"].startswith("testcode/") for v in truth["vulnerabilities"] + truth["decoys"])
+
+
+def test_evidence_accepts_double_escaped_line_breaks():
+    src = ["function f() {", "\tdb.User.find({", "\t\twhere: {", "\t\t\t'id': req.body.id", "\t\t}", "\t})"]
+    quoted = "db.User.find({\\n\\t\\twhere: {\\n\\t\\t\\t'id': req.body.id\\n\\t\\t}"   # backslash + n, not a line break
+    assert verify_evidence(src, 2, quoted) == (True, 2)
+    assert verify_evidence(src, 2, "db.User.find({\\n\\t\\twhere: {\\n\\t\\t\\t'id': req.session.id")[0] is False   # invented code still fails
+
+
+def test_a_model_may_dismiss_only_findings_that_claim_input_reaches_a_sink():
+    """Replayed on 5 repositories' saved reports: free dismissal lost 2 of 47 labelled vulnerabilities (CWE-330), dismissal of data-flow classes only lost none and kept the report short."""
+    from secai.demotion_guard import DATAFLOW_CWES, checked_verdict, dismissal_check
+    assert {"CWE-89", "CWE-78", "CWE-79", "CWE-22", "CWE-502", "CWE-601", "CWE-918"} <= DATAFLOW_CWES
+    assert not DATAFLOW_CWES & {"CWE-327", "CWE-328", "CWE-330", "CWE-614", "CWE-798", "CWE-489"}
+    why = "the value is a constant string, so no input reaches the query"
+    assert checked_verdict("semgrep", "false_positive", why, "CWE-89") == ("false_positive", why)           # a flow claim: the dismissal can stand
+    verdict, rationale = checked_verdict("bandit", "false_positive", "it is only used as a cache key", "CWE-327")
+    assert verdict == "uncertain" and "not accepted by code" in rationale and "no flow to refute" in rationale
+    assert checked_verdict("bandit", "false_positive", "anything", None) == ("false_positive", "anything")  # no CWE: not classified, the older rules apply
+    assert dismissal_check(why, "CWE-79") == "" and dismissal_check(why, "CWE-330") == "class"
+    assert checked_verdict("llm", "false_positive", "its own finding, retracted", "CWE-327") == ("false_positive", "its own finding, retracted")   # the model's own issues are not tool findings
+
+
+def test_a_weak_generator_excused_by_length_or_hashing_is_the_crypto_reason_not_class():
+    """Found by review, 2026-11-17: the class check (CWE-330 is not a data-flow CWE) ran first and always matched
+    before the crypto check could, making the 'crypto' verdict (and its more specific explanation) unreachable."""
+    from secai.demotion_guard import dismissal_check
+    assert dismissal_check("random.getrandbits(2048) hashed with sha256 is unpredictable", "CWE-330") == "crypto"
+    assert dismissal_check("the value is a constant string, so no input reaches the query", "CWE-330") == "class"   # unrelated reason: unchanged

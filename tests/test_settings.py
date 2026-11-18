@@ -251,3 +251,86 @@ def test_run_records_provider_and_model_and_redacts_errors(tmp_path, mock_openai
     run = c.post(f"/api/projects/{pid}/runs", json={"module": "threats"}, headers=H).json()
     err = c.get(f"/api/runs/{run['id']}").json()
     assert err["status"] == "error" and KEY not in json.dumps(err)
+
+
+# ---------------- connection check (zero-token) ----------------
+
+class _Models:
+    def __init__(self, exc=None):
+        self.exc = exc
+
+    def list(self, **kw):
+        if self.exc:
+            raise self.exc
+        return []
+
+
+def _llm(exc=None, provider="openai"):
+    client = type("C", (), {"models": _Models(exc)})()
+    return type("L", (), {"provider": provider, "client": client})()
+
+
+def _status_error(cls, msg):
+    import httpx
+    req = httpx.Request("GET", "https://x.example.com/v1/models")
+    return cls(msg, response=httpx.Response(cls.__name__ == "NotFoundError" and 404 or 401, request=req), body=None)
+
+
+def test_connection_check_turns_provider_errors_into_hints():
+    import httpx, openai
+    s = Settings(env={})
+    assert s.check_connection(_llm()) is None
+    assert "rejected the API key" in s.check_connection(_llm(_status_error(openai.AuthenticationError, "bad")))
+    assert s.check_connection(_llm(_status_error(openai.NotFoundError, "no route"))) is None   # /models may not exist
+    assert "Cannot reach" in s.check_connection(_llm(openai.APIConnectionError(request=httpx.Request("GET", "http://x"))))
+    hint = s.check_connection(_llm(RuntimeError("unauthorized client detected, contact support")))
+    assert "may only allow" in hint
+
+
+def test_settings_test_reports_the_connection_hint_before_spending_quota(monkeypatch):
+    import openai
+    s = Settings(env={})
+    s.update(provider="openai", model="m", base_url="https://api.example.com/v1", api_key=KEY)
+    monkeypatch.setattr(s, "make_llm", lambda effort=None: _llm(_status_error(openai.AuthenticationError, "bad")))
+    out = s.test()
+    assert out["ok"] is False and "rejected the API key" in out["error"] and KEY not in json.dumps(out)
+
+
+# ---------------- test(): the tool-call probe is a SECOND real request - only worth it when it's actually unknown ----------------
+# Found by review, 2026-11-17: test() called _probe_tools for every provider, contradicting its own docstring
+# ("for OpenAI-compatible endpoints") and spending a second request even against Anthropic, which always
+# supports tool calls - wasteful on the project's own documented scarce free-tier daily quotas.
+
+def _probe_llm(provider, usage=None):
+    from secai.settings import Probe, ProbeItem
+    probe = Probe(ok=True, items=[ProbeItem(name="alpha", level="low"), ProbeItem(name="beta", level="high")])
+    return type("L", (), {"provider": provider, "model": "m", "usage": usage or {}, "wait_budget": 0,
+                          "structured": lambda self, *a, **kw: probe})()
+
+
+def test_test_does_not_probe_tools_for_anthropic(monkeypatch):
+    s = Settings(env={})
+    calls = []
+    monkeypatch.setattr(s, "make_llm", lambda effort=None: _probe_llm("anthropic"))
+    monkeypatch.setattr(s, "check_connection", lambda llm: None)
+    monkeypatch.setattr(Settings, "_probe_tools", staticmethod(lambda llm: calls.append(1) or True))
+    out = s.test()
+    assert out["ok"] is True and out["agent_tools"] is True and calls == []   # never actually called
+
+
+def test_test_does_probe_tools_for_openai_compatible(monkeypatch):
+    s = Settings(env={})
+    calls = []
+    monkeypatch.setattr(s, "make_llm", lambda effort=None: _probe_llm("openai"))
+    monkeypatch.setattr(s, "check_connection", lambda llm: None)
+    monkeypatch.setattr(Settings, "_probe_tools", staticmethod(lambda llm: calls.append(1) or False))
+    out = s.test()
+    assert out["ok"] is True and out["agent_tools"] is False and calls == [1]
+
+
+def test_tool_probe_is_a_hint_that_never_raises():
+    from secai.agent import ToolCall, Turn
+    ok = type("L", (), {"agent_turn": lambda self, *a: Turn("", [ToolCall("1", "ping", {})])})()
+    no_tools = type("L", (), {"agent_turn": lambda self, *a: Turn("hi", [])})()
+    broken = type("L", (), {"agent_turn": lambda self, *a: (_ for _ in ()).throw(RuntimeError("no tools"))})()
+    assert Settings._probe_tools(ok) is True and Settings._probe_tools(no_tools) is False and Settings._probe_tools(broken) is False

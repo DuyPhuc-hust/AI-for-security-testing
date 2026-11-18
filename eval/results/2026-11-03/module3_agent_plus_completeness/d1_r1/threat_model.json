@@ -1,0 +1,879 @@
+{
+  "system_summary": "Shopfront is a web shop monolith built with Flask, serving a storefront and admin area. It uses SQLAlchemy with PostgreSQL for storage of orders, profiles, and users (with bcrypt-hashed passwords). Authentication uses server-side sessions with cookies (HttpOnly, Secure, SameSite=Lax). Network architecture consists of a public-facing load balancer communicating over HTTPS with browsers, and internal components (Flask monolith, PostgreSQL) communicating over plain TCP within a private subnet. Sensitive credentials and payment API keys are provided via environment variables.",
+  "components": [
+    {
+      "name": "User Browser",
+      "kind": "User Browser",
+      "trust_zone": "internet",
+      "element_type": "external",
+      "is_log": false
+    },
+    {
+      "name": "Load Balancer",
+      "kind": "Load Balancer",
+      "trust_zone": "DMZ",
+      "element_type": "process",
+      "is_log": false
+    },
+    {
+      "name": "Flask Monolith Application",
+      "kind": "Flask Monolith Application",
+      "trust_zone": "private subnet",
+      "element_type": "process",
+      "is_log": false
+    },
+    {
+      "name": "PostgreSQL Database",
+      "kind": "PostgreSQL Database",
+      "trust_zone": "private subnet",
+      "element_type": "datastore",
+      "is_log": false
+    },
+    {
+      "name": "Payment Provider API",
+      "kind": "Payment Provider API",
+      "trust_zone": "third-party",
+      "element_type": "external",
+      "is_log": false
+    }
+  ],
+  "data_flows": [
+    {
+      "source": "User Browser",
+      "destination": "Load Balancer",
+      "data": "HTTP Request/Response (Browsing, Login, Orders, Admin)",
+      "protocol": "HTTPS",
+      "crosses_trust_boundary": true,
+      "encrypted": "yes"
+    },
+    {
+      "source": "Load Balancer",
+      "destination": "Flask Monolith Application",
+      "data": "Forwarded HTTP requests",
+      "protocol": "HTTP",
+      "crosses_trust_boundary": true,
+      "encrypted": "no"
+    },
+    {
+      "source": "Flask Monolith Application",
+      "destination": "PostgreSQL Database",
+      "data": "SQL queries and records (users, orders, profiles)",
+      "protocol": "TCP",
+      "crosses_trust_boundary": false,
+      "encrypted": "no"
+    },
+    {
+      "source": "Flask Monolith Application",
+      "destination": "Payment Provider API",
+      "data": "Payment requests / API calls",
+      "protocol": "HTTPS",
+      "crosses_trust_boundary": true,
+      "encrypted": "yes"
+    }
+  ],
+  "trust_boundaries": [
+    "Internet / DMZ (Load Balancer boundary)",
+    "DMZ / Private Subnet (Load Balancer to Monolith / DB boundary)",
+    "Private Subnet / Third-Party (Payment Provider API boundary)"
+  ],
+  "assumptions": [
+    "The load balancer terminates TLS from browsers and communicates with the Flask monolith via HTTP over a private subnet.",
+    "The payment provider API communication is conducted over HTTPS.",
+    "The Flask monolith server-side session store does not have an explicit confidentiality/integrity boundary other than process memory or database/cache storage not detailed in the text.",
+    "Environment variables are protected at rest and during deployment, but application container/runtime environment compromise could expose them.",
+    "No threat identified for User Browser -> Load Balancer (Tampering): Traffic is protected by HTTPS, ensuring integrity against tampering in transit. [design: \"Browsers reach the load balancer over HTTPS.\"]",
+    "No threat identified for User Browser -> Load Balancer (Information Disclosure): Traffic is encrypted via HTTPS, protecting data from disclosure. [design: \"Browsers reach the load balancer over HTTPS.\"]",
+    "Reason not accepted for User Browser -> Load Balancer (Denial of Service) (no sentence of the design backs it): Load balancer provides standard infrastructure protection against volumetric DoS.",
+    "Reason not accepted for Flask Monolith Application -> Payment Provider API (Tampering) (no sentence of the design backs it): HTTPS protects API requests from tampering in transit.",
+    "Reason not accepted for Flask Monolith Application -> Payment Provider API (Information Disclosure) (no sentence of the design backs it): HTTPS ensures confidentiality for payment provider API calls.",
+    "Reason not accepted for Flask Monolith Application -> Payment Provider API (Denial of Service) (no sentence of the design backs it): Denial of service against external APIs is mitigated by the payment provider infrastructure.",
+    "Reason not accepted for Load Balancer (Spoofing) (no sentence of the design backs it): Load balancer is an infrastructure component not subject to direct user application spoofing.",
+    "Reason not accepted for Load Balancer (Tampering) (no sentence of the design backs it): Load balancer configuration is managed via secure infrastructure pipelines.",
+    "Reason not accepted for Load Balancer (Repudiation) (no sentence of the design backs it): Load balancer handles stateless routing without user identity repudiation concerns.",
+    "Reason not accepted for Load Balancer (Information Disclosure) (no sentence of the design backs it): Load balancer does not store persistent application data.",
+    "Reason not accepted for Load Balancer (Elevation of Privilege) (no sentence of the design backs it): Load balancer does not execute application logic or manage user privilege roles.",
+    "Reason not accepted for Flask Monolith Application (Spoofing) (no sentence of the design backs it): Authentication is handled via server-side sessions with secure cookies and bcrypt password hashing.",
+    "Reason not accepted for Flask Monolith Application (Tampering) (no sentence of the design backs it): Database interactions use SQLAlchemy ORM preventing SQL injection, and authorization checks protect orders and admin routes.",
+    "Reason not accepted for Flask Monolith Application (Repudiation) (no sentence of the design backs it): Critical actions are bound to authenticated server-side sessions.",
+    "Reason not accepted for Flask Monolith Application (Denial of Service) (no sentence of the design backs it): Session timeouts limit resource consumption from idle sessions.",
+    "Reason not accepted for Flask Monolith Application (Elevation of Privilege) (no sentence of the design backs it): Admin routes strictly verify the admin role via a decorator.",
+    "No threat identified for PostgreSQL Database (Information Disclosure): Database is located inside a private subnet and accessed securely via ORM. [design: \"Orders and profiles are stored in PostgreSQL through the SQLAlchemy ORM; no handwritten SQL is used.\"]",
+    "No threat identified for PostgreSQL Database (Denial of Service): Database resides in a protected private subnet isolated from direct internet access. [design: \"Database credentials and the payment API key are read from environment variables injected at deploy time.\"]",
+    "No threat identified for User Browser (Repudiation): User actions within the browser are authenticated and tied to server-side sessions. [design: \"A signed-in user gets a server-side session; the session id travels in a cookie that is marked HttpOnly and Secure and has a SameSite=Lax attribute.\"]",
+    "Reason not accepted for Payment Provider API (Spoofing) (no sentence of the design backs it): The payment provider is an external third-party service accessed via authenticated API calls.",
+    "Reason not accepted for Payment Provider API (Repudiation) (no sentence of the design backs it): Transactions with the payment provider generate independent audit trails on the provider side."
+  ],
+  "threats": [
+    {
+      "id": "T01",
+      "title": "Unencrypted Database Traffic on Private Subnet",
+      "stride": "Information Disclosure",
+      "component": "Flask Monolith Application -> PostgreSQL Database",
+      "description": "An attacker with network access to the private subnet with Flask Monolith Application -> PostgreSQL Database can sniff unencrypted traffic, leading to Information Disclosure on database credentials or sensitive order/user data.",
+      "design_evidence": "the application-to-database link is a plain TCP connection inside the private subnet.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Enable TLS encryption for all connections between the Flask application and the PostgreSQL database.",
+      "references": [
+        "CWE-319",
+        "ASVS-8.3.1"
+      ]
+    },
+    {
+      "id": "T02",
+      "title": "User Spoofing via Weak Credential Handling",
+      "stride": "Spoofing",
+      "component": "User Browser",
+      "description": "An attacker with control over a malicious client with User Browser can spoof requests or impersonate users, leading to Spoofing on User Browser identity.",
+      "design_evidence": "Customers register with an email and a password.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Enforce strong multi-factor authentication and robust session management controls.",
+      "references": [
+        "CWE-287",
+        "ASVS-2.1.1"
+      ]
+    },
+    {
+      "id": "T03",
+      "title": "Denial of Service via Load Balancer Flooding",
+      "stride": "Denial of Service",
+      "component": "Load Balancer",
+      "description": "An attacker with network access to Load Balancer can overwhelm it with excessive requests, leading to Denial of Service on Load Balancer.",
+      "design_evidence": "Browsers reach the load balancer over HTTPS.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Implement rate limiting, DDoS protection, and traffic filtering at the load balancer.",
+      "references": [
+        "CWE-400",
+        "ASVS-11.2.1"
+      ]
+    },
+    {
+      "id": "T04",
+      "title": "Unencrypted Traffic Between Load Balancer and Flask Monolith",
+      "stride": "Information Disclosure",
+      "component": "Load Balancer -> Flask Monolith Application",
+      "description": "An attacker with network access to the private subnet with Load Balancer -> Flask Monolith Application can intercept or modify unencrypted HTTP traffic, leading to Information Disclosure or Tampering on session cookies or request data.",
+      "design_evidence": "Behind the load balancer the application talks to PostgreSQL and to the payment provider's API; the application-to-database link is a plain TCP connection inside the private subnet.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Enable end-to-end TLS or internal encryption between the load balancer and the Flask monolith application.",
+      "references": [
+        "CWE-319",
+        "ASVS-8.3.1"
+      ]
+    },
+    {
+      "id": "T05",
+      "title": "Information Disclosure of Credentials in Environment Variables",
+      "stride": "Information Disclosure",
+      "component": "Flask Monolith Application",
+      "description": "An attacker with code execution or debugging access with Flask Monolith Application can read configuration variables from the environment, leading to Information Disclosure on database credentials and payment API keys.",
+      "design_evidence": "Database credentials and the payment API key are read from environment variables injected at deploy time.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Store sensitive keys in a dedicated secrets manager instead of plain environment variables.",
+      "references": [
+        "CWE-526",
+        "ASVS-6.2.5"
+      ]
+    },
+    {
+      "id": "T06",
+      "title": "Tampering with Database Records via Direct Access",
+      "stride": "Tampering",
+      "component": "PostgreSQL Database",
+      "description": "An attacker with direct network or query access to PostgreSQL Database can modify or extract table records directly, leading to Tampering on stored orders, profiles, and users.",
+      "design_evidence": "Orders and profiles are stored in PostgreSQL through the SQLAlchemy ORM; no handwritten SQL is used.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Restrict database access network-wide to the Flask monolith and enforce strict database user permissions.",
+      "references": [
+        "CWE-89",
+        "ASVS-1.4.1"
+      ]
+    },
+    {
+      "id": "T07",
+      "title": "Tampering with Payment Transactions",
+      "stride": "Tampering",
+      "component": "Payment Provider API",
+      "description": "An attacker with ability to intercept or replay communication with Payment Provider API can cause erroneous transaction processing, leading to Tampering on payment requests.",
+      "design_evidence": "Behind the load balancer the application talks to PostgreSQL and to the payment provider's API; the application-to-database link is a plain TCP connection inside the private subnet.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Implement cryptographic request signing and idempotency keys for all payment transactions.",
+      "references": [
+        "CWE-345",
+        "ASVS-6.3.2"
+      ]
+    },
+    {
+      "id": "T08",
+      "title": "Unencrypted Load Balancer to Application Forwarding",
+      "stride": "Tampering",
+      "component": "Load Balancer -> Flask Monolith Application",
+      "description": "HTTP traffic forwarded from the load balancer to the Flask monolith is unencrypted, exposing it to manipulation inside the network.",
+      "design_evidence": "Behind the load balancer the application talks to PostgreSQL and to the payment provider's API; the application-to-database link is a plain TCP connection inside the private subnet.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Configure TLS between the load balancer and the application backend.",
+      "references": [
+        "CWE-319"
+      ]
+    },
+    {
+      "id": "T09",
+      "title": "Unencrypted Payment Data Transmission Risk",
+      "stride": "Information Disclosure",
+      "component": "Flask Monolith Application -> Payment Provider API",
+      "description": "Although HTTPS is used, ensure all payment requests strictly enforce secure cipher suites to prevent interception.",
+      "design_evidence": "Behind the load balancer the application talks to PostgreSQL and to the payment provider's API; the application-to-database link is a plain TCP connection inside the private subnet.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Enforce strong TLS settings for outgoing API calls.",
+      "references": [
+        "CWE-326"
+      ]
+    },
+    {
+      "id": "T10",
+      "title": "Denial of Service on Unencrypted Backend Traffic",
+      "stride": "Denial of Service",
+      "component": "Load Balancer -> Flask Monolith Application",
+      "description": "Lack of encryption and controls on the backend network segment might facilitate traffic disruption or interception.",
+      "design_evidence": "Behind the load balancer the application talks to PostgreSQL and to the payment provider's API; the application-to-database link is a plain TCP connection inside the private subnet.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "medium",
+      "severity": "low",
+      "mitigation": "Implement network segmentation and rate limiting.",
+      "references": [
+        "CWE-400"
+      ]
+    }
+  ],
+  "checks": {
+    "stride_cells": {
+      "expected": 28,
+      "missing": [
+        [
+          "Load Balancer",
+          "process",
+          "Spoofing"
+        ],
+        [
+          "Load Balancer",
+          "process",
+          "Tampering"
+        ],
+        [
+          "Load Balancer",
+          "process",
+          "Repudiation"
+        ],
+        [
+          "Load Balancer",
+          "process",
+          "Information Disclosure"
+        ],
+        [
+          "Load Balancer",
+          "process",
+          "Elevation of Privilege"
+        ],
+        [
+          "Flask Monolith Application",
+          "process",
+          "Spoofing"
+        ],
+        [
+          "Flask Monolith Application",
+          "process",
+          "Tampering"
+        ],
+        [
+          "Flask Monolith Application",
+          "process",
+          "Repudiation"
+        ],
+        [
+          "Flask Monolith Application",
+          "process",
+          "Denial of Service"
+        ],
+        [
+          "Flask Monolith Application",
+          "process",
+          "Elevation of Privilege"
+        ],
+        [
+          "Payment Provider API",
+          "external",
+          "Spoofing"
+        ],
+        [
+          "Payment Provider API",
+          "external",
+          "Repudiation"
+        ],
+        [
+          "User Browser -> Load Balancer",
+          "flow",
+          "Denial of Service"
+        ],
+        [
+          "Flask Monolith Application -> Payment Provider API",
+          "flow",
+          "Tampering"
+        ],
+        [
+          "Flask Monolith Application -> Payment Provider API",
+          "flow",
+          "Denial of Service"
+        ]
+      ],
+      "ruled_out": 5
+    },
+    "rules": [
+      {
+        "rule": "dos-risky-access-across-trust-boundary",
+        "cwe": "CWE-400",
+        "element": "User Browser -> Load Balancer",
+        "expected": [
+          "Denial of Service"
+        ],
+        "met": true,
+        "why": "an untrusted source reaches a process across a trust boundary"
+      },
+      {
+        "rule": "missing-authentication",
+        "cwe": "CWE-306",
+        "element": "User Browser -> Load Balancer",
+        "expected": [
+          "Spoofing",
+          "Elevation of Privilege"
+        ],
+        "met": false,
+        "why": "who is calling must be established where an untrusted source reaches a process"
+      },
+      {
+        "rule": "unencrypted-communication",
+        "cwe": "CWE-319",
+        "element": "Load Balancer -> Flask Monolith Application",
+        "expected": [
+          "Information Disclosure",
+          "Tampering"
+        ],
+        "met": true,
+        "why": "the flow carries Forwarded HTTP requests over HTTP"
+      }
+    ],
+    "references": {
+      "checked": 17,
+      "unknown": []
+    }
+  },
+  "input_notes": [
+    "Threat evidence found verbatim in the design: 10/10."
+  ],
+  "unaddressed": [
+    "User Browser -> Load Balancer"
+  ],
+  "ruled_out": [
+    "User Browser|Repudiation",
+    "User Browser|Information Disclosure",
+    "User Browser|Denial of Service",
+    "User Browser|Elevation of Privilege",
+    "Load Balancer|Tampering",
+    "Load Balancer|Repudiation",
+    "Load Balancer|Information Disclosure",
+    "Load Balancer|Elevation of Privilege",
+    "User Browser -> Load Balancer|Spoofing",
+    "User Browser -> Load Balancer|Tampering",
+    "User Browser -> Load Balancer|Repudiation",
+    "User Browser -> Load Balancer|Information Disclosure",
+    "User Browser -> Load Balancer|Denial of Service",
+    "User Browser -> Load Balancer|Elevation of Privilege",
+    "Load Balancer -> Flask Monolith Application|Spoofing",
+    "Load Balancer -> Flask Monolith Application|Tampering",
+    "Load Balancer -> Flask Monolith Application|Repudiation",
+    "Load Balancer -> Flask Monolith Application|Elevation of Privilege",
+    "Flask Monolith Application -> PostgreSQL Database|Spoofing",
+    "Flask Monolith Application -> PostgreSQL Database|Tampering",
+    "Flask Monolith Application -> PostgreSQL Database|Repudiation",
+    "Flask Monolith Application -> PostgreSQL Database|Elevation of Privilege",
+    "Flask Monolith Application -> Payment Provider API|Spoofing",
+    "Flask Monolith Application -> Payment Provider API|Tampering",
+    "Flask Monolith Application -> Payment Provider API|Repudiation",
+    "Flask Monolith Application -> Payment Provider API|Elevation of Privilege",
+    "user browser -> load balancer|tampering",
+    "user browser -> load balancer|information disclosure",
+    "postgresql database|information disclosure",
+    "postgresql database|denial of service",
+    "user browser|repudiation"
+  ],
+  "library_gaps": [
+    {
+      "sid": "AC06",
+      "title": "Using Malicious Files",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: Enforce principle of least privilegeDesign: Run server interfaces with a non-root account and/or utilize chroot jails or other configuration techniques to constrain privileges even if attacker gains some limited access to commands.I",
+      "capec": [
+        "17"
+      ],
+      "cwe": [
+        "732",
+        "272",
+        "270"
+      ]
+    },
+    {
+      "sid": "AC17",
+      "title": "Session Hijacking - ServerSide",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Properly encrypt and sign identity tokens in transit, and use industry standard session key generation mechanisms that utilize high amount of entropy to generate the session key. Many standard web and application servers will perform this t",
+      "capec": [
+        "593"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "AC24",
+      "title": "Use of hardcoded credentials",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Avoid hardcoded credentials. If you have to use hardcoded credentials make is possible to change the credentials or to deactivate them. A typical design is to use a \"first login\"-mode which forces the user to create new credentials, on the ",
+      "capec": [],
+      "cwe": [
+        "798",
+        "259",
+        "321"
+      ]
+    },
+    {
+      "sid": "CR02",
+      "title": "Cross Site Tracing",
+      "severity": "Very High",
+      "likelihood": "Medium",
+      "targets": [
+        "Dataflow",
+        "Server"
+      ],
+      "mitigation": "Administrators should disable support for HTTP TRACE at the destination's web server. Vendors should disable TRACE by default. Patch web browser against known security origin policy bypass exploits.",
+      "capec": [
+        "107"
+      ],
+      "cwe": [
+        "693",
+        "648"
+      ]
+    },
+    {
+      "sid": "DS06",
+      "title": "Data Leak",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "All data should be encrypted in transit. All PII and restricted data must be encrypted at rest. If a service is storing credentials used to authenticate users or incoming connections, it must only store hashes of them created using cryptogr",
+      "capec": [],
+      "cwe": [
+        "311",
+        "312",
+        "916",
+        "653"
+      ]
+    },
+    {
+      "sid": "HA01",
+      "title": "Path Traversal",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: Configure the access control correctly. Design: Enforce principle of least privilege. Design: Execute programs with constrained privileges, so parent process does not open up further vulnerabilities. Ensure that all directories, tem",
+      "capec": [
+        "126"
+      ],
+      "cwe": [
+        "22"
+      ]
+    },
+    {
+      "sid": "SC02",
+      "title": "XSS Targeting Non-Script Elements",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "In addition to the traditional input fields, all other user controllable inputs, such as image tags within messages or the likes, must also be subjected to input validation. Such validation should ensure that content that can be potentially",
+      "capec": [
+        "18"
+      ],
+      "cwe": [
+        "80"
+      ]
+    },
+    {
+      "sid": "AA03",
+      "title": "Exploitation of Trusted Credentials",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: utilize strong federated identity such as SAML to encrypt and sign identity tokens in transit.Implementation: Use industry standards session key generation mechanisms that utilize high amount of entropy to generate the session key. ",
+      "capec": [
+        "21"
+      ],
+      "cwe": [
+        "290",
+        "346",
+        "664"
+      ]
+    },
+    {
+      "sid": "AC04",
+      "title": "XML Schema Poisoning",
+      "severity": "High",
+      "likelihood": "Low",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Design: Protect the schema against unauthorized modification. Implementation: For applications that use a known schema, use a local copy or a known good repository instead of the schema reference supplied in the XML document. Additionally, ",
+      "capec": [
+        "146"
+      ],
+      "cwe": [
+        "15",
+        "472"
+      ]
+    },
+    {
+      "sid": "AC10",
+      "title": "Exploiting Incorrectly Configured SSL",
+      "severity": "High",
+      "likelihood": "Low",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Usage of configuration settings, such as stream ciphers vs. block ciphers and setting timeouts on SSL sessions to extremely low values lessens the potential impact. Use of later versions of TLS (e.g. TLS 1.1+) can also be effective, but not",
+      "capec": [
+        "217"
+      ],
+      "cwe": [
+        "201"
+      ]
+    },
+    {
+      "sid": "AC16",
+      "title": "Session Credential Falsification through Prediction",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Use a strong source of randomness to generate a session ID.Use adequate length session IDs. Do not use information available to the user in order to generate session ID (e.g., time).Ideas for creating random numbers are offered by Eastlake ",
+      "capec": [
+        "59"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "AC19",
+      "title": "Reusing Session IDs (aka Session Replay) - ServerSide",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Always invalidate a session ID after the user logout.Setup a session time out for the session IDs.Protect the communication between the client and server. For instance it is best practice to use SSL to mitigate man in the middle attack.Do n",
+      "capec": [
+        "60"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "CR03",
+      "title": "Dictionary-based Password Attack",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Process",
+        "Server"
+      ],
+      "mitigation": "Create a strong password policy and ensure that your system enforces this policy.Implement an intelligent password throttling mechanism. Care must be taken to assure that these mechanisms do not excessively enable account lockout attacks su",
+      "capec": [
+        "16"
+      ],
+      "cwe": [
+        "521",
+        "262",
+        "263"
+      ]
+    },
+    {
+      "sid": "CR06",
+      "title": "Communication Channel Manipulation",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Encrypt all sensitive communications using properly-configured cryptography.Design the communication system such that it associates proper authentication/authorization with each channel/message.",
+      "capec": [
+        "216"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "DE04",
+      "title": "Audit Log Manipulation",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Datastore"
+      ],
+      "mitigation": "Use Principle of Least Privilege to avoid unauthorized access to log files leading to manipulation/injection on those files. Do not allow tainted data to be written in the log file without prior input validation. Whitelisting may be used to",
+      "capec": [
+        "268",
+        "93"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "DO05",
+      "title": "XML Nested Payloads",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Carefully validate and sanitize all user-controllable data prior to passing it to the XML parser routine. Ensure that the resultant data is safe to pass to the XML parser.Perform validation on canonical data.Pick a robust implementation of ",
+      "capec": [
+        "230"
+      ],
+      "cwe": [
+        "112",
+        "770"
+      ]
+    },
+    {
+      "sid": "INP03",
+      "title": "Server Side Include (SSI) Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Set the OPTIONS IncludesNOEXEC in the global access.conf file or local .htaccess (Apache) file to deny SSI execution in directories that do not need them. All user controllable input must be appropriately sanitized before use in the applica",
+      "capec": [
+        "101"
+      ],
+      "cwe": [
+        "97",
+        "74",
+        "20",
+        "713"
+      ]
+    },
+    {
+      "sid": "INP08",
+      "title": "Format String Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Lambda",
+        "Process",
+        "Server"
+      ],
+      "mitigation": "Limit the usage of formatting string functions. Strong input validation - All user-controllable input must be validated and filtered for illegal formatting characters.",
+      "capec": [
+        "135"
+      ],
+      "cwe": [
+        "134",
+        "133"
+      ]
+    },
+    {
+      "sid": "INP09",
+      "title": "LDAP Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Strong input validation - All user-controllable input must be validated and filtered for illegal characters as well as LDAP content. Use of custom error pages - Attackers can glean information about the nature of queries from descriptive er",
+      "capec": [
+        "136"
+      ],
+      "cwe": [
+        "77",
+        "90",
+        "20"
+      ]
+    },
+    {
+      "sid": "INP11",
+      "title": "Relative Path Traversal",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: Input validation. Assume that user inputs are malicious. Utilize strict type, character, and encoding enforcement. Implementation: Perform input validation for all remote content, including remote and user-generated content. Impleme",
+      "capec": [
+        "139"
+      ],
+      "cwe": [
+        "23"
+      ]
+    },
+    {
+      "sid": "INP16",
+      "title": "PHP Remote File Inclusion",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Implementation: Perform input validation for all remote content, including remote and user-generated contentImplementation: Only allow known files to be included (whitelist)Implementation: Make use of indirect references passed in URL param",
+      "capec": [
+        "193"
+      ],
+      "cwe": [
+        "98",
+        "80",
+        "714"
+      ]
+    },
+    {
+      "sid": "INP22",
+      "title": "XML Attribute Blowup",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "This attack may be mitigated completely by using a parser that is not using a vulnerable container. Mitigation may also limit the number of attributes per XML element.",
+      "capec": [
+        "229"
+      ],
+      "cwe": [
+        "770"
+      ]
+    },
+    {
+      "sid": "INP28",
+      "title": "XSS Targeting URI Placeholders",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server",
+        "Process"
+      ],
+      "mitigation": "Design: Use browser technologies that do not allow client side scripting.Design: Utilize strict type, character, and encoding enforcement.Implementation: Ensure all content that is delivered to client is sanitized against an acceptable cont",
+      "capec": [
+        "244"
+      ],
+      "cwe": [
+        "83"
+      ]
+    },
+    {
+      "sid": "INP34",
+      "title": "SOAP Array Overflow",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "If the server either verifies the correctness of the stated array size or if the server stops processing an array once the stated number of elements have been read, regardless of the actual array size, then this attack will fail. The former",
+      "capec": [
+        "256"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "SC03",
+      "title": "Embedding Scripts within Scripts",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Use browser technologies that do not allow client side scripting.Utilize strict type, character, and encoding enforcement.Server side developers should not proxy content via XHR or other means. If a HTTP proxy for remote content is setup on",
+      "capec": [
+        "19"
+      ],
+      "cwe": [
+        "284"
+      ]
+    },
+    {
+      "sid": "SC04",
+      "title": "XSS Using Alternate Syntax",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: Use browser technologies that do not allow client side scripting.Design: Utilize strict type, character, and encoding enforcementImplementation: Ensure all content that is delivered to client is sanitized against an acceptable conte",
+      "capec": [
+        "199"
+      ],
+      "cwe": [
+        "87"
+      ]
+    },
+    {
+      "sid": "SC05",
+      "title": "Removing Important Client Functionality",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: For any security checks that are performed on the client side, ensure that these checks are duplicated on the server side.Design: Ship client-side application with integrity checks (code signing) when possible.Design: Use obfuscatio",
+      "capec": [],
+      "cwe": [
+        "602"
+      ]
+    }
+  ]
+}
