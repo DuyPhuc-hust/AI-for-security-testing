@@ -6,8 +6,8 @@ Mỗi mục có lệnh tái hiện để người đọc kiểm lại.
 
 ## 4.1 Thiết lập
 
-- Mô hình: Gemini 3.8-flash cho các lần chạy có LLM đã thực hiện (gói miễn phí, hạn mức theo ngày). Lần chạy lớn hơn
-  **CHƯA ĐO** vì hết hạn mức.
+- Mô hình: Gemini 3.8-flash cho các lần chạy nhỏ ban đầu, Gemini `gemini-3.5-flash-lite` cho lần chạy đủ toàn bộ 222 PR
+  (gói miễn phí, hạn mức theo ngày; lần chạy lớn hơn từng phải chờ hạn mức qua nhiều ngày nhưng nay đã đo đủ, xem 4.4.3).
 - Dữ liệu: `targets/vuln_shop` (ứng dụng do nhóm viết, đáp án do người viết); OWASP Benchmark for Python
   (mẫu phát triển 220 file seed 42; mẫu giữ riêng 673 file seed 7); 222 PR có đáp án (`eval/pr_cases.py`).
 - Chỉ số: precision, recall, F1; tỷ lệ báo nhầm trên mã an toàn (DecoyFPR); Youden = recall − FPR (cách chấm của
@@ -220,9 +220,11 @@ mã để chỉ). **Lưu ý khi viết luận văn:** đáp án do nhóm tự vi
 | Mẫu | Kết quả |
 |---|---|
 | Phát triển 220 file (109 lỗi + 111 an toàn) | TP 28, FP 17, FN 81; P 0,62, R 0,26, DecoyFPR 0,15, Youden 0,10 |
-| SAST + LLM | **CHƯA ĐO** |
+| SAST + LLM, cùng 220 file, Gemini 3.5-flash-lite (2026-11-16; luật ứng viên tự bật khi có LLM) | SAST only trên cùng rule set này: recall 0,75, DecoyFPR 0,45, Youden 0,30 → **SAST + LLM**: recall **0,94** (102/109, 7 ca sót), precision 0,66, F1 0,78, DecoyFPR 0,47, **Youden 0,47** - gần gấp rưỡi Youden của SAST thuần. DecoyFPR không giảm (LLM giữ lại nhiều báo động SAST trên CWE-78/89/94 mà cú pháp không phân biệt được sạch/bẩn); 47/47 issue chỉ-LLM trích đúng dòng có thật trong file |
 
-Lệnh tái hiện: `scripts/fetch_targets.sh`, `eval/make_benchmark_truth.py`, `eval/evaluate.py`.
+Lệnh tái hiện: `scripts/fetch_targets.sh`, `eval/make_benchmark_truth.py`, `eval/evaluate.py`; cấu hình SAST+LLM dùng
+`secai review targets/benchmark_sample --resume` với `OPENAI_API_KEY` + `--provider openai --model gemini-3.5-flash-lite
+--base-url .../v1beta/openai`, chấm bằng `eval/evaluate.py ... --truth eval/ground_truth_benchmarkpython.yaml`.
 
 ### 4.4.2b Bác bỏ báo nhầm bằng phân tích luồng hằng số, mẫu giữ lại, và `vulpy` (2026-11-04, không gọi model)
 
@@ -318,6 +320,29 @@ gần như biến mất (6%, thấp hơn cả SAST 20%) và precision cao hơn S
 như bản 31 ca gợi ý - đây là đánh đổi thật của cơ chế. Chi phí: 944k token vào, ~34s/ca (so với 740k, không rõ
 thời gian, không `--verify`). 5/40 ca lỗi schema (không tính "không tìm thấy gì"). Kết quả thô (ghi đè bản 31
 ca): `eval/results/2026-11-14-pr_llm_40_verify.json`. Chế độ agent **chưa được đo cùng bước kiểm chứng**.
+
+#### Cập nhật 2026-11-17/18: đo đủ toàn bộ 222 PR (`--tiered --verify --exclusions default`), thay cho mẫu 40 ca
+
+Mẫu 40 ca ở trên là một tập con cố định (seed 7) của chính 222 PR này. Đo lại trên **toàn bộ** 222 PR (219/222 chấm
+được; 3 ca còn lại lỗi schema lặp lại sau khi tự thử lại 3 lần của chính LLM, không phải do hết hạn mức - đã thử
+chạy lại riêng cả 3, 1 ca qua được, 2 ca lỗi y hệt nên coi là lỗi thật của model trên 2 case đó):
+
+| | SAST thuần (222/222 ca) | SAST + LLM (219/222 ca) |
+|---|---|---|
+| Lỗi cần bắt tìm được | 68/127, recall 0,54 (0,45-0,62) | 72/126, recall 0,57 (0,48-0,65) |
+| Precision *grounded* | 0,53 (0,45-0,62) | 0,49 (0,41-0,57) |
+| PR sạch bị báo | 0,21 (0,15-0,30), 24/112 | 0,32 (0,24-0,41), 35/110 |
+| Verdict chấp nhận được | 0,75 (0,69-0,80) | 0,74 (0,68-0,79) |
+| Finding đã vá được nhận ra | recall 0,83 (15/18), precision 1,00 | recall 1,00 (18/18), precision 1,00 |
+| Chi phí | - | 4 988 753 token vào, 272 120 ra, ~25s/ca |
+
+**Mẫu 40 ca đã cho kết luận lạc quan hơn thực tế, một lần nữa.** Ở quy mô đầy đủ, precision *grounded* của SAST+LLM
+**thấp hơn** SAST thuần (0,49 so với 0,53) và tỉ lệ báo nhầm trên PR sạch của SAST+LLM (0,32) cao hơn rõ rệt SAST
+thuần (0,21) - ở mẫu 40 ca trước đó (`--verify`, 35/40 chấm được) con số tương ứng là 0,06, một bức tranh lạc quan
+hơn nhiều so với số cuối. Recall tăng thật (0,54→0,57, CI vẫn chồng lấn) nhưng không đủ bù cho phần báo nhầm tăng
+thêm ở quy mô này - **không phải một chiều thắng rõ cho SAST+LLM** như các mẫu nhỏ hơn từng gợi ý. Đây là lần thứ ba
+trong chương này một mẫu nhỏ (10 → 37/40 → giờ là 222) cho kết luận lạc quan hơn kết quả đo đủ; nên nêu rõ trong
+luận văn như một phát hiện về phương pháp, không chỉ là một con số.
 
 #### Rà soát module 4 (2026-11-02): lỗi tìm thấy và đã sửa
 
