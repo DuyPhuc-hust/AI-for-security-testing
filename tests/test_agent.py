@@ -1201,6 +1201,19 @@ def test_cookie_flags_written_under_the_call_count_but_flags_after_the_call_do_n
     assert control_present("cookie", tmp_path, sites[8]) == ""                # the later unrelated object is not this call's options
 
 
+def test_agent_review_coverage_counts_a_dot_slash_prefixed_read_file_path_the_same_as_a_bare_one():
+    """Found by review, 2026-11-18: `_opened()` strips a `./` prefix before matching ledger units by exact file
+    string, but the coverage block in agent_review() recomputed `opened` inline without that normalization - a
+    path like `./app.py` (which read_file accepts fine) silently left app.py's ledger units stuck at `planned`."""
+    ep = {"route": "/x", "methods": ["GET"], "handler": "h", "line": 1, "auth": "none", "inputs": [], "sinks": [], "file": "app.py"}
+    out = {"entry_points": [ep], "verdicts": [], "new_issues": [], "sink_dispositions": SINKS}
+    reads = [r for r in _read_all(SAMPLE) if r[0][1]["path"] != "app.py"]
+    llm = ScriptedLLM([*reads, [("read_file", {"path": "./app.py"})], [("get_lens", {"name": "missing-controls"})], [("submit_result", out)]])
+    scan, run = agent_review(SAMPLE, llm, use_semgrep=False, use_bandit=False)
+    assert run.stopped == "submitted"
+    assert next(u["status"] for u in scan.ledger if u["file"] == "app.py" and u["attack_class"] == "general") == "covered"
+
+
 def test_agent_review_offers_strix_skills_by_default_and_can_switch_them_off():
     from secai.skill_lib import catalogue, skill_list, skill_text
     ep = {"route": "/x", "methods": ["GET"], "handler": "h", "line": 1, "auth": "none", "inputs": [], "sinks": [], "file": "app.py"}
