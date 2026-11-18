@@ -1922,3 +1922,25 @@ khớp tuyệt đối): tín hiệu tốt rằng recall của agent trên các t
 của lần đo đầu, dù mã đã đổi nhiều giữa hai lần đo và không ai chủ đích chỉnh theo các thiết kế này. Chi tiết và
 bảng gộp 6 lần chạy: `docs/chuong4_ket_qua_thuc_nghiem.md` §4.5 (mục "Lặp lại d2-d4 × 3 lần ở một ngày khác").
 Chi phí: 9 lần chạy × 7-8 lượt gọi model, ~40-60k token vào mỗi lần - rẻ hơn nhiều so với RQ2's PR-eval.
+
+## Thử pilot `--vote 3` (vote đa số qua nhiều lượt review độc lập) trên mẫu 15 PR, 2026-11-18
+
+Quota reset lần nữa. Dùng ngay để đo thử tính năng vừa viết (`pr --vote N`, xem commit "PR review: --vote N for
+multi-pass majority voting") trước khi áp dụng ở quy mô lớn, đúng kế hoạch đã ghi khi thêm tính năng. Mẫu 15 PR
+(seed 11, stratified) chấm cùng cấu hình `--tiered --verify --exclusions default`, chỉ khác có/không `--vote 3`
+(quorum 2/3):
+
+| | Không vote (13/15 chấm được) | `--vote 3` (14/15 chấm được) |
+|---|---|---|
+| Recall | 10/22, 0,45 (0,27-0,65) | 10/23, 0,43 (0,26-0,63) |
+| Precision *grounded* | 0,62 (0,39-0,82) | **0,71** (0,45-0,88) |
+| PR sạch bị báo | 0,25 (0,07-0,59), 2/8 | 0,25 (0,07-0,59), 2/8 (cùng 2 PR) |
+| Comment không khớp gì | 6 | 4 |
+| Chi phí | 444k token vào / 21k ra, ~24s/ca | 1 242k token vào / 55k ra (~2,8x), ~54s/ca (~2,2x, không đủ 3x vì `--verify` chỉ chạy một lần trên phần sống sót) |
+
+**Đọc đúng, rất thận trọng:** hướng đi đúng như kỳ vọng (precision tăng, recall gần như không đổi, số comment không
+khớp giảm), nhưng **15 PR là quá nhỏ để kết luận gì** - khoảng tin cậy hai bên chồng lấn gần như hoàn toàn, và cùng
+đúng 2 PR sạch bị báo nhầm ở cả hai cấu hình (chưa giúp được gì ở đây). Đổi lại chi phí token tăng ~2,8 lần. Đây chỉ
+là tín hiệu để quyết định có đáng đo tiếp ở quy mô lớn hơn hay không, không phải kết quả để trích dẫn là "vote giúp
+giảm báo nhầm". Cần ít nhất một mẫu cỡ 40-ca trở lên, lý tưởng là chính 222 PR, trước khi nói gì chắc chắn - đúng
+bài học đã lặp lại nhiều lần trong phiên này về mẫu nhỏ.
