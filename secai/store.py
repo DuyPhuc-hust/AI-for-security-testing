@@ -86,15 +86,21 @@ class Store:
             r = db.execute("SELECT * FROM policies WHERE id = ?", (policy_id,)).fetchone()
         return json.loads(r["data"]) | {"source": r["source"], "status": r["status"]} if r else None
 
-    def next_policy_id(self, source: str) -> str:
+    def _next_policy_id(self, db, source: str) -> str:
         prefix = PREFIX[source]
-        nums = [int(m.group(1)) for p in self.list_policies(source=source)
-                if (m := re.fullmatch(rf"{prefix}-(\d+)", p["id"]))]
+        rows = db.execute("SELECT id FROM policies WHERE source = ?", (source,)).fetchall()
+        nums = [int(m.group(1)) for r in rows if (m := re.fullmatch(rf"{prefix}-(\d+)", r["id"]))]
         return f"{prefix}-{max(nums, default=0) + 1:03d}"
 
-    def add_policy(self, policy: Policy, source: str, status: str = "active") -> dict:
-        policy = policy.model_copy(update={"id": self.next_policy_id(source)})
+    def next_policy_id(self, source: str) -> str:
         with self._db() as db:
+            return self._next_policy_id(db, source)
+
+    def add_policy(self, policy: Policy, source: str, status: str = "active") -> dict:
+        # id and insert must share one locked _db() scope (not next_policy_id() then a separate _db()): otherwise two
+        # concurrent calls can both compute the same next id before either inserts (found by review, 2026-11-18).
+        with self._db() as db:
+            policy = policy.model_copy(update={"id": self._next_policy_id(db, source)})
             db.execute("INSERT INTO policies VALUES (?, ?, ?, ?)", (policy.id, source, status, policy.model_dump_json()))
         return self.get_policy(policy.id)
 
