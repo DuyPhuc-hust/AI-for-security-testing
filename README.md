@@ -41,22 +41,22 @@ khớp = sai) đặt cạnh hai loại chắc chắn sai: trúng dòng decoy an 
 comment có nằm trên dòng PR đổi không, đoạn code trích dẫn có thật không, finding đã vá có được nhận ra không, verdict có chấp nhận được không.
 Tự kiểm tra bộ chấm: reviewer "hoàn hảo" (bịa ra đúng đáp án) phải đạt P=R=1 và reviewer im lặng phải có recall 0 (đều có test).
 
-**Đã đo, full 222 PR, 2026-11-17 (`--tiered --verify --exclusions default`, Gemini `gemini-3.5-flash-lite`):**
+**Đã đo, full 222 PR, 2026-11-17/18 (`--tiered --verify --exclusions default`, Gemini `gemini-3.5-flash-lite`):**
 
-| | SAST không LLM (222/222 ca) | SAST + LLM (142/222 ca - 80 ca còn lại chờ quota, xem `docs/changelog.md`) |
+| | SAST không LLM (222/222 ca) | SAST + LLM (219/222 ca - 3 ca lỗi schema vĩnh viễn, xem `docs/changelog.md`) |
 |---|---|---|
-| Lỗi cần bắt tìm được | 68/127, **recall 0,54** (0,45-0,62) | 71/125, **recall 0,57** (0,48-0,65) |
-| Precision *grounded* | 0,53 (0,45-0,62) | 0,60 (0,51-0,68) |
-| PR sạch bị báo | **0,21** (0,15-0,30), 24/112 | **0,32** (0,19-0,49), 11/34 |
-| Verdict chấp nhận được | 0,75 (0,69-0,80) | 0,74 (0,66-0,80) |
+| Lỗi cần bắt tìm được | 68/127, **recall 0,54** (0,45-0,62) | 72/126, **recall 0,57** (0,48-0,65) |
+| Precision *grounded* | 0,53 (0,45-0,62) | 0,49 (0,41-0,57) |
+| PR sạch bị báo | **0,21** (0,15-0,30), 24/112 | **0,32** (0,24-0,41), 35/110 |
+| Verdict chấp nhận được | 0,75 (0,69-0,80) | 0,74 (0,68-0,79) |
 | Finding đã vá được nhận ra | recall 0,83 (15/18), precision 1,00 | recall 1,00 (18/18), precision 1,00 |
-| Chi phí | - | 3 520 091 token vào, 203 037 ra, ~24s/ca |
+| Chi phí | - | 4 988 753 token vào, 272 120 ra, ~25s/ca |
 
 **Đọc đúng:** ở quy mô lớn hơn hẳn mẫu 40 ca đo hôm 2026-11-14 (trong đó `--verify` từng đưa báo nhầm xuống 0,06-0,18),
-con số 142 ca này cho báo nhầm **cao hơn** (0,32) - đúng bài học phương pháp dự án đã tự rút ra nhiều lần: mẫu nhỏ
-hơn dễ lạc quan hơn thực tế. `--verify` vẫn giữ được phần tăng recall thật (0,54→0,57) nhưng không còn giữ được
-mức báo nhầm thấp như mẫu 40 ca gợi ý. Số liệu đầy đủ hơn (142/222, chưa phải 222/222) sẽ cập nhật khi đo nốt phần
-còn lại.
+con số đầy đủ này cho báo nhầm **cao hơn hẳn** (0,32 so với 0,21 của SAST đơn thuần) - đúng bài học phương pháp dự án
+đã tự rút ra nhiều lần: mẫu nhỏ hơn dễ lạc quan hơn thực tế. `--verify` vẫn giữ được phần tăng recall thật (0,54→0,57)
+nhưng không giữ được mức báo nhầm thấp mẫu 40 ca từng gợi ý, và precision *grounded* còn **thấp hơn** SAST đơn thuần
+(0,49 so với 0,53) - ở quy mô này LLM thêm được vài lỗi thật nhưng đổi lại nhiều báo nhầm hơn, không phải một chiều thắng rõ.
 
 Giới hạn cần đọc cùng số liệu: (1) 220 PR Benchmark là *mẫu phát triển* mà luật SAST (luật cookie CWE-614) được viết khi đã nhìn thấy, nên số của baseline
 SAST có phần lạc quan; reviewer LLM thì không được chỉnh theo mẫu này. (2) Mỗi PR Benchmark chỉ có **một file**, nên không đo được

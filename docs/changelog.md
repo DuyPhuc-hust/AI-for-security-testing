@@ -1883,3 +1883,28 @@ hardcode mà `languages.py` được viết ra để tránh - cần cách tiếp
 đích từ một đợt audit trước ("stricter evidence and trace checks"), không phải lỗi vô tình - không tự ý nới lại
 khi không chắc), và `demotion_guard.py`'s các danh sách regex kiểu "bắt từng lời bào chữa" (whack-a-mole, cần
 thiết kế lại thành yêu cầu cấu trúc "phải trích dẫn code thật", không phải vá thêm từng pattern mới).
+
+## Thêm 1 lỗi tìm được từ review riêng các file ít bị đụng tới nhất, 2026-11-18
+
+Review sâu 7 file cốt lõi chưa có commit sửa nào trong 10 commit gần nhất (`pr_verify.py`, `ownership.py`,
+`threat_diff.py`, `policy_overlap.py`, `trust.py`, `diff_view.py`, `file_rank.py`) không ra lỗi correctness nào
+chắc chắn ở 6/7 file - chỉ có 1 điểm nhỏ: **`ownership._declares_package()` đọc `composer.json`/`package.json`
+không giới hạn kích thước**, trong khi hàm chị em `_json_identity()` trong cùng file đã giới hạn mọi file JSON
+ứng viên ở `MAX_IDENTITY_BYTES` (200KB) - một manifest khổng lồ bất thường sẽ bị đọc toàn bộ ở đây. Sửa: thêm
+cùng giới hạn kích thước trước khi đọc. 1 test mới (hạ `MAX_IDENTITY_BYTES` xuống 10 bytes qua monkeypatch,
+xác nhận file package.json vượt ngưỡng bị bỏ qua). Test nhanh: vẫn 1023 qua (test thay chỗ cũ, không thêm case).
+
+## RQ2 đo xong toàn bộ 222 PR, không còn ca nào chờ quota, 2026-11-18
+
+Tiếp tục đo PR-eval bằng 2 key Gemini test-only, luân phiên qua các lần hết quota ngày (80 ca lỗi quota hôm
+2026-11-17 → 72 → 21 → 12 → 0 qua nhiều lần resume cách nhau vài giờ). Kết quả cuối: **219/222 ca** có kết quả
+thật (3 ca còn lại lỗi schema sau 3 lần thử lại của chính LLM - đã thử chạy lại riêng cả 3, 1 ca qua được ở lần
+sau (LLM ngẫu nhiên), 2 ca còn lại lỗi lặp lại giống hệt → coi là lỗi thật của model trên 2 case đó, không phải
+quota). Bảng RQ2 trong README đã cập nhật theo số 219/222 (trước đó là 142/222, đo giữa chừng lúc còn kẹt quota).
+
+So với số 142/222 đo trước: recall giữ nguyên 0,57; nhưng precision *grounded* **giảm** từ 0,60 xuống 0,49, và
+tỷ lệ báo nhầm trên PR sạch tăng từ 0,32 (11/34, CI rộng 0,19-0,49 vì mẫu PR sạch đã đo mới có 34/112) lên
+0,32 (35/110, CI hẹp hơn 0,24-0,41) - **con số 0,32 giữ nguyên nhưng độ tin cậy tăng hẳn vì mẫu đủ lớn**, trong
+khi precision thật sự tệ hơn số đo giữa chừng gợi ý. Bài học lặp lại: số đo trên mẫu chưa đầy đủ (dù đã 142/222,
+không phải mẫu nhỏ 40 ca) vẫn có thể lệch đáng kể so với số cuối - không nên công bố số liệu RQ2 trước khi chạy
+hết toàn bộ 222 ca, kể cả khi phần còn thiếu "chỉ" là do chờ quota chứ không phải chủ đích bỏ sót.
