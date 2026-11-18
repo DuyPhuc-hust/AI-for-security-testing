@@ -5,7 +5,7 @@ from pathlib import Path
 
 from secai import report
 from secai.models import PRComment, PRReview
-from secai.pr_review import SPECIALISTS, TIERS, Change, classify_risk, merge_reviews, review_pr
+from secai.pr_review import SPECIALISTS, TIERS, Change, classify_risk, merge_reviews, review_pr, review_pr_voted, vote_merge
 
 
 def _change(files, added_per_file):
@@ -48,6 +48,58 @@ def test_merge_verdicts():
     assert merge_reviews([_r([], "approve"), _r([_c(sev="low")])]).verdict == "comment"
     assert merge_reviews([_r([], "approve"), _r([_c(sev="high")])]).verdict == "request_changes"
     assert merge_reviews([_r([], "request_changes"), _r([])]).verdict == "request_changes"  # incomplete known fix
+
+
+# ---------------- voting across several independent passes ----------------
+
+def test_vote_merge_drops_a_comment_only_one_pass_made_but_keeps_one_a_majority_made():
+    reviews = [_r([_c(sev="high"), _c(file="b.py", line=20, cwe="CWE-79", sev="low")]),  # a lone outlier on b.py
+               _r([_c(sev="high")]),
+               _r([_c(sev="critical")])]       # same a.py:3/CWE-89 finding, worded/scored slightly differently
+    merged = vote_merge(reviews, quorum=2)
+    assert [(c.file, c.line, c.cwe) for c in merged.comments] == [("a.py", 3, "CWE-89")]
+    assert merged.comments[0].severity == "critical"           # the worst of the agreeing group is kept
+    assert merged.verdict == "request_changes"
+
+
+def test_vote_merge_matches_by_line_within_tolerance_not_only_an_exact_line():
+    reviews = [_r([_c(line=10)]), _r([_c(line=12)]), _r([_c(line=13)])]    # within VOTE_LINE_TOLERANCE of each other
+    assert len(vote_merge(reviews, quorum=2).comments) == 1
+
+
+def test_vote_merge_needs_quorum_to_keep_a_fixed_claim_but_any_pass_to_keep_remaining_open():
+    reviews = [_r([], fixed=["F1"]), _r([], fixed=["F1"]), _r([])]
+    reviews[0].remaining_finding_ids, reviews[2].remaining_finding_ids = ["F2"], ["F3"]
+    merged = vote_merge(reviews, quorum=2)
+    assert merged.fixed_finding_ids == ["F1"]                   # 2 of 3 agree: kept
+    assert set(merged.remaining_finding_ids) == {"F2", "F3"}    # any pass still seeing it is reason enough
+
+
+class VotingLLM:
+    """Each independent pass is a fresh call to structured(): returns the same real finding every time, plus a
+    lone false positive that differs each call (as if an unreliable detector hallucinated something different
+    each independent pass) - exactly the pattern voting is meant to filter."""
+    def __init__(self):
+        self.calls = 0
+
+    def structured(self, system, user, schema):
+        self.calls += 1
+        return _r([_c(sev="high"), _c(file="b.py", line=100 + self.calls, cwe=f"CWE-{900 + self.calls}", sev="low")])
+
+
+def test_review_pr_voted_runs_n_independent_passes_and_drops_the_non_repeating_false_positive(tmp_path):
+    _repo(tmp_path)
+    llm = VotingLLM()
+    review, change = review_pr_voted(tmp_path, "main", "pr", llm, [], None, votes=3)
+    assert llm.calls == 3
+    assert [(c.file, c.cwe) for c in review.comments] == [("a.py", "CWE-89")]   # the one every pass agreed on
+
+
+def test_review_pr_voted_with_one_vote_behaves_like_a_plain_review(tmp_path):
+    _repo(tmp_path)
+    llm = VotingLLM()
+    review, change = review_pr_voted(tmp_path, "main", "pr", llm, [], None, votes=1)
+    assert llm.calls == 1 and len(review.comments) == 2     # no voting: both of the single pass's comments stand
 
 
 class FakeLLM:

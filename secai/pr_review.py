@@ -488,3 +488,60 @@ def merge_reviews(reviews: list[PRReview], generals: list[PRReview] | None = Non
 def comment_on_diff(change: Change, file: str, line: int) -> bool:
     """True if a comment anchored at file:line lands on a line the PR changed."""
     return line in change.added_lines.get(file, set())
+
+
+# --------------------------------------------------------------------------
+# Vote across several independent passes (Cursor Bugbot's idea, blog "Building Bugbot", 01/2026: several
+# independent review passes, voted together, as a check against a single pass's false positives at scale -
+# secai's own full-222-PR measurement found grounded precision and the clean-PR false-alarm rate both WORSE
+# than SAST-only, the exact problem this targets; see docs/related_work.md §21).
+# --------------------------------------------------------------------------
+
+VOTE_LINE_TOLERANCE = 3
+
+
+def vote_merge(reviews: list[PRReview], quorum: int) -> PRReview:
+    """Keep a comment only when at least `quorum` of `reviews` (independent full review_pr() passes over the
+    SAME change) agree on it: same file, same CWE (or both none), line within VOTE_LINE_TOLERANCE. Unlike
+    merge_reviews() - a UNION across specialists that each look for something DIFFERENT in one pass - this is
+    closer to an intersection: it is meant to drop the false positives most passes do not repeat, not to
+    collect more findings. `fixed_finding_ids` needs the same quorum (a wrongly claimed fix would close a real
+    finding); `remaining_finding_ids` does not (any pass still seeing it is reason enough to keep it open)."""
+    groups: list[list[PRComment]] = []
+    for r in reviews:
+        for c in r.comments:
+            group = next((g for g in groups if g[0].file == c.file and (g[0].cwe or None) == (c.cwe or None)
+                         and abs(g[0].line - c.line) <= VOTE_LINE_TOLERANCE), None)
+            if group is None:
+                groups.append([c])
+            else:
+                group.append(c)
+    kept = [min(g, key=lambda c: SEVERITY_ORDER[c.severity]) for g in groups if len(g) >= quorum]
+    comments = sorted(kept, key=lambda c: (SEVERITY_ORDER[c.severity], c.file, c.line))
+    worst = min((SEVERITY_ORDER[c.severity] for c in comments), default=None)
+    verdict = "approve" if worst is None else "request_changes" if worst <= SEVERITY_ORDER["high"] else "comment"
+    if sum(r.verdict == "request_changes" for r in reviews) * 2 > len(reviews):  # majority: a known fix is incomplete
+        verdict = "request_changes"
+    fixed = [i for i in reviews[0].fixed_finding_ids if sum(i in r.fixed_finding_ids for r in reviews) >= quorum]
+    remaining = list(dict.fromkeys(i for r in reviews for i in r.remaining_finding_ids))
+    return PRReview(summary=reviews[0].summary, verdict=verdict, comments=comments,
+                    fixed_finding_ids=fixed, remaining_finding_ids=remaining)
+
+
+def review_pr_voted(repo: Path, base: str, head: str, llm: StructuredLLM, requirements: list[Policy],
+                     known: list[Finding] | None, votes: int, quorum: int | None = None, tiered: bool = False,
+                     verify: bool = False, exclusions: str | None = None) -> tuple[PRReview, Change]:
+    """review_pr() run `votes` independent times and combined by vote_merge(); `verify`/`exclusions` run ONCE on
+    the survivors afterward, not `votes` times (they are an adversarial per-comment check, not a detection pass,
+    so repeating them would only multiply their own cost without adding independent votes)."""
+    quorum = quorum if quorum is not None else votes // 2 + 1
+    reviews, change = [], None
+    for _ in range(votes):
+        review, change = review_pr(repo, base, head, llm, requirements, known, tiered=tiered)
+        reviews.append(review)
+    merged = vote_merge(reviews, quorum) if votes > 1 else reviews[0]
+    if verify or exclusions:
+        from .pr_verify import refine_review
+        refine_review(merged, change.files, llm, verify=verify, exclusions=exclusions)
+        enforce_verdict(merged, change)
+    return merged, change

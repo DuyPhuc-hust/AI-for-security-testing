@@ -28,7 +28,7 @@ from .llm import DEFAULT_EFFORT, LLMError, LLMRefusal
 from .library import CATALOG, select_by_preset
 from .models import Finding, ThreatModel
 from .policy import check_policies, load_policies
-from .pr_review import review_pr
+from .pr_review import review_pr, review_pr_voted
 from .requirements import draft_requirements, save, validate
 from .security_test import finding_outcomes, security_test
 from .threat_dragon import to_threat_dragon
@@ -215,6 +215,9 @@ def _pr(args, llm):
         pr, change, run = agents.agent_pr(args.repo, args.base, args.head, llm, _policies(args), known,
                                             verify=args.verify, exclusions=args.exclusions, **_limits(args))
         _save_trace(args, "pr_review", run)
+    elif args.vote:
+        pr, change = review_pr_voted(args.repo, args.base, args.head, llm, _policies(args), known, args.vote,
+                                      tiered=args.tiered, verify=args.verify, exclusions=args.exclusions)
     else:
         pr, change = review_pr(args.repo, args.base, args.head, llm, _policies(args), known, tiered=args.tiered,
                               verify=args.verify, exclusions=args.exclusions)
@@ -444,6 +447,9 @@ def main(argv: list[str] | None = None) -> int:
                     "marker lets this run report what is new, still open, or resolved by the latest push")
     pr.add_argument("--tiered", action="store_true", help="scale the review to the risk of the change: trivial (1 "
                     "reviewer), lite (+2 specialists), full (+4; always for auth/crypto/db/admin paths), then merge")
+    pr.add_argument("--vote", type=int, metavar="N", help="N independent review passes, kept only when a majority "
+                    "agree (same file/CWE, line within 3): costs ~N times the tokens, aimed at the false "
+                    "positives one pass does not repeat, not the ones every pass repeats the same way")
     pr.add_argument("--allowlist", type=Path, help="YAML list of accepted findings (file, optional cwe/evidence_contains, a required "
                     "justification); a matching comment is listed as accepted, not reported")
     pr.add_argument("--fail-on-request-changes", action="store_true", help="exit 1 on request_changes (for CI)")
