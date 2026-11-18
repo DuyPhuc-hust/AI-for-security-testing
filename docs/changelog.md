@@ -1908,3 +1908,17 @@ tỷ lệ báo nhầm trên PR sạch tăng từ 0,32 (11/34, CI rộng 0,19-0,4
 khi precision thật sự tệ hơn số đo giữa chừng gợi ý. Bài học lặp lại: số đo trên mẫu chưa đầy đủ (dù đã 142/222,
 không phải mẫu nhỏ 40 ca) vẫn có thể lệch đáng kể so với số cuối - không nên công bố số liệu RQ2 trước khi chạy
 hết toàn bộ 222 ca, kể cả khi phần còn thiếu "chỉ" là do chờ quota chứ không phải chủ đích bỏ sót.
+
+## Module 3 agent + completeness: lặp lại d2-d4 ở một ngày khác, 2026-11-18
+
+Quota đã reset giữa phiên làm việc. Thay vì tiếp tục chờ, dùng ngay để lấp một lỗ hổng đo đạc đã ghi trong
+`docs/chuong4_ket_qua_thuc_nghiem.md`: chế độ agent + completeness của module 3 mới chỉ được đo **một lần** (3 run
+mỗi thiết kế, nhưng chỉ một ngày, một commit - "chưa lặp trên model khác" là giới hạn đã tự ghi). Chạy lại đúng cấu
+hình (`secai --agent threats`) 3 lần mỗi thiết kế cho d2, d3, d4 (d1 không chạy lại - đã có đủ dữ liệu từ trước),
+ở một ngày khác và commit mã khác hẳn lần đo gốc (2026-11-03).
+
+Kết quả lặp lại rất gần số cũ ở cả ba thiết kế (d2 5/15 so với 6/15 cũ, d3 16/24 so với 15/24, d4 3/6 so với 3/6 -
+khớp tuyệt đối): tín hiệu tốt rằng recall của agent trên các thiết kế này ổn định qua thời gian, không phải may rủi
+của lần đo đầu, dù mã đã đổi nhiều giữa hai lần đo và không ai chủ đích chỉnh theo các thiết kế này. Chi tiết và
+bảng gộp 6 lần chạy: `docs/chuong4_ket_qua_thuc_nghiem.md` §4.5 (mục "Lặp lại d2-d4 × 3 lần ở một ngày khác").
+Chi phí: 9 lần chạy × 7-8 lượt gọi model, ~40-60k token vào mỗi lần - rẻ hơn nhiều so với RQ2's PR-eval.

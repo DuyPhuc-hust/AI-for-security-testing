@@ -454,7 +454,9 @@ thật trên GitHub**.
 
 **Thiên lệch cần nói rõ:** thay đổi này được nghĩ ra sau khi tôi thấy một kết quả cụ thể. Để kiểm tra, các lần chạy pipeline cố định k1-k5 (20 lần chạy mà lúc sửa tôi chưa xem) được chấm lại bằng cả hai bộ từ khoá: bộ cũ tái tạo đúng 0.264 (chặt) và 0.482 (tính cả nhóm STRIDE khác); bộ mới cho **0.291 và 0.509** (tăng 3 mục trên 110, tất cả ở d1; d2, d3, d4 không đổi). Bộ cũ có chấm thấp, nhưng mức tăng nhỏ và không làm đổi kết luận.
 
-**Chế độ agent trên d1** (3 lần chạy, cổng kiểm tra bật): recall chặt 3/7, 2/7, 2/7 (trung bình 0.33), so với pipeline cố định trên d1 là 8/35 = 0.23. Độ chênh nằm trong dao động giữa các lần chạy, nên **chưa có bằng chứng** rằng chế độ agent hay cổng kiểm tra tốt hơn. Số mối đe dọa dao động 23, 6, 6. Các thiết kế d2-d4 ở chế độ agent chưa chạy (hết hạn mức Gemini trong ngày).
+**Chế độ agent trên d1** (3 lần chạy, cổng kiểm tra bật): recall chặt 3/7, 2/7, 2/7 (trung bình 0.33), so với pipeline cố định trên d1 là 8/35 = 0.23. Độ chênh nằm trong dao động giữa các lần chạy, nên **chưa có bằng chứng** rằng chế độ agent hay cổng kiểm tra tốt hơn. Số mối đe dọa dao động 23, 6, 6. Các thiết kế d2-d4 ở chế độ agent **chưa chạy ở cấu hình này** (không completeness,
+hết hạn mức Gemini trong ngày) - xem mục bên dưới ("Module 3: đo chế độ agent kèm completeness") cho số đo d1-d4 sau
+khi thêm bước completeness, nơi d2-d4 đã được đo và sau đó lặp lại lần hai (2026-11-18).
 
 ### Module 1: lần đo đầu tiên của việc chọn policy (2026-11-03, tầng tất định, nhãn nháp AI)
 
@@ -552,6 +554,25 @@ Theo thiết kế (chặt, agent + completeness so với pipeline `--complete`):
 - Bước completeness có vẻ có ích cho cả hai (pipeline 0,291 → 0,364 chặt, nhưng lần chạy cũ không rõ cờ nên so sánh này yếu).
 - Điều thay đổi rõ nhất là **số threat nhất quán hơn ở agent** (d1: 23/6/6 → 10/9/9), phù hợp với giả thuyết agent dừng sớm đã được vá. Chưa thấy lợi ích recall lớn.
 - Đây là một model nhỏ, bốn thiết kế do tác giả viết, đáp án do tác giả duyệt; chưa lặp trên model khác.
+
+#### Lặp lại d2-d4 × 3 lần ở một ngày khác, 2026-11-18 (cùng cấu hình agent + completeness)
+
+Giới hạn ở trên ("chưa lặp trên model khác" / một lần đo) được thu hẹp một phần: chạy lại đúng cấu hình agent +
+completeness (`secai --agent threats`, mặc định hiện tại) 3 lần mỗi thiết kế cho d2-d4, ở một ngày khác và một
+commit mã khác hẳn (sau toàn bộ các lần sửa lỗi của phiên làm việc này). Mục đích: xem kết quả 2026-11-03 có lặp
+lại được không, không phải đo thêm điều mới.
+
+| Thiết kế | 2026-11-03 (3 lần) | 2026-11-18 (3 lần, lặp lại) | Gộp cả hai (6 lần) |
+|---|---|---|---|
+| d2 (mẫu chuẩn 5 mục) | 6/15 = 0,40 | 5/15 = 0,33 (1/5, 2/5, 2/5) | 11/30 = 0,37 |
+| d3 (mẫu chuẩn 8 mục) | 15/24 = 0,62 | 16/24 = 0,67 (5/8, 5/8, 6/8) | 31/48 = 0,65 |
+| d4 (mẫu chuẩn 2 mục) | 3/6 = 0,50 | 3/6 = 0,50 (1/2, 1/2, 1/2) | 6/12 = 0,50 |
+
+**Đọc kết quả.** Cả ba thiết kế lặp lại rất gần số cũ (chênh lệch lớn nhất 0,07 ở d2), kể cả khi mã đã đổi khá nhiều
+giữa hai lần đo và không chủ đích chỉnh theo các thiết kế này trong lúc đó - đây là tín hiệu tốt rằng recall của
+agent trên bốn thiết kế này **ổn định qua thời gian và qua các thay đổi mã không liên quan**, không phải một kết quả
+may rủi của riêng lần đo đầu. Vẫn giữ nguyên các giới hạn đã nêu: một model nhỏ, bốn thiết kế do tác giả viết, đáp án
+do tác giả duyệt, chưa lặp trên model khác hay thiết kế khác.
 
 ### Module 2: đo lại trên mã đã siết (2026-11-03, Gemini `gemini-3.5-flash-lite`, chế độ agent, một lần mỗi thiết kế, mã tại commit b8ebd49 trở đi)
 
