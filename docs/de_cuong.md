@@ -94,8 +94,10 @@ module chạy nền, test sinh ra chạy trong Docker.
   riêng 673 file): luật cookie CWE-614 thêm vào mặc định đạt TPR 1,0/FPR 0; 8 luật taint tăng recall (~0,45 lên ~0,7)
   nhưng báo nhầm tăng gần bằng (Youden gần như không đổi), nên được đặt làm *ứng viên cho LLM lọc*; sửa nhãn CWE của
   Bandit cho `eval`/`exec` làm báo cáo đúng hơn nhưng số đo xấu đi nhẹ. Chi tiết và cách tái hiện:
-  `docs/open_source_map.md` §2c. **Chưa đo**: giá trị của luật ứng viên, verifier, loại trừ nhiễu, hunter, ledger khi có
-  LLM — cần hạn mức API.
+  `docs/open_source_map.md` §2c. **Luật ứng viên khi có LLM — đã đo (2026-11-16, cùng mẫu 220 file, cùng ngày):** SAST
+  only Youden 0,30 → SAST + LLM Youden 0,47 (recall 0,94, DecoyFPR không giảm vì LLM giữ lại báo động trên CWE mà cú
+  pháp không phân biệt được sạch/bẩn). **Chưa đo**: giá trị riêng của verifier, loại trừ nhiễu, hunter, ledger khi có
+  LLM tách biệt khỏi nhau (candidate rules đo gộp chung các thành phần khác) — cần hạn mức API.
 - **RQ5 — chưa đo.** Đã chạy `--agent review` thật một lần trên `vuln_shop` (4 bước, ~22k token, tìm 3 lỗi logic có bằng
   chứng xác minh đúng dòng); `--agent scan` đã chạy tới 21 bước nhưng chưa lần nào nộp được báo cáo đầy đủ vì hết hạn mức
   API của gói miễn phí. Các sửa lỗi rút ra từ những lần chạy dở (retry, hết quota, schema sai, lịch sử phình) có test.
