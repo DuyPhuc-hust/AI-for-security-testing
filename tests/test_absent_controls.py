@@ -43,6 +43,25 @@ def test_controls_found_in_the_project_silence_the_lead(tmp_path):
     assert leads(tmp_path, src) == []
 
 
+def test_the_whole_project_scan_for_a_site_independent_kind_runs_once_not_once_per_site(tmp_path, monkeypatch):
+    """Found by review, 2026-11-17: control_present() ignores `site` for every kind except authz-endpoint/cookie
+    (it re-scans the whole project the same way regardless), but control_leads called it once per site - here
+    two login-like sites (login, reset-password) used to mean the same whole-project scan ran twice."""
+    import secai.absent_controls as ac
+    src = APP.replace('@app.route("/register", methods=["POST"])\ndef register():',
+                      '@app.route("/reset-password", methods=["POST"])\ndef reset_password():')
+    (tmp_path / "app.py").write_text(src)
+    calls = []
+    real = ac.control_present
+
+    def counting(kind, root, site=None):
+        calls.append(kind)
+        return real(kind, root, site)
+    monkeypatch.setattr(ac, "control_present", counting)
+    ac.control_leads(tmp_path, [])
+    assert calls.count("credential-endpoint") == 1     # not 2, despite /login and /reset-password both qualifying
+
+
 def test_off_by_default_and_marked_as_a_lead(tmp_path):
     (tmp_path / "app.py").write_text(APP)
     assert not [f for f in scan_code(tmp_path, llm=None, use_semgrep=False, use_bandit=False, use_secrets=False).findings if f.source == "inventory"]

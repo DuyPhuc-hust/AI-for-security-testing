@@ -1864,3 +1864,22 @@ review 6 cụm trước đó:
    chung chỉ đúng khi ngữ nghĩa comment thật sự giống nhau giữa các nơi dùng, không phải cứ thấy lặp code là gộp.
 
 2 test mới. Test nhanh: 1022 qua (từ 1020).
+
+## Sửa thêm 1 lỗi hiệu năng còn lại từ đợt review 6 cụm, 2026-11-18
+
+**`absent_controls.control_leads()` quét lại toàn bộ project một lần cho MỖI site, thay vì một lần cho MỖI loại
+lỗi** - `control_present()` chỉ thật sự dùng tới `site` với 2 loại ("authz-endpoint", "cookie"; kiểm ngay tại
+chỗ gọi); mọi loại khác (`credential-endpoint`, `logout`...) bỏ qua `site` hoàn toàn, luôn chạy đúng một lượt
+quét-toàn-project giống hệt nhau. `control_leads()` gọi hàm này 1 lần/site nên một project có nhiều endpoint
+kiểu đăng nhập/logout sẽ quét lại toàn bộ cây file nhiều lần một cách vô ích. Sửa: cache kết quả theo `kind` cho
+các loại không phụ thuộc `site`, chỉ gọi thật khi gặp `kind` đó lần đầu. 1 test mới (đếm số lần gọi thật qua
+monkeypatch, xác nhận chỉ 1 lần dù có 2 site đủ điều kiện). Test nhanh: 1023 qua (từ 1022).
+
+**Tổng kết toàn bộ đợt dọn "ưu tiên thấp" sau đợt review 6 cụm hôm 2026-11-17:** đã sửa hết cả 10 cái không cần
+API key (3+4+2+1 qua 4 commit liên tiếp). Những cái còn thật sự chưa đụng tới vì cần thiết kế lại lớn hơn
+hoặc đánh đổi rủi ro rõ ràng (không phải "chưa rảnh"): `pr_review.py`'s `RISKY_UNREVIEWED_SUFFIXES` (tái lập
+hardcode mà `languages.py` được viết ra để tránh - cần cách tiếp cận dựa trên nội dung, không chỉ đổi tên biến),
+`evidence._quote_hits`'s thiếu chiều so khớp ngược (đã đọc kỹ git history: đây có vẻ là một lần SIẾT chặt có chủ
+đích từ một đợt audit trước ("stricter evidence and trace checks"), không phải lỗi vô tình - không tự ý nới lại
+khi không chắc), và `demotion_guard.py`'s các danh sách regex kiểu "bắt từng lời bào chữa" (whack-a-mole, cần
+thiết kế lại thành yêu cầu cấu trúc "phải trích dẫn code thật", không phải vá thêm từng pattern mới).

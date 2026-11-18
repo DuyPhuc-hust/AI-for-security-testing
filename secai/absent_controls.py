@@ -31,6 +31,11 @@ def control_leads(root: Path, existing: list[Finding]) -> list[Finding]:
     """One lead per site of a control kind whose control code cannot find; none where a finding already sits within 3 lines."""
     root = root.resolve()
     out: list[Finding] = []
+    # control_present() only looks at `site` for "authz-endpoint"/"cookie" (the control sits at the call itself);
+    # every other kind (e.g. credential-endpoint/logout) runs the SAME whole-project scan regardless of `site` -
+    # found by review, 2026-11-17: calling it once per site re-ran that identical scan once per site of the kind,
+    # not once per kind, so a project with many login-like/logout sites re-scanned the whole tree for each one
+    whole_project_cache: dict[str, str] = {}
     for x in sink_inventory(root, limit=10**6):
         kind = x["kind"]
         if kind not in NAME:
@@ -39,7 +44,13 @@ def control_leads(root: Path, existing: list[Finding]) -> list[Finding]:
             continue
         if any(f.file == x["file"] and abs(f.line - x["line"]) <= 3 for f in [*existing, *out]):
             continue
-        if control_present(kind, root, x):
+        if kind in ("authz-endpoint", "cookie"):
+            found = control_present(kind, root, x)
+        else:
+            if kind not in whole_project_cache:
+                whole_project_cache[kind] = control_present(kind, root)
+            found = whole_project_cache[kind]
+        if found:
             continue
         out.append(Finding(
             id="", source="inventory", rule_id=f"absent-control-lead:{kind}", file=x["file"], line=x["line"], severity=SEVERITY[kind],
