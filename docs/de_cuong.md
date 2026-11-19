@@ -86,8 +86,12 @@ module chạy nền, test sinh ra chạy trong Docker.
   0,57 (0,48-0,65), precision grounded **0,49** (thấp hơn SAST không LLM), PR sạch bị báo **0,32** (cao hơn rõ rệt SAST
   không LLM 0,21), verdict chấp nhận được 0,74. Chi tiết và lịch sử đo ở mẫu nhỏ hơn trước đó: README "Kết quả hiện có" và
   [docs/chuong4_ket_qua_thuc_nghiem.md](chuong4_ket_qua_thuc_nghiem.md) §4.4.3.
-- **RQ3:** số lỗ hổng được xác nhận khi chạy, tỷ lệ test hợp lệ / lỗi / bị chặn,
-  so sánh với bộ test tham chiếu do người viết (`eval/reference_tests.py`).
+- **RQ3 — đã đo lần đầu (2026-11-19, `vuln_shop`, Gemini 3.5-flash-lite, Docker thật):** module 4a (review) → module 5a
+  (sinh test): 8 test sinh ra, **4/8 hợp lệ** (fail trên bản gốc, pass trên bản đã vá: IDOR xóa user, auth bypass qua
+  header `X-Forwarded-For` giả, mass assignment tự thăng quyền, stored XSS); 1 không bắt được lỗi, 2 lỗi code, 1 bị
+  chặn vì không an toàn. Xác nhận thêm **2/18** lỗ hổng ground-truth bằng runtime so với 0/18 của module 4a đơn thuần.
+  Chi tiết: [docs/chuong4_ket_qua_thuc_nghiem.md](chuong4_ket_qua_thuc_nghiem.md) §4.5. Chưa so với bộ test tham chiếu
+  do người viết (`eval/reference_tests.py`), chưa lặp lại để biết phương sai.
 - **Ablation (từ công trình liên quan, xem related_work.md):** SAST only → + LLM → + kiểm tra bằng chứng → + lượt lọc thứ hai; chỉ số Youden và FPR trên mẫu an toàn; mỗi cấu hình chạy ≥ 3 lần, báo cáo trung bình ± độ lệch chuẩn.
 - **Chi phí:** token, thời gian; so sánh mức `effort` (low / medium / high).
 - **RQ4 — đã đo một phần (chỉ lớp SAST, không LLM)** trên OWASP Benchmark for Python, hai mẫu (phát triển 220 file, giữ

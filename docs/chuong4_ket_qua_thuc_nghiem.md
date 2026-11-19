@@ -416,6 +416,25 @@ secai. Cần biết điều này trước khi đọc một con số recall XBOW 
 riêng cho DSVW/dvpwa/DVNA - hiện các target đó chỉ dùng được cho module 4 tĩnh); XBOW với model mạnh hơn hoặc nhiều
 thử thách hơn; chi phí/effort so với test do người viết.
 
+**Pipeline không-agent (module 4a → module 5a), chạy thật với Gemini 3.5-flash-lite, Docker, 2026-11-19:**
+`secai review samples/vuln_shop` (20 issue, 3 lượt gọi, 21k token vào/7,6k ra) rồi
+`secai test samples/vuln_shop --review ... --fixed samples/vuln_shop_fixed`. Kết quả (`eval/evaluate.py --tests`):
+
+| Đo | Kết quả |
+|---|---|
+| Test sinh ra | 8 |
+| Test hợp lệ (fail trên bản gốc, pass trên bản đã vá) | **4/8** |
+| Test đúng nhưng không bắt được lỗi | 1/8 |
+| Test lỗi code (import thiếu, module bị chặn bởi tầng AST) | 2/8 |
+| Test bị từ chối (code không an toàn) | 1/8 |
+| Lỗ hổng ground-truth xác nhận thêm bằng runtime (so với 0/18 của module 4a đơn thuần) | **2/18** (V14 admin dashboard tin header `X-Forwarded-For`, V16 mass assignment tự thăng quyền) |
+
+4 test hợp lệ xác nhận: IDOR xóa user (`L001`), auth bypass qua header giả (`L003`, = V14), mass assignment (`L004`,
+= V16), stored XSS trong review sản phẩm (`F020`). Đây là lần đầu có số đo validity thật cho module 5a (trước đó
+README chỉ ghi "chờ quota") - xác nhận đúng giá trị module 5 được kỳ vọng mang lại: tăng thêm bằng chứng chạy thật
+trên những gì module 4 (đọc mã tĩnh) không tự xác nhận được. Mẫu 1 lần chạy, 1 project - chưa lặp lại để biết
+phương sai.
+
 ## 4.6 RQ4 - Kiểm chứng xác định (đã đo một phần, chỉ lớp SAST)
 
 | Thay đổi | Kết quả |

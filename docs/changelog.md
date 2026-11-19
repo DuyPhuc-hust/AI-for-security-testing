@@ -1986,3 +1986,26 @@ nhầm giảm gần một nửa (0,58→0,32), và khác với pilot, recall ở
 Khoảng tin cậy vẫn chồng lấn một phần (đặc biệt ở recall) nên chưa thể khẳng định chắc chắn, nhưng đây là bằng
 chứng nhất quán hơn pilot cho hướng `--vote` giúp giảm báo nhầm mà không đánh đổi recall, với chi phí ~3,2-3,7
 lần số token/thời gian. Cỡ mẫu 222 (toàn bộ benchmark) vẫn là phép đo đáng tin cậy nhất còn thiếu.
+
+**2026-11-19 - RQ3 (module 5a, sinh test bảo mật) đo lần đầu, Gemini 3.5-flash-lite, Docker thật.**
+
+Chạy `secai review samples/vuln_shop` (module 4a: 20 issue, 3 lượt gọi, 21k token vào/7,6k ra) rồi
+`secai test samples/vuln_shop --review reports/m5_review_2026-11-19/code_review.json --fixed samples/vuln_shop_fixed`
+(sandbox Docker mặc định). Chấm bằng `eval/evaluate.py reports/m5_review_2026-11-19/code_review.json --tests
+reports/m5_test_2026-11-19/security_tests.json`:
+
+| Đo | Kết quả |
+|---|---|
+| Test sinh ra | 8 |
+| Test hợp lệ (fail bản gốc, pass bản đã vá) | **4/8** |
+| Test đúng nhưng không bắt được lỗi | 1/8 |
+| Test lỗi code (thiếu import, module bị tầng AST chặn) | 2/8 |
+| Test bị từ chối (code không an toàn) | 1/8 |
+| Lỗ hổng ground-truth xác nhận thêm bằng runtime | **2/18** (V14, V16) so với 0/18 của riêng module 4a |
+
+4 test hợp lệ: IDOR xóa user (L001), auth bypass qua header `X-Forwarded-For` giả (L003 = V14), mass assignment
+tự thăng quyền admin (L004 = V16), stored XSS trong review sản phẩm (F020). Đây là số đo validity thật đầu tiên
+cho module 5a - trước đó README chỉ ghi "chờ quota". 2 test lỗi do giới hạn tầng an toàn (test sinh ra gọi `os`/
+`subprocess` không qua import hợp lệ hoặc bị chặn thẳng) - không phải lỗi logic của oracle, mà là model viết code
+vi phạm rào chắn AST của chính secai. Mẫu 1 lần chạy, 1 project - chưa lặp lại để biết phương sai, chưa so với
+`eval/reference_tests.py`.
