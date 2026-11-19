@@ -1952,3 +1952,20 @@ có dữ liệu `--vote 3` ở quy mô 40 để so sánh. Bài học: pilot 15 c
 `--vote 3` chi phí ~2,8 lần số lượt gọi), nên không còn đủ ngân sách cho một lần đo 40 ca × 2 cấu hình cùng ngày.
 Việc đo ở quy mô lớn hơn cho `--vote` phải chờ quota ngày mới, và nên ưu tiên chạy CẤU HÌNH VOTE trước (chi phí
 cao hơn) khi quota còn đầy, không chạy baseline trước như lần này.
+
+**2026-11-19 - chạy lại `--vote 3` trên 40 ca (seed 7), lần này CẤU HÌNH VOTE chạy trước đúng bài học trên: 38/40
+ca chấm được (1 lỗi schema, 1 hết quota đúng ca cuối cùng).**
+
+| | `--vote 3`, n=38 |
+|---|---|
+| Recall | 19/36, 0,53 (0,37-0,68) |
+| Precision *grounded* | 0,59 (0,42-0,74) |
+| PR sạch bị báo | 6/19, 0,32 (0,15-0,54) |
+| Comment không khớp gì | 13 |
+| Chi phí | 758k token vào / 37k ra, ~19,6s/ca |
+
+**Chưa có baseline-40 (không vote) trên cùng 40 ca để so sánh** - quota hết ngay sau ca 40/40 (reset sau
+~1h32m). Lưu ý: precision 0,59 ở n=38 THẤP hơn kết quả pilot 15-ca (0,71), và khoảng tin cậy ở đây rất rộng
+(0,42-0,74) - đúng như cảnh báo đã ghi ở trên, 15 ca là quá nhỏ để tin tưởng, và 38 ca vẫn chưa đủ để kết luận
+`--vote` có cải thiện so với baseline hay không khi chưa có baseline cùng mẫu để đối chiếu. Sẽ chạy baseline-40
+(không `--vote`) trên đúng seed 7 này ngay khi quota reset, trước khi viết lại kết luận ở README/đề cương.
