@@ -34,6 +34,14 @@ def test_each_case(name):
     assert argument_is_constant(src, line)[0] is want, name
 
 
+def test_a_huge_string_repeat_does_not_crash_the_whole_scan_regardless_of_operand_order():
+    """Found by review, 2026-11-19: the DoS guard on str * int only checked that operand order, so int * str
+    (e.g. a byte-count variable times a padding string) reached the real multiplication and raised an uncaught
+    MemoryError that crashed refute_constant_sinks() for the whole file, not just this one finding."""
+    src = "def f():\n    n = 50000000000\n    big = n * 'A'\n    os.system(big)\n"
+    assert argument_is_constant(src, 4)[0] is True        # flagged as built from constants, not a crash
+
+
 def test_nothing_is_claimed_when_there_is_no_dangerous_call_or_no_function():
     assert argument_is_constant("x = 1\n", 1)[0] is False
     assert argument_is_constant("os.system('ls')\n", 1) == (False, "the call is not inside a function")
