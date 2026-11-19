@@ -2009,3 +2009,19 @@ cho module 5a - trước đó README chỉ ghi "chờ quota". 2 test lỗi do gi
 `subprocess` không qua import hợp lệ hoặc bị chặn thẳng) - không phải lỗi logic của oracle, mà là model viết code
 vi phạm rào chắn AST của chính secai. Mẫu 1 lần chạy, 1 project - chưa lặp lại để biết phương sai, chưa so với
 `eval/reference_tests.py`.
+
+**2026-11-19 - module 1 (`criteria_judge`): lần đo giá trị đầu tiên, Gemini 3.5-flash-lite, `--repeat 1`.**
+
+`eval/criteria_eval.py run --baseline` (chỉ câu yêu cầu đơn) so với bản có `compliance_criteria`, trên 48 policy ×
+4 thiết kế mẫu = 192 ô, chấm bằng `eval/criteria_eval.py score --a eval/labelling/criteria_labels_A.csv`:
+
+| Phương pháp | Agreement | False-pass | Gửi `needs_review` |
+|---|---|---|---|
+| `--baseline` | 0,625 | 0,0 | 1,0 (100%) |
+| Có criteria | **0,776** | 0,0 | 0,833 |
+
+McNemar trên 192 ô ghép cặp: chỉ baseline đúng 1 ô, chỉ bản criteria đúng 30 ô, **p = 0,0000**. Baseline gửi toàn
+bộ 192 ô sang `needs_review` - không có tiêu chí cụ thể, model không có gì để đối chiếu trích dẫn nên code không
+bao giờ tự tin kết luận; đây đúng là lý do thiết kế criteria ra đời, không phải model baseline kém năng lực. Không
+cấu hình nào cho "đạt" oan. Giới hạn: `--repeat 1` (chưa đo flip_rate - độ ổn định giữa các lần chạy), 4 thiết kế
+tự viết, 1 model nhỏ.
