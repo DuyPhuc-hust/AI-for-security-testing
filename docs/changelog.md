@@ -1969,3 +1969,20 @@ ca chấm được (1 lỗi schema, 1 hết quota đúng ca cuối cùng).**
 (0,42-0,74) - đúng như cảnh báo đã ghi ở trên, 15 ca là quá nhỏ để tin tưởng, và 38 ca vẫn chưa đủ để kết luận
 `--vote` có cải thiện so với baseline hay không khi chưa có baseline cùng mẫu để đối chiếu. Sẽ chạy baseline-40
 (không `--vote`) trên đúng seed 7 này ngay khi quota reset, trước khi viết lại kết luận ở README/đề cương.
+
+**2026-11-19, ~1 giờ sau: quota reset sớm hơn dự kiến, chạy được baseline-40 trên đúng seed 7/40 ca để so sánh
+cùng mẫu (39/40 ca chấm được, cùng 1 ca lỗi schema như lượt vote).**
+
+| | baseline, n=39 | `--vote 3`, n=38 |
+|---|---|---|
+| Recall | 18/37, 0,49 (0,33-0,64) | 19/36, 0,53 (0,37-0,68) |
+| Precision *grounded* | 0,47 (0,32-0,63) | 0,59 (0,42-0,74) |
+| PR sạch bị báo | 11/19, 0,58 (0,36-0,77), 13 comment | 6/19, 0,32 (0,15-0,54), 6 comment |
+| Comment không khớp gì | 20 | 13 |
+| Chi phí | 237k token vào / 12k ra, ~5,3s/ca | 758k token vào / 37k ra (~3,2x), ~19,6s/ca (~3,7x) |
+
+**Đọc đúng:** ở quy mô ~40 ca, tín hiệu rõ hơn pilot 15-ca - precision tăng (0,47→0,59), tỷ lệ PR sạch bị báo
+nhầm giảm gần một nửa (0,58→0,32), và khác với pilot, recall ở đây KHÔNG giảm mà còn nhích lên (0,49→0,53).
+Khoảng tin cậy vẫn chồng lấn một phần (đặc biệt ở recall) nên chưa thể khẳng định chắc chắn, nhưng đây là bằng
+chứng nhất quán hơn pilot cho hướng `--vote` giúp giảm báo nhầm mà không đánh đổi recall, với chi phí ~3,2-3,7
+lần số token/thời gian. Cỡ mẫu 222 (toàn bộ benchmark) vẫn là phép đo đáng tin cậy nhất còn thiếu.
