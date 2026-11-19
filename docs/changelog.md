@@ -2025,3 +2025,15 @@ bộ 192 ô sang `needs_review` - không có tiêu chí cụ thể, model không
 bao giờ tự tin kết luận; đây đúng là lý do thiết kế criteria ra đời, không phải model baseline kém năng lực. Không
 cấu hình nào cho "đạt" oan. Giới hạn: `--repeat 1` (chưa đo flip_rate - độ ổn định giữa các lần chạy), 4 thiết kế
 tự viết, 1 model nhỏ.
+
+**2026-11-19, cuối ngày - thử mở `--vote 3` lên toàn bộ 222 ca (dùng baseline full-222 đã có sẵn ở `reports/pr_llm_full`
+để đỡ tốn quota, chỉ chạy thêm phía vote): hết quota ở ca 17/222, chỉ 14 ca có dữ liệu - không đủ để đo gì ở quy mô
+này.**
+
+Lý do: cùng ngày trước đó đã dùng hết phần lớn hạn mức 500 request/ngày cho vote-40 (voted + base), module 5a
+(review + test), module 1 criteria (2 lượt chạy). Khi tới lượt chạy việc tốn quota nhất (vote 3 × 222 ca × nhiều
+lượt gọi mỗi ca vì `--tiered --verify`), ngân sách còn lại trong ngày gần như bằng 0. Bài học (lặp lại đúng bài học
+đã ghi ngày 2026-11-18 về thứ tự chạy, nhưng lần này ở cấp "ngày" chứ không phải "trong một phiên"): khi có nhiều
+việc cần đo trong cùng một ngày, **việc tốn quota nhất phải chạy ĐẦU TIÊN trong ngày**, trước mọi phép đo nhỏ khác -
+dù phép đo nhỏ (RQ3, module 1) tự nó có giá trị, chúng đã "ăn" mất ngân sách cần cho phép đo lớn hơn, đáng tin cậy
+hơn (vote-222). Việc đo `--vote` ở quy mô đầy đủ vẫn còn treo, cần một ngày quota mới dành ưu tiên số một cho nó.
