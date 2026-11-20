@@ -82,6 +82,32 @@ def test_vote_merge_keeps_a_fixed_claim_at_quorum_even_when_the_first_pass_misse
     assert vote_merge(reviews, quorum=2).fixed_finding_ids == ["F1"]
 
 
+def test_vote_merge_near_miss_policy_defaults_to_dropping_a_one_vote_short_candidate():
+    """1 of 3 passes is one vote short of quorum=2 - default policy ("precision") drops it, same as before
+    near_miss_policy existed (idea: anthropics/defending-code-reference-harness, see docs/related_work.md §22)."""
+    reviews = [_r([_c(sev="high")]), _r([]), _r([])]
+    assert vote_merge(reviews, quorum=2).comments == []
+    assert vote_merge(reviews, quorum=2, near_miss_policy="precision").comments == []
+
+
+def test_vote_merge_near_miss_policy_recall_keeps_a_one_vote_short_candidate_marked():
+    reviews = [_r([_c(sev="high")]), _r([]), _r([])]
+    kept = vote_merge(reviews, quorum=2, near_miss_policy="recall").comments
+    assert len(kept) == 1 and kept[0].severity == "high"
+    assert kept[0].comment.startswith("(near-miss vote, kept under recall policy)")
+
+
+def test_vote_merge_near_miss_policy_recall_does_not_touch_candidates_at_or_above_quorum():
+    reviews = [_r([_c(sev="high")]), _r([_c(sev="critical")]), _r([])]
+    kept = vote_merge(reviews, quorum=2, near_miss_policy="recall").comments
+    assert len(kept) == 1 and kept[0].comment == "c"            # unmarked: this one already met quorum on its own
+
+
+def test_vote_merge_near_miss_policy_recall_is_a_noop_when_quorum_is_1():
+    reviews = [_r([_c(sev="high")]), _r([])]       # 1 of 2 - "one vote short of quorum=1" would mean 0 votes
+    assert vote_merge(reviews, quorum=1, near_miss_policy="recall").comments[0].comment == "c"  # unmarked
+
+
 class VotingLLM:
     """Each independent pass is a fresh call to structured(): returns the same real finding every time, plus a
     lone false positive that differs each call (as if an unreliable detector hallucinated something different

@@ -500,13 +500,21 @@ def comment_on_diff(change: Change, file: str, line: int) -> bool:
 VOTE_LINE_TOLERANCE = 3
 
 
-def vote_merge(reviews: list[PRReview], quorum: int) -> PRReview:
+def vote_merge(reviews: list[PRReview], quorum: int, near_miss_policy: str = "precision") -> PRReview:
     """Keep a comment only when at least `quorum` of `reviews` (independent full review_pr() passes over the
     SAME change) agree on it: same file, same CWE (or both none), line within VOTE_LINE_TOLERANCE. Unlike
     merge_reviews() - a UNION across specialists that each look for something DIFFERENT in one pass - this is
     closer to an intersection: it is meant to drop the false positives most passes do not repeat, not to
     collect more findings. `fixed_finding_ids` needs the same quorum (a wrongly claimed fix would close a real
-    finding); `remaining_finding_ids` does not (any pass still seeing it is reason enough to keep it open)."""
+    finding); `remaining_finding_ids` does not (any pass still seeing it is reason enough to keep it open).
+
+    `near_miss_policy` decides a candidate one vote short of quorum (idea: anthropics/defending-code-reference-harness,
+    Apache-2.0, `.claude/skills/triage/SKILL.md` "3c. Tally votes" - a split/no-majority vote is an explicit policy
+    choice, not silently dropped; re-implemented here for secai's own vote shape, no text copied). `"precision"`
+    (default, identical to the old unconditional `>= quorum` behaviour) drops it like any other under-quorum
+    candidate. `"recall"` keeps it too, marked in its `comment` text, trading more false positives for fewer
+    misses - for the asymmetric-loss argument in favour of a stricter bar instead, see arXiv:2602.18492
+    (docs/related_work.md §22)."""
     groups: list[list[PRComment]] = []
     for r in reviews:
         for c in r.comments:
@@ -517,6 +525,10 @@ def vote_merge(reviews: list[PRReview], quorum: int) -> PRReview:
             else:
                 group.append(c)
     kept = [min(g, key=lambda c: SEVERITY_ORDER[c.severity]) for g in groups if len(g) >= quorum]
+    if near_miss_policy == "recall" and quorum > 1:
+        near_miss = [min(g, key=lambda c: SEVERITY_ORDER[c.severity]) for g in groups if len(g) == quorum - 1]
+        kept += [c.model_copy(update={"comment": f"(near-miss vote, kept under recall policy) {c.comment}"})
+                 for c in near_miss]
     comments = sorted(kept, key=lambda c: (SEVERITY_ORDER[c.severity], c.file, c.line))
     worst = min((SEVERITY_ORDER[c.severity] for c in comments), default=None)
     verdict = "approve" if worst is None else "request_changes" if worst <= SEVERITY_ORDER["high"] else "comment"
@@ -531,7 +543,8 @@ def vote_merge(reviews: list[PRReview], quorum: int) -> PRReview:
 
 def review_pr_voted(repo: Path, base: str, head: str, llm: StructuredLLM, requirements: list[Policy],
                      known: list[Finding] | None, votes: int, quorum: int | None = None, tiered: bool = False,
-                     verify: bool = False, exclusions: str | None = None) -> tuple[PRReview, Change]:
+                     verify: bool = False, exclusions: str | None = None,
+                     near_miss_policy: str = "precision") -> tuple[PRReview, Change]:
     """review_pr() run `votes` independent times and combined by vote_merge(); `verify`/`exclusions` run ONCE on
     the survivors afterward, not `votes` times (they are an adversarial per-comment check, not a detection pass,
     so repeating them would only multiply their own cost without adding independent votes)."""
@@ -540,7 +553,7 @@ def review_pr_voted(repo: Path, base: str, head: str, llm: StructuredLLM, requir
     for _ in range(votes):
         review, change = review_pr(repo, base, head, llm, requirements, known, tiered=tiered)
         reviews.append(review)
-    merged = vote_merge(reviews, quorum) if votes > 1 else reviews[0]
+    merged = vote_merge(reviews, quorum, near_miss_policy) if votes > 1 else reviews[0]
     if verify or exclusions:
         from .pr_verify import refine_review
         refine_review(merged, change.files, llm, verify=verify, exclusions=exclusions)
