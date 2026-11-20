@@ -75,6 +75,13 @@ def test_vote_merge_needs_quorum_to_keep_a_fixed_claim_but_any_pass_to_keep_rema
     assert set(merged.remaining_finding_ids) == {"F2", "F3"}    # any pass still seeing it is reason enough
 
 
+def test_vote_merge_keeps_a_fixed_claim_at_quorum_even_when_the_first_pass_missed_it():
+    """Found by review, 2026-11-20: candidates were taken only from reviews[0].fixed_finding_ids, so a claim
+    that reached quorum from passes 1 and 2 was dropped whenever pass 0 happened not to mention it."""
+    reviews = [_r([], fixed=[]), _r([], fixed=["F1"]), _r([], fixed=["F1"])]
+    assert vote_merge(reviews, quorum=2).fixed_finding_ids == ["F1"]
+
+
 class VotingLLM:
     """Each independent pass is a fresh call to structured(): returns the same real finding every time, plus a
     lone false positive that differs each call (as if an unreliable detector hallucinated something different

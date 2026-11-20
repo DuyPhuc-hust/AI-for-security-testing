@@ -522,7 +522,8 @@ def vote_merge(reviews: list[PRReview], quorum: int) -> PRReview:
     verdict = "approve" if worst is None else "request_changes" if worst <= SEVERITY_ORDER["high"] else "comment"
     if sum(r.verdict == "request_changes" for r in reviews) * 2 > len(reviews):  # majority: a known fix is incomplete
         verdict = "request_changes"
-    fixed = [i for i in reviews[0].fixed_finding_ids if sum(i in r.fixed_finding_ids for r in reviews) >= quorum]
+    fixed_candidates = list(dict.fromkeys(i for r in reviews for i in r.fixed_finding_ids))
+    fixed = [i for i in fixed_candidates if sum(i in r.fixed_finding_ids for r in reviews) >= quorum]
     remaining = list(dict.fromkeys(i for r in reviews for i in r.remaining_finding_ids))
     return PRReview(summary=reviews[0].summary, verdict=verdict, comments=comments,
                     fixed_finding_ids=fixed, remaining_finding_ids=remaining)
