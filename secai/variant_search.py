@@ -20,10 +20,12 @@ from typing import Protocol
 from pydantic import BaseModel
 
 from .code_scan import iter_source_files
+from .evidence import split_lines
 from .models import Finding
 
 MAX_FILE_SIZE = 1_000_000          # skip huge generated/vendored files that happen to dodge iter_source_files' filters
 MAX_MATCHES = 50                   # a pattern that matches more than this is too broad to be a useful hypothesis list
+MAX_LINE_LEN = 2_000                # an LLM-written regex is untrusted; cap the input to bound worst-case backtracking
 
 
 class VariantPattern(BaseModel):
@@ -66,17 +68,17 @@ def search_variants(root: Path, pattern: VariantPattern, exclude_file: str,
         return []
     matches: list[tuple[str, int, str]] = []
     for path in iter_source_files(root):
-        if path.stat().st_size > MAX_FILE_SIZE:
-            continue
-        rel = path.relative_to(root).as_posix()
         try:
+            if path.stat().st_size > MAX_FILE_SIZE:
+                continue
             text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        for i, line in enumerate(text.splitlines(), 1):
+        rel = path.relative_to(root).as_posix()
+        for i, line in enumerate(split_lines(text), 1):
             if rel == exclude_file and i == exclude_line:
                 continue
-            if rx.search(line):
+            if rx.search(line[:MAX_LINE_LEN]):
                 matches.append((rel, i, line.strip()))
                 if len(matches) >= MAX_MATCHES:
                     return matches
