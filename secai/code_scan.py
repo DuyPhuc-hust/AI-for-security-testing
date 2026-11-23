@@ -208,20 +208,52 @@ def run_bandit(root: Path) -> tuple[list[Finding], str | None]:
         return [], f"bandit output unreadable ({e}): {proc.stderr[:300]}"
 
 
+def _dedupe_key(f: Finding) -> tuple:
+    return (f.file, f.line, f.cwe or f.rule_id)
+
+
+def _merge_duplicate(dup: Finding, into: Finding) -> None:
+    """Fold `dup` into the finding already kept for the same (file, line, cwe-or-rule_id): its source and rule_id
+    are recorded, the kept finding (and its id, verdict, etc.) stays as-is."""
+    into.source = "+".join(sorted(set(into.source.split("+")) | {dup.source}))
+    into.rule_id = f"{into.rule_id}, {dup.rule_id}"
+
+
 def dedupe(findings: list[Finding]) -> list[Finding]:
     """Merge findings that different tools report for the same file/line/CWE."""
     merged: dict[tuple, Finding] = {}
     for f in findings:
-        key = (f.file, f.line, f.cwe or f.rule_id)
+        key = _dedupe_key(f)
         if key in merged:
-            prev = merged[key]
-            prev.source = "+".join(sorted(set(prev.source.split("+")) | {f.source}))
-            prev.rule_id = f"{prev.rule_id}, {f.rule_id}"
+            _merge_duplicate(f, merged[key])
         else:
             merged[key] = f.model_copy()
     out = sorted(merged.values(), key=lambda f: (f.file, f.line))
     for i, f in enumerate(out, 1):
         f.id = f"F{i:03d}"
+    return out
+
+
+def add_variant_findings(findings: list[Finding], candidates: list[Finding]) -> list[Finding]:
+    """Merge variant-search candidates (secai/variant_search.py) into an already-triaged findings list, using the
+    same (file, line, cwe-or-rule_id) de-duplication key and merge as `dedupe()` - a variant landing on the exact
+    same place as an existing finding (its own base finding, another finding, or another variant already added
+    this call) is folded into it instead of reported twice. Unlike `dedupe()`, this never renumbers or replaces an
+    id already in `findings`: those ids may already be referenced elsewhere in the report (entry points, the
+    coverage ledger, the policy checklist), so only genuinely new candidates get a fresh id, appended at the end."""
+    kept: dict[tuple, Finding] = {_dedupe_key(f): f for f in findings}
+    out = list(findings)
+    next_n = len(findings) + 1
+    for c in candidates:
+        key = _dedupe_key(c)
+        prev = kept.get(key)
+        if prev is not None:
+            _merge_duplicate(c, prev)
+            continue
+        c.id = f"F{next_n:03d}"
+        next_n += 1
+        kept[key] = c
+        out.append(c)
     return out
 
 
@@ -390,6 +422,54 @@ def filter_file(rel: str, source: str, candidates: list[Finding], llm: Structure
     return llm.structured(FILTER_SYSTEM, user, FilterBatch)
 
 
+def _apply_verdicts(batch: TriageBatch, by_id: dict[str, Finding], rel: str) -> None:
+    """Apply one file's TriageBatch.verdicts onto the Findings they are for (verdict/confidence/severity/rationale/
+    fix, demoted through the same guard as every other triage call). Shared by scan_code's own per-file loop and
+    by `triage_added_findings`, so a finding triaged after the fact (e.g. a variant-search candidate) is judged by
+    the exact same flow as every finding scan_code triages itself."""
+    for v in batch.verdicts:
+        f = by_id.get(v.finding_id)
+        if f is None or f.file != rel:
+            continue  # ignore verdicts for ids that were not in this file
+        f.verdict, f.confidence, f.severity = v.verdict, v.confidence, v.severity
+        f.rationale, f.fix = v.rationale, v.fix
+        from .demotion_guard import checked_verdict
+        f.verdict, f.rationale = checked_verdict(f.source, f.verdict, f.rationale, f.cwe)      # measured on vulpy: debug=True dismissed as bound to 127.0.1.1
+
+
+def triage_added_findings(root: Path, findings: list[Finding], llm: StructuredLLM,
+                          threats: ThreatModel | None = None, checkpoint: Path | None = None) -> list[str]:
+    """Run the SAME per-file LLM triage pass scan_code's own pipeline uses (`triage_checkpointed` / `triage_file`,
+    then `_apply_verdicts`) over `findings` that were not part of the original scan - currently only secai/variant_search.py's
+    candidate findings, found after the fact from an already-confirmed finding. Mutates each finding's verdict in
+    place; returns one note per file where triage could not run (unreadable, too large, refused, or truncated)."""
+    by_file: dict[str, list[Finding]] = defaultdict(list)
+    for f in findings:
+        by_file[f.file].append(f)
+    by_id = {f.id: f for f in findings}
+    problems: list[str] = []
+    for rel, group in by_file.items():
+        path = root / rel
+        try:
+            source = path.read_text(encoding="utf-8", errors="replace")
+        except OSError as e:
+            problems.append(f"{rel}: unreadable ({e})")
+            continue
+        if len(source) > MAX_FILE_CHARS:
+            problems.append(f"{rel} ({len(source)} chars > {MAX_FILE_CHARS})")
+            continue
+        try:
+            batch = triage_checkpointed(rel, source, group, llm, threats, checkpoint)
+        except LLMRefusal:
+            problems.append(f"{rel}: the model declined to analyse this file")
+            continue
+        except LLMTruncated:
+            problems.append(f"{rel}: the model's answer was cut off at its output limit")
+            continue
+        _apply_verdicts(batch, by_id, rel)
+    return problems
+
+
 def scan_code(
     root: Path,
     llm: StructuredLLM | None = None,
@@ -497,14 +577,7 @@ def scan_code(
             continue
         result.entry_points += [ep.model_dump() | {"file": rel} for ep in batch.entry_points]
         threat_checks += [(rel, c) for c in batch.threat_checks]
-        for v in batch.verdicts:
-            f = by_id.get(v.finding_id)
-            if f is None or f.file != rel:
-                continue  # ignore verdicts for ids that were not in this file
-            f.verdict, f.confidence, f.severity = v.verdict, v.confidence, v.severity
-            f.rationale, f.fix = v.rationale, v.fix
-            from .demotion_guard import checked_verdict
-            f.verdict, f.rationale = checked_verdict(f.source, f.verdict, f.rationale, f.cwe)      # measured on vulpy: debug=True dismissed as bound to 127.0.1.1
+        _apply_verdicts(batch, by_id, rel)
         lines = split_lines(source)
         for issue in batch.new_issues:
             new_count += 1

@@ -171,6 +171,36 @@ def _threats(args, llm) -> ThreatModel:
     return tm
 
 
+def _variant_search(scan, llm) -> None:
+    """`review --variants`: for every finding this scan confirmed (verdict true_positive), ask variant_search for a
+    search pattern and grep the rest of the same code base for the same vulnerable pattern elsewhere. Candidates
+    are triaged through the exact same per-file LLM triage pass as any other finding (code_scan.triage_added_findings
+    reuses triage_checkpointed/_apply_verdicts), then merged in with code_scan's own dedup key/merge so a variant
+    landing on a place already in the report - its own base finding, another finding, or another variant - is
+    folded in rather than duplicated. Runs once, over the ORIGINAL confirmed findings only: variants of variants
+    are never searched, to keep the extra cost bounded."""
+    from . import variant_search
+    from .code_scan import add_variant_findings, triage_added_findings
+    root = Path(scan.target)
+    confirmed = [f for f in scan.findings if f.verdict == "true_positive"]
+    if not confirmed:
+        return
+    seen = {(f.file, f.line) for f in scan.findings}
+    candidates: list[Finding] = []
+    for f in confirmed:
+        for v in variant_search.find_variants(root, f, llm):
+            loc = (v.file, v.line)
+            if loc in seen:
+                continue  # exact-location duplicate of a finding already in the report: not worth triaging
+            seen.add(loc)
+            candidates.append(v)
+    if not candidates:
+        return
+    problems = triage_added_findings(root, candidates, llm)
+    scan.tool_errors += [f"variant search: {p}" for p in problems]
+    scan.findings = add_variant_findings(scan.findings, candidates)
+
+
 def _review(args, llm, threats: ThreatModel | None = None) -> list[Finding]:
     if args.agent and llm is not None:
         scan, run = agents.agent_review(args.target, llm, semgrep_config=args.semgrep_config,
@@ -185,6 +215,8 @@ def _review(args, llm, threats: ThreatModel | None = None) -> list[Finding]:
                          exclusions=args.exclusions, hunt=_hunt(args), prior_ledger=_prior_ledger(args),
                          candidate_rules={"on": True, "off": False}.get(args.candidate_rules), control_leads=args.control_leads == "on", agent_files=args.agent_files == "on", polyglot=args.polyglot == "on",
                          checkpoint=args.out / ".checkpoint" / "code_review" if args.resume else None)
+    if llm is not None and getattr(args, "variants", False):
+        _variant_search(scan, llm)
     policies = _policies(args)
     if llm is not None:
         try:
@@ -445,6 +477,13 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--no-llm", action="store_true", help="SAST tools only (baseline)")
     r.add_argument("--threat-model", type=Path, help="threat_model.json from module 3: the review then checks every "
                    "design threat against the code and reports which are realised, mitigated or not tied to code")
+    r.add_argument("--variants", action="store_true",
+                   help="variant search (secai/variant_search.py): for every finding this review confirms "
+                   "(verdict true_positive), ask the model for a grep pattern + description and search the rest "
+                   "of this code base for the same vulnerable pattern elsewhere; each hit is a new candidate "
+                   "finding, triaged through the normal per-file triage pass like any other, and merged in "
+                   "without duplicating a finding already in the report. One extra LLM call per confirmed "
+                   "finding, plus one per file with a candidate - off by default")
     a.add_argument("--design", type=Path, required=True)
     a.add_argument("--total-steps", type=int, help="with --agent: one ceiling on model turns for ALL the modules together")
     a.add_argument("--total-agent-tokens", type=int, help="with --agent: one ceiling on input+output tokens for ALL the modules together")
