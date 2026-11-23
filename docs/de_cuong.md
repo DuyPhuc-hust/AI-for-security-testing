@@ -115,6 +115,13 @@ module chạy nền, test sinh ra chạy trong Docker.
   (Cursor Bugbot báo đây là cải tiến hiệu quả nhất của họ cho đúng vấn đề này), khác với cơ chế hiện có của secai
   (một lượt phát hiện + một lượt phản chứng riêng cho mỗi comment, `--verify`). Chi phí ước tính ~N lần token cho N
   lượt - cần đo thử ở quy mô nhỏ trước khi áp dụng toàn bộ 222 PR.
+- **Hướng tiếp theo cho `--vote` (vòng nghiên cứu 2026-11-20, xem `related_work.md` §22):** `--vote` hiện dùng
+  quorum đa số (`votes // 2 + 1`). Một bài 02/2026 (arXiv:2602.18492, thí nghiệm chính trên text-to-SQL, không
+  phải code review bảo mật - đọc kỹ trước khi trích) lập luận đồng thuận tuyệt đối hợp lý hơn đa số khi chi phí
+  chấp nhận nhầm cao hơn chi phí từ chối nhầm - đúng tình huống RQ2 đo được (báo nhầm PR sạch tăng khi thêm LLM ở
+  quy mô 222). `vote_merge()`/`review_pr_voted()` đã có tham số `quorum` tách biệt `votes`, chỉ chưa lộ ra CLI; so
+  sánh quorum đa số với quorum tuyệt đối trên cùng dữ liệu thô 3 lượt/ca (ghi riêng từng lượt rồi hợp nhất lại
+  ngoại tuyến) không tốn thêm lượt gọi LLM nào - ứng viên rẻ nhất để thử tiếp theo.
 
 ## 6. Kế hoạch 8 tuần
 

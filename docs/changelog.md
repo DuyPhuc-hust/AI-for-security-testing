@@ -2037,3 +2037,79 @@ lượt gọi mỗi ca vì `--tiered --verify`), ngân sách còn lại trong ng
 việc cần đo trong cùng một ngày, **việc tốn quota nhất phải chạy ĐẦU TIÊN trong ngày**, trước mọi phép đo nhỏ khác -
 dù phép đo nhỏ (RQ3, module 1) tự nó có giá trị, chúng đã "ăn" mất ngân sách cần cho phép đo lớn hơn, đáng tin cậy
 hơn (vote-222). Việc đo `--vote` ở quy mô đầy đủ vẫn còn treo, cần một ngày quota mới dành ưu tiên số một cho nó.
+
+**2026-11-20 - thử lần 2, chạy ĐẦU TIÊN trong ngày như đã rút kinh nghiệm, vẫn không đủ quota cho full-222 - phát hiện
+nguyên nhân gốc: cấu hình `--vote 3 --tiered --verify` tốn quá nhiều request/ca để vừa hạn mức 500/ngày của bất kỳ
+key miễn phí nào, không phải vấn đề thứ tự chạy.**
+
+Chạy việc tốn quota nhất trước tiên (đúng bài học ngày hôm qua), dùng 1 key mới, quota còn nguyên lúc bắt đầu. Kết quả:
+29/222 ca `ok`, 3 lỗi schema thật, **190 ca hết quota ngay từ ca 33/222** - tức là chỉ ~32 ca thật sự chạy được đã
+tiêu hết 500 request/ngày, trung bình **~15 request/ca** cho cấu hình `--vote 3` (3 lượt độc lập) nhân với `--tiered`
+(lọc theo tầng) và `--verify` (phản chứng riêng mỗi comment). Thử dùng key thứ 2 (khác, do người dùng cấp) để chạy
+tiếp 190 ca còn thiếu: **hết quota ngay từ ca đầu tiên** - đối chiếu thời gian đếm ngược reset ("~4h47m" so với
+"~4h50m" của key đầu, cách nhau đúng vài phút thực tế) cho thấy khả năng cao 2 key này **cùng chia sẻ một pool quota**
+(hiện tượng đã phát hiện ngày 2026-11-19: key mới tạo có thể kế thừa quota đã cạn của cùng một Google Cloud project).
+
+**Kết luận quan trọng, khác với giả định trước đó:** vấn đề không chỉ là "chạy việc tốn quota nhất trước" - ở quy mô
+222 ca với `--vote 3 --tiered --verify`, tổng nhu cầu ước tính ~222 × 15 ≈ 3300 request, gấp ~6-7 lần hạn mức 500/ngày
+của MỘT key, và nhiều key tưởng là độc lập có thể thực ra cùng pool. Để đo được full-222 ở cấu hình này cần HOẶC (a)
+nhiều ngày quota thật sự độc lập (xác nhận key khác pool trước khi dùng), chạy dồn dần qua `resume` theo case còn
+thiếu, HOẶC (b) giảm chi phí đo: bỏ bớt `--tiered`/`--verify` khi đo riêng hiệu ứng của `--vote`, hoặc giảm `--vote`
+xuống 2, hoặc chấp nhận mẫu nhỏ hơn 222 (mẫu 40 đã có, đủ tin cậy ở mức tương đối, xem mục ngày 2026-11-19). Đã viết
+script resume tạm (`/tmp/.../scratchpad/resume_vote_full.py`, không đưa vào repo) để tiếp tục đúng các ca còn thiếu
+mà không chạy lại 29 ca đã xong khi có quota mới.
+
+**Cập nhật cùng ngày, các lượt resume tiếp theo:** quota reset thêm 2 lần nữa trong ngày (mỗi lần cho chạy thêm
+~30-40 ca trước khi cạn lại) - tổng cộng hết ngày 2026-11-20: **69/222 ca `ok`**, 145 ca còn hết quota, 8 lỗi schema
+thật. Lần cạn cuối cùng báo "reset sau ~23h" (khác hẳn các lần trước chỉ ~28 phút đến ~5 giờ), tức là đây mới là lần
+chạm đúng hạn mức 500 request/ngày thật sự - các lần cạn ngắn hơn trước đó trong ngày nhiều khả năng là giới hạn
+request/phút hoặc request/giờ riêng, không phải hạn mức ngày. **Tốc độ thực tế: ~69 ca thành công sau một ngày toàn
+bộ hạn mức dùng cho một mình việc này** - với tốc độ này, hết 222 ca cần khoảng 3-4 ngày quota liên tiếp (chạy
+`resume_vote_full.py` mỗi khi quota reset, script tự bỏ qua ca đã `ok`). Không nên tiếp tục chờ quota trong vòng lặp
+tự động (chu kỳ 23h quá dài so với 1 lần kiểm tra); tiếp tục vào phiên làm việc kế tiếp.
+
+**2026-11-23 - full-222 `--vote 3 --tiered --verify` hoàn tất, sau nhiều ngày resume: 199/222 `ok`, 23 lỗi schema thật,
+0 ca còn hết quota.** Dùng 2 key người dùng cấp mới trong phiên (không cùng pool quota lần này - xác nhận bằng probe
+`chat.completions.create` trực tiếp trước khi dùng mỗi key), chạy `resume_vote_full.py` liên tục khi quota còn, dừng
+và probe lại khi cạn, phát hiện key 1 cạn hẳn ở mốc reset ~23h15m (hạn ngày thật) trong khi key 2 vẫn còn - chuyển
+sang key 2 chạy nốt 27 ca cuối, không ca nào còn hết quota. Kết quả chấm (`eval/evaluate_pr.py reports/pr_vote_full_v2
+--benchmark`, n=199):
+
+| Đo | Kết quả |
+|---|---|
+| Recall | 71/113, 0,63 (0,54-0,71) |
+| Precision *grounded* | 0,56 (0,47-0,64) |
+| PR sạch bị báo | 24/103, 0,23 (0,16-0,32) |
+| Verdict chấp nhận được | 0,76 (0,70-0,82) |
+| Known findings đã vá (recall/precision) | 1,00 / 1,00 (18/18) |
+| Chi phí | 11 576 247 token vào / 538 830 ra, ~54,9s/ca |
+
+Đây là số đo đầu tiên và đáng tin cậy nhất cho `--vote 3` ở quy mô full benchmark (so với mẫu 40-ca ngày 2026-11-19:
+precision 0,59→0,56 gần như không đổi ở n lớn hơn nhiều, recall 0,53→0,63 cao hơn - khoảng tin cậy ở n=199 hẹp hơn
+hẳn, đáng tin hơn các mẫu nhỏ trước đó). Theo CWE, 10/26 nhóm vẫn có recall 0,00 (CWE-330 weak random, CWE-614
+cookie flags, CWE-501 trust boundary, CWE-20 input validation, v.v.) - những lớp lỗi cấu hình/thiếu thuộc tính hơn là
+logic rõ ràng, đáng chú ý cho vòng cải thiện prompt tiếp theo. 23 lỗi schema (10,4%) chưa điều tra sâu nguyên nhân cụ
+thể (chỉ có thông báo lỗi chung, không có raw output model để xem).
+
+**Cùng ngày: 5 hướng mở rộng được thực hiện song song (worktree cô lập, không tốn quota cho phần code/test), merge
+hết vào main sau khi đã chạy full test suite xanh ở mỗi bước:**
+
+1. **Track Java cho PR-review benchmark** (`eval/pr_cases.py::benchmark_java_cases()`, flag `--benchmark-java` riêng,
+   không đụng flag `--benchmark` Python cũ) - 176 ca từ `ground_truth_benchmarkjava.yaml` (104 vuln + 72 safe), sẵn sàng
+   chạy khi `targets/BenchmarkJava` được fetch.
+2. **Log per-pass cho thí nghiệm quorum** (`review_pr_voted(..., raw_passes_dir=...)`, mặc định tắt) + 
+   `eval/quorum_experiment.py` để tái tính `vote_merge()` ở majority vs unanimous từ cùng dữ liệu, không tốn thêm LLM
+   call - hạ tầng xong, **chưa có dữ liệu thật** (cần chạy một mẫu mới với `--vote-raw-passes-dir` để thu thập).
+3. **`--verify-rounds`/`--verify-quorum`** (ensemble thứ 2: vote trên bước PHẢN BÁC thay vì bước phát hiện, ý tưởng từ
+   arXiv:2604.19049 "Refute-or-Promote", chưa xác minh độc lập) - độc lập hoàn toàn với `--vote`, cùng dùng được.
+4. **`review --variants`** - nối `secai/variant_search.py` (đã viết trước đó, chưa từng gọi) vào pipeline thật: chạy
+   trên finding `true_positive`, triage qua đúng luồng verify sẵn có, khử trùng lặp.
+5. **`eval/milestone_scoring.py`** (RQ5) - chấm điểm theo 4 nấc (entry_point_probed → hypothesis_tested →
+   weakness_confirmed → reported_with_evidence) cho 14/18 lỗi của `vuln_shop` mà agent-scan có oracle xác nhận được,
+   đè lên (không thay) cách chấm nhị phân cũ. Test với fixture giả cho thấy đúng động lực ban đầu: 1 ca oracle xác
+   nhận lỗi thật nhưng báo cáo cuối không kịp ghi nhận (hết bước) → milestone cho 0,75 điểm trong khi nhị phân cho 0,0.
+
+Cả 5 việc đều mới ở mức hạ tầng/capability (test bằng LLM giả hoặc fixture, chưa chạy thật với quota) - bước tiếp theo
+cần quota thật là: thu thập dữ liệu quorum (mục 2), đo `--vote-near-miss recall` trên mẫu có sẵn, đo tác động thật của
+`--variants`, so sánh `--verify-rounds` với `--vote` trên cùng benchmark, và chạy agent thật trên `vuln_shop` để áp
+milestone scoring vào trace thật (hiện chỉ test bằng fixture).
