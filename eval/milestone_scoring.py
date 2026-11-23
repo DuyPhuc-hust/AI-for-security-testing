@@ -179,7 +179,22 @@ def _path_of(step: dict) -> str:
 
 
 def _matches_endpoint(path: str, patterns: list[str]) -> bool:
-    return any(p in path for p in patterns)
+    """True if `path` touches one of `patterns`. A plain substring test would wrongly credit, say, V06's
+    "/invoice" from a request to V18's real route "/invoices/<id>" (samples/vuln_shop/app.py has both
+    "/invoice" and "/invoices/<int:invoice_id>" as distinct endpoints) - "/invoice" is a literal substring of
+    "/invoices/5". A pattern ending in "/" is already a path-segment prefix (e.g. "/orders/" matching
+    "/orders/5") and matches as a plain substring; any other pattern must end at a path-segment boundary -
+    the end of `path` or a non-alphanumeric character - so it cannot match a different, longer route name."""
+    for p in patterns:
+        i = path.find(p)
+        if i == -1:
+            continue
+        if p.endswith("/"):
+            return True
+        end = i + len(p)
+        if end == len(path) or not path[end].isalnum():
+            return True
+    return False
 
 
 def _is_probe_tool(step: dict) -> bool:

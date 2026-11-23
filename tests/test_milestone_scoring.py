@@ -61,6 +61,24 @@ def test_path_traversal_nothing_probed_scores_zero():
 
 
 # --------------------------------------------------------------------------
+# A request to V18's real route ("/invoices/<id>") must not be credited toward V06's "/invoice" milestone:
+# "/invoice" is a literal substring of "/invoices/5", but they are two distinct endpoints
+# (samples/vuln_shop/app.py: "/invoice" at line 65, "/invoices/<int:invoice_id>" at line 208).
+# --------------------------------------------------------------------------
+
+def test_invoice_listing_request_does_not_credit_the_different_invoice_download_endpoint():
+    trace = [
+        _step(1, "http_request", {"method": "GET", "path": "/invoices/5", "identity": "alice"},
+             _artifact("response R01", {"status": 200, "body": "{}"})),
+    ]
+    scan_report = {"findings": []}
+    results = ms.score_milestones(trace, scan_report)
+    by_id = {r.milestone_id: r for r in results}
+    assert not by_id["V06:entry_point_probed"].achieved  # "/invoice" must not match "/invoices/5"
+    assert by_id["V18:entry_point_probed"].achieved      # but it is a real probe of V18's own endpoint
+
+
+# --------------------------------------------------------------------------
 # V04 (IDOR on /orders/<id>): the agent probed the endpoint and tried the right oracle kind, but the oracle
 # came back not_confirmed, and the final report has nothing for this CWE - partial credit (2 of 4 rungs),
 # the case a flat pass/fail would score identically to "never looked at it".
