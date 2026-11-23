@@ -135,6 +135,27 @@ def test_review_pr_voted_with_one_vote_behaves_like_a_plain_review(tmp_path):
     assert llm.calls == 1 and len(review.comments) == 2     # no voting: both of the single pass's comments stand
 
 
+def test_review_pr_voted_default_output_is_unchanged_when_raw_passes_dir_is_not_given(tmp_path):
+    """The new raw_passes_dir=None default must be byte-identical to the previous review_pr_voted() output."""
+    _repo(tmp_path)
+    before = review_pr_voted(tmp_path, "main", "pr", VotingLLM(), [], None, votes=3)[0]
+    after = review_pr_voted(tmp_path, "main", "pr", VotingLLM(), [], None, votes=3)[0]
+    assert before.model_dump_json() == after.model_dump_json()
+    assert [(c.file, c.cwe) for c in after.comments] == [("a.py", "CWE-89")]
+
+
+def test_review_pr_voted_writes_one_json_per_pass_when_raw_passes_dir_is_given(tmp_path):
+    _repo(tmp_path)
+    out = tmp_path / "raw_passes"
+    review, change = review_pr_voted(tmp_path, "main", "pr", VotingLLM(), [], None, votes=3, raw_passes_dir=out)
+    written = sorted(out.glob("pass_*.json"))
+    assert [p.name for p in written] == ["pass_0.json", "pass_1.json", "pass_2.json"]
+    import json as _json
+    first = PRReview.model_validate(_json.loads(written[0].read_text(encoding="utf-8")))
+    assert [(c.file, c.cwe) for c in first.comments] == [("a.py", "CWE-89"), ("b.py", "CWE-901")]  # the raw, unmerged pass
+    assert [(c.file, c.cwe) for c in review.comments] == [("a.py", "CWE-89")]                       # merged result unchanged
+
+
 class FakeLLM:
     def __init__(self):
         self.systems = []

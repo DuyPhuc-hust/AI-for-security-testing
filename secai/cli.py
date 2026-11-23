@@ -218,7 +218,8 @@ def _pr(args, llm):
     elif args.vote:
         pr, change = review_pr_voted(args.repo, args.base, args.head, llm, _policies(args), known, args.vote,
                                       tiered=args.tiered, verify=args.verify, exclusions=args.exclusions,
-                                      near_miss_policy=args.vote_near_miss)
+                                      near_miss_policy=args.vote_near_miss,
+                                      raw_passes_dir=args.vote_raw_passes_dir)
     else:
         pr, change = review_pr(args.repo, args.base, args.head, llm, _policies(args), known, tiered=args.tiered,
                               verify=args.verify, exclusions=args.exclusions)
@@ -455,6 +456,10 @@ def main(argv: list[str] | None = None) -> int:
                     help="with --vote, what to do with a candidate exactly one vote short of a majority: "
                     "'precision' (default) drops it like any other under-quorum candidate; 'recall' keeps it, "
                     "marked in its comment text, trading more false positives for fewer misses")
+    pr.add_argument("--vote-raw-passes-dir", type=Path, metavar="DIR", help="with --vote: also write each "
+                    "independent pass's raw PRReview as its own JSON file in DIR, before they are merged. "
+                    "Default off, zero extra LLM calls either way - lets an offline experiment later recompute "
+                    "vote_merge() at a different quorum (e.g. unanimous vs majority) from the same per-pass data")
     pr.add_argument("--allowlist", type=Path, help="YAML list of accepted findings (file, optional cwe/evidence_contains, a required "
                     "justification); a matching comment is listed as accepted, not reported")
     pr.add_argument("--fail-on-request-changes", action="store_true", help="exit 1 on request_changes (for CI)")
