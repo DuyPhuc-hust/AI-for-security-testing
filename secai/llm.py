@@ -6,10 +6,13 @@ Pydantic model and returns the validated object.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
 import time
+import uuid
+from pathlib import Path
 from typing import Protocol, TypeVar
 
 import anthropic
@@ -207,6 +210,7 @@ class LLM:
         model: str = DEFAULT_MODEL,
         effort: str = DEFAULT_EFFORT,
         client: anthropic.Anthropic | None = None,
+        schema_failure_log_dir: Path | str | None = None,
     ):
         self.model = model
         self.effort = effort
@@ -214,6 +218,13 @@ class LLM:
         self.usage = {"input_tokens": 0, "output_tokens": 0, "calls": 0}
         self.on_wait = None   # optional callback(str) told when a call is waiting out a provider limit
         self.wait_budget = TOTAL_WAIT   # seconds one call may spend waiting; 0 = fail at the first limit (key test)
+        # Opt-in (default off, never set unless the caller asks): when `structured()` exhausts all
+        # `_SCHEMA_ATTEMPTS` retries, write the raw model output plus validation errors from the LAST
+        # attempt to a JSON file in this directory before raising LLMError. Without this there is no way
+        # to inspect post-hoc what the model actually returned on a final schema failure. Purely additive:
+        # it never changes what is returned or raised, and a failure to write the log is swallowed so it
+        # can never turn a schema failure into a different, more confusing crash.
+        self.schema_failure_log_dir = Path(schema_failure_log_dir) if schema_failure_log_dir else None
 
     # output_config's json_schema mode is Claude's own, server-enforced structured output - real Claude
     # models never miss it. It is not guaranteed to be enforced the same way by every endpoint that merely
@@ -232,6 +243,7 @@ class LLM:
     def _structured_once(self, system: str, user: str, schema: type[T]) -> T:
         messages = [{"role": "user", "content": user}]
         last_error: ValidationError | None = None
+        last_text: str | None = None
         for attempt in range(self._SCHEMA_ATTEMPTS):
             try:
                 # create() instead of parse(): parse() validates the body before we can look at stop_reason,
@@ -278,6 +290,7 @@ class LLM:
                 return schema.model_validate_json(text)
             except ValidationError as e:
                 last_error = e
+                last_text = text
                 if attempt < self._SCHEMA_ATTEMPTS - 1:
                     messages = messages + [
                         {"role": "assistant", "content": text},
@@ -285,8 +298,26 @@ class LLM:
                          f"schema ({e.error_count()} error(s)). Reply with ONLY the JSON object - no prose, "
                          "no Markdown, no explanation before or after it."},
                     ]
+        if self.schema_failure_log_dir is not None:
+            self._log_schema_failure(schema, last_text, last_error)
         raise LLMError(f"Model returned output that does not match the expected schema after "
                        f"{self._SCHEMA_ATTEMPTS} attempts: {last_error.error_count() if last_error else 0} errors")
+
+    def _log_schema_failure(self, schema: type[T], raw_text: str | None, error: ValidationError | None) -> None:
+        """Best-effort opt-in debug log of a final (non-retryable) schema failure. Never raises: a logging
+        problem must not replace or mask the real LLMError the caller is about to get."""
+        try:
+            self.schema_failure_log_dir.mkdir(parents=True, exist_ok=True)
+            path = self.schema_failure_log_dir / f"schema_failure_{int(time.time())}_{uuid.uuid4().hex[:8]}.json"
+            path.write_text(json.dumps({
+                "schema": schema.__name__,
+                "model": self.model,
+                "attempts": self._SCHEMA_ATTEMPTS,
+                "raw_output": raw_text,
+                "validation_errors": error.errors() if error else None,
+            }, indent=2, default=str))
+        except Exception:
+            pass
 
 
     def agent_turn(self, system: str, history: list[dict], tools: list) -> "Turn":

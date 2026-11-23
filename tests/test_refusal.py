@@ -185,6 +185,53 @@ def test_non_json_reply_raises_after_every_attempt_fails(mock_api):
         LLM(client=client).structured("s", "u", PolicyBatch)
 
 
+def test_schema_failure_log_dir_is_opt_in_and_off_by_default(mock_api, tmp_path):
+    """Without schema_failure_log_dir, a final schema failure must behave exactly as before: same
+    exception, nothing written anywhere."""
+    client, _, reply = mock_api
+    reply["body"] = message("end_turn", text="still not JSON, sorry")
+    from secai.llm import LLMError
+    with pytest.raises(LLMError, match="after 3 attempts"):
+        LLM(client=client).structured("s", "u", PolicyBatch)
+    assert list(tmp_path.iterdir()) == []  # nothing written anywhere by default
+
+
+def test_schema_failure_log_dir_records_raw_output_on_final_failure(mock_api, tmp_path):
+    """Opt-in: when schema_failure_log_dir is set, a final (non-retryable) schema failure writes the raw
+    model text and validation errors to a file, so a human can inspect what the model actually returned."""
+    client, _, reply = mock_api
+    reply["body"] = message("end_turn", text="still not JSON, sorry")
+    from secai.llm import LLMError
+    log_dir = tmp_path / "schema_failures"
+    with pytest.raises(LLMError, match="after 3 attempts"):
+        LLM(client=client, schema_failure_log_dir=log_dir).structured("s", "u", PolicyBatch)
+    files = list(log_dir.glob("*.json"))
+    assert len(files) == 1
+    logged = json.loads(files[0].read_text())
+    assert logged["raw_output"] == "still not JSON, sorry"
+    assert logged["schema"] == "PolicyBatch"
+    assert logged["validation_errors"]  # non-empty: the pydantic ValidationError details
+
+
+def test_schema_failure_log_dir_is_not_written_on_eventual_success(mock_api, tmp_path):
+    """A schema miss that is corrected within _SCHEMA_ATTEMPTS is not a final failure - nothing should be
+    logged in that case."""
+    client, seen, reply = mock_api
+    calls = {"n": 0}
+
+    def body():
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return message("end_turn", text="not json")
+        return message("end_turn", text='{"results": []}')
+
+    reply["body"] = body
+    log_dir = tmp_path / "schema_failures"
+    out = LLM(client=client, schema_failure_log_dir=log_dir).structured("s", "u", PolicyBatch)
+    assert out.results == []
+    assert not log_dir.exists()
+
+
 def test_defensive_context_is_truthful_about_dynamic_paths():
     """The context attached to every call must not claim things the aggressive dynamic paths violate
     (real HTTP, scanning tools, a shell): a false 'no network / marker file only' claim would be a
