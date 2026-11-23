@@ -217,7 +217,8 @@ def _pr(args, llm):
         _save_trace(args, "pr_review", run)
     elif args.vote:
         pr, change = review_pr_voted(args.repo, args.base, args.head, llm, _policies(args), known, args.vote,
-                                      tiered=args.tiered, verify=args.verify, exclusions=args.exclusions)
+                                      tiered=args.tiered, verify=args.verify, exclusions=args.exclusions,
+                                      raw_passes_dir=args.vote_raw_passes_dir)
     else:
         pr, change = review_pr(args.repo, args.base, args.head, llm, _policies(args), known, tiered=args.tiered,
                               verify=args.verify, exclusions=args.exclusions)
@@ -450,6 +451,10 @@ def main(argv: list[str] | None = None) -> int:
     pr.add_argument("--vote", type=int, metavar="N", help="N independent review passes, kept only when a majority "
                     "agree (same file/CWE, line within 3): costs ~N times the tokens, aimed at the false "
                     "positives one pass does not repeat, not the ones every pass repeats the same way")
+    pr.add_argument("--vote-raw-passes-dir", type=Path, metavar="DIR", help="with --vote: also write each "
+                    "independent pass's raw PRReview as its own JSON file in DIR, before they are merged. "
+                    "Default off, zero extra LLM calls either way - lets an offline experiment later recompute "
+                    "vote_merge() at a different quorum (e.g. unanimous vs majority) from the same per-pass data")
     pr.add_argument("--allowlist", type=Path, help="YAML list of accepted findings (file, optional cwe/evidence_contains, a required "
                     "justification); a matching comment is listed as accepted, not reported")
     pr.add_argument("--fail-on-request-changes", action="store_true", help="exit 1 on request_changes (for CI)")

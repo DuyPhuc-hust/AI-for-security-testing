@@ -530,15 +530,27 @@ def vote_merge(reviews: list[PRReview], quorum: int) -> PRReview:
 
 def review_pr_voted(repo: Path, base: str, head: str, llm: StructuredLLM, requirements: list[Policy],
                      known: list[Finding] | None, votes: int, quorum: int | None = None, tiered: bool = False,
-                     verify: bool = False, exclusions: str | None = None) -> tuple[PRReview, Change]:
+                     verify: bool = False, exclusions: str | None = None,
+                     raw_passes_dir: Path | None = None) -> tuple[PRReview, Change]:
     """review_pr() run `votes` independent times and combined by vote_merge(); `verify`/`exclusions` run ONCE on
     the survivors afterward, not `votes` times (they are an adversarial per-comment check, not a detection pass,
-    so repeating them would only multiply their own cost without adding independent votes)."""
+    so repeating them would only multiply their own cost without adding independent votes).
+
+    `raw_passes_dir`: additive, default-off debug/logging knob (same idea as the SECAI_LLM_CACHE env var in
+    secai/llm.py - opt-in, never changes what is returned). When given, each pass's raw PRReview is written as
+    its own JSON file (`pass_0.json`, `pass_1.json`, ...) in that directory BEFORE vote_merge() runs, so an
+    offline experiment (e.g. recomputing vote_merge() at a different quorum - see eval/quorum_experiment.py) can
+    later replay the exact same per-pass data without any extra LLM calls. Leaving it None (the default) writes
+    nothing and leaves the returned PRReview/Change untouched."""
     quorum = quorum if quorum is not None else votes // 2 + 1
     reviews, change = [], None
     for _ in range(votes):
         review, change = review_pr(repo, base, head, llm, requirements, known, tiered=tiered)
         reviews.append(review)
+    if raw_passes_dir is not None:
+        raw_passes_dir.mkdir(parents=True, exist_ok=True)
+        for i, review in enumerate(reviews):
+            (raw_passes_dir / f"pass_{i}.json").write_text(review.model_dump_json(indent=2), encoding="utf-8")
     merged = vote_merge(reviews, quorum) if votes > 1 else reviews[0]
     if verify or exclusions:
         from .pr_verify import refine_review
