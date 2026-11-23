@@ -93,6 +93,8 @@ def main() -> None:
     if args.java:
         if args.benchmark == Path("targets/BenchmarkPython"):
             args.benchmark = Path("targets/BenchmarkJava")
+        if args.out == Path(__file__).with_name("ground_truth_benchmarkpython.yaml"):
+            args.out = Path(__file__).with_name("ground_truth_benchmarkjava.yaml")
         csv_name, ext, test_dir = "expectedresults-1.2.csv", "java", args.benchmark / "src/main/java/org/owasp/benchmark/testcode"
         source = {"name": "OWASP Benchmark for Java", "version": "1.2", "url": "https://github.com/OWASP-Benchmark/BenchmarkJava",
                   "license": "GPL-2.0 (code is not redistributed here; only file names, CWE ids and labels are recorded)"}
