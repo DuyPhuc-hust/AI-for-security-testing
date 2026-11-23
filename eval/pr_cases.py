@@ -14,6 +14,11 @@ Cases (each is a real git repository built on demand; only the FACTS are committ
                          ground_truth_benchmarkpython.yaml) a PR that adds ONE OWASP Benchmark file: the vulnerable file is a case with an issue
                          anywhere in the file (file mode, like the Benchmark's own scoring), its safe twin is a CLEAN PR, where
                          every comment is a certain false alarm.
+  bench-<test>-java      the same idea, generated at run time with `include_benchmark_java` (a separate flag from
+                         `include_benchmark`, so the already-running Python-only `--benchmark` runs are not affected), from
+                         OWASP BenchmarkJava facts already recorded in ground_truth_benchmarkjava.yaml. Ids carry a `-java-`
+                         marker (`bench-<test>-java-vuln`/`-safe`) so they can never collide with, or be mistaken by a report
+                         directory for, the Python-track `bench-<test>-vuln`/`-safe` ids.
 
 The Benchmark's code (GPL-3.0) is never copied here: the YAML records file names and labels, and the PR repositories are
 assembled at run time from targets/ (scripts/fetch_targets.sh).
@@ -37,6 +42,7 @@ from secai.pr_review import parse_added_lines  # noqa: E402
 TRUTH = ROOT / "eval" / "ground_truth_pr.yaml"
 SHOP_TRUTH = ROOT / "eval" / "ground_truth.yaml"
 BENCH_TRUTH = ROOT / "eval" / "ground_truth_benchmarkpython.yaml"
+BENCH_TRUTH_JAVA = ROOT / "eval" / "ground_truth_benchmarkjava.yaml"
 SHOP_BAD, SHOP_FIXED = "samples/vuln_shop", "samples/vuln_shop_fixed"
 TOLERANCE = 3
 _ENV = {"GIT_AUTHOR_NAME": "secai", "GIT_AUTHOR_EMAIL": "secai@example.invalid", "GIT_COMMITTER_NAME": "secai",
@@ -65,7 +71,8 @@ def _side(spec: dict, dest: Path) -> None:
     elif spec.get("file"):
         src = ROOT / spec["file"]
         if not src.is_file():
-            raise FileNotFoundError(f"{spec['file']} is missing: run scripts/fetch_targets.sh benchmarkpython")
+            hint = spec.get("fetch_hint", "benchmarkpython")   # which `fetch_targets.sh` target has this file
+            raise FileNotFoundError(f"{spec['file']} is missing: run scripts/fetch_targets.sh {hint}")
         (dest / spec["as"]).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dest / spec["as"])
     else:
@@ -122,15 +129,19 @@ def shop_cases(work: Path) -> tuple[list[dict], dict]:
     return [intro, fixes], notes
 
 
-def benchmark_cases() -> list[dict]:
-    t = yaml.safe_load(BENCH_TRUTH.read_text(encoding="utf-8"))
+def _benchmark_cases_from(truth_path: Path, sample_dir: str, fetch_hint: str, id_tag: str = "") -> list[dict]:
+    """One PR per OWASP Benchmark sample file recorded in `truth_path`, in the same shape regardless of language.
+    Never touches targets/ itself: only `materialize()` (via `_side`) does that, and it already raises a clear
+    FileNotFoundError naming the right `fetch_targets.sh` target if the source tree isn't fetched - so this
+    function (and therefore `load()`) can't crash just because a Benchmark source tree is missing locally."""
+    t = yaml.safe_load(truth_path.read_text(encoding="utf-8"))
     cases = []
+    suffix = f"-{id_tag}" if id_tag else ""
     for kind, rows in (("benchmark-vulnerable", t["vulnerabilities"]), ("benchmark-safe", t["decoys"])):
         for r in rows:
-            name = Path(r["file"]).name
-            case = {"id": f"bench-{r['id']}-{'vuln' if kind.endswith('vulnerable') else 'safe'}", "kind": kind,
+            case = {"id": f"bench-{r['id']}{suffix}-{'vuln' if kind.endswith('vulnerable') else 'safe'}", "kind": kind,
                     "base": {"empty": True},
-                    "head": {"file": f"targets/benchmark_sample/{r['file']}", "as": r["file"]},
+                    "head": {"file": f"{sample_dir}/{r['file']}", "as": r["file"], "fetch_hint": fetch_hint},
                     "file_mode": True}
             if kind == "benchmark-vulnerable":
                 case["expected_issues"] = [{"file": r["file"], "line_start": 1, "line_end": 100000, "cwe": r["cwe"],
@@ -142,6 +153,17 @@ def benchmark_cases() -> list[dict]:
     return cases
 
 
+def benchmark_cases() -> list[dict]:
+    return _benchmark_cases_from(BENCH_TRUTH, "targets/benchmark_sample", "benchmarkpython")
+
+
+def benchmark_java_cases() -> list[dict]:
+    """Same idea as benchmark_cases(), ported from OWASP BenchmarkJava facts (ground_truth_benchmarkjava.yaml,
+    already committed) instead of BenchmarkPython. Ids get a `-java-` marker so they never collide with, and are
+    never silently picked up as already-run by, the existing Python-track `bench-*` ids/report files."""
+    return _benchmark_cases_from(BENCH_TRUTH_JAVA, "targets/benchmark_sample_java", "java", id_tag="java")
+
+
 def build(work: Path) -> dict:
     """The committed part: the two vuln_shop cases, computed from the real diff."""
     cases, notes = shop_cases(work)
@@ -151,12 +173,22 @@ def build(work: Path) -> dict:
             "cases": cases}
 
 
-def load(include_benchmark: bool = False) -> dict:
-    """The case recipes to run: the committed vuln_shop cases, plus (optionally) one PR per Benchmark sample file."""
+def load(include_benchmark: bool = False, include_benchmark_java: bool = False) -> dict:
+    """The case recipes to run: the committed vuln_shop cases, plus (optionally) one PR per Benchmark sample file.
+    `include_benchmark` (Python, OWASP Benchmark) and `include_benchmark_java` (Java, OWASP BenchmarkJava) are
+    separate flags on purpose: a caller that only ever passed `include_benchmark` keeps getting exactly the same
+    Python-only cases it always did - adding Java cases is opt-in, never a side effect of the existing flag, so
+    a Python-only measurement run (e.g. a `--vote 3` sweep already in progress) is never disturbed by this."""
     truth = yaml.safe_load(TRUTH.read_text(encoding="utf-8"))
     if include_benchmark:
         truth["cases"] = truth["cases"] + benchmark_cases()
         truth["source"]["benchmark"] = yaml.safe_load(BENCH_TRUTH.read_text(encoding="utf-8"))["source"]
+    if include_benchmark_java:
+        if BENCH_TRUTH_JAVA.is_file():
+            truth["cases"] = truth["cases"] + benchmark_java_cases()
+            truth["source"]["benchmark_java"] = yaml.safe_load(BENCH_TRUTH_JAVA.read_text(encoding="utf-8"))["source"]
+        else:
+            print(f"[pr_cases] {BENCH_TRUTH_JAVA} not found; skipping Java benchmark cases", file=sys.stderr)
     return truth
 
 
@@ -208,6 +240,10 @@ def main() -> None:
         TRUTH.write_text("# Generated by eval/pr_cases.py - do not edit by hand. Facts only; repositories are built on demand.\n"
                          + yaml.safe_dump(truth, sort_keys=False, width=140), encoding="utf-8")
         print(f"-> {TRUTH}")
+    n_py = len(benchmark_cases())
+    n_java = len(benchmark_java_cases()) if BENCH_TRUTH_JAVA.is_file() else 0
+    print(f"+ {n_py} Python Benchmark cases via include_benchmark, {n_java} Java Benchmark cases via "
+          f"include_benchmark_java (neither is committed to {TRUTH.relative_to(ROOT)})")
     shutil.rmtree(args.work, ignore_errors=True)
 
 

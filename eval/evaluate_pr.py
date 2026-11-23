@@ -69,6 +69,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("results", type=Path)
     ap.add_argument("--benchmark", action="store_true", help="the run included the OWASP Benchmark PRs")
+    ap.add_argument("--benchmark-java", action="store_true", help="the run included the OWASP BenchmarkJava PRs")
     ap.add_argument("--tolerance", type=int)
     ap.add_argument("--strict-cwe", action="store_true")
     ap.add_argument("--json", type=Path)
@@ -78,7 +79,7 @@ def main() -> int:
     ap.add_argument("--max-unscored", type=int, default=0)
     args = ap.parse_args()
 
-    truth = pr_cases.load(args.benchmark)
+    truth = pr_cases.load(args.benchmark, args.benchmark_java)
     cases = pr_cases.to_cases(truth["cases"])
     ran = {r.case_id for r in load_results(args.results)}
     cases = [c for c in cases if c.id in ran] or cases            # a partial run (--limit / --only) is scored on what ran

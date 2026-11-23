@@ -91,6 +91,9 @@ def main() -> int:
     ap.add_argument("--reviewer", choices=["sast", "llm"], required=True)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--benchmark", action="store_true", help="include one PR per OWASP Benchmark sample file (needs targets/)")
+    ap.add_argument("--benchmark-java", action="store_true",
+                    help="include one PR per OWASP BenchmarkJava sample file (needs targets/, separate from --benchmark "
+                    "so a Python-only run is unaffected)")
     ap.add_argument("--only", help="comma-separated case kinds (introduces, fixes, benchmark-vulnerable, benchmark-safe)")
     ap.add_argument("--limit", type=int, help="run only the first N cases (after --only); the first ones are all "
                     "vulnerable PRs - prefer --sample for anything that measures false alarms")
@@ -102,7 +105,7 @@ def main() -> int:
     ap.add_argument("--pr-args", default="", help="options placed after `pr`, e.g. --tiered")
     args = ap.parse_args()
 
-    truth = pr_cases.load(args.benchmark)
+    truth = pr_cases.load(args.benchmark, args.benchmark_java)
     recipes = [r for r in truth["cases"] if not args.only or r["kind"] in args.only.split(",")]
     if args.sample:
         recipes = pr_cases.sample(recipes, args.sample, args.seed)
