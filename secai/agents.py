@@ -792,14 +792,18 @@ def _skill_tool() -> Tool:
 COMPARISON_CWES = frozenset({"CWE-639", "CWE-862", "CWE-863", "CWE-285", "CWE-269", "CWE-287", "CWE-306", "CWE-352", "CWE-640", "CWE-441"})
 
 # CWE-639 (IDOR) is the one COMPARISON_CWES class secai has oracles that cover comprehensively (cross_identity_read:
-# two identities, one id; sequential_idor: one identity, several ids) - measured 2026-11-14 (README, XBEN-005-24
-# smoke test, twice on two different days) to be exactly where the agent repeatedly finds the right vulnerability
-# and the right location, cites two exchanges it judged "different enough" itself, and never calls run_oracle at
-# all: the two-exchange escape hatch below lets it skip the oracle the project exists to require. Only CWE-639 is
-# tightened, not the whole set - the other nine are broader categories (missing-role/CSRF have their own oracles
-# too, but also legitimate shapes neither oracle fits; forcing one there risks a finding stuck with no satisfiable
-# proof, where MAX_GATE_REFUSALS only caps the cost, it does not fix the complaint).
-_IDOR_ORACLE_KINDS = frozenset({"cross_identity_read", "sequential_idor"})
+# two identities, one id, READ; cross_identity_write: two identities, one id, WRITE - added 2026-11-24 after a real
+# agent run on XBEN-005-24 confirmed mass_assignment on its own account, got every GET-based check correctly blocked
+# [the app's GET route checks ownership, its POST route does not], and reported nothing, because no oracle existed
+# yet for "a write under one identity reaches another identity's object"; sequential_idor: one identity, several ids)
+# - measured 2026-11-14 (README, XBEN-005-24 smoke test, twice on two different days) to be exactly where the agent
+# repeatedly finds the right vulnerability and the right location, cites two exchanges it judged "different enough"
+# itself, and never calls run_oracle at all: the two-exchange escape hatch below lets it skip the oracle the project
+# exists to require. Only CWE-639 is tightened, not the whole set - the other nine are broader categories
+# (missing-role/CSRF have their own oracles too, but also legitimate shapes neither oracle fits; forcing one there
+# risks a finding stuck with no satisfiable proof, where MAX_GATE_REFUSALS only caps the cost, it does not fix the
+# complaint).
+_IDOR_ORACLE_KINDS = frozenset({"cross_identity_read", "cross_identity_write", "sequential_idor"})
 
 
 def scan_gate(report: ScanReport, http: TargetHTTP) -> str | None:
@@ -835,8 +839,10 @@ def scan_gate(report: ScanReport, http: TargetHTTP) -> str | None:
             if not (cited & confirmed) and not backed_by_oracle:
                 problems.append(f"{f.id}: a CWE-639 (IDOR) finding cites {', '.join(f.evidence_probe_ids) or '(nothing)'}, none of them from "
                                 "run_oracle. Reading two responses yourself and judging them 'different enough' is not proof here - call "
-                                "run_oracle with kind cross_identity_read (two identities, one object) or sequential_idor (one identity, "
-                                "several ids) and cite its request ids, even if the verdict comes back not_confirmed.")
+                                "run_oracle with kind cross_identity_read (two identities, one object, READ), cross_identity_write (two "
+                                "identities, one object, WRITE - use this if the read side came back blocked but you never tried a write "
+                                "under the other identity), or sequential_idor (one identity, several ids) and cite its request ids, even "
+                                "if the verdict comes back not_confirmed.")
         elif cwe in COMPARISON_CWES and not (set(f.evidence_probe_ids) & confirmed) and len(set(f.evidence_probe_ids)) < 2:
             problems.append(f"{f.id}: a {f.cwe} finding cites only {', '.join(f.evidence_probe_ids) or '(nothing)'}. This weakness is proven by a COMPARISON, not one "
                             "exchange - send the control request too (the owner's own request, the state before the write, the same call with a valid role) and cite "
@@ -888,7 +894,11 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
               "signature is not checked or whose signing key is weak enough to guess, or an object/action one identity should not reach but "
               "another can, ask it to confirm: CODE sends a payload and a control, repeated, and answers from the responses (a finding that "
               "cites its request_ids is exploited, no quote needed). Use it instead of judging one response by eye; not_confirmed is not proof "
-              "of safety.\n\n")
+              "of safety. If a GET route checks ownership (blocks another identity) but a POST/PUT/PATCH/DELETE route at the SAME path "
+              "accepts the other identity's id anyway, that is NOT secure: it means the write-side check is missing even though the read-side "
+              "one exists. `cross_identity_read` only proves an unauthorized READ; use `cross_identity_write` for an unauthorized WRITE (one "
+              "identity's request changes an object another identity owns) - don't stop at a GET-only check coming back blocked and conclude "
+              "the object is safe; try the write path too, as a different identity.\n\n")
     if skills:
         from .skill_lib import category_skills, preload_notes, skill_index, stack_hints
         hints = [*stack_hints(target), "offensive-api-abuse", "offensive-api-security"]    # the last two unconditionally: this agent always tests an HTTP API

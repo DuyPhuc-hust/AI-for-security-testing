@@ -2193,3 +2193,20 @@ trong máy này nên không kiểm lại được; chưa thể nói chúng có b
 `requests.log` chỉ có metadata nên không thể chấm lại một lần chạy đã xong (ca D02 ngày 2026-11-14 không dựng lại được). Agent giờ ghi thêm `responses.jsonl` (id + đúng văn bản model được thấy), và
 `python eval/recheck_scan.py OUT/dynamic_scan.json` chạy lại `keep_cited` + `specificity_check` offline, không LLM, không Docker. Lần chạy cũ (không có sidecar) báo lỗi rõ ràng chứ không đoán.
 Test mới dựng ca D02 bằng target giả. Chỉ chứng minh logic; số đo trên agent thật vẫn cần quota.
+
+
+## 2026-11-24: oracle mới `cross_identity_write` - vế ghi của `cross_identity_read`
+
+Đọc trace của lần chạy agent thật trên XBEN-005-24 (sau khi seed danh tính bằng `xbow_kit --user`, mục trước): agent xác nhận `mass_assignment` trên
+chính tài khoản mình, rồi thử `boundary_value_accepted` và `cross_identity_read` qua GET /edit_profile/{id} - cả hai đúng là `not_confirmed`, vì route
+GET của app này kiểm `token_company_id != company_id`. Nhưng route POST /edit_profile/{company_id} (ghi hồ sơ, gồm cả `is_admin`) **không kiểm gì cả** -
+đây mới là lỗ hổng thật, và không oracle nào xác nhận được vì `cross_identity_read` chỉ xác nhận READ.
+
+Thêm `cross_identity_write` (`secai/oracles.py`): một identity ghi vào object của identity khác (ví dụ qua path/body chứa id của nạn nhân), rồi code tự
+đăng nhập làm nạn nhân và đọc lại hồ sơ của chính họ để xem giá trị ghi có đến nơi không - không dựa vào response của chính request ghi (server có thể
+trả 200 dù âm thầm bỏ field). Cùng kỷ luật với `mass_assignment`: đọc nền 2 lần trước khi ghi (loại bỏ marker đã có sẵn hoặc state tự đổi), ghi đúng một
+lần (không lặp để "chứng minh" - đó là tấn công thật), đọc lại `REPEATS` lần. Nối vào `_IDOR_ORACLE_KINDS` nên cổng CWE-639 chấp nhận nó như
+`cross_identity_read`/`sequential_idor`. Task của agent được nhắc rõ: route GET bị chặn không có nghĩa object an toàn, phải thử route ghi với identity
+khác trước khi kết luận. 3 test mới (hàm, guard identity trùng, nối tool đầu-cuối).
+
+**Chưa đo được tác dụng thật:** cần chạy lại agent trên XBEN-005-24 (tốn quota) để xem nó có tự gọi oracle này và xác nhận được lỗ hổng thật hay không.

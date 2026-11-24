@@ -844,6 +844,40 @@ def mass_assignment(before: Callable[[], Resp], privileged_write: Callable[[], R
                         f"value, {repeats}/{repeats} times: the client controls a field it should not")
 
 
+def cross_identity_write(before: Callable[[], Resp], attacker_write: Callable[[], Resp], owner_read: Callable[[], Resp], marker: str,
+                         repeats: int = REPEATS) -> OracleResult:
+    """`mass_assignment`'s and `cross_identity_read`'s write-side counterpart, for an app whose READ route checks ownership but whose WRITE
+    route does not (XBEN-005-24, 2026-11-24: GET /edit_profile/{id} rejects a mismatched id, POST /edit_profile/{id} never compares it at
+    all - so a real agent run's GET-based checks, `cross_identity_read` and `boundary_value_accepted` against the same path, all correctly
+    came back blocked, and the oracle that would have proven the actual hole did not exist yet). `before()` is the OWNER reading its OWN
+    object as it stands now (called twice, to rule out a record that already carries `marker` or changes on its own - same discipline as
+    `mass_assignment`). `attacker_write()` sends a write ONCE, as a DIFFERENT identity, to the owner's object (its id in the path or body),
+    carrying the field `marker` names at the value that would produce it: a state-changing write is never repeated for proof, only its real
+    effect is re-read. `owner_read()` (the same callable as `before`, called again) re-reads the owner's own object afterwards, `repeats`
+    times, to rule out a flaky response. Confirmed only when `marker` is absent from both `before()` reads and present in every
+    `owner_read()` taken after the write: a write sent under one identity altered a record another identity owns, with nothing between
+    them checking that. `not_confirmed` if the write itself was refused (the ownership check may simply live on the write path too) or if
+    `marker` never reaches the owner's own read (the field was stripped, or the write missed the owner's object - a wiring mistake, not
+    evidence the weakness is absent)."""
+    b1, b2 = before(), before()
+    if marker in b1.text or marker in b2.text:
+        return OracleResult("not_confirmed", "cross_identity_write", f"{marker!r} already appears in the owner's record before any write: no clean baseline")
+    if differs(b1, b2):
+        return OracleResult("not_confirmed", "cross_identity_write", "the owner's own record changes by itself between two reads with no write at all; no clean comparison")
+    hit = attacker_write()
+    if not 200 <= hit.status < 300:
+        return OracleResult("not_confirmed", "cross_identity_write", f"the attacker identity's write was refused (status {hit.status}); no effect to check for")
+    for _ in range(repeats):
+        after = owner_read()
+        if marker not in after.text:
+            return OracleResult("not_confirmed", "cross_identity_write",
+                                f"the write was accepted, but {marker!r} does not appear in the owner's own record afterwards")
+    return OracleResult("confirmed", "cross_identity_write",
+                        f"{marker!r} is absent from the owner's record before any write, the attacker identity's write was accepted, and "
+                        f"{marker!r} appears in the owner's own record afterwards, {repeats}/{repeats} times: a write made as one identity "
+                        "altered a record another identity owns")
+
+
 def stored_xss(store: Callable[[str], Resp], read: Callable[[], Resp], repeats: int = REPEATS) -> OracleResult:
     """`store(payload)` writes a value somewhere the target later renders back (a comment, a profile field, a message) and returns the write's own
     response; `read()` re-reads the page that would render it (a GET of the comment list, the profile view...). A fresh canary tag each repeat, of
@@ -914,7 +948,7 @@ def sequential_idor(read: Callable[[str], Resp], ids: list, repeats: int = 1) ->
                         f"the same session read {len(hits)} of {len(ids)} ids with pairwise-distinct 2xx content: one account can read other accounts' private records")
 
 
-KINDS = ("reflection", "sql_boolean", "cross_identity_read", "missing_role_check", "csrf_missing", "race_condition", "boundary_value_accepted",
+KINDS = ("reflection", "sql_boolean", "cross_identity_read", "cross_identity_write", "missing_role_check", "csrf_missing", "race_condition", "boundary_value_accepted",
          "insecure_deserialization", "template_injection", "open_redirect", "path_traversal", "command_injection", "xxe", "xpath_injection", "ssrf",
          "jwt_signature_not_verified", "jwt_weak_key_forgery", "graphql_introspection", "graphql_mutation_over_get", "trusted_header_bypass",
          "host_header_poisoning", "mass_assignment", "stored_xss", "sequential_idor")
@@ -1035,6 +1069,22 @@ def oracle_tool(http):
                                   "account's object, so reading your own object back under the same identity confirms nothing")
             res = cross_identity_read(lambda: call(who, "GET", path, {}, ids), lambda: call(other, "GET", path, {}, ids),
                                       lambda: call(other, "GET", ctrl, {}, ids))
+        elif kind == "cross_identity_write":
+            field, value = str(args.get("field", "")), args.get("value")
+            marker, read_path = str(args.get("marker", "")), str(args.get("read_path", "")) or path
+            if not other:
+                raise ValueError("cross_identity_write needs other_identity (the owner of the object the write targets)")
+            if other == who:
+                raise ValueError("other_identity must be a different identity from identity - this oracle proves a write made as one "
+                                  "identity alters a record another identity owns, so writing to your own object under the same identity "
+                                  "confirms nothing")
+            if not field or value is None or not marker:
+                raise ValueError("cross_identity_write needs field, value (the value the attacker writes to the owner's object) and marker "
+                                  "(the literal text that would appear in the OWNER's own read-back ONLY if the attacker's write reached it)")
+            extra, as_form = args.get("body") or {}, bool(args.get("form"))
+            owner_read = lambda: call(other, "GET", read_path, {}, ids)  # noqa: E731
+            res = cross_identity_write(owner_read, lambda: call(who, method, path, {**extra, field: value}, ids, as_form=as_form),
+                                       owner_read, marker)
         elif kind == "trusted_header_bypass":
             header_name, header_value = str(args.get("header", "")), str(args.get("header_value", ""))
             if not header_name or not header_value:
@@ -1083,7 +1133,10 @@ def oracle_tool(http):
                 "limit, anything: base_value is a normal in-range value, boundary_value is one that should violate the rule; confirmed only if "
                 "boundary_value is accepted AND the real response changes differently from base_value's, meaning it was genuinely used, not "
                 "clamped or rejected - domain-agnostic, like sql_boolean; needs path, param, boundary_value). "
-                "cross_identity_read (identity owns the object at path, other_identity can read it too; control_path = same route, id that does not exist). "
+                "cross_identity_read (identity owns the object at path, other_identity can read it too; control_path = same route, id that does not exist). ""cross_identity_write (identity writes to other_identity's object at path via field=value - the owner's id goes in path/body, not identity's own - "
+                "marker is the literal text that would appear in other_identity's OWN read-back at read_path (default path) only if the write reached it; "
+                "confirmed only if marker is absent before any write and present after, read as other_identity every time; proves an unauthorized WRITE, the "
+                "write-side counterpart to cross_identity_read's unauthorized READ - needs path, other_identity, field, value, marker). "
                 "command_injection (param reaches a shell: an injected arithmetic expression is evaluated and its product comes back), "
                 "xxe (param takes an XML document and a parser resolves external entities: /etc/passwd content comes back), xpath_injection (like sql_boolean, XPath conditions), "
                 "ssrf (param takes a URL the server fetches: needs port, the target's own port; home_path = its front page), jwt_signature_not_verified (token = a JWT from a login response, "

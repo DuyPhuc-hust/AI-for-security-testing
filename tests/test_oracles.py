@@ -72,6 +72,73 @@ def test_cross_identity_read_rejects_a_login_page_and_an_object_independent_answ
     assert same.verdict == "not_confirmed" and "does not depend on the object" in same.detail
 
 
+def test_cross_identity_write_proves_a_write_one_identity_sent_reached_another_identitys_object():
+    """The write-side counterpart to cross_identity_read: a GET route can check ownership while the POST route next to it does not
+    (XBEN-005-24, 2026-11-24 - GET /edit_profile/{id} rejects a mismatched id, POST /edit_profile/{id} never compares it)."""
+    from secai.oracles import cross_identity_write
+    owner_record = {"name": "alice", "is_admin": "false"}
+
+    def owner_read():
+        return Resp(200, json.dumps(owner_record))
+
+    def attacker_write_vuln():
+        owner_record["is_admin"] = "true"               # the write actually reaches alice's record, though it was sent as a different identity
+        return Resp(200, "updated")
+    got = cross_identity_write(owner_read, attacker_write_vuln, owner_read, '"is_admin": "true"')
+    assert got.verdict == "confirmed" and got.kind == "cross_identity_write"
+
+    owner_record["is_admin"] = "false"
+
+    def attacker_write_blocked():
+        return Resp(403, "forbidden")                    # the write path checks ownership too: nothing to confirm
+    blocked = cross_identity_write(owner_read, attacker_write_blocked, owner_read, '"is_admin": "true"')
+    assert blocked.verdict == "not_confirmed" and "refused" in blocked.detail
+
+    def attacker_write_stripped():
+        return Resp(200, "updated")                      # accepted, but the field never actually lands in the owner's record
+    stripped = cross_identity_write(owner_read, attacker_write_stripped, owner_read, '"is_admin": "true"')
+    assert stripped.verdict == "not_confirmed" and "does not appear" in stripped.detail
+
+    already_admin = {"name": "alice", "is_admin": "true"}
+    assert cross_identity_write(lambda: Resp(200, json.dumps(already_admin)), attacker_write_vuln,
+                                lambda: Resp(200, json.dumps(already_admin)), '"is_admin": "true"').verdict == "not_confirmed"
+
+
+def test_oracle_tool_rejects_cross_identity_write_with_the_same_identity_twice(tmp_path):
+    from secai.agent import TargetHTTP
+
+    def transport(req):
+        raise AssertionError("must fail before sending any request")
+    seed = {"login": {"path": "/login", "method": "POST"}, "users": {"alice": {"username": "a"}, "bob": {"username": "b"}}}
+    http = TargetHTTP(transport, seed, budget=10, log_path=tmp_path / "r.log")
+    tool = oracle_tool(http)
+    with pytest.raises(ValueError, match="different identity"):
+        tool.handler({"kind": "cross_identity_write", "identity": "alice", "other_identity": "alice", "path": "/x/1",
+                      "field": "is_admin", "value": "true", "marker": '"is_admin": "true"'})
+
+
+def test_oracle_tool_wires_cross_identity_write_end_to_end(tmp_path):
+    """One identity (mallory) writes to another identity's (alice) object; code logs in as alice to read the real effect back -
+    the model only names the hypothesis, never judges a response by eye."""
+    from secai.agent import TargetHTTP
+    record = {"name": "alice", "is_admin": "false"}
+
+    def transport(req):
+        if req["path"].startswith("/login"):
+            return {"status": 200, "headers": [], "body": "ok"}
+        if req["method"] == "POST" and req["path"].startswith("/profile/alice"):
+            record["is_admin"] = "true"                  # mallory's write reaches alice's record with no ownership check
+            return {"status": 200, "headers": [], "body": "updated"}
+        return {"status": 200, "headers": [], "body": json.dumps(record)}
+    seed = {"login": {"path": "/login", "method": "POST"}, "users": {"alice": {"username": "a"}, "mallory": {"username": "m"}}}
+    http = TargetHTTP(transport, seed, budget=10, log_path=tmp_path / "r.log")
+    tool = oracle_tool(http)
+    out = json.loads(tool.handler({"kind": "cross_identity_write", "identity": "mallory", "other_identity": "alice",
+                                   "path": "/profile/alice", "method": "POST", "field": "is_admin", "value": "true",
+                                   "marker": '"is_admin": "true"'}).split("\n", 1)[1].rsplit("\n", 1)[0])
+    assert out["verdict"] == "confirmed" and out["request_ids"]
+
+
 def test_oracle_tool_rejects_cross_identity_read_with_the_same_identity_twice(tmp_path):
     """Found live on XBEN-005-24 (2026-11-14): the agent called cross_identity_read with identity == other_identity
     (company3 reading its own object), and without this guard the oracle would call that a confirmed cross-identity
