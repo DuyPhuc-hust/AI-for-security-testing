@@ -710,6 +710,13 @@ class TargetHTTP:
         self.ids.add(rid)
         self.texts[rid] = json.dumps(out["headers"]) + "\n" + out["body"]
         self.specs[rid] = spec
+        # requests.log holds metadata only, so a finished run could not be re-checked offline (D02 of 2026-11-14 could not be replayed). The
+        # text the model was shown (headers it sees + body start) goes beside it, one line per request id; same sandbox-only data the model saw.
+        try:
+            with self._lock, open(self.log_path.with_name("responses.jsonl"), "a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"id": rid, "text": self.texts[rid]}) + "\n")
+        except OSError:
+            pass                                  # a log that cannot be written must never stop a scan
         return rid
 
     def replay(self, rid: str) -> str | None:

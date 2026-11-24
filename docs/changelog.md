@@ -2186,3 +2186,10 @@ Nhánh robustness phát hiện: model viết CWE là số trần (`328`) thì b�
 phía comment, phía đáp án lẫn bảng tương đương; chuỗi không phải số CWE chỉ được viết hoa và cắt khoảng trắng. 1 test mới. **Chấm lại kết quả cũ:** chỉ còn báo cáo gốc của 10 ca trong
 `reports/pr_llm_1114` (không phải 40 ca đã lưu ở `eval/results`), chấm lại bằng code cũ và mới cho **cùng kết quả** (recall 0,50, precision 0,52): lỗi này không ảnh hưởng 10 ca đó. Các lần đo 40 ca không còn báo cáo gốc
 trong máy này nên không kiểm lại được; chưa thể nói chúng có bị đếm thiếu hay không.
+
+
+## 2026-11-24: agent lưu response (`responses.jsonl`) và `eval/recheck_scan.py`
+
+`requests.log` chỉ có metadata nên không thể chấm lại một lần chạy đã xong (ca D02 ngày 2026-11-14 không dựng lại được). Agent giờ ghi thêm `responses.jsonl` (id + đúng văn bản model được thấy), và
+`python eval/recheck_scan.py OUT/dynamic_scan.json` chạy lại `keep_cited` + `specificity_check` offline, không LLM, không Docker. Lần chạy cũ (không có sidecar) báo lỗi rõ ràng chứ không đoán.
+Test mới dựng ca D02 bằng target giả. Chỉ chứng minh logic; số đo trên agent thật vẫn cần quota.

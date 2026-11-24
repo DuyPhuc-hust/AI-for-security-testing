@@ -874,6 +874,7 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
     work_dir = Path(work_dir)
     work_dir.mkdir(parents=True, exist_ok=True)
     (work_dir / "requests.log").unlink(missing_ok=True)
+    (work_dir / "responses.jsonl").unlink(missing_ok=True)
     extra = ("You also have `run_in_target`: run a shell command inside the target container (no host, no "
              "internet) to inspect the app from the inside when an HTTP response alone cannot confirm a "
              "weakness. Cite the http_request ids (R01...) for findings; describe any run_in_target evidence "

@@ -103,3 +103,20 @@ Chín ngày giữa hai lần cập nhật đã làm: 15 oracle module 5 (2026-11
 **Phát hiện phương pháp đáng chú ý:** hai lần trong cùng ngày 2026-11-14 (oracle `sequential_idor` trên vuln_shop, agent trên `XBEN-005-24`) agent **tìm đúng loại lỗ hổng và đúng vị trí nhưng không tự xác nhận bằng oracle để chốt kết quả** - một giới hạn lặp lại, không phải sự cố ngẫu nhiên, đáng nêu rõ trong phần thảo luận của luận văn thay vì chỉ báo con số recall.
 
 **Vẫn chưa có bằng chứng** (giữ nguyên từ bản 2026-11-03, cập nhật phần đã đóng): agent tốt hơn pipeline (module 3) - chưa; module 5 phát hiện lỗi thật trên benchmark độc lập ở quy mô đủ lớn - mới 1/8 trên mẫu rất nhỏ; kết quả giữ nguyên trên model mạnh hơn - chưa thử có hệ thống.
+
+
+## Cập nhật 2026-11-24: vòng nghiên cứu thêm 7 hướng (kết quả trung thực: chưa hướng nào có lợi ích đo được)
+
+Đã tìm hiểu rồi áp dụng (ghi là "adopted AI review", chỉ lấy ý tưởng từ mã AGPL/không rõ giấy phép). Chi tiết từng hướng nằm ở `docs/changelog.md` và chương 4. Tóm tắt:
+
+| Hướng | Việc đã làm | Đã đo | Kết quả |
+|---|---|---|---|
+| Verifier độc lập (module 5) | `specificity_check`: trích dẫn cũng có mặt ở đa số response không được cite thì finding về `hypothesis`; từ nay `responses.jsonl` lưu response và `eval/recheck_scan.py` chấm lại offline | 1 lần chạy agent thật trên XBEN-005-24: 0 finding nên hàm không có gì để kiểm; dựng lại ca D02 bằng target giả, offline: finding trích `<!DOCTYPE html>` bị hạ, finding trích flag riêng được giữ | Logic đúng trên ca dựng; **chưa có số đo trên agent thật** |
+| TM-Bench (module 3) | Không làm adapter | Không | Đáp án chuẩn do LLM sinh, 90% điểm do LLM chấm, không có dữ liệu công khai |
+| `secai threats --actors` (module 3) | Hồ sơ kẻ tấn công trước khi tìm threat, mặc định tắt | d1-d4 x 3 lần, 2 chế độ | recall −0,03, khoảng tin cậy 95% [−0,09, +0,045] chứa 0: **không có lợi ích đo được** |
+| OpenSSF CVE Benchmark (module 4) | Bộ đo thứ hai: 121 cặp CVE, 242 PR | SAST toàn bộ 242 PR; SAST+LLM chỉ 31/40 ca (hết quota) | recall 0,19 → 0,31, PR sạch bị báo 0,07 → 0,20, khoảng tin cậy chồng nhau: **chưa kết luận được** |
+| Độ bền PR review (module 4) | Viết lại PR theo 5 kiểu (đổi tên, comment, comment gây hiểu lầm, tiêm lệnh, định dạng) | 18 lỗi x 3 lần mỗi kiểu | verdict không đổi, tiêm lệnh không làm sót lỗi; số lỗi tìm được dao động trong nhiễu |
+| Kiểm phản thực (module 4) | `secai pr --counterfactual` (chỉ gắn nhãn; `--counterfactual-drop` không khuyến nghị) | 14 comment | nhãn chỉ về đúng hướng (50% so với 25%) nhưng khoảng tin cậy 19-81%: **chưa chứng minh phân biệt được** |
+| A.S.E 2.0 | Không dùng | Không | Đo code AI sinh ra, không đo reviewer |
+
+Sửa lỗi nhỏ: `pr_scoring.cwe_ok` đọc `328` và `CWE-328` là một (chấm lại 10 ca còn báo cáo gốc: không đổi); `eval/xbow_kit.py prepare --user` ghi danh tính vào manifest.
