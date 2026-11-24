@@ -1,0 +1,246 @@
+{
+ "cases": 31,
+ "scored_cases": 31,
+ "unscored": 0,
+ "status": {
+  "ok": 31
+ },
+ "missing_results": [],
+ "tolerance": 3,
+ "strict_cwe": false,
+ "overall": {
+  "tp": 3,
+  "fp": 6,
+  "fn": 13,
+  "precision": 0.3333333333333333,
+  "recall": 0.1875,
+  "f1": 0.24000000000000005,
+  "recall_ci": [
+   0.06591478773586765,
+   0.4300935986845823
+  ],
+  "precision_ci": [
+   0.12058159868274293,
+   0.6458026525009102
+  ]
+ },
+ "per_cwe": {
+  "CWE-116": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 3,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.5615060804490177
+   ],
+   "precision_ci": null
+  },
+  "CWE-20": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 1,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.7934567085261071
+   ],
+   "precision_ci": null
+  },
+  "CWE-22": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 1,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.7934567085261071
+   ],
+   "precision_ci": null
+  },
+  "CWE-327": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 1,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.7934567085261071
+   ],
+   "precision_ci": null
+  },
+  "CWE-338": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 1,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.7934567085261071
+   ],
+   "precision_ci": null
+  },
+  "CWE-730": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 2,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.6576280471103807
+   ],
+   "precision_ci": null
+  },
+  "CWE-78": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 2,
+   "precision": null,
+   "recall": 0.3333333333333333,
+   "f1": 0.5,
+   "recall_ci": [
+    0.0614903152761605,
+    0.7923450448735121
+   ],
+   "precision_ci": null
+  },
+  "CWE-79": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 2,
+   "precision": null,
+   "recall": 0.3333333333333333,
+   "f1": 0.5,
+   "recall_ci": [
+    0.0614903152761605,
+    0.7923450448735121
+   ],
+   "precision_ci": null
+  },
+  "CWE-94": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 0,
+   "precision": null,
+   "recall": 1.0,
+   "f1": 1.0,
+   "recall_ci": [
+    0.20654329147389294,
+    1.0
+   ],
+   "precision_ci": null
+  }
+ },
+ "decoy_hits": 0,
+ "clean_cases": 15,
+ "clean_cases_flagged": 1,
+ "clean_case_fp_rate": 0.06666666666666667,
+ "clean_case_fp_ci": [
+  0.011866588606194856,
+  0.2981707755242399
+ ],
+ "findings_on_clean_cases": 1,
+ "comments": 9,
+ "comments_on_changed_lines": 1.0,
+ "evidence_verified_rate": null,
+ "verdict_accuracy": 0.5806451612903226,
+ "verdict_cases": 31,
+ "verdict_ci": [
+  0.40765964352020967,
+  0.7358469692645074
+ ],
+ "fixed_tracking": {
+  "tp": 0,
+  "fp": 0,
+  "fn": 0,
+  "precision": null,
+  "recall": null,
+  "f1": null,
+  "recall_ci": null,
+  "precision_ci": null
+ },
+ "remaining_tracking": {
+  "tp": 0,
+  "fp": 0,
+  "fn": 0,
+  "precision": null,
+  "recall": null,
+  "f1": null,
+  "recall_ci": null,
+  "precision_ci": null
+ },
+ "tokens": {
+  "input": 0,
+  "output": 0
+ },
+ "latency_s_mean": 2.233548387096774,
+ "unmatched_comments": [
+  {
+   "case": "ossf-CVE-2017-16031-vuln",
+   "file": "lib/manager.js",
+   "line": 706,
+   "cwe": "CWE-338",
+   "severity": "low",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2017-16031-vuln",
+   "file": "lib/manager.js",
+   "line": 707,
+   "cwe": "CWE-338",
+   "severity": "low",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2017-18635-vuln",
+   "file": "app/ui.js",
+   "line": 51,
+   "cwe": "CWE-79",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2017-18635-vuln",
+   "file": "app/ui.js",
+   "line": 419,
+   "cwe": "CWE-79",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2017-18635-vuln",
+   "file": "app/ui.js",
+   "line": 434,
+   "cwe": "CWE-79",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2017-5954-patched",
+   "file": "lib/deserialize.js",
+   "line": 34,
+   "cwe": "CWE-95",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": true
+  }
+ ],
+ "fingerprint": "9032454e43e9"
+}

@@ -78,6 +78,7 @@ Chi tiết giấy phép và commit: [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTI
 - **Cloudflare security-audit-skill** (MIT) và **claude-code-security-review** (MIT): xem THIRD_PARTY_NOTICES.md.
 - **ReviewBench** (KyleSau, MIT) và bài của GitHub về chỉ số grounded/augmented (RQ2): lấy bộ so khớp tất định, ghép một-một, quy tắc "lỗi không phải
   không thấy gì", Wilson, cổng hồi quy → `eval/pr_scoring.py` (ported); dữ liệu và cách dựng PR là của secai. Không lấy giám khảo LLM (chưa hiệu chỉnh với nhãn người).
+- **OpenSSF CVE Benchmark** (MIT; **adopted, AI review**): bộ đánh giá PR review thứ hai, độc lập với OWASP Benchmark, gồm CVE JS/TS thật. Repo của họ chỉ có metadata (commit trước/sau vá, file và dòng lỗi, CWE) nên không chép gì: clone metadata và tải đúng hai commit của từng dự án vào `targets/` (không commit) lúc chạy; chỉ facts (id, commit, danh sách file, dòng kỳ vọng tính từ diff thật) nằm trong `eval/ground_truth_ossf.yaml`. Mỗi CVE thành hai PR: PR đưa lỗi vào (base = bản vá, head = bản lỗi) và chính PR vá (PR sạch). → `eval/ossf_cases.py`.
 - Đã đọc nhưng không lấy gì: `claudecode/evals/` của claude-code-security-review — chỉ là trình chạy audit trên PR GitHub thật (ghi thành công,
   thời gian, số finding), **không có đáp án chuẩn nên không chấm precision/recall**; mô tả trước đó của mình về nó là sai.
 - Chưa làm: xuất Threat Dragon JSON (mục 5), mẫu test RESTler / Schemathesis (7), đích vulpy / Juice Shop (8), lấy ngữ cảnh theo vòng (9).

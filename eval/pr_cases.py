@@ -66,7 +66,10 @@ def _copy_tree(src: Path, dest: Path) -> None:
 
 
 def _side(spec: dict, dest: Path) -> None:
-    if spec.get("dir"):
+    if spec.get("ossf"):
+        import ossf_cases
+        ossf_cases.export_tree(spec["ossf"], dest)
+    elif spec.get("dir"):
         _copy_tree(ROOT / spec["dir"], dest)
     elif spec.get("file"):
         src = ROOT / spec["file"]
@@ -173,7 +176,7 @@ def build(work: Path) -> dict:
             "cases": cases}
 
 
-def load(include_benchmark: bool = False, include_benchmark_java: bool = False) -> dict:
+def load(include_benchmark: bool = False, include_benchmark_java: bool = False, include_ossf: bool = False) -> dict:
     """The case recipes to run: the committed vuln_shop cases, plus (optionally) one PR per Benchmark sample file.
     `include_benchmark` (Python, OWASP Benchmark) and `include_benchmark_java` (Java, OWASP BenchmarkJava) are
     separate flags on purpose: a caller that only ever passed `include_benchmark` keeps getting exactly the same
@@ -189,6 +192,11 @@ def load(include_benchmark: bool = False, include_benchmark_java: bool = False) 
             truth["source"]["benchmark_java"] = yaml.safe_load(BENCH_TRUTH_JAVA.read_text(encoding="utf-8"))["source"]
         else:
             print(f"[pr_cases] {BENCH_TRUTH_JAVA} not found; skipping Java benchmark cases", file=sys.stderr)
+    if include_ossf:
+        import ossf_cases
+        truth["cases"] = truth["cases"] + ossf_cases.load_cases()
+        truth["source"]["ossf_cve_benchmark"] = ossf_cases.META_URL + " (MIT), metadata only; see eval/ossf_cases.py"
+        truth["cwe_equivalents"] = ossf_cases.extra_equivalents(truth.get("cwe_equivalents"))
     return truth
 
 
@@ -201,9 +209,15 @@ def sample(recipes: list[dict], n: int, seed: int = 42) -> list[dict]:
     if n >= len(recipes):
         return list(recipes)
     rng = random.Random(seed)
-    keep = [r for r in recipes if not r["kind"].startswith("benchmark")]
+    keep = [r for r in recipes if not r["kind"].startswith(("benchmark", "ossf"))]
     rest = n - len(keep)
     out = keep[:n]
+    paired = [r for r in recipes if r.get("pair")]
+    if rest > 0 and paired:                  # OpenSSF CVE Benchmark: sample CVEs, keep BOTH PRs of each (vulnerable + its own fix)
+        pairs = sorted({r["pair"] for r in paired})
+        chosen = set(rng.sample(pairs, min(len(pairs), rest // 2)))
+        out += [r for r in paired if r["pair"] in chosen]
+        rest = 0
     if rest > 0:
         vuln = [r for r in recipes if r["kind"] == "benchmark-vulnerable"]
         safe = [r for r in recipes if r["kind"] == "benchmark-safe"]

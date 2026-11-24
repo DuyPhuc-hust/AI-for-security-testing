@@ -2173,3 +2173,8 @@ recall chặt trên 22 mục: cơ sở **0,530** (0,545 / 0,500 / 0,545) so vớ
 insider 41, opportunistic 17, crime 13, negligent 4, competitor 2, supply-chain 2, apt/hacktivist 0 - mô hình dồn vào ba loại, nên bước này chủ yếu gắn nhãn chứ không mở rộng góc nhìn.
 Giữ lại như tính năng tùy chọn (trường `actor` có ích cho người đọc báo cáo), **không** bật mặc định và không nên viết là cải thiện recall. Hạn chế: một model, một ngày, 3 lần, đáp án một người nhận, từ khoá là gốc từ.
 Lần chạy cuối gặp 429 (hết nhịp quota) vài lần, tự thử lại và hoàn tất; 24/24 lần chạy xong.
+## 2026-11-24: OpenSSF CVE Benchmark làm bộ đánh giá PR review thứ hai (nhánh `feat/cve-benchmark-pr-eval`)
+
+`eval/ossf_cases.py` (+ `eval/ground_truth_ossf.yaml`, cờ `--ossf` ở `run_pr_eval.py`/`evaluate_pr.py`, `pr_cases.load(include_ossf=)`, `tests/test_ossf_cases.py` 8 test không cần mạng): mỗi CVE JS/TS thật thành hai PR (đưa lỗi vào, và chính PR vá coi là PR sạch), 121 cặp dùng được trên 223 CVE.
+Metadata MIT, không chép gì vào repo; nằm trong THIRD_PARTY_NOTICES.md và docs/open_source_map.md (nhận về: adopted, AI review). Đo: SAST toàn bộ 242 PR recall 0,16, PR sạch bị báo 0,07; trên 31 ca (15 cặp + 1) SAST recall 0,19 / báo động giả 0,07 so với SAST+LLM 0,31 / 0,20, **CI chồng nhau, không kết luận được**. Chạy dừng ở 31/40 vì cả hai key Gemini hết hạn mức ngày.
+Chi tiết và giới hạn: chương 4, mục "bộ đánh giá PR review thứ hai".
