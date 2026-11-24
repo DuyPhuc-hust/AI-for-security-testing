@@ -573,6 +573,8 @@ class PRComment(BaseModel):
     verification: Optional[Literal["confirmed", "needs_validation", "rejected"]] = Field(
         default=None, description="Set by the tool, leave null")
     verification_reason: str = Field(default="", description="Set by the tool, leave empty")
+    counterfactual: Optional[Literal["attributed", "not_attributed", "unstable", "unchecked"]] = Field(
+        default=None, description="Set by the tool, leave null: result of the optional counterfactual check (secai.pr_counterfactual)")
 
 
 class PRReview(BaseModel):

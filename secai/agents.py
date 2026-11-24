@@ -498,7 +498,7 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
     # does not), and only for the "general" class - an agent run has no per-class passes.
     from . import ledger as cov
     units = cov.seed(scan.entry_points, root)
-    opened = {str(s.input.get("path", "")).strip() for s in run.trace if s.tool == "read_file" and not s.error}
+    opened = _opened(run)
     for rel in sorted(opened):
         cov.close(units, rel, "general", "triage",
                   [(f.id, f.line) for f in scan.findings if f.file == rel and f.verdict != "false_positive"])

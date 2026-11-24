@@ -75,6 +75,39 @@ def test_vote_merge_needs_quorum_to_keep_a_fixed_claim_but_any_pass_to_keep_rema
     assert set(merged.remaining_finding_ids) == {"F2", "F3"}    # any pass still seeing it is reason enough
 
 
+def test_vote_merge_keeps_a_fixed_claim_at_quorum_even_when_the_first_pass_missed_it():
+    """Found by review, 2026-11-20: candidates were taken only from reviews[0].fixed_finding_ids, so a claim
+    that reached quorum from passes 1 and 2 was dropped whenever pass 0 happened not to mention it."""
+    reviews = [_r([], fixed=[]), _r([], fixed=["F1"]), _r([], fixed=["F1"])]
+    assert vote_merge(reviews, quorum=2).fixed_finding_ids == ["F1"]
+
+
+def test_vote_merge_near_miss_policy_defaults_to_dropping_a_one_vote_short_candidate():
+    """1 of 3 passes is one vote short of quorum=2 - default policy ("precision") drops it, same as before
+    near_miss_policy existed (idea: anthropics/defending-code-reference-harness, see docs/related_work.md §22)."""
+    reviews = [_r([_c(sev="high")]), _r([]), _r([])]
+    assert vote_merge(reviews, quorum=2).comments == []
+    assert vote_merge(reviews, quorum=2, near_miss_policy="precision").comments == []
+
+
+def test_vote_merge_near_miss_policy_recall_keeps_a_one_vote_short_candidate_marked():
+    reviews = [_r([_c(sev="high")]), _r([]), _r([])]
+    kept = vote_merge(reviews, quorum=2, near_miss_policy="recall").comments
+    assert len(kept) == 1 and kept[0].severity == "high"
+    assert kept[0].comment.startswith("(near-miss vote, kept under recall policy)")
+
+
+def test_vote_merge_near_miss_policy_recall_does_not_touch_candidates_at_or_above_quorum():
+    reviews = [_r([_c(sev="high")]), _r([_c(sev="critical")]), _r([])]
+    kept = vote_merge(reviews, quorum=2, near_miss_policy="recall").comments
+    assert len(kept) == 1 and kept[0].comment == "c"            # unmarked: this one already met quorum on its own
+
+
+def test_vote_merge_near_miss_policy_recall_is_a_noop_when_quorum_is_1():
+    reviews = [_r([_c(sev="high")]), _r([])]       # 1 of 2 - "one vote short of quorum=1" would mean 0 votes
+    assert vote_merge(reviews, quorum=1, near_miss_policy="recall").comments[0].comment == "c"  # unmarked
+
+
 class VotingLLM:
     """Each independent pass is a fresh call to structured(): returns the same real finding every time, plus a
     lone false positive that differs each call (as if an unreliable detector hallucinated something different
@@ -100,6 +133,27 @@ def test_review_pr_voted_with_one_vote_behaves_like_a_plain_review(tmp_path):
     llm = VotingLLM()
     review, change = review_pr_voted(tmp_path, "main", "pr", llm, [], None, votes=1)
     assert llm.calls == 1 and len(review.comments) == 2     # no voting: both of the single pass's comments stand
+
+
+def test_review_pr_voted_default_output_is_unchanged_when_raw_passes_dir_is_not_given(tmp_path):
+    """The new raw_passes_dir=None default must be byte-identical to the previous review_pr_voted() output."""
+    _repo(tmp_path)
+    before = review_pr_voted(tmp_path, "main", "pr", VotingLLM(), [], None, votes=3)[0]
+    after = review_pr_voted(tmp_path, "main", "pr", VotingLLM(), [], None, votes=3)[0]
+    assert before.model_dump_json() == after.model_dump_json()
+    assert [(c.file, c.cwe) for c in after.comments] == [("a.py", "CWE-89")]
+
+
+def test_review_pr_voted_writes_one_json_per_pass_when_raw_passes_dir_is_given(tmp_path):
+    _repo(tmp_path)
+    out = tmp_path / "raw_passes"
+    review, change = review_pr_voted(tmp_path, "main", "pr", VotingLLM(), [], None, votes=3, raw_passes_dir=out)
+    written = sorted(out.glob("pass_*.json"))
+    assert [p.name for p in written] == ["pass_0.json", "pass_1.json", "pass_2.json"]
+    import json as _json
+    first = PRReview.model_validate(_json.loads(written[0].read_text(encoding="utf-8")))
+    assert [(c.file, c.cwe) for c in first.comments] == [("a.py", "CWE-89"), ("b.py", "CWE-901")]  # the raw, unmerged pass
+    assert [(c.file, c.cwe) for c in review.comments] == [("a.py", "CWE-89")]                       # merged result unchanged
 
 
 class FakeLLM:

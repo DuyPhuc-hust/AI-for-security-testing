@@ -206,6 +206,81 @@ def test_a_benchmark_pr_adds_one_file_to_an_otherwise_empty_repo(tmp_path):
     assert pr_cases._git(repo, "ls-tree", "-r", "--name-only", "main").split() == ["README.md"]
 
 
+# ---------------- Java benchmark track ----------------
+# These never need targets/BenchmarkJava fetched: benchmark_java_cases() reads only the committed
+# ground_truth_benchmarkjava.yaml. Only materialize() (which copies the real .java file) needs the source tree,
+# and that is covered separately, skipping when it is not fetched - exactly like the Python track above.
+
+def test_java_benchmark_cases_are_generated_not_committed_and_ids_say_java():
+    committed = len(pr_cases.load()["cases"])
+    bench = pr_cases.load(include_benchmark_java=True)["cases"][committed:]
+    assert committed == 2 and len(bench) > 0 and len({c["id"] for c in bench}) == len(bench)
+    assert all(c["file_mode"] and c["base"] == {"empty": True} for c in bench)
+    assert all("-java-" in c["id"] and c["id"].startswith("bench-") for c in bench)
+    assert all(c["id"].endswith("-java-vuln") or c["id"].endswith("-java-safe") for c in bench)
+    safe = [c for c in bench if c["kind"] == "benchmark-safe"]
+    assert safe and all(not c["expected_issues"] and c["verdicts"] == ["approve", "comment"] for c in safe)
+    vuln = [c for c in bench if c["kind"] == "benchmark-vulnerable"]
+    assert vuln and all(c["expected_issues"][0]["cwe"] for c in vuln)
+    assert not (ROOT / "eval" / "ground_truth_pr.yaml").read_text().count("BenchmarkTest")      # no Benchmark facts duplicated
+
+
+def test_java_benchmark_ids_never_collide_with_the_python_track():
+    py_ids = {c["id"] for c in pr_cases.benchmark_cases()}
+    java_ids = {c["id"] for c in pr_cases.benchmark_java_cases()}
+    assert py_ids and java_ids and not (py_ids & java_ids)
+    # existing Python-only report files (ids like "bench-BenchmarkTest00021-vuln") can never be mistaken for a
+    # finished Java case ("bench-BenchmarkTest00021-java-vuln") or vice versa: neither id set contains the other's ids
+    assert all(jid not in py_ids for jid in java_ids) and all(pid not in java_ids for pid in py_ids)
+
+
+def test_the_two_benchmark_flags_are_independent():
+    only_py = pr_cases.load(include_benchmark=True)
+    only_java = pr_cases.load(include_benchmark_java=True)
+    both = pr_cases.load(include_benchmark=True, include_benchmark_java=True)
+    neither = pr_cases.load()
+    assert all("-java-" not in c["id"] for c in only_py["cases"])
+    assert all("-java-" in c["id"] for c in only_java["cases"][len(neither["cases"]):])
+    assert len(both["cases"]) == len(only_py["cases"]) + len(only_java["cases"]) - len(neither["cases"])
+
+
+def test_java_benchmark_case_shape_matches_a_few_real_entries():
+    truth = yaml.safe_load((ROOT / "eval" / "ground_truth_benchmarkjava.yaml").read_text(encoding="utf-8"))
+    bench = {c["id"]: c for c in pr_cases.benchmark_java_cases()}
+    for v in truth["vulnerabilities"][:3]:
+        case = bench[f"bench-{v['id']}-java-vuln"]
+        assert case["kind"] == "benchmark-vulnerable" and case["head"]["as"] == v["file"]
+        assert case["head"]["file"] == f"targets/benchmark_sample_java/{v['file']}"
+        assert case["head"]["fetch_hint"] == "java"
+        issue = case["expected_issues"][0]
+        assert issue["file"] == v["file"] and issue["cwe"] == v["cwe"] and issue["line_start"] == 1
+        assert case["verdicts"] == ["request_changes", "comment"]
+    for d in truth["decoys"][:3]:
+        case = bench[f"bench-{d['id']}-java-safe"]
+        assert case["kind"] == "benchmark-safe" and case["expected_issues"] == []
+        assert case["verdicts"] == ["approve", "comment"]
+
+
+def test_a_missing_java_source_tree_raises_a_clear_fetch_hint_instead_of_crashing_load(tmp_path):
+    if (ROOT / "targets" / "benchmark_sample_java" / "testcode").exists():
+        pytest.skip("targets/benchmark_sample_java is fetched in this environment; nothing to degrade")
+    truth = pr_cases.load(include_benchmark_java=True)         # load() itself must not raise
+    recipe = next(c for c in truth["cases"] if c["kind"] == "benchmark-vulnerable" and "-java-" in c["id"])
+    with pytest.raises(FileNotFoundError, match="fetch_targets.sh java"):
+        pr_cases.materialize(recipe, tmp_path)
+
+
+def test_a_java_benchmark_pr_adds_one_file_to_an_otherwise_empty_repo(tmp_path):
+    if not (ROOT / "targets" / "benchmark_sample_java" / "testcode").exists():
+        pytest.skip("OWASP BenchmarkJava sample not fetched (scripts/fetch_targets.sh java)")
+    recipe = next(c for c in pr_cases.load(include_benchmark_java=True)["cases"] if "-java-" in c["id"])
+    repo = pr_cases.materialize(recipe, tmp_path)
+    added = pr_cases.added_lines(repo)
+    assert list(added) == [recipe["head"]["as"]] and len(added[recipe["head"]["as"]]) > 0
+    assert pr_cases._git(repo, "ls-tree", "-r", "--name-only", "pr").split() == [recipe["head"]["as"]]
+    assert pr_cases._git(repo, "ls-tree", "-r", "--name-only", "main").split() == ["README.md"]
+
+
 # ---------------- end to end ----------------
 
 def test_the_sast_baseline_reviewer_runs_and_the_evaluator_reads_its_results(tmp_path):

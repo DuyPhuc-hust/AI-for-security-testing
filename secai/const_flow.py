@@ -101,7 +101,7 @@ class _Flow:
     def ev(self, node: ast.AST, env: dict) -> V:
         try:
             return self._ev(node, env)
-        except (TypeError, ValueError, ZeroDivisionError, OverflowError, IndexError, KeyError, AttributeError, RecursionError):
+        except (TypeError, ValueError, ZeroDivisionError, OverflowError, IndexError, KeyError, AttributeError, RecursionError, MemoryError):
             return NOT_FREE
 
     def _ev(self, n: ast.AST, env: dict) -> V:
@@ -119,8 +119,11 @@ class _Flow:
         if isinstance(n, ast.BinOp) and type(n.op) in _BINOPS:
             a, b = self.ev(n.left, env), self.ev(n.right, env)
             if a.const is not _NO and b.const is not _NO:
-                if isinstance(n.op, ast.Mult) and isinstance(a.const, str) and isinstance(b.const, int) and len(a.const) * max(b.const, 0) > MAX_STR:
-                    return V(True)
+                if isinstance(n.op, ast.Mult) and isinstance(a.const, (str, int)) and isinstance(b.const, (str, int)) \
+                        and {type(a.const), type(b.const)} == {str, int}:
+                    str_val, int_val = (a.const, b.const) if isinstance(a.const, str) else (b.const, a.const)
+                    if len(str_val) * max(int_val, 0) > MAX_STR:
+                        return V(True)
                 return _const(_BINOPS[type(n.op)](a.const, b.const))
             return V(a.all_free() and b.all_free())
         if isinstance(n, ast.UnaryOp):

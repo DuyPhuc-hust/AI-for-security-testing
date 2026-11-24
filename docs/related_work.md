@@ -48,8 +48,18 @@ giấy phép; chỉ mượn cách chấm điểm). Công cụ pentest tự độ
   arXiv:2411.03079v2. Loại được >85% báo nhầm trên 8 dự án mã nguồn mở bằng cách trích ngữ cảnh mã đầy đủ hơn trước
   khi hỏi LLM.
 
+**Đã xác minh thêm, 2026-11-20 (xem §22):**
+- Tencent + Fudan. *Reducing False Positives in Static Bug Detection with LLMs: An Empirical Study in Industry*.
+  ICSE 2026 SEIP, arXiv:2601.18844 (trước đó ghi "chưa xác minh" - nay đã đối chiếu). Majority-vote 3 lượt (chống
+  nhiễu ngẫu nhiên của LLM) là MỘT thành phần trong tổ hợp kỹ thuật đạt loại 94-98% báo nhầm, recall 0,86-0,88, trên
+  hệ thống quảng cáo thật của Tencent - không tách riêng được đóng góp của riêng vote.
+- M. A. Ullah, A. Serwadda. *Vibe Coding on Trial: Operating Characteristics of Unanimous LLM Juries*. arXiv:2602.18492
+  (02/2026). Lập luận **đồng thuận tuyệt đối (unanimity) hợp lý hơn đa số (majority)** khi chi phí sai (chấp nhận
+  nhầm cái sai) cao hơn chi phí từ chối nhầm cái đúng (rơi về người duyệt) - đúng tình huống secai đang đo (báo
+  nhầm PR sạch tốn hơn bỏ sót, theo RQ2 quy mô 222).
+
 **Chưa xác minh** (agent nghiên cứu nhắc tới nhưng mình chưa đối chiếu nguồn; kiểm tra trước khi dùng): CVE-Genie
-(arXiv:2509.01835), arXiv:2601.18844, các con số trong OWASP Benchmark và Juliet/SARD.
+(arXiv:2509.01835), các con số trong OWASP Benchmark và Juliet/SARD.
 
 ## 4. Chưa làm (hướng cho đồ án tốt nghiệp)
 - **Lấy ngữ cảnh theo vòng** cho file/repo lớn (hiện file > 60k ký tự bị bỏ qua và ghi vào báo cáo).
@@ -451,3 +461,112 @@ nhầm của LLM review tăng ở quy mô lớn) mà secai chưa thử.
   trực tiếp với số của secai - các con số công khai dao động rất mạnh theo model/thiết lập (một blog hãng báo một
   model đạt recall 100% trên OWASP Benchmark, model khác chỉ 1,1%, kèm cảnh báo model có thể đã học thuộc benchmark
   đó) - đúng cảnh báo mà README của secai đã tự nêu về rủi ro này, không có nguồn mạnh hơn để trích.
+
+## 22. Vòng nghiên cứu thứ chín: multi-vote, pentest agent benchmark, sinh PoC bằng LLM (2026-11-20)
+
+Động lực: tính năng `--vote` (đề xuất ở §21, Bugbot-style) vừa được cài (`vote_merge`/`review_pr_voted` trong
+`secai/pr_review.py`) và đang trong quá trình đo ở quy mô 222 PR (gặp bế tắc quota, xem `docs/changelog.md`
+2026-11-20). Tìm xem có nghiên cứu mới nào (sau §21) nói rõ hơn về việc vote có thực sự chọn đúng không, có gì cho
+RQ3 (sinh test bảo mật) và RQ5 (chế độ agent) chưa đo.
+
+**Vote/ensemble cho LLM review - tín hiệu trái chiều, đáng ghi vào giới hạn của luận văn:**
+- Tencent + Fudan, ICSE 2026 SEIP, arXiv:2601.18844 (đã xác minh, xem §3): majority-vote 3 lượt là một phần của tổ
+  hợp đạt 94-98% loại báo nhầm trên hệ thống thật - **ủng hộ hướng vote**, nhưng không tách riêng đóng góp của vote.
+- M. A. Ullah, A. Serwadda, arXiv:2602.18492 (02/2026, thí nghiệm chính trên text-to-SQL chứ không phải code review
+  nói chung, cần đọc kỹ trước khi trích là bằng chứng cho code review): lập luận **đồng thuận tuyệt đối (unanimity)
+  hợp lý hơn đa số** khi chi phí chấp nhận nhầm cao hơn chi phí từ chối nhầm - khớp đúng tình huống secai (RQ2 quy
+  mô 222: SAST+LLM báo nhầm trên PR sạch 0,32 so với SAST 0,21, tệ hơn). Vote đồng thuận còn chống được lỗi *tương
+  quan* giữa các lượt (judge error correlated) mà vote đa số không chống được, nếu các lượt dùng cùng model/cùng
+  thiên kiến.
+- Bài blog kỹ thuật và một thực nghiệm cá nhân (DEV Community, chạy model 7B 51 lần, không phải nghiên cứu có bình
+  duyệt) cảnh báo ngược: vote đa số có thể chọn cái "được lặp lại nhiều" (persistence) thay vì cái đúng, và hạ
+  ngưỡng quá cao làm mất đúng những lỗi hiếm/khó mà chỉ vài lượt bắt được.
+
+  **Đề xuất cụ thể, chi phí rẻ (hạ tầng đã có sẵn, không cần code mới):** `vote_merge()`/`review_pr_voted()` đã nhận
+  tham số `quorum` độc lập với `votes` (mặc định `votes // 2 + 1` = đa số) nhưng CLI (`secai pr --vote N`) chưa
+  cho đặt `quorum` khác đa số. Một thử nghiệm rẻ là so sánh `--vote 3` quorum=2 (đa số, đang đo) với quorum=3 (đồng
+  thuận tuyệt đối) trên **cùng mẫu 40 ca** đã có (seed 7) - không cần lượt phát hiện mới nếu giữ lại dữ liệu thô của
+  3 lượt độc lập mỗi ca (hiện `review_pr_voted` chỉ trả về kết quả đã hợp nhất, cần sửa nhỏ để log riêng từng lượt
+  rồi hợp nhất lại ngoại tuyến với quorum khác nhau - **rẻ hơn chạy lại vote vì không tốn thêm lượt gọi LLM nào**).
+  Ghi vào `docs/de_cuong.md` mục "chưa làm" làm hướng tiếp theo cho RQ2.
+
+**RQ3 (sinh test bảo mật) - cảnh báo và đối chứng cho kết quả 4/8 hợp lệ đã đo (2026-11-19):**
+- CyberGym, arXiv:2506.02548: cùng phương pháp xác nhận secai đã dùng - PoC/test được chạy thật trên bản TRƯỚC và
+  SAU khi vá để xác nhận tái hiện được lỗi - **đối chứng độc lập ủng hộ cách đo của secai** (không phải tự nghĩ ra
+  cách làm lạ).
+- PoC-Gym, arXiv:2602.04165 ("I Can't Believe It's Not a Valid Exploit"): cảnh báo tỉ lệ thành công của PoC do LLM
+  sinh dễ bị thổi phồng theo cách đo không chặt - **lý do thêm để giữ nguyên bước xác nhận chạy thật** (không tin
+  riêng LLM tự phán) mà secai đã làm, và để không diễn giải quá tay con số 4/8 (2026-11-19) là "validity 50%" nói
+  chung mà không nêu rõ cỡ mẫu (1 project, 1 lần chạy).
+- Nghiên cứu web-PoC khác (arXiv:2510.10148) báo tỉ lệ PoC thật chạy được 8-34% tùy giai đoạn công bố CVE - cùng cỡ
+  với 4/8 = 50% secai đo được (cao hơn, nhưng khác benchmark/khác model, không so trực tiếp được).
+
+**RQ5 (chế độ agent) - benchmark ứng viên khi đo, chưa triển khai:**
+- AutoPenBench (arXiv:2410.03225, có mã nguồn): 33 tác vụ trong Docker, đo theo mốc (milestone) thay vì nhị phân
+  thành công/thất bại - cách đo milestone có thể mượn cho RQ5 thay vì chỉ "tìm được N lỗi".
+  Phát hiện chính của họ (đáng trích): agent tự động hoàn toàn bị giới hạn chủ yếu vì **độ ngẫu nhiên của LLM làm
+  giảm độ tin cậy**, bản có người hỗ trợ tốt hơn hẳn - cùng hướng với lo ngại "agent mode chưa đo được" của secai.
+- "Decoupled Web Penetration Testing Benchmark" (2026): tách riêng phát hiện lỗ hổng khỏi khai thác bằng cách gài
+  lỗi có đáp án chuẩn - gần với cách `vuln_shop` của secai đã làm (lỗi gài sẵn), có thể là nguồn so sánh khi RQ5 đo.
+  Số liệu trên trang này là tự công bố, chưa đối chiếu bài gốc.
+- Không tìm được công cụ pentest agent mã nguồn mở nào cưỡng chế phạm vi bằng mã (allowlist tầng mạng/công cụ) kết
+  hợp với xác nhận PoC chạy thật kiểu CyberGym - đúng điểm khác biệt đã ghi ở mục 2, vẫn đúng ở vòng tìm này.
+
+**Không xác minh được** (chỉ qua tóm tắt bên thứ ba, chưa đọc bài gốc): tỉ lệ 94-98% của Tencent (nguồn tóm tắt
+khác nhau ghi số hơi khác nhau); kết quả chính xác của arXiv:2602.18492 (thí nghiệm chính là text-to-SQL, không
+phải code review bảo mật - cẩn thận khi trích làm bằng chứng trực tiếp); các con số tự công bố của Argus/Pensar Apex
+(vendor benchmark, chưa đọc mã).
+
+## 23. Vòng nghiên cứu thứ mười: đọc mã thật và tích hợp trực tiếp (2026-11-20)
+
+Khác các vòng trước (chỉ đọc ý tưởng rồi viết lại), vòng này **clone và đọc mã nguồn thật** (không tin suông các
+mục đã ghi ở §17 từ vòng 2026-11-04, vì đó có thể đã lỗi thời hoặc ghi nhầm), xác minh lại license bằng file
+`LICENSE` thật trong repo đã clone, rồi tích hợp trực tiếp vào secai.
+
+**Đã xác minh lại và tích hợp:**
+
+- **anthropics/defending-code-reference-harness** (Apache-2.0, xác nhận file `LICENSE` thật, commit `d3bea6b`,
+  2026-08-06) - repo có thật, không phải agent trước bịa ra. `.claude/skills/triage/SKILL.md` mục "3c. Tally
+  votes" mô tả rõ: khi N lượt verifier độc lập không đạt đa số (hòa, hoặc đa số là CANNOT_VERIFY), đây là một
+  **quyết định chính sách tường minh**, không âm thầm loại bỏ - ba lựa chọn `precision` (loại, mặc định), `recall`
+  (giữ, đánh dấu `needs_manual_test`), `ask` (hỏi người dùng). Đây là prompt/markdown cho Claude Code tự thực thi,
+  không phải mã Python chạy được, nên **không có gì để chép nguyên văn** - chỉ ý tưởng (chính sách tường minh cho
+  trường hợp biên) được viết lại cho đúng hình dạng vote của secai (nhóm comment được bao nhiêu lượt xác nhận,
+  khác hẳn tally TRUE/FALSE/CANNOT_VERIFY trên một ứng viên đã định danh sẵn của họ).
+  **Đã tích hợp:** `vote_merge()` trong [`secai/pr_review.py`](../secai/pr_review.py) có thêm tham số
+  `near_miss_policy: str = "precision"` - **hành vi mặc định giữ nguyên y hệt trước đây** (mọi test cũ vẫn pass
+  không sửa); khi set `"recall"`, một ứng viên thiếu đúng 1 phiếu để đạt quorum được giữ lại thay vì loại, đánh dấu
+  rõ trong nội dung comment (`"(near-miss vote, kept under recall policy) ..."`). Lộ ra CLI qua `--vote-near-miss
+  {precision,recall}`. Chính sách `"ask"` (hỏi người dùng giữa chừng) **chưa làm** - không hợp với harness đo hàng
+  loạt (`eval/run_pr_eval.py`) chạy không tương tác. Test: `tests/test_pr_tiering.py`
+  (`test_vote_merge_near_miss_policy_*`, 4 ca mới).
+  **Lưu ý quan trọng cho luận văn:** tham số này CHƯA được đo trên model thật (chỉ có unit test với dữ liệu giả
+  định) - trước khi dùng `--vote-near-miss recall` cho bất kỳ số liệu nào, phải đo trên cùng mẫu đã có (40 ca, seed
+  7) để biết nó đổi precision/recall/FPR bao nhiêu, giống cách `--vote` tự nó được đo ở §21 trước khi dùng cho báo
+  cáo.
+
+- **Lazarus-AI/clearwing** (MIT, xác nhận file `LICENSE` thật, (c) 2026 Eric Hartford, commit `975c23d`,
+  2026-11-05) - repo có thật, và mục "tìm biến thể" mà §17 ghi là đúng thật (không phải agent trước bịa), nằm ở
+  `clearwing/sourcehunt/variant_loop.py` ("Variant Hunter Loop", xác nhận qua test
+  `tests/test_knowledge_source_entities.py::test_variant_finding_links_to_parent` và cạnh đồ thị tri thức
+  `VARIANT_OF`). Cơ chế: với mỗi finding đã xác nhận, nhờ model sinh MỘT regex rẻ + một câu mô tả ngữ nghĩa, rồi
+  grep toàn bộ mã nguồn tìm chỗ khớp cấu trúc (loại trừ đúng file:dòng của finding gốc), đưa mỗi chỗ khớp trở lại
+  pool làm giả thuyết mới ("một mẫu tương tự vừa được xác nhận tại X:Y, kiểm xem chỗ này có cùng lỗi không").
+  **Đã tích hợp:** module mới [`secai/variant_search.py`](../secai/variant_search.py)
+  (`generate_pattern`/`search_variants`/`find_variants`) - viết lại hoàn toàn bằng phong cách secai, dùng
+  `code_scan.iter_source_files` có sẵn thay vì tự viết lại `os.walk`/danh sách thư mục bỏ qua của clearwing (tránh
+  trùng lặp, đúng nguyên tắc không hardcode/không viết lại cái đã có); không chép dòng mã nào của clearwing. Kết
+  quả `find_variants()` là các `Finding` MỚI, CHƯA xác minh (`verdict=None`) - module chỉ đề xuất chỗ cần xem lại,
+  không tự kết luận gì. Test: `tests/test_variant_search.py` (8 ca, LLM giả lập qua `FakeLLM.structured()`).
+  **Chưa nối vào pipeline**: chưa có cờ CLI nào gọi `find_variants()` (vd. `secai review --variants`, chạy một lần
+  cho mỗi finding `true_positive` sau triage) - để lại làm hướng tiếp theo, vì nối vào `code_scan.py`/`review`
+  đang là pipeline được đo thật (`eval/evaluate.py`), rủi ro đổi hành vi đo hiện tại nếu làm vội trong lúc không
+  review kỹ toàn bộ luồng triage.
+
+**Quyết định không tích hợp sâu hơn (ghi lại để không lặp lại công sức tìm hiểu):**
+- Mô hình trạng thái 4 mức `reportable`/`suppressed`/`not_applicable`/`deferred` của **openai/codex-security**
+  (Apache-2.0, xác nhận file `LICENSE` thật, commit `9b7b90c`, lấy từ `sdk/typescript/docs/sdk.md` và
+  `cli-skills.test.ts`, TypeScript không phải Python) có thật, đúng như §17 đã ghi. Không tích hợp vào
+  `Finding.verdict` của secai (hiện là `true_positive`/`false_positive`/`uncertain`) trong vòng này vì đây là
+  thay đổi schema lan rộng (ảnh hưởng `report.py`, `eval/evaluate.py`, `store.py`, web UI...), rủi ro cao hơn giá
+  trị thêm được so với 2 mục trên - cần một phiên riêng, đọc kỹ toàn bộ nơi `verdict` được dùng trước khi đổi.

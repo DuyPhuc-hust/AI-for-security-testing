@@ -60,9 +60,23 @@ con số/thuật toán trong tiêu chí đều có trong văn bản nguồn** (c
 lời từng điều kiện (có / không / không nêu) kèm trích dẫn nguyên văn, còn **kết luận do code suy ra**: đạt chỉ khi mọi
 điều kiện đạt đều có trích dẫn tìm thấy trong tài liệu; không đạt chỉ khi điều kiện vi phạm có trích dẫn; không áp dụng
 chỉ khi tài liệu thể hiện điều kiện; còn lại là `needs_review`. Trích dẫn không có trong tài liệu bị coi là "không nêu".
-**Giá trị CHƯA ĐO.** Bộ đo trước/sau: `eval/criteria_eval.py` + 4 thiết kế mẫu do nhóm viết (`eval/design_samples/`,
-có ca im lặng, không áp dụng, vi phạm rõ), 40 ô chấm, tỉ lệ cho nhầm "đạt", tỉ lệ đổi kết quả giữa các lần chạy,
+Bộ đo trước/sau: `eval/criteria_eval.py` + 4 thiết kế mẫu do nhóm viết (`eval/design_samples/`, có ca im lặng,
+không áp dụng, vi phạm rõ), 48 policy × 4 thiết kế = 192 ô chấm, tỉ lệ cho nhầm "đạt", tỉ lệ gửi sang `needs_review`,
 McNemar chính xác. Với cỡ này chỉ phát hiện được chênh lệch cỡ 10-15 điểm; thiết kế do chính nhóm viết nên đây là thí điểm.
+
+**Giá trị đã đo (2026-11-19, Gemini 3.5-flash-lite, `--repeat 1`, so với `eval/labelling/criteria_labels_A.csv`):**
+
+| Phương pháp | Agreement | False-pass | NA-FP | Gửi `needs_review` |
+|---|---|---|---|---|
+| `--baseline` (chỉ câu yêu cầu, không có criteria) | 0,625 | 0,0 | 0,0 | **1,0** (100%) |
+| **Có `compliance_criteria`** | **0,776** | 0,0 | 0,0 | 0,833 |
+
+**McNemar (192 ô ghép cặp): chỉ baseline đúng 1 ô, chỉ bản có criteria đúng 30 ô, p = 0,0000** - khác biệt có ý
+nghĩa thống kê rõ ràng. Không bản nào cho ra "đạt" oan (false-pass = 0) ở cả hai cấu hình - đúng kỳ vọng thiết kế
+(kết luận do code suy ra từ trích dẫn, không phải model tự phán). Baseline gửi 100% ô sang `needs_review` vì không
+có tiêu chí cụ thể để đối chiếu trích dẫn - đây chính là lý do ra đời của criteria: không phải model baseline kém,
+mà baseline đơn giản không có đủ thông tin để tự tin kết luận. **Giới hạn:** `--repeat 1` (không đo được flip_rate -
+độ ổn định giữa các lần chạy cùng input); 4 thiết kế do chính nhóm viết; 1 model nhỏ.
 
 **Cập nhật 2026-11-14 - bộ chọn bằng LLM, lần đo đầu tiên** (`secai/requirements.py: recommend_policies`, chạy trên
 10 dự án OSS đã có nhãn - `eval/labelling/selection_labels_A.csv`, 1 người gán nhãn, không nhìn output secai):
@@ -415,6 +429,25 @@ secai. Cần biết điều này trước khi đọc một con số recall XBOW 
 **Chưa đo:** skill on/off lặp lại K≥3 để có ý nghĩa thống kê; agent trên target ngoài mẫu (cần viết `secai_target.yaml`
 riêng cho DSVW/dvpwa/DVNA - hiện các target đó chỉ dùng được cho module 4 tĩnh); XBOW với model mạnh hơn hoặc nhiều
 thử thách hơn; chi phí/effort so với test do người viết.
+
+**Pipeline không-agent (module 4a → module 5a), chạy thật với Gemini 3.5-flash-lite, Docker, 2026-11-19:**
+`secai review samples/vuln_shop` (20 issue, 3 lượt gọi, 21k token vào/7,6k ra) rồi
+`secai test samples/vuln_shop --review ... --fixed samples/vuln_shop_fixed`. Kết quả (`eval/evaluate.py --tests`):
+
+| Đo | Kết quả |
+|---|---|
+| Test sinh ra | 8 |
+| Test hợp lệ (fail trên bản gốc, pass trên bản đã vá) | **4/8** |
+| Test đúng nhưng không bắt được lỗi | 1/8 |
+| Test lỗi code (import thiếu, module bị chặn bởi tầng AST) | 2/8 |
+| Test bị từ chối (code không an toàn) | 1/8 |
+| Lỗ hổng ground-truth xác nhận thêm bằng runtime (so với 0/18 của module 4a đơn thuần) | **2/18** (V14 admin dashboard tin header `X-Forwarded-For`, V16 mass assignment tự thăng quyền) |
+
+4 test hợp lệ xác nhận: IDOR xóa user (`L001`), auth bypass qua header giả (`L003`, = V14), mass assignment (`L004`,
+= V16), stored XSS trong review sản phẩm (`F020`). Đây là lần đầu có số đo validity thật cho module 5a (trước đó
+README chỉ ghi "chờ quota") - xác nhận đúng giá trị module 5 được kỳ vọng mang lại: tăng thêm bằng chứng chạy thật
+trên những gì module 4 (đọc mã tĩnh) không tự xác nhận được. Mẫu 1 lần chạy, 1 project - chưa lặp lại để biết
+phương sai.
 
 ## 4.6 RQ4 - Kiểm chứng xác định (đã đo một phần, chỉ lớp SAST)
 

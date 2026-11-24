@@ -171,6 +171,36 @@ def _threats(args, llm) -> ThreatModel:
     return tm
 
 
+def _variant_search(scan, llm) -> None:
+    """`review --variants`: for every finding this scan confirmed (verdict true_positive), ask variant_search for a
+    search pattern and grep the rest of the same code base for the same vulnerable pattern elsewhere. Candidates
+    are triaged through the exact same per-file LLM triage pass as any other finding (code_scan.triage_added_findings
+    reuses triage_checkpointed/_apply_verdicts), then merged in with code_scan's own dedup key/merge so a variant
+    landing on a place already in the report - its own base finding, another finding, or another variant - is
+    folded in rather than duplicated. Runs once, over the ORIGINAL confirmed findings only: variants of variants
+    are never searched, to keep the extra cost bounded."""
+    from . import variant_search
+    from .code_scan import add_variant_findings, triage_added_findings
+    root = Path(scan.target)
+    confirmed = [f for f in scan.findings if f.verdict == "true_positive"]
+    if not confirmed:
+        return
+    seen = {(f.file, f.line) for f in scan.findings}
+    candidates: list[Finding] = []
+    for f in confirmed:
+        for v in variant_search.find_variants(root, f, llm):
+            loc = (v.file, v.line)
+            if loc in seen:
+                continue  # exact-location duplicate of a finding already in the report: not worth triaging
+            seen.add(loc)
+            candidates.append(v)
+    if not candidates:
+        return
+    problems = triage_added_findings(root, candidates, llm)
+    scan.tool_errors += [f"variant search: {p}" for p in problems]
+    scan.findings = add_variant_findings(scan.findings, candidates)
+
+
 def _review(args, llm, threats: ThreatModel | None = None) -> list[Finding]:
     if args.agent and llm is not None:
         scan, run = agents.agent_review(args.target, llm, semgrep_config=args.semgrep_config,
@@ -185,6 +215,8 @@ def _review(args, llm, threats: ThreatModel | None = None) -> list[Finding]:
                          exclusions=args.exclusions, hunt=_hunt(args), prior_ledger=_prior_ledger(args),
                          candidate_rules={"on": True, "off": False}.get(args.candidate_rules), control_leads=args.control_leads == "on", agent_files=args.agent_files == "on", polyglot=args.polyglot == "on",
                          checkpoint=args.out / ".checkpoint" / "code_review" if args.resume else None)
+    if llm is not None and getattr(args, "variants", False):
+        _variant_search(scan, llm)
     policies = _policies(args)
     if llm is not None:
         try:
@@ -211,16 +243,43 @@ def _pr(args, llm):
     known = []
     if args.known and args.known.exists():
         known = [Finding.model_validate(f) for f in json.loads(args.known.read_text())["findings"]]
+    # --verify-rounds/--verify-quorum opt in to a second, independent ensemble shape (vote the REFUTATION step
+    # instead of the detection passes --vote already votes): detection + exclusions run exactly as below, but the
+    # single internal verify pass is suppressed (verify=False below) and replaced, after the fact, by
+    # refine_review_voted() running `rounds` independent refutation passes per comment. Idea: arXiv:2604.19049
+    # ("Refute-or-Promote"), reimplemented by shape only, not independently verified here.
+    verify_rounds = getattr(args, "verify_rounds", None)
+    voted_verify = bool(args.verify and verify_rounds)
+    inner_verify = args.verify and not voted_verify
     if args.agent:
         pr, change, run = agents.agent_pr(args.repo, args.base, args.head, llm, _policies(args), known,
-                                            verify=args.verify, exclusions=args.exclusions, **_limits(args))
+                                            verify=inner_verify, exclusions=args.exclusions, **_limits(args))
         _save_trace(args, "pr_review", run)
     elif args.vote:
         pr, change = review_pr_voted(args.repo, args.base, args.head, llm, _policies(args), known, args.vote,
-                                      tiered=args.tiered, verify=args.verify, exclusions=args.exclusions)
+                                      tiered=args.tiered, verify=inner_verify, exclusions=args.exclusions,
+                                      near_miss_policy=args.vote_near_miss,
+                                      raw_passes_dir=args.vote_raw_passes_dir)
     else:
         pr, change = review_pr(args.repo, args.base, args.head, llm, _policies(args), known, tiered=args.tiered,
-                              verify=args.verify, exclusions=args.exclusions)
+                              verify=inner_verify, exclusions=args.exclusions)
+    if voted_verify:
+        from .pr_review import enforce_verdict
+        from .pr_verify import refine_review_voted
+        quorum = getattr(args, "verify_quorum", None) or (verify_rounds // 2 + 1)
+        refine_review_voted(pr, change.files, llm, rounds=verify_rounds, keep_quorum=quorum, exclusions=None)
+        enforce_verdict(pr, change)
+    if getattr(args, "counterfactual", False):
+        from .pr_counterfactual import counterfactual_check, drop_unattributed
+        from .pr_review import enforce_verdict
+        labels = counterfactual_check(pr, change.files, llm)
+        dropped = drop_unattributed(pr) if getattr(args, "counterfactual_drop", False) else 0
+        if dropped:
+            from .allowlist import settle_verdict
+            settle_verdict(pr)
+            enforce_verdict(pr, change)
+        print(f"[pr] counterfactual check: {labels}" + (f"; {dropped} not_attributed comment(s) dropped (listed)" if dropped else ""),
+              file=sys.stderr)
     if getattr(args, "allowlist", None):
         from .allowlist import apply_allowlist, load_allowlist, settle_verdict
         from .pr_review import enforce_verdict
@@ -429,6 +488,13 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--no-llm", action="store_true", help="SAST tools only (baseline)")
     r.add_argument("--threat-model", type=Path, help="threat_model.json from module 3: the review then checks every "
                    "design threat against the code and reports which are realised, mitigated or not tied to code")
+    r.add_argument("--variants", action="store_true",
+                   help="variant search (secai/variant_search.py): for every finding this review confirms "
+                   "(verdict true_positive), ask the model for a grep pattern + description and search the rest "
+                   "of this code base for the same vulnerable pattern elsewhere; each hit is a new candidate "
+                   "finding, triaged through the normal per-file triage pass like any other, and merged in "
+                   "without duplicating a finding already in the report. One extra LLM call per confirmed "
+                   "finding, plus one per file with a candidate - off by default")
     a.add_argument("--design", type=Path, required=True)
     a.add_argument("--total-steps", type=int, help="with --agent: one ceiling on model turns for ALL the modules together")
     a.add_argument("--total-agent-tokens", type=int, help="with --agent: one ceiling on input+output tokens for ALL the modules together")
@@ -440,6 +506,11 @@ def main(argv: list[str] | None = None) -> int:
     pr.add_argument("--verify", action="store_true",
                     help="a fresh LLM call per comment tries to DISPROVE it (confirmed / needs validation / rejected); "
                     "rejected comments are dropped and listed, and a PR is only blocked on confirmed ones")
+    pr.add_argument("--counterfactual", action="store_true",
+                    help="experimental: label each comment by whether the weakness disappears when the line it cites is removed "
+                    "(and stays when an unrelated line is) - 2 extra LLM calls per comment; labels only, nothing is dropped")
+    pr.add_argument("--counterfactual-drop", action="store_true",
+                    help="with --counterfactual: also drop (and list) comments labelled not_attributed")
     pr.add_argument("--exclusions", choices=["off", "default", "strict"],
                     help="drop known noise (DoS, rate limits, ReDoS, tests, docs) from the comments")
     pr.add_argument("--known", type=Path, help="code_review.json of the base branch, to track which findings the PR fixes")
@@ -450,6 +521,21 @@ def main(argv: list[str] | None = None) -> int:
     pr.add_argument("--vote", type=int, metavar="N", help="N independent review passes, kept only when a majority "
                     "agree (same file/CWE, line within 3): costs ~N times the tokens, aimed at the false "
                     "positives one pass does not repeat, not the ones every pass repeats the same way")
+    pr.add_argument("--vote-near-miss", choices=["precision", "recall"], default="precision",
+                    help="with --vote, what to do with a candidate exactly one vote short of a majority: "
+                    "'precision' (default) drops it like any other under-quorum candidate; 'recall' keeps it, "
+                    "marked in its comment text, trading more false positives for fewer misses")
+    pr.add_argument("--vote-raw-passes-dir", type=Path, metavar="DIR", help="with --vote: also write each "
+                    "independent pass's raw PRReview as its own JSON file in DIR, before they are merged. "
+                    "Default off, zero extra LLM calls either way - lets an offline experiment later recompute "
+                    "vote_merge() at a different quorum (e.g. unanimous vs majority) from the same per-pass data")
+    pr.add_argument("--verify-rounds", type=int, metavar="N", help="with --verify: run N independent adversarial "
+                    "refutation passes per comment instead of one, and keep a comment only if it survives "
+                    "(is not refuted) in --verify-quorum of them - votes the REFUTATION step, unlike --vote which "
+                    "votes the detection passes (idea: arXiv:2604.19049, 'Refute-or-Promote', not independently "
+                    "verified here). Omit for today's single-pass --verify behavior")
+    pr.add_argument("--verify-quorum", type=int, metavar="N", help="with --verify-rounds: how many of the N rounds "
+                    "must fail to refute a comment for it to be kept (default: majority of --verify-rounds)")
     pr.add_argument("--allowlist", type=Path, help="YAML list of accepted findings (file, optional cwe/evidence_contains, a required "
                     "justification); a matching comment is listed as accepted, not reported")
     pr.add_argument("--fail-on-request-changes", action="store_true", help="exit 1 on request_changes (for CI)")

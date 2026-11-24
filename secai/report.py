@@ -277,6 +277,10 @@ def pr_markdown(review: PRReview, change, known_by_id: dict) -> str:
         if c.verification and review.refinement:
             out += ["", {"confirmed": "**Verified:** a separate check traced it end to end. ",
                          "needs_validation": "**Needs validation:** "}.get(c.verification, "") + _pr_text(c.verification_reason[:300])]
+        if c.counterfactual in ("not_attributed", "unstable"):
+            out += ["", {"not_attributed": "**Counterfactual check:** the weakness is still there with the cited line removed, so this comment may be "
+                                           "about something else.",
+                         "unstable": "**Counterfactual check:** inconclusive (the answer also changed when an unrelated line was removed)."}[c.counterfactual]]
     if review.dropped_comments:
         out += ["", f"<details><summary>{len(review.dropped_comments)} comment(s) dropped after a second look</summary>", ""]
         out += [f"- `{c.file}:{c.line}` {_clip(c.comment, 120)} — {_clip(c.verification_reason, 160)}" for c in review.dropped_comments]
