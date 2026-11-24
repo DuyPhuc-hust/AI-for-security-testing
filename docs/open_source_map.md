@@ -9,11 +9,11 @@ Nguyên tắc: tự viết lại, chỉ ghi công ý tưởng; chỉ chép code/
 | Module | Dự án | Giấy phép | Kết luận | Lấy gì |
 |---|---|---|---|---|
 | 1. Requirements | OWASP ASVS 5.0 | CC BY-SA 4.0 | dữ liệu + ghi công | 345 yêu cầu (L1 70 · L2 183 · L3 92), thêm trường `level`. **Không có cột CWE** ở bản 5.0; CWE phải đi qua ASVS 4.0.3 và file chuyển đổi 4.0.3→5.0. Phần chép nguyên văn phải tách riêng file |
-| | OSPS Baseline (OpenSSF) | Apache-2.0 | ý tưởng | Schema: nhóm → control → yêu cầu có mức áp dụng và khuyến nghị; bản ánh xạ đang ở trạng thái draft |
+| | OSPS Baseline (OpenSSF) | Apache-2.0 | dữ liệu + ghi công | **Đã xong** (không còn draft): `policies/ossf_osps_baseline.yaml` (67 yêu cầu, preset cộng dồn `osps-l1/l2/l3`, tham chiếu chéo SSDF/OpenCRE/CSF/SLSA/CRA); 4 yêu cầu SA dùng trong `secai/design_completeness.py` |
 | | NIST OSCAL content | phạm vi công cộng | dữ liệu | SSDF dạng máy đọc; mô hình catalog → profile → resolved catalog tương ứng preset của secai |
 | | Compliance Trestle · OpenSSF Scorecard | Apache-2.0 | ý tưởng | Bộ kiểm tra catalog (id trùng, tham chiếu treo); ma trận truy vết COVERED/PARTIAL/GAP |
 | | Semgrep rules registry | Semgrep Rules License v1.0 (**không phải OSI**: dùng nội bộ, cấm phân phối lại) | không đóng gói | Chỉ gọi lúc chạy; người dùng tự tải |
-| 2. Design review | OWASP Threat Model Library | MIT | ý tưởng/dữ liệu | Schema trích xuất có cấu trúc (actors, data stores, flows, assumptions); mẫu mô hình để làm ví dụ |
+| 2. Design review | OWASP Threat Model Library | MIT | ý tưởng/dữ liệu | **Đã xong**: schema trích xuất có cấu trúc (actors/data stores/flows/assumptions) đã có thật trong `secai/models.py` (`Component`, `DataFlow`, `trust_boundaries`, `assumptions`), không còn chỉ là ý tưởng |
 | | OWASP CheatSheetSeries | CC BY-SA 4.0 | chỉ liên kết | Ánh xạ "nhóm lỗi → cheat sheet URL"; không chép văn bản |
 | | ACSE-Eval (code MIT, **dữ liệu giấy phép mâu thuẫn**: CC BY-SA vs CC BY-NC-SA) | | ý tưởng | Cách chấm threat sinh ra so với danh sách chuẩn; không đóng gói dữ liệu |
 | 3. Threat model | Threagile | MIT | ý tưởng | Quy tắc rủi ro có sẵn STRIDE + CWE |
