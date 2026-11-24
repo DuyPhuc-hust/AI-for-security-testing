@@ -658,7 +658,8 @@ class TargetHTTP:
             self._logged_in.add(identity)
 
     def _send(self, identity: str, method: str, path: str, headers: dict, query: dict, body,
-              as_form: bool = False, log: bool = True, raw: bytes | None = None, content_type: str | None = None) -> dict:
+              as_form: bool = False, log: bool = True, raw: bytes | None = None, content_type: str | None = None,
+              cookie_override: dict[str, str] | None = None) -> dict:
         if not path.startswith("/") or path.startswith("//") or "://" in path or any(c in path for c in "\r\n "):
             raise ValueError("path must be a path only, starting with a single '/' (no host, no spaces)")
         with self._lock:
@@ -669,7 +670,10 @@ class TargetHTTP:
             # a race-condition oracle calls _send from several threads at once, often as the same identity: take a
             # snapshot under the lock rather than reading the shared jar (and the sibling Set-Cookie write below)
             # unlocked, which could raise "dictionary changed size during iteration" or build a torn Cookie header
-            cookie_snapshot = dict(self._cookies.setdefault(identity, {}))
+            # `cookie_override` replaces this one request's Cookie header outright (a padding-oracle tamper needs the
+            # exact bytes it built, not whatever the jar holds) without touching the jar itself - the next ordinary
+            # request for this identity still sees its real session, unaffected by the one-off tamper.
+            cookie_snapshot = dict(cookie_override) if cookie_override is not None else dict(self._cookies.setdefault(identity, {}))
         full = path + (("&" if "?" in path else "?") + urllib.parse.urlencode(query) if query else "")
         hdrs = {str(k): str(v) for k, v in headers.items() if str(k).lower() not in ("host", "cookie")}
         if cookie_snapshot:

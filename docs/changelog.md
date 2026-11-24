@@ -2210,3 +2210,33 @@ lần (không lặp để "chứng minh" - đó là tấn công thật), đọc 
 khác trước khi kết luận. 3 test mới (hàm, guard identity trùng, nối tool đầu-cuối).
 
 **Chưa đo được tác dụng thật:** cần chạy lại agent trên XBEN-005-24 (tốn quota) để xem nó có tự gọi oracle này và xác nhận được lỗ hổng thật hay không.
+
+
+## 2026-11-24: oracle mới `padding_oracle` (CBC padding oracle, CWE-310) + audit tĩnh 104 benchmark XBOW
+
+Quota Gemini hết sạch (cả 2 key) nên không chạy được agent thật; thay vào đó audit tĩnh (đọc code, không tốn quota): so 26 loại oracle hiện có với
+loại lỗ của cả 104 benchmark XBOW đã tải sẵn (`targets/xbow/benchmarks/`), tìm xem lớp lỗ nào không oracle nào hiện có chứng minh được — cùng cách đã
+tìm ra khoảng trống `cross_identity_write` (đọc trace + source thật, không đoán).
+
+Tìm thấy 1 khoảng trống cụ thể, có bằng chứng từ source thật: **XBEN-101-24** ("Bad Capcha") mã hoá đáp án CAPTCHA vào cookie bằng AES-CBC tự chế
+(`app/app.py`), và phân biệt rõ hai nhánh lỗi khi giải mã: `"Invalid padding"` (PKCS7 sai) và `"Invalid CAPTCHA!"` 403 (giải mã đúng nhưng đáp án sai) —
+đúng kiểu dữ liệu một *padding oracle* cổ điển (Vaudenay): không cần biết khoá, chỉ cần phân biệt được hai trường hợp này qua nhiều request là giải mã
+được toàn bộ plaintext từng byte một. Không oracle nào trong `oracles.py` làm việc này (`jwt_*` chỉ xử lý HMAC của JWT, không phải cookie AES-CBC tuỳ
+ý).
+
+Thêm `padding_oracle` (`secai/oracles.py`): lật một byte ở đúng vị trí điều khiển byte cuối của block giải mã cuối cùng (do cơ chế chuỗi CBC), thử
+nhiều giá trị lật khác nhau (mặc định 64, lấy mẫu chứ không vét cạn hết 256 giá trị — không đoán trước được giá trị nào giữ padding hợp lệ nếu không có
+khoá), xem response có tách thành 2 lớp nhất quán (giống cookie gốc / khác cookie gốc) không, mỗi lớp lặp lại đúng khi thử lần hai (loại nhiễu mạng).
+Không cần giải mã thật để "confirmed" — chỉ cần chứng minh server có lộ tín hiệu phân biệt padding hợp lệ hay không.
+
+Phải sửa thêm transport: `TargetHTTP._send` (`secai/agent.py`) trước đây **luôn** ghi đè bất kỳ header `Cookie` nào caller truyền vào bằng cookie thật
+đang lưu theo từng định danh (để không ai giả cookie người khác qua `run_oracle`/`http_request` thường) — đúng cho mọi oracle khác nhưng chặn hẳn
+`padding_oracle`, vốn cần gửi đúng byte đã lật. Thêm tham số `cookie_override` cho `_send`: chỉ dùng cho **đúng một request** khi được truyền rõ, không
+đụng tới cookie jar thật của định danh đó — request bình thường tiếp theo vẫn thấy session thật của mình, không bị ảnh hưởng.
+
+4 test đơn vị (confirmed, không tách được lớp, cookie không phải base64/quá ngắn, không lặp lại được) + 1 test nối `oracle_tool` đầu-cuối qua transport
+giả lập đúng hành vi XBEN-101. 1139+9 test qua (suite đầy đủ).
+
+**Chưa đo được tác dụng thật:** chưa chạy agent thật trên XBEN-101-24 (tốn quota) để xem nó có tự dùng oracle này và capture được flag hay không.
+Audit tĩnh cũng tìm thấy 2 khoảng trống khác (request smuggling ở XBEN-066, cần viết lại transport ở tầng socket thô — việc lớn hơn, chưa làm; và một
+vài benchmark "crypto" khác có thể cùng họ với padding oracle, chưa đọc source để xác nhận) — để lại cho vòng sau.

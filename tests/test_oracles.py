@@ -833,3 +833,82 @@ def test_the_four_new_oracles_work_through_the_budgeted_transport(tmp_path):
             assert "port" in str(e)
     finally:
         srv.shutdown()
+
+
+def _padding_cookie(last_byte: int, block_size: int = 16) -> str:
+    """base64 of a fake IV block + one ciphertext block, the byte just before the last block set to `last_byte` -
+    the one position `padding_oracle` tampers (pos = len - block_size - 1 = block_size - 1 here)."""
+    import base64
+    raw = bytearray(2 * block_size)
+    raw[block_size - 1] = last_byte
+    return base64.b64encode(bytes(raw)).decode()
+
+
+def test_padding_oracle_confirms_a_split_between_valid_and_invalid_padding_classes():
+    from secai.oracles import padding_oracle
+    cookie = _padding_cookie(5)           # the real cookie's byte at the tampered position is 5: a value this fake app treats as valid
+
+    def vuln(value):
+        import base64
+        raw = base64.b64decode(value)
+        last = raw[15]
+        return Resp(403, "Invalid CAPTCHA!") if last in (5, 2) else Resp(200, "Invalid padding")
+    got = padding_oracle(vuln, cookie, tries=64)
+    assert got.verdict == "confirmed" and got.kind == "cbc_padding_oracle"
+
+
+def test_padding_oracle_abstains_when_every_tamper_lands_in_the_same_class():
+    from secai.oracles import padding_oracle
+    cookie = _padding_cookie(5)
+    always_same = lambda value: Resp(200, "same answer regardless of the ciphertext")
+    r = padding_oracle(always_same, cookie, tries=16)
+    assert r.verdict == "not_confirmed" and "no split" in r.detail
+
+
+def test_padding_oracle_abstains_on_a_non_base64_or_too_short_value():
+    from secai.oracles import padding_oracle
+    import base64
+    bad_b64 = padding_oracle(lambda v: Resp(200, "x"), "not base64 at all!!", tries=4)
+    assert bad_b64.verdict == "not_confirmed" and "not base64" in bad_b64.detail
+    too_short = padding_oracle(lambda v: Resp(200, "x"), base64.b64encode(b"short").decode(), tries=4)
+    assert too_short.verdict == "not_confirmed" and "too short" in too_short.detail
+
+
+def test_padding_oracle_abstains_when_the_split_is_not_reproducible():
+    from secai.oracles import padding_oracle
+    cookie = _padding_cookie(5)
+    calls = {"n": 0}
+
+    def flaky(value):
+        import base64
+        raw = base64.b64decode(value)
+        last = raw[15]
+        calls["n"] += 1
+        if last in (5, 2) and calls["n"] > 65:            # the "valid" class flips on its second try (verification call)
+            return Resp(200, "Invalid padding")
+        return Resp(403, "Invalid CAPTCHA!") if last in (5, 2) else Resp(200, "Invalid padding")
+    r = padding_oracle(flaky, cookie, tries=64)
+    assert r.verdict == "not_confirmed" and "not a reliable signal" in r.detail
+
+
+def test_oracle_tool_wires_padding_oracle_end_to_end(tmp_path):
+    """mallory's agent found a cookie it believes is base64 IV+ciphertext; code tampers it through the real budgeted transport, as the
+    oracle_tool's `padding_oracle` kind - the model never flips bytes or classifies a response itself."""
+    import base64
+    from secai.agent import TargetHTTP
+    cookie0 = _padding_cookie(5)
+
+    def transport(req):
+        if req["path"].startswith("/login"):
+            return {"status": 200, "headers": [], "body": "ok"}
+        cookie_header = req["headers"].get("Cookie", "")
+        value = cookie_header.split("captcha=", 1)[1].split(";")[0] if "captcha=" in cookie_header else ""
+        raw = base64.b64decode(value) if value else b""
+        last = raw[15] if len(raw) > 15 else -1
+        status, body = (403, "Invalid CAPTCHA!") if last in (5, 2) else (200, "Invalid padding")
+        return {"status": status, "headers": [], "body": body}
+    http = TargetHTTP(transport, {"login": {"path": "/login", "method": "POST"}, "users": {}}, budget=200, log_path=tmp_path / "r.log")
+    tool = oracle_tool(http)
+    out = json.loads(tool.handler({"kind": "padding_oracle", "identity": "none", "path": "/", "method": "POST",
+                                   "cookie_name": "captcha", "cookie_value": cookie0, "tries": 64}).split("\n", 1)[1].rsplit("\n", 1)[0])
+    assert out["verdict"] == "confirmed" and out["request_ids"]

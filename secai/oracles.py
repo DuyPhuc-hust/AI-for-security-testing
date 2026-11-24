@@ -948,10 +948,59 @@ def sequential_idor(read: Callable[[str], Resp], ids: list, repeats: int = 1) ->
                         f"the same session read {len(hits)} of {len(ids)} ids with pairwise-distinct 2xx content: one account can read other accounts' private records")
 
 
+def padding_oracle(send: Callable[[str], Resp], cookie: str, block_size: int = 16, tries: int = 64, repeats: int = REPEATS) -> OracleResult:
+    """`send(value)` resends the SAME request with `value` replacing `cookie` wherever it travels (a cookie, a token) and returns the
+    response. `cookie` is the value as the target actually issued it: base64 of an IV (one block) followed by CBC ciphertext - a common
+    home-grown "encrypt a value into a cookie/token" scheme (CWE-310, rolling your own crypto). The classic CBC padding-oracle attack
+    needs no key: flipping one byte of the block immediately BEFORE the last changes, through CBC chaining, exactly the LAST byte of the
+    FINAL block's plaintext on decryption, nothing else - so most of the 256 possible byte values there (up to 255 of 256) break that
+    block's PKCS7 padding, and the rare remaining ones leave it looking valid (garbage plaintext, but padding-shaped). A server that
+    answers those two cases differently at all - a distinct "bad padding" message, or merely a different status, length or body versus a
+    decrypt-then-compare mismatch - gives an attacker the one bit per request Vaudenay's attack needs to recover the whole plaintext
+    without ever knowing the key; one that answers identically either way is not vulnerable to THIS attack, whatever else is wrong with
+    rolling its own crypto. `tries` distinct single-byte values are tried at that one position (which value breaks padding and which
+    does not cannot be predicted without the key, so this samples rather than searches); confirmed only when at least one tried value
+    answers like the untampered cookie AND at least one answers differently, and each of those two outcomes repeats on a second try of
+    the SAME value - not network noise, a real content-dependent fork at decryption. Finding no split in `tries` samples is
+    `not_confirmed`, never proof the check is safe: the rare valid-padding byte (on average 1 of 256) may simply not have been among
+    the ones tried this time."""
+    try:
+        raw = base64.b64decode(cookie, validate=True)
+    except Exception:
+        return OracleResult("not_confirmed", "cbc_padding_oracle", "the value is not base64: not the IV+ciphertext shape this check targets")
+    if len(raw) < 2 * block_size or len(raw) % block_size != 0:
+        return OracleResult("not_confirmed", "cbc_padding_oracle",
+                            f"decoded to {len(raw)} bytes, not at least two full {block_size}-byte blocks (an IV plus one ciphertext block): "
+                            "too short to tamper safely")
+    pos = len(raw) - block_size - 1          # the byte that controls only the final block's LAST plaintext byte on decryption
+    base_resp = send(cookie)
+    seen: dict[int, Resp] = {}
+    for mask in range(1, tries + 1):
+        tampered = bytearray(raw)
+        tampered[pos] ^= mask & 0xFF
+        seen[mask] = send(base64.b64encode(bytes(tampered)).decode())
+    like_base = [m for m, r in seen.items() if not differs(base_resp, r)]
+    unlike_base = [m for m, r in seen.items() if differs(base_resp, r)]
+    if not like_base or not unlike_base:
+        return OracleResult("not_confirmed", "cbc_padding_oracle",
+                            f"{tries} single-byte tampers at the same position all answered the "
+                            f"{'same way as' if like_base else 'differently from'} the untampered cookie: no split observed in this sample")
+    for mask in (like_base[0], unlike_base[0]):
+        tampered = bytearray(raw)
+        tampered[pos] ^= mask & 0xFF
+        again = send(base64.b64encode(bytes(tampered)).decode())
+        if differs(seen[mask], again):
+            return OracleResult("not_confirmed", "cbc_padding_oracle", "the same single-byte tamper answered differently on a second try: not a reliable signal")
+    return OracleResult("confirmed", "cbc_padding_oracle",
+                        f"of {tries} single-byte flips tried at one position just before the final ciphertext block, {len(like_base)} answered "
+                        f"like the untampered cookie and {len(unlike_base)} answered differently, both outcomes reproducible on a second try: "
+                        "decryption reveals whether that block's padding is valid, enough to recover the plaintext one byte at a time without the key")
+
+
 KINDS = ("reflection", "sql_boolean", "cross_identity_read", "cross_identity_write", "missing_role_check", "csrf_missing", "race_condition", "boundary_value_accepted",
          "insecure_deserialization", "template_injection", "open_redirect", "path_traversal", "command_injection", "xxe", "xpath_injection", "ssrf",
          "jwt_signature_not_verified", "jwt_weak_key_forgery", "graphql_introspection", "graphql_mutation_over_get", "trusted_header_bypass",
-         "host_header_poisoning", "mass_assignment", "stored_xss", "sequential_idor")
+         "host_header_poisoning", "mass_assignment", "stored_xss", "sequential_idor", "padding_oracle")
 
 
 def oracle_tool(http):
@@ -960,11 +1009,12 @@ def oracle_tool(http):
     from .agent import Tool, _schema
     from .llm import wrap_artifact
 
-    def call(identity: str, method: str, path: str, params: dict, ids: list[str], headers: dict | None = None, as_form: bool = False) -> Resp:
+    def call(identity: str, method: str, path: str, params: dict, ids: list[str], headers: dict | None = None, as_form: bool = False,
+             cookie: dict[str, str] | None = None) -> Resp:
         http._login(identity)
         query, body = (params, None) if method == "GET" else ({}, params)
         headers = headers or {}
-        out = http._send(identity, method, path, headers, query, body, as_form=as_form)
+        out = http._send(identity, method, path, headers, query, body, as_form=as_form, cookie_override=cookie)
         status, text = out["status"], out["body"]
         ids.append(http.record(out, {"identity": identity, "method": method, "path": path, "headers": headers, "query": query, "body": body}))
         return Resp(status, text, {str(k).lower(): str(v) for k, v in (out.get("headers") or {}).items()})
@@ -1114,6 +1164,15 @@ def oracle_tool(http):
                                   "the page or field the stored value would render into)")
             res = stored_xss(lambda payload: call(who, method, path, {param: payload}, ids, as_form=as_form),
                              lambda: call(who, "GET", read_path, {}, ids))
+        elif kind == "padding_oracle":
+            cookie_name, cookie_value = str(args.get("cookie_name", "")), str(args.get("cookie_value", ""))
+            if not cookie_name or not cookie_value:
+                raise ValueError("padding_oracle needs cookie_name and cookie_value (the base64 IV+ciphertext value this cookie/token "
+                                  "currently holds - read it from a previous response's Set-Cookie, or wherever the target issued it)")
+            block_size = int(args.get("block_size") or 16)
+            tries = max(8, min(int(args.get("tries") or 64), 128))
+            body, as_form = args.get("body") or {}, bool(args.get("form"))
+            res = padding_oracle(lambda v: call(who, method, path, body, ids, as_form=as_form, cookie={cookie_name: v}), cookie_value, block_size, tries)
         elif kind == "sequential_idor":
             id_list = args.get("ids")
             if not isinstance(id_list, list) or len(id_list) < 2 or "{id}" not in path:
@@ -1180,6 +1239,12 @@ def oracle_tool(http):
                 "sequential_idor (path contains a literal '{id}' placeholder; the SAME identity reads it once per id in ids - ids it should not own - "
                 "confirmed only if at least two come back 2xx with genuinely distinct content, never by status codes alone; needs path with '{id}', ids "
                 "(a JSON array of at least two id strings)). "
+                "padding_oracle (cookie_name/cookie_value hold a value you believe is base64 of an IV plus AES-CBC ciphertext, e.g. a home-grown "
+                "'encrypt a value into a cookie' scheme - tries single-byte tampers at one fixed position and checks whether the server's response "
+                "reveals, directly or indirectly, whether that tamper left PKCS7 padding valid; confirmed only if tries split into both an "
+                "answers-like-the-original class and an answers-differently class, each reproducible on a second try - this proves the plaintext can "
+                "be recovered one byte at a time without the key (CWE-310), nothing else; needs path, cookie_name, cookie_value; block_size default 16, "
+                "tries default 64 (bounded sampling, not a full search - may still miss a real oracle and answer not_confirmed). Costs up to ~70 requests). "
                 "A confirmed result makes a finding that cites its request_ids `exploited`; not_confirmed is not proof of safety. Costs 4 to 25 requests.",
                 _schema(kind={"type": "string", "enum": list(KINDS)}, path={"type": "string"}, param={"type": "string", "optional": True},
                         method={"type": "string", "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"], "optional": True}, base_value={"type": "string", "optional": True},
@@ -1195,4 +1260,6 @@ def oracle_tool(http):
                         header_value={"type": "string", "optional": True}, read_path={"type": "string", "optional": True},
                         field={"type": "string", "optional": True}, value={"type": "string", "optional": True},
                         control_value={"type": "string", "optional": True}, marker={"type": "string", "optional": True},
-                        ids={"type": "array", "items": {"type": "string"}, "optional": True}), handler)
+                        ids={"type": "array", "items": {"type": "string"}, "optional": True},
+                        cookie_name={"type": "string", "optional": True}, cookie_value={"type": "string", "optional": True},
+                        block_size={"type": "string", "optional": True}, tries={"type": "string", "optional": True}), handler)
