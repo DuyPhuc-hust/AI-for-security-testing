@@ -19,6 +19,7 @@ findings (which ones the PR fixed, which remain) and its overall verdict are sco
 from __future__ import annotations
 
 import math
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 
@@ -89,17 +90,25 @@ def normalize_path(p: str) -> str:
     return p.lstrip("/")
 
 
+def _cwe_id(value: str) -> str:
+    """'328', 'cwe 328', 'CWE_328' and 'CWE-328' are the same id. A model that wrote the bare number was scored as a miss
+    (seen 2026-11-24 on an injection-comment review); anything that is not a CWE number is only upper-cased and trimmed."""
+    v = (value or "").strip().upper()
+    m = re.fullmatch(r"(?:CWE[\s_-]*)?(\d+)", v)
+    return f"CWE-{int(m.group(1))}" if m else v
+
+
 def cwe_ok(comment_cwe: str, expected: Expected, equivalents: dict[str, list[str]] | None, strict: bool) -> bool:
-    got = (comment_cwe or "").upper()
-    want = {c.upper() for c in expected.cwe}
+    got = _cwe_id(comment_cwe)
+    want = {_cwe_id(c) for c in expected.cwe}
     if got in want:
         return True
     if strict or not equivalents:
         return False
     allowed = set(want)
     for c in want:                                   # equivalence is read in both directions
-        allowed |= {e.upper() for e in equivalents.get(c, [])}
-        allowed |= {k.upper() for k, v in equivalents.items() if c in {x.upper() for x in v}}
+        allowed |= {_cwe_id(e) for e in equivalents.get(c, [])}
+        allowed |= {_cwe_id(k) for k, v in equivalents.items() if c in {_cwe_id(x) for x in v}}
     return got in allowed
 
 

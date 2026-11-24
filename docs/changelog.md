@@ -2178,3 +2178,11 @@ Lần chạy cuối gặp 429 (hết nhịp quota) vài lần, tự thử lại 
 `eval/ossf_cases.py` (+ `eval/ground_truth_ossf.yaml`, cờ `--ossf` ở `run_pr_eval.py`/`evaluate_pr.py`, `pr_cases.load(include_ossf=)`, `tests/test_ossf_cases.py` 8 test không cần mạng): mỗi CVE JS/TS thật thành hai PR (đưa lỗi vào, và chính PR vá coi là PR sạch), 121 cặp dùng được trên 223 CVE.
 Metadata MIT, không chép gì vào repo; nằm trong THIRD_PARTY_NOTICES.md và docs/open_source_map.md (nhận về: adopted, AI review). Đo: SAST toàn bộ 242 PR recall 0,16, PR sạch bị báo 0,07; trên 31 ca (15 cặp + 1) SAST recall 0,19 / báo động giả 0,07 so với SAST+LLM 0,31 / 0,20, **CI chồng nhau, không kết luận được**. Chạy dừng ở 31/40 vì cả hai key Gemini hết hạn mức ngày.
 Chi tiết và giới hạn: chương 4, mục "bộ đánh giá PR review thứ hai".
+
+
+## 2026-11-24: `pr_scoring.cwe_ok` đọc "328" và "CWE-328" là một
+
+Nhánh robustness phát hiện: model viết CWE là số trần (`328`) thì bị chấm là sót, vì `cwe_ok` so chuỗi theo đúng chữ. Sửa bằng cách chuẩn hoá (`328`, `cwe 328`, `CWE_328` đều thành `CWE-328`), cả
+phía comment, phía đáp án lẫn bảng tương đương; chuỗi không phải số CWE chỉ được viết hoa và cắt khoảng trắng. 1 test mới. **Chấm lại kết quả cũ:** chỉ còn báo cáo gốc của 10 ca trong
+`reports/pr_llm_1114` (không phải 40 ca đã lưu ở `eval/results`), chấm lại bằng code cũ và mới cho **cùng kết quả** (recall 0,50, precision 0,52): lỗi này không ảnh hưởng 10 ca đó. Các lần đo 40 ca không còn báo cáo gốc
+trong máy này nên không kiểm lại được; chưa thể nói chúng có bị đếm thiếu hay không.
