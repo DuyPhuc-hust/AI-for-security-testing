@@ -208,6 +208,56 @@ def test_dedupe_merges_same_location_and_cwe():
     assert out[0].source == "bandit+semgrep" and out[0].id == "F001"
 
 
+def test_code_windows_splits_at_line_boundaries_with_absolute_numbering():
+    from secai.code_scan import code_windows
+    text = "a\nb\nc\nd\ne\n"
+    windows = code_windows(text, limit=20)
+    assert [(f, l) for f, l, _ in windows] == [(1, 2), (3, 4), (5, 5)]
+    assert windows[1][2].splitlines()[0].strip().startswith("3 |")       # the real, absolute line number - never restarts at 1
+    assert code_windows("x" * 50 + "\n", limit=10)[0][1] == 1            # a line longer than the limit still gets its own window
+
+
+def test_merge_triage_batches_keeps_the_strongest_threat_check_and_dedupes_verdicts():
+    from secai.code_scan import _merge_triage_batches
+    from secai.models import ThreatCheck
+    b1 = TriageBatch(entry_points=[], verdicts=[TriageVerdict(finding_id="F1", verdict="true_positive",
+                      confidence=0.9, severity="high", rationale="r", fix="f")],
+                     new_issues=[], threat_checks=[ThreatCheck(threat_id="T01", status="not_in_this_file")])
+    b2 = TriageBatch(entry_points=[], verdicts=[TriageVerdict(finding_id="F1", verdict="false_positive",
+                      confidence=0.1, severity="low", rationale="stale", fix="")],   # same id again: the first window's answer wins
+                     new_issues=[], threat_checks=[ThreatCheck(threat_id="T01", status="confirmed_in_code", evidence="x")])
+    merged = _merge_triage_batches([b1, b2])
+    assert len(merged.verdicts) == 1 and merged.verdicts[0].verdict == "true_positive"
+    assert merged.threat_checks[0].status == "confirmed_in_code"        # stronger than not_in_this_file, whichever window said it
+
+
+def test_scan_code_chunks_a_file_over_max_file_chars_instead_of_skipping_it(tmp_path, monkeypatch):
+    """The real gap `triage_large_file` closes (2026-11-24): before this, any file over MAX_FILE_CHARS was never
+    sent to the LLM at all (`skipped_files`). Now it is read in windows, each shown only its own lines, merged
+    into one TriageBatch for the file - a new issue the model reports from a later window still lands at its
+    real, absolute line number, not one local to that window."""
+    import secai.code_scan as cs
+    monkeypatch.setattr(cs, "MAX_FILE_CHARS", 200)
+    lines = ["def safe():", "    return 1", ""] * 20                        # filler, to push the file well over 200 chars
+    lines += ["def unsafe(cmd):", "    import os", "    os.system(cmd)"]    # the real issue, near the end: a later window
+    (tmp_path / "big.py").write_text("\n".join(lines) + "\n")
+    os_system_line = len(lines)                                             # 1-based line of the last line written
+
+    def handler(user, schema):
+        assert schema is TriageBatch
+        if "os.system(cmd)" in user:
+            return TriageBatch(entry_points=[], verdicts=[], new_issues=[
+                NewIssue(title="Command injection", file="big.py", line=os_system_line, cwe="CWE-78",
+                         severity="critical", rationale="r", fix="f", evidence="os.system(cmd)")])
+        return TriageBatch(entry_points=[], verdicts=[], new_issues=[])
+
+    scan = scan_code(tmp_path, llm=FakeLLM(handler), use_semgrep=False, use_bandit=False, use_secrets=False)
+    assert not scan.skipped_files and not scan.refused_files
+    assert any("big.py" in e and "parts" in e for e in scan.tool_errors)
+    issue = next(f for f in scan.findings if f.source == "llm")
+    assert issue.line == os_system_line and issue.evidence_verified is True
+
+
 def test_review_triage_attack_surface_and_harness_excluded():
     def handler(user, schema):
         assert schema is TriageBatch

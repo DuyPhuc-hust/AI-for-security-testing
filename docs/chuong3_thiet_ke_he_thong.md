@@ -222,7 +222,12 @@ báo "skipped" và ghi vào ledger là *deferred*, không cắt bớt). Các bư
    point, auth, input, sink); và `new_issues` — lỗi logic SAST không bắt được (IDOR, thiếu phân quyền…) với dòng
    code trích dẫn nguyên văn. Prompt có phần **"đừng báo cái gì"** (`NOISE_RULES`) dùng chung với PR review, design
    review và verifier: chỉ báo điều khai thác được trong chính hệ thống này, bỏ rủi ro lý thuyết, lời khuyên
-   defense-in-depth khi đã có kiểm soát chính, code test/ví dụ, lỗi phong cách.
+   defense-in-depth khi đã có kiểm soát chính, code test/ví dụ, lỗi phong cách. File dài hơn `MAX_FILE_CHARS`
+   (60 000 ký tự) trước đây bị **bỏ qua hoàn toàn** (không gửi model); từ 2026-11-24 `triage_large_file` đọc
+   theo từng phần ranh giới dòng (`code_windows`, cùng ý tưởng module 2/3 đã dùng từ trước), mỗi phần chỉ thấy
+   finding/dòng của chính nó, gộp lại bằng `_merge_triage_batches` (threat_checks giữ trạng thái mạnh nhất, verdict
+   khử trùng theo finding_id) — vẫn giữ đúng số dòng tuyệt đối của file gốc. Thợ săn theo loại lỗi (mục 4 dưới) và
+   lượt lọc thứ hai vẫn bỏ qua file loại này (chưa chia phần).
 3. **Review theo threat model** *(tùy chọn, `--threat-model`)*: mỗi file được đối chiếu với từng threat của module 3
    (`confirmed_in_code` / `mitigated` / `not_in_this_file`); báo cáo có mục "Threat coverage". Threat mà không file
    nào xác nhận hay giảm thiểu được ghi là `not_found_in_code` — một khoảng trống cần xem, không phải bằng chứng an toàn.

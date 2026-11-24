@@ -118,4 +118,6 @@ hai lần sau khi sửa nhãn Bandit để các hàng của bảng cùng điều
 6. **Port luật Gitleaks** sang Python để phát hiện secret (S); đăng review PR qua GitHub API có dự phòng neo dòng (M).
 7. **Mẫu test từ RESTler**, đo độ hợp lệ test chặt hơn (chạy lặp phát hiện flaky, bản đột biến) (M); test theo OpenAPI bằng Schemathesis (M).
 8. **Đích thứ hai**: gán nhãn vulpy `bad/good` (~20 lỗi, 2–3 giờ); Juice Shop nếu mở rộng sang JS.
-9. Lấy ngữ cảnh theo vòng cho file > 60k ký tự (L).
+9. ~~Lấy ngữ cảnh theo vòng cho file > 60k ký tự (L).~~ Module 2/3 đã có từ lâu; **module 4 làm 2026-11-24**
+   (`code_windows`/`triage_large_file`, xem docs/changelog.md) — thợ săn theo loại lỗi và lượt lọc thứ hai vẫn
+   chưa chia phần, chỉ lượt triage chính.

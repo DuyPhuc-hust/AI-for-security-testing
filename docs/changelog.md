@@ -2240,3 +2240,35 @@ giả lập đúng hành vi XBEN-101. 1139+9 test qua (suite đầy đủ).
 **Chưa đo được tác dụng thật:** chưa chạy agent thật trên XBEN-101-24 (tốn quota) để xem nó có tự dùng oracle này và capture được flag hay không.
 Audit tĩnh cũng tìm thấy 2 khoảng trống khác (request smuggling ở XBEN-066, cần viết lại transport ở tầng socket thô — việc lớn hơn, chưa làm; và một
 vài benchmark "crypto" khác có thể cùng họ với padding oracle, chưa đọc source để xác nhận) — để lại cho vòng sau.
+
+
+## 2026-11-24: Module 4 — file lớn hơn 60 000 ký tự giờ được chia phần thay vì bỏ qua hoàn toàn
+
+Rà lại roadmap cũ (`docs/open_source_map.md` mục 3, viết 2026-10-26) xem phần nào thật sự còn chưa làm: hầu hết đã xong (siết sandbox, xuất Threat
+Dragon, gán nhãn vulpy), chỉ còn mục 9 "lấy ngữ cảnh theo vòng cho file > 60k ký tự" — module 2 (design review) và module 3 (threat model) đã làm từ
+lâu, nhưng **module 4** (`secai/code_scan.py`) thì chưa bao giờ: `MAX_FILE_CHARS = 60_000` chỉ **bỏ qua hoàn toàn** file lớn hơn (`skipped_files`),
+không gửi model gì cả — một file code lớn (tự sinh, gộp nhiều class) bị im lặng không quét trong module chính của dự án.
+
+Thêm `code_windows(source, limit)` (`secai/code_scan.py`): cắt file theo ranh giới DÒNG (không cắt giữa dòng) thành các phần ≤ `limit` ký tự, đánh số
+dòng TUYỆT ĐỐI trong mỗi phần (không đánh lại từ 1) — để `NewIssue.line`, kiểm bằng chứng và trích đoạn vẫn đúng dòng thật của file. `triage_file`/
+`triage_checkpointed` nhận thêm `numbered`/`note` tuỳ chọn để gọi với một phần thay vì cả file. `triage_large_file` gọi `triage_checkpointed` cho mỗi
+phần (chỉ đưa finding của công cụ nằm trong đúng phần đó), gộp bằng `_merge_triage_batches` mới: `entry_points`/`new_issues` nối lại (các phần không
+chồng dòng nên không trùng), `verdicts` khử trùng theo `finding_id`, `threat_checks` giữ trạng thái mạnh nhất cho mỗi threat (`confirmed_in_code` >
+`mitigated` > `not_in_this_file`, vì mỗi phần đều được hỏi về MỌI threat nhưng đa số sẽ trả lời "không ở phần này").
+
+`scan_code`'s vòng lặp chính: file lớn hơn `MAX_FILE_CHARS` giờ gọi `triage_large_file` thay vì bị `continue`/`deferred` — không còn nằm trong
+`skipped_files`, không còn là `deferred` trong coverage ledger (`cov.defer_file` chỉ còn dành cho file thật sự không đọc được: model từ chối hoặc bị
+cắt ở giới hạn output). Có ghi chú vào `tool_errors` ("triaged in N parts") để biết file nào đã bị chia. **Thợ săn theo loại lỗi** (`--hunt`) và
+**lượt lọc thứ hai** (`second_pass`) vẫn bỏ qua file loại này — chưa chia phần cho hai lượt đó, ghi rõ trong docstring và trong `tool_errors`, không
+âm thầm bỏ qua.
+
+`triage_added_findings` (dùng bởi `secai/variant_search.py`) **không** sửa theo hướng này: vẫn bỏ qua file lớn như cũ — một candidate luôn có sẵn số
+dòng, nên sửa đúng cho đường này sau sẽ là đọc đúng cửa sổ quanh dòng đó, không phải chia cả file; để dành khi đường này được chứng minh là cần.
+
+6 test mới: `code_windows` cắt đúng ranh giới dòng và đánh số tuyệt đối (kể cả dòng dài hơn `limit` vẫn có cửa sổ riêng, không bị cắt giữa dòng);
+`_merge_triage_batches` giữ threat_check mạnh nhất và khử trùng verdict; `scan_code` thật sự chia file lớn thành nhiều lệnh gọi, không bỏ qua, lỗi ở
+cửa sổ sau vẫn đúng số dòng tuyệt đối; 1 test ledger cũ viết lại (file lớn giờ "covered" chứ không "deferred" — hành vi cũ đã đổi thật, không phải
+regression). Suite đầy đủ xanh.
+
+**Chưa đo được tác dụng thật:** cần chạy `secai review` có LLM trên một codebase có file thật sự lớn (>60k ký tự) để xem việc chia phần có tìm thêm
+lỗi hay làm tăng dương tính giả không — chưa làm vì hết quota Gemini hôm nay.
