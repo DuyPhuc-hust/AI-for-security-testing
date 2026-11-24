@@ -351,3 +351,13 @@ from `X-Forwarded-Host`, a profile update binding an unintended `role` field, un
 sequential invoice ids with no ownership check) and an `invoices` table in both apps' seed data, written for
 secai, not copied, to measure the new oracles the same way `eval/oracle_eval.py` already measures the first
 thirteen (recall 14/14 on the vulnerable build, 0/28 false confirmations on the fixed twin and the safe probes).
+
+## Ideas from three 2026 PR-review papers (adopted AI review; no code, text or data copied)
+
+`secai/pr_counterfactual.py` takes the idea of an *intervention check* from CIVER (arXiv:2610.36010: a genuine defect responds to a targeted
+repair and stays stable under an unrelated change) and the point about *attribution* from "From Verdict to Diagnosis" (arXiv:2608.25730: a
+block can come from an issue that is not the target defect). `eval/pr_rewrites.py` and `eval/pr_robustness.py` take the idea of an attacker who
+changes what the reviewer reads but not what the code does from "Adaptive Code Revision Attacks on AI Pull Request Reviewers"
+(arXiv:2610.05399). Only the abstracts of these papers were read; none of their code, prompts, benchmarks (SWE-Review-Bench, MalPR-Bench,
+AFCRA-Bench) or results are used or reproduced here, and the implementations are written from scratch. A.S.E 2.0 / CASE-Bench
+(arXiv:2611.06294) was looked at and not used (see docs/changelog.md).

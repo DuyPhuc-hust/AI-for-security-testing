@@ -269,6 +269,17 @@ def _pr(args, llm):
         quorum = getattr(args, "verify_quorum", None) or (verify_rounds // 2 + 1)
         refine_review_voted(pr, change.files, llm, rounds=verify_rounds, keep_quorum=quorum, exclusions=None)
         enforce_verdict(pr, change)
+    if getattr(args, "counterfactual", False):
+        from .pr_counterfactual import counterfactual_check, drop_unattributed
+        from .pr_review import enforce_verdict
+        labels = counterfactual_check(pr, change.files, llm)
+        dropped = drop_unattributed(pr) if getattr(args, "counterfactual_drop", False) else 0
+        if dropped:
+            from .allowlist import settle_verdict
+            settle_verdict(pr)
+            enforce_verdict(pr, change)
+        print(f"[pr] counterfactual check: {labels}" + (f"; {dropped} not_attributed comment(s) dropped (listed)" if dropped else ""),
+              file=sys.stderr)
     if getattr(args, "allowlist", None):
         from .allowlist import apply_allowlist, load_allowlist, settle_verdict
         from .pr_review import enforce_verdict
@@ -495,6 +506,11 @@ def main(argv: list[str] | None = None) -> int:
     pr.add_argument("--verify", action="store_true",
                     help="a fresh LLM call per comment tries to DISPROVE it (confirmed / needs validation / rejected); "
                     "rejected comments are dropped and listed, and a PR is only blocked on confirmed ones")
+    pr.add_argument("--counterfactual", action="store_true",
+                    help="experimental: label each comment by whether the weakness disappears when the line it cites is removed "
+                    "(and stays when an unrelated line is) - 2 extra LLM calls per comment; labels only, nothing is dropped")
+    pr.add_argument("--counterfactual-drop", action="store_true",
+                    help="with --counterfactual: also drop (and list) comments labelled not_attributed")
     pr.add_argument("--exclusions", choices=["off", "default", "strict"],
                     help="drop known noise (DoS, rate limits, ReDoS, tests, docs) from the comments")
     pr.add_argument("--known", type=Path, help="code_review.json of the base branch, to track which findings the PR fixes")

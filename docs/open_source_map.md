@@ -25,6 +25,9 @@ Nguyên tắc: tự viết lại, chỉ ghi công ý tưởng; chỉ chép code/
 | | Opengrep | LGPL-2.1 | công cụ ngoài | Gọi như tiến trình ngoài, đọc luật Semgrep, xuất SARIF |
 | | IRIS, claude-code-security-review | MIT | đã áp dụng ý tưởng | Xem related_work.md |
 | | vulnhuntr, Kodus | AGPL-3.0 | chỉ ý tưởng | Không dùng code/prompt |
+| | CIVER (arXiv:2610.36010), Attributable Security Review / MalPR-Bench (arXiv:2608.25730) | bài báo; không đọc/không dùng mã nguồn | adopted AI review (chỉ ý tưởng) | Kiểm tra can thiệp: xoá dòng bị dẫn chứng, hỏi lại; lỗi thật phải biến mất ở can thiệp đích và vẫn còn ở can thiệp đối chứng (`secai/pr_counterfactual.py`, `secai pr --counterfactual`). Viết lại từ đầu, không tái hiện kết quả của hai bài |
+| | Adaptive Code Revision Attacks (arXiv:2610.05399) | bài báo | adopted AI review (chỉ ý tưởng) | Kẻ tấn công đổi thứ reviewer đọc, không đổi hành vi của code: các phép viết lại giữ nguyên chương trình (kiểm bằng AST) trong `eval/pr_rewrites.py`, `eval/pr_robustness.py`. Không dùng AFCRA/AFCRA-Bench; chỉ đo tính bền trước phép viết lại cố định, không có kẻ tấn công thích ứng theo phản hồi |
+| | A.S.E 2.0 / CASE-Bench (arXiv:2611.06294) | bài báo | không dùng | Đo code do LLM *sinh ra* (145 tác vụ Docker từ CVE), không phải reviewer; không tìm thấy liên kết bộ dữ liệu trong bài. Xem docs/changelog.md |
 | 5. Security tests | Schemathesis | MIT | thư viện/ý tưởng | Test theo đặc tả OpenAPI (không cần harness viết tay); mẫu kiểm tra BOLA/IDOR |
 | | RESTler | MIT | ý tưởng | Danh mục "checker" bảo mật REST (truy cập chéo, rò rỉ, use-after-free) làm mẫu test |
 | | nsjail | Apache-2.0 | ý tưởng | Danh sách giới hạn tài nguyên và seccomp để siết sandbox |
