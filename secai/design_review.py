@@ -426,15 +426,16 @@ def merge_runs(models: list[ThreatModel]) -> ThreatModel:
     return base
 
 
-def _threat_model_once(design_path: Path, text: str, llm: StructuredLLM, catalog: bool, complete: bool, knowledge: bool) -> ThreatModel:
+def _threat_model_once(design_path: Path, text: str, llm: StructuredLLM, catalog: bool, complete: bool, knowledge: bool, actors: bool = False) -> ThreatModel:
     from .threatlib import catalog_block
+    from .threat_actors import actor_block
     from .threat_knowledge import system_addition, user_addition
     parts = design_windows(text)
     models = []
     for n, part in enumerate(parts, 1):
         note = "" if len(parts) == 1 else (f"NOTE: this is part {n} of {len(parts)} of a longer design. Model only what this "
                                            "part shows; the other parts are modelled separately and merged.\n\n")
-        user = (catalog_block() if catalog else "") + (user_addition(part) if knowledge else "") + "Build a STRIDE threat model of this design document.\n\n" + note \
+        user = (actor_block() if actors else "") + (catalog_block() if catalog else "") + (user_addition(part) if knowledge else "") + "Build a STRIDE threat model of this design document.\n\n" + note \
             + wrap_artifact(design_path.name, part)
         models.append(llm.structured(THREAT_SYSTEM + (system_addition() if knowledge else ""), user, ThreatModel))
     model = models[0] if len(models) == 1 else merge_threat_models(models)
@@ -446,12 +447,12 @@ def _threat_model_once(design_path: Path, text: str, llm: StructuredLLM, catalog
 MAX_RUNS = 5
 
 
-def threat_model(design_path: Path, llm: StructuredLLM, catalog: bool = False, complete: bool = False, knowledge: bool = True, runs: int = 1) -> ThreatModel:
+def threat_model(design_path: Path, llm: StructuredLLM, catalog: bool = False, complete: bool = False, knowledge: bool = True, runs: int = 1, actors: bool = False) -> ThreatModel:
     """`runs` > 1: the model is asked that many times and the union of the answers is kept (`merge_runs`). Measured: three runs on one design found different items
     (d1: 1, 3 and 2 of 7), so the union finds more than any one run, at `runs` times the cost; every threat in it is still checked against the design by code."""
     text, input_notes = load_design_checked(design_path)
     runs = max(1, min(int(runs), MAX_RUNS))
-    models = [_threat_model_once(design_path, text, llm, catalog, complete, knowledge) for _ in range(runs)]
+    models = [_threat_model_once(design_path, text, llm, catalog, complete, knowledge, actors) for _ in range(runs)]
     model = models[0] if runs == 1 else merge_runs(models)
     model.threats.sort(key=lambda t: SEVERITY_ORDER[t.severity])
     finish_threat_model(model, text, input_notes)

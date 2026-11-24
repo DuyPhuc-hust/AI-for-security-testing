@@ -18,6 +18,8 @@ Nguyên tắc: tự viết lại, chỉ ghi công ý tưởng; chỉ chép code/
 | | ACSE-Eval (code MIT, **dữ liệu giấy phép mâu thuẫn**: CC BY-SA vs CC BY-NC-SA) | | ý tưởng | Cách chấm threat sinh ra so với danh sách chuẩn; không đóng gói dữ liệu |
 | 3. Threat model | Threagile | MIT | ý tưởng | Quy tắc rủi ro có sẵn STRIDE + CWE |
 | | OWASP pytm | MIT | dữ liệu + ghi công | 114 mẫu threat (điều kiện, mức độ, tham chiếu CAPEC/CWE) làm danh mục kiểm tra độ đầy đủ |
+| | Red Hat agentic-threat-modeling | Apache-2.0 | ý tưởng (**adopted AI review**) | Lập hồ sơ kẻ tấn công (8 loại) trước khi liệt kê threat: `secai threats --actors`, tự viết lại, không chép; đo 2026-11-24: chưa có lợi ích có ý nghĩa |
+| | TM-Bench, STRIDE GPT | không có repo/dữ liệu công khai (TM-Bench); MIT (STRIDE GPT) | chỉ đọc | TM-Bench: đáp án là threat model do LLM sinh, chấm bằng LLM-judge; không dùng |
 | | OWASP Threat Dragon | Apache-2.0 | định dạng đích | JSON v2 để xuất kết quả mở được trong công cụ thật; bảng loại thành phần → nhóm STRIDE |
 | | Open Threat Model (OTM) | CC BY-SA 4.0 | chỉ tham chiếu | Không chép spec/ví dụ vào repo MIT |
 | 4. Code / PR review | Gitleaks | MIT | dữ liệu + ghi công | ~130 luật phát hiện secret (regex + entropy) để port sang Python |

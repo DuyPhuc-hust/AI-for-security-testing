@@ -2113,3 +2113,20 @@ Cả 5 việc đều mới ở mức hạ tầng/capability (test bằng LLM gi�
 cần quota thật là: thu thập dữ liệu quorum (mục 2), đo `--vote-near-miss recall` trên mẫu có sẵn, đo tác động thật của
 `--variants`, so sánh `--verify-rounds` với `--vote` trên cùng benchmark, và chạy agent thật trên `vuln_shop` để áp
 milestone scoring vào trace thật (hiện chỉ test bằng fixture).
+
+
+## 2026-11-24: module 3, `--actors` (hồ sơ kẻ tấn công) và TM-Bench
+
+**TM-Bench (tmbench.com) không dùng được.** Đã đọc trang About và Methodology: không có repo hay bộ dữ liệu công khai (tìm trên GitHub, kể cả mọi repo của tác giả, không thấy). Đáp án
+là threat model *do LLM sinh* ("synthetic"), điểm 90% do một LLM-judge (Claude Sonnet 4.6) cho, chỉ 10% (JSON hợp lệ) là tất định. Vì vậy không viết adapter: không có dữ liệu để chạy, và nếu có
+thì cũng chỉ là chấm LLM bằng đáp án của LLM, không phải ground truth. Module 3 vẫn chấm bằng `eval/ground_truth_threats` (AI soạn, tác giả luận văn nhận nguyên văn).
+
+**`secai threats --actors`** (ý tưởng của RedHatProductSecurity/agentic-threat-modeling, Apache-2.0; tự viết lại, nhãn "adopted AI review"): bước lập hồ sơ 8 loại kẻ tấn công rồi tìm threat từ vị trí
+từng kẻ tấn công; mỗi threat có trường `actor`. Mặc định tắt. Code: `secai/threat_actors.py`; đo bằng `eval/compare_threat_runs.py` (chênh lệch ghép theo lần chạy, khoảng 95% tính vét cạn).
+
+**Đo (gemini-3.5-flash, d1-d4 x 3 lần x 2 chế độ, xen kẽ, một lượt gọi mỗi lần, không `--complete`; `eval/results/2026-11-24-actors_threats.json`):**
+recall chặt trên 22 mục: cơ sở **0,530** (0,545 / 0,500 / 0,545) so với `--actors` **0,500** (0,500 / 0,409 / 0,591); chênh lệch **-0,030, khoảng 95% [-0,091; +0,045], chứa 0**.
+**Không có lợi ích đo được** (nếu có thì nhỏ hơn mức 3 lần chạy phát hiện được; xu hướng mẫu còn hơi âm). Số threat mỗi lần tương đương (27/25/30 so với 27/26/26). Phân bố `actor` trong 79 threat:
+insider 41, opportunistic 17, crime 13, negligent 4, competitor 2, supply-chain 2, apt/hacktivist 0 - mô hình dồn vào ba loại, nên bước này chủ yếu gắn nhãn chứ không mở rộng góc nhìn.
+Giữ lại như tính năng tùy chọn (trường `actor` có ích cho người đọc báo cáo), **không** bật mặc định và không nên viết là cải thiện recall. Hạn chế: một model, một ngày, 3 lần, đáp án một người nhận, từ khoá là gốc từ.
+Lần chạy cuối gặp 429 (hết nhịp quota) vài lần, tự thử lại và hoàn tất; 24/24 lần chạy xong.
