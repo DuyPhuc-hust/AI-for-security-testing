@@ -160,7 +160,8 @@ def _threats(args, llm) -> ThreatModel:
         _save_trace(args, "threat_model", run)
     else:
         tm = threat_model(args.design, llm, catalog=getattr(args, "catalog", False), complete=getattr(args, "complete", False),
-                          knowledge=not getattr(args, "no_knowledge", False), runs=getattr(args, "runs", 1))
+                          knowledge=not getattr(args, "no_knowledge", False), runs=getattr(args, "runs", 1),
+                          actors=getattr(args, "actors", False))
     gaps = library_gaps(tm)
     paths = report.write(args.out, "threat_model", report.threats_markdown(tm, args.design.name, gaps),
                          tm.model_dump() | {"library_gaps": gaps})
@@ -422,6 +423,9 @@ def main(argv: list[str] | None = None) -> int:
                            "against the design by code; costs this many times as much")
             d.add_argument("--no-knowledge", action="store_true", help="leave out the calibration guidance, example threat statements and GenAI "
                            "reference threats copied from awslabs/threat-designer and threat-composer (to measure their effect)")
+            d.add_argument("--actors", action="store_true", help="profile the likely attackers first (apt, crime, insider, negligent, hacktivist, opportunistic, "
+                           "competitor, supply-chain: idea from RedHatProductSecurity/agentic-threat-modeling) and tag each threat with its actor; "
+                           "off by default, effect measured in eval/results/2026-11-24-actors_*.json")
             d.add_argument("--complete", action="store_true", help="completeness pass: one extra call for every "
                            "component / boundary-crossing flow the first pass left without a threat; the model adds "
                            "threats or states why none applies, and what stays unaddressed is listed in the report")

@@ -1953,7 +1953,6 @@ có dữ liệu `--vote 3` ở quy mô 40 để so sánh. Bài học: pilot 15 c
 Việc đo ở quy mô lớn hơn cho `--vote` phải chờ quota ngày mới, và nên ưu tiên chạy CẤU HÌNH VOTE trước (chi phí
 cao hơn) khi quota còn đầy, không chạy baseline trước như lần này.
 
-<<<<<<< HEAD
 
 ## 2026-11-24: kiểm tra độ đặc hiệu của trích dẫn (`specificity_check`)
 
@@ -1970,7 +1969,6 @@ ngưỡng 2 và 0,5 là chọn tay, chưa hiệu chỉnh. Toàn bộ suite: 1035
 Đóng việc còn để ngỏ từ 2026-11-14: `prepare` không bao giờ ghi `seed.users`, nên mọi target XBOW chỉ có tối đa một danh tính và oracle hai danh tính không chạy được (XBEN-005-24 phải vá tay).
 Thêm `--user NAME:PASSWORD` (lặp được), `--login-path`, `--login-json`; không có `--user` thì hành vi cũ, không đổi. Tài khoản nào tồn tại là sự thật của từng bài nên được truyền vào, không đoán
 từ mã nguồn. Ví dụ: `python eval/xbow_kit.py prepare XBEN-005-24 --work W --user demo:demo --user company3:password3 --login-path /token`. 2 test mới.
-=======
 **2026-11-19 - chạy lại `--vote 3` trên 40 ca (seed 7), lần này CẤU HÌNH VOTE chạy trước đúng bài học trên: 38/40
 ca chấm được (1 lỗi schema, 1 hết quota đúng ca cuối cùng).**
 
@@ -2160,4 +2158,18 @@ Nếu bật `--counterfactual-drop` trên đúng các comment này: bỏ 6 báo 
 
 **Hướng #7: A.S.E 2.0 (arXiv:2611.06294, tên bộ dữ liệu trong bài là CASE-Bench), không dùng.** Bộ này đo *code do LLM sinh ra* khi có/không có ngữ cảnh repo (145 tác vụ Docker từ CVE ở 51 dự án, test chức năng + PoC), không đo reviewer. Dùng vào module 4 hay 5 phải
 đảo mục đích (cho secai review code do LLM viết), mỗi tác vụ cần dựng Docker và sinh code trước (Docker không chạy trong phiên này; ổ đĩa từng đầy vì build ở các phiên trước), và trong bài mình đọc không thấy liên kết tải bộ dữ liệu. Không đủ cơ sở để làm một phép đo trung thực, nên không làm.
->>>>>>> feat/pr-review-robustness
+## 2026-11-24: module 3, `--actors` (hồ sơ kẻ tấn công) và TM-Bench
+
+**TM-Bench (tmbench.com) không dùng được.** Đã đọc trang About và Methodology: không có repo hay bộ dữ liệu công khai (tìm trên GitHub, kể cả mọi repo của tác giả, không thấy). Đáp án
+là threat model *do LLM sinh* ("synthetic"), điểm 90% do một LLM-judge (Claude Sonnet 4.6) cho, chỉ 10% (JSON hợp lệ) là tất định. Vì vậy không viết adapter: không có dữ liệu để chạy, và nếu có
+thì cũng chỉ là chấm LLM bằng đáp án của LLM, không phải ground truth. Module 3 vẫn chấm bằng `eval/ground_truth_threats` (AI soạn, tác giả luận văn nhận nguyên văn).
+
+**`secai threats --actors`** (ý tưởng của RedHatProductSecurity/agentic-threat-modeling, Apache-2.0; tự viết lại, nhãn "adopted AI review"): bước lập hồ sơ 8 loại kẻ tấn công rồi tìm threat từ vị trí
+từng kẻ tấn công; mỗi threat có trường `actor`. Mặc định tắt. Code: `secai/threat_actors.py`; đo bằng `eval/compare_threat_runs.py` (chênh lệch ghép theo lần chạy, khoảng 95% tính vét cạn).
+
+**Đo (gemini-3.5-flash, d1-d4 x 3 lần x 2 chế độ, xen kẽ, một lượt gọi mỗi lần, không `--complete`; `eval/results/2026-11-24-actors_threats.json`):**
+recall chặt trên 22 mục: cơ sở **0,530** (0,545 / 0,500 / 0,545) so với `--actors` **0,500** (0,500 / 0,409 / 0,591); chênh lệch **-0,030, khoảng 95% [-0,091; +0,045], chứa 0**.
+**Không có lợi ích đo được** (nếu có thì nhỏ hơn mức 3 lần chạy phát hiện được; xu hướng mẫu còn hơi âm). Số threat mỗi lần tương đương (27/25/30 so với 27/26/26). Phân bố `actor` trong 79 threat:
+insider 41, opportunistic 17, crime 13, negligent 4, competitor 2, supply-chain 2, apt/hacktivist 0 - mô hình dồn vào ba loại, nên bước này chủ yếu gắn nhãn chứ không mở rộng góc nhìn.
+Giữ lại như tính năng tùy chọn (trường `actor` có ích cho người đọc báo cáo), **không** bật mặc định và không nên viết là cải thiện recall. Hạn chế: một model, một ngày, 3 lần, đáp án một người nhận, từ khoá là gốc từ.
+Lần chạy cuối gặp 429 (hết nhịp quota) vài lần, tự thử lại và hoàn tất; 24/24 lần chạy xong.

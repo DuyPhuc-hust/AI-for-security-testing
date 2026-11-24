@@ -209,7 +209,7 @@ def threats_markdown(tm: ThreatModel, source: str, gaps: list[dict] | None = Non
             for t in tm.threats]
     for t in tm.threats:
         out += ["", f"### {_md(t.id)} - {_md(t.title)}",
-                f"**STRIDE:** {t.stride} · **Likelihood:** {t.likelihood} · **Impact:** {t.impact} · **Severity:** {t.severity}",
+                f"**STRIDE:** {t.stride}" + (f" · **Actor:** {t.actor}" if t.actor else "") + f" · **Likelihood:** {t.likelihood} · **Impact:** {t.impact} · **Severity:** {t.severity}",
                 "", _md(t.description), "", f"> Design evidence: {_md(t.design_evidence)}"
                 + (" ⚠ not found in the design" if t.evidence_verified is False else ""), "",
                 f"**Mitigation:** {_md(t.mitigation)}", "",

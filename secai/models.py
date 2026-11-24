@@ -56,6 +56,8 @@ class Threat(BaseModel):
     severity: Severity
     mitigation: str
     references: list[str] = Field(description="CWE / OWASP ASVS / CAPEC ids, e.g. CWE-319")
+    actor: str = Field(default="", description="only when the prompt asked for actor profiling: the key of the attacker this threat is seen from (apt, crime, "
+                       "insider, negligent, hacktivist, opportunistic, competitor, supply-chain); empty otherwise")
     owasp_llm: str = Field(default="", description="only for a threat on a component that calls a language model: the OWASP Top 10 "
                            "for LLM Applications 2025 item, LLM01 to LLM10 (LLM01 prompt injection, LLM02 sensitive information "
                            "disclosure, LLM03 supply chain, LLM04 data and model poisoning, LLM05 improper output handling, LLM06 "
