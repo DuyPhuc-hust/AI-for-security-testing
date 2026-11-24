@@ -2113,3 +2113,10 @@ Cả 5 việc đều mới ở mức hạ tầng/capability (test bằng LLM gi�
 cần quota thật là: thu thập dữ liệu quorum (mục 2), đo `--vote-near-miss recall` trên mẫu có sẵn, đo tác động thật của
 `--variants`, so sánh `--verify-rounds` với `--vote` trên cùng benchmark, và chạy agent thật trên `vuln_shop` để áp
 milestone scoring vào trace thật (hiện chỉ test bằng fixture).
+
+
+## 2026-11-24: OpenSSF CVE Benchmark làm bộ đánh giá PR review thứ hai (nhánh `feat/cve-benchmark-pr-eval`)
+
+`eval/ossf_cases.py` (+ `eval/ground_truth_ossf.yaml`, cờ `--ossf` ở `run_pr_eval.py`/`evaluate_pr.py`, `pr_cases.load(include_ossf=)`, `tests/test_ossf_cases.py` 8 test không cần mạng): mỗi CVE JS/TS thật thành hai PR (đưa lỗi vào, và chính PR vá coi là PR sạch), 121 cặp dùng được trên 223 CVE.
+Metadata MIT, không chép gì vào repo; nằm trong THIRD_PARTY_NOTICES.md và docs/open_source_map.md (nhận về: adopted, AI review). Đo: SAST toàn bộ 242 PR recall 0,16, PR sạch bị báo 0,07; trên 31 ca (15 cặp + 1) SAST recall 0,19 / báo động giả 0,07 so với SAST+LLM 0,31 / 0,20, **CI chồng nhau, không kết luận được**. Chạy dừng ở 31/40 vì cả hai key Gemini hết hạn mức ngày.
+Chi tiết và giới hạn: chương 4, mục "bộ đánh giá PR review thứ hai".

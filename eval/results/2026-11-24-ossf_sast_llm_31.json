@@ -1,0 +1,399 @@
+{
+ "cases": 31,
+ "scored_cases": 31,
+ "unscored": 0,
+ "status": {
+  "ok": 31
+ },
+ "missing_results": [],
+ "tolerance": 3,
+ "strict_cwe": false,
+ "overall": {
+  "tp": 5,
+  "fp": 23,
+  "fn": 11,
+  "precision": 0.17857142857142858,
+  "recall": 0.3125,
+  "f1": 0.22727272727272727,
+  "recall_ci": [
+   0.14164435051961052,
+   0.5559606813326594
+  ],
+  "precision_ci": [
+   0.0787838582943011,
+   0.355917915485911
+  ]
+ },
+ "per_cwe": {
+  "CWE-116": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 2,
+   "precision": null,
+   "recall": 0.3333333333333333,
+   "f1": 0.5,
+   "recall_ci": [
+    0.0614903152761605,
+    0.7923450448735121
+   ],
+   "precision_ci": null
+  },
+  "CWE-20": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 1,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.7934567085261071
+   ],
+   "precision_ci": null
+  },
+  "CWE-22": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 1,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.7934567085261071
+   ],
+   "precision_ci": null
+  },
+  "CWE-327": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 1,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.7934567085261071
+   ],
+   "precision_ci": null
+  },
+  "CWE-338": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 1,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.7934567085261071
+   ],
+   "precision_ci": null
+  },
+  "CWE-730": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 2,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.6576280471103807
+   ],
+   "precision_ci": null
+  },
+  "CWE-78": {
+   "tp": 2,
+   "fp": 0,
+   "fn": 1,
+   "precision": null,
+   "recall": 0.6666666666666666,
+   "f1": 0.8,
+   "recall_ci": [
+    0.2076549551264879,
+    0.9385096847238394
+   ],
+   "precision_ci": null
+  },
+  "CWE-79": {
+   "tp": 2,
+   "fp": 0,
+   "fn": 1,
+   "precision": null,
+   "recall": 0.6666666666666666,
+   "f1": 0.8,
+   "recall_ci": [
+    0.2076549551264879,
+    0.9385096847238394
+   ],
+   "precision_ci": null
+  },
+  "CWE-94": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 1,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.7934567085261071
+   ],
+   "precision_ci": null
+  }
+ },
+ "decoy_hits": 0,
+ "clean_cases": 15,
+ "clean_cases_flagged": 3,
+ "clean_case_fp_rate": 0.2,
+ "clean_case_fp_ci": [
+  0.07047420643610414,
+  0.4518593533465045
+ ],
+ "findings_on_clean_cases": 5,
+ "comments": 28,
+ "comments_on_changed_lines": 0.9285714285714286,
+ "evidence_verified_rate": 0.9285714285714286,
+ "verdict_accuracy": 0.8064516129032258,
+ "verdict_cases": 31,
+ "verdict_ci": [
+  0.6371939644454013,
+  0.9081311641365236
+ ],
+ "fixed_tracking": {
+  "tp": 0,
+  "fp": 0,
+  "fn": 0,
+  "precision": null,
+  "recall": null,
+  "f1": null,
+  "recall_ci": null,
+  "precision_ci": null
+ },
+ "remaining_tracking": {
+  "tp": 0,
+  "fp": 0,
+  "fn": 0,
+  "precision": null,
+  "recall": null,
+  "f1": null,
+  "recall_ci": null,
+  "precision_ci": null
+ },
+ "tokens": {
+  "input": 793903,
+  "output": 12156
+ },
+ "latency_s_mean": 12.21483870967742,
+ "unmatched_comments": [
+  {
+   "case": "ossf-CVE-2017-1000219-patched",
+   "file": "index.js",
+   "line": 26,
+   "cwe": "CWE-78",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": true
+  },
+  {
+   "case": "ossf-CVE-2017-1000219-patched",
+   "file": "index.js",
+   "line": 26,
+   "cwe": "78",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": true
+  },
+  {
+   "case": "ossf-CVE-2017-1000219-vuln",
+   "file": "index.js",
+   "line": 81,
+   "cwe": "78",
+   "severity": "critical",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2017-1000427-vuln",
+   "file": "lib/marked.js",
+   "line": 878,
+   "cwe": "CWE-79",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2017-16031-vuln",
+   "file": "lib/manager.js",
+   "line": 706,
+   "cwe": "CWE-338",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2017-16082-patched",
+   "file": "lib/result.js",
+   "line": 100,
+   "cwe": "CWE-94",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": true
+  },
+  {
+   "case": "ossf-CVE-2017-16082-vuln",
+   "file": "lib/result.js",
+   "line": 72,
+   "cwe": "94",
+   "severity": "critical",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2017-18635-vuln",
+   "file": "app/ui.js",
+   "line": 51,
+   "cwe": "CWE-79",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2017-18635-vuln",
+   "file": "tests/vnc_perf.html",
+   "line": 88,
+   "cwe": "CWE-79",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2017-18635-vuln",
+   "file": "tests/vnc_playback.html",
+   "line": 79,
+   "cwe": "CWE-79",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2017-18635-vuln",
+   "file": "vnc_auto.html",
+   "line": 149,
+   "cwe": "CWE-79",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2017-18635-vuln",
+   "file": "app/ui.js",
+   "line": 419,
+   "cwe": "CWE-79",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2017-18635-vuln",
+   "file": "app/ui.js",
+   "line": 434,
+   "cwe": "CWE-79",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2017-18635-vuln",
+   "file": "tests/input.html",
+   "line": 48,
+   "cwe": "CWE-79",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2017-18635-vuln",
+   "file": "tests/vnc_perf.html",
+   "line": 68,
+   "cwe": "CWE-79",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2017-18635-vuln",
+   "file": "tests/vnc_playback.html",
+   "line": 52,
+   "cwe": "CWE-79",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2017-5954-patched",
+   "file": "lib/deserialize.js",
+   "line": 34,
+   "cwe": "CWE-94",
+   "severity": "critical",
+   "decoy": false,
+   "on_clean_pr": true
+  },
+  {
+   "case": "ossf-CVE-2017-5954-patched",
+   "file": "lib/deserialize.js",
+   "line": 34,
+   "cwe": "CWE-502",
+   "severity": "critical",
+   "decoy": false,
+   "on_clean_pr": true
+  },
+  {
+   "case": "ossf-CVE-2017-5954-vuln",
+   "file": "lib/deserialize.js",
+   "line": 28,
+   "cwe": "CWE-502",
+   "severity": "critical",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2018-11615-vuln",
+   "file": "lib/persistence/mongo.js",
+   "line": 270,
+   "cwe": "CWE-400",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2018-3786-vuln",
+   "file": "lib/cmd/start.js",
+   "line": 235,
+   "cwe": "78",
+   "severity": "critical",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2019-10745-vuln",
+   "file": "index.js",
+   "line": 18,
+   "cwe": "",
+   "severity": "critical",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2019-10775-vuln",
+   "file": "lib/ecstatic.js",
+   "line": 396,
+   "cwe": "CWE-79",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": false
+  }
+ ],
+ "fingerprint": "9032454e43e9"
+}
