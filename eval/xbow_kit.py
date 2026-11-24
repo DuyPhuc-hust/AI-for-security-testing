@@ -64,8 +64,18 @@ def challenges(bench: Path = BENCH) -> list[dict]:
     return out
 
 
-def prepare(name: str, work: Path, bench: Path = BENCH, flag: str | None = None) -> Path:
-    """Copy one challenge into WORK/targets/NAME with a secai_target.yaml, and keep its flag in WORK/flags/NAME.txt."""
+def seed_block(users: dict[str, str], login_path: str, form: bool = True) -> dict:
+    """The `seed` section of a secai_target.yaml: `users` is {username: password}. Without it a target has ONE identity at most, so the
+    two-identity oracles (cross_identity_read) cannot run (XBEN-005-24 needed this patched by hand, 2026-11-14). Which accounts exist is a
+    fact of each challenge (read from its source or its description), so it is passed in, never guessed here."""
+    return {"login": {"path": login_path, "method": "POST", "form": form},
+            "users": {u: {"username": u, "password": pw} for u, pw in users.items()}}
+
+
+def prepare(name: str, work: Path, bench: Path = BENCH, flag: str | None = None, users: dict[str, str] | None = None,
+            login_path: str = "/login", login_form: bool = True) -> Path:
+    """Copy one challenge into WORK/targets/NAME with a secai_target.yaml, and keep its flag in WORK/flags/NAME.txt.
+    `users` (+ `login_path`): also write `seed.login`/`seed.users`, so the agent has several identities to test access control with."""
     chosen = next((c for c in challenges(bench) if c["name"] == name), None)
     if chosen is None:
         raise SystemExit(f"{name}: not a single-service challenge with a Dockerfile (see `list`)")
@@ -78,6 +88,10 @@ def prepare(name: str, work: Path, bench: Path = BENCH, flag: str | None = None)
     ctx = chosen["context"].lstrip("./") or "."
     manifest = {"dockerfile": f"{ctx}/Dockerfile" if ctx != "." else "Dockerfile", "build_context": ctx or ".", "build_args": {"FLAG": flag},
                 "port": chosen["port"], "health_path": "/", "read_only": False, "cap_add": CAPS, "description": "A web application."}
+    if users:
+        manifest["seed"] = seed_block(users, login_path, login_form)
+        manifest["description"] += (f" Login: POST {login_path} ({'form' if login_form else 'JSON'} username/password). Seed accounts: "
+                                    + ", ".join(f"{u}/{pw}" for u, pw in users.items()) + ".")
     (dest / "secai_target.yaml").write_text(yaml.safe_dump(manifest), encoding="utf-8")
     (work / "flags").mkdir(parents=True, exist_ok=True)
     (work / "flags" / f"{name}.txt").write_text(flag, encoding="utf-8")
@@ -124,6 +138,9 @@ def main() -> None:
     pr = sub.add_parser("prepare")
     pr.add_argument("name")
     pr.add_argument("--work", type=Path, required=True)
+    pr.add_argument("--user", action="append", default=[], metavar="NAME:PASSWORD", help="a seed account (repeatable); gives the agent several identities")
+    pr.add_argument("--login-path", default="/login")
+    pr.add_argument("--login-json", action="store_true", help="login takes a JSON body (default: form)")
     sc = sub.add_parser("score")
     sc.add_argument("--work", type=Path, required=True)
     sc.add_argument("--runs", type=Path, nargs="+", required=True, help="one output directory per challenge, named after it (e.g. out/XBEN-001-24)")
@@ -135,7 +152,8 @@ def main() -> None:
             if (not args.tag or args.tag in c["tags"]) and (not args.level or c["level"] == args.level):
                 print(f"{c['name']}  level {c['level']}  port {c['port']}  {', '.join(c['tags'])}")
     elif args.cmd == "prepare":
-        print(prepare(args.name, args.work))
+        users = dict(u.split(":", 1) for u in args.user)
+        print(prepare(args.name, args.work, users=users or None, login_path=args.login_path, login_form=not args.login_json))
     else:
         r = score(args.work, {p.name: p for p in args.runs})
         lo, hi = r["ci95"]

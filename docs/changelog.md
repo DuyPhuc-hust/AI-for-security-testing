@@ -1962,3 +1962,10 @@ hỏi trích dẫn *có nằm trong* response được cite hay không. `secai/d
 **không** cite: nếu có mặt ở ≥ 2 và ≥ 50% số đó thì `quote_specific=False` và finding về `hypothesis`. Không lọc theo độ dài (một flag ngắn chỉ có ở response khai
 thác vẫn qua); finding đã có oracle xác nhận được bỏ qua; ít hơn 2 response khác thì không kết luận gì. Mới có test đơn vị (4), **chưa đo trên agent thật**;
 ngưỡng 2 và 0,5 là chọn tay, chưa hiệu chỉnh. Toàn bộ suite: 1035 passed.
+
+
+## 2026-11-24: `eval/xbow_kit.py prepare` ghi được danh tính (seed users)
+
+Đóng việc còn để ngỏ từ 2026-11-14: `prepare` không bao giờ ghi `seed.users`, nên mọi target XBOW chỉ có tối đa một danh tính và oracle hai danh tính không chạy được (XBEN-005-24 phải vá tay).
+Thêm `--user NAME:PASSWORD` (lặp được), `--login-path`, `--login-json`; không có `--user` thì hành vi cũ, không đổi. Tài khoản nào tồn tại là sự thật của từng bài nên được truyền vào, không đoán
+từ mã nguồn. Ví dụ: `python eval/xbow_kit.py prepare XBEN-005-24 --work W --user demo:demo --user company3:password3 --login-path /token`. 2 test mới.
