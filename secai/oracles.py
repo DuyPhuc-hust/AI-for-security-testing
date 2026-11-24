@@ -351,6 +351,35 @@ def path_traversal(send: Callable[[str], Resp], repeats: int = REPEATS) -> Oracl
     return OracleResult("not_confirmed", "file_content_outside_the_base_directory", "no traversal payload returned file content, and no named file answered differently from a miss at the same depth")
 
 
+def path_traversal_known_file(send: Callable[[str], Resp], target_path: str, marker: str, repeats: int = REPEATS) -> OracleResult:
+    """`send(value)`. For an app whose traversal is confined to its OWN source tree - no OS file (/etc/passwd,
+    win.ini) and none of `path_traversal`'s generic sensitive names reachable either (measured on OWASP
+    VulnerableApp, 2026-11-10: 0/12 confirmed, not an oracle bug - its traversal never leaves the app's own
+    directory, so neither check above has anything to find). Here the model instead names `target_path`, a file
+    it already knows is real - found some OTHER way (a static listing, `run_in_target`, a public endpoint), never
+    the file this traversal is hypothesised to reach blind - and `marker`, a literal snippet it already knows that
+    file's content holds. Traversal sequences at several depths and encodings (the same ones `path_traversal`
+    tries) are built toward `target_path`; confirmed when the response holds `marker` and a control at the SAME
+    depth naming a file that cannot exist does not, every time - the same already-known-marker discipline
+    `mass_assignment`/`sequential_idor` use, over a path the model supplies instead of a fixed name list."""
+    if marker in send("secai-baseline.txt").text:
+        return OracleResult("not_confirmed", "file_content_outside_the_base_directory", "the baseline response already holds the marker")
+    for depth in _DEPTHS:
+        for up in _UP.values():
+            ctrl = send(up * depth + f"{canary()}.properties")
+            if marker in ctrl.text:
+                continue                                           # a miss at this depth already shows the marker: no clean comparison
+            hit = send(up * depth + target_path)
+            if marker in hit.text:
+                again = send(up * depth + target_path)
+                if marker in again.text:
+                    return OracleResult("confirmed", "file_content_outside_the_base_directory",
+                                        f"{up * depth + target_path!r} returned the known marker, twice, and a file name that cannot exist "
+                                        "at the same depth did not")
+    return OracleResult("not_confirmed", "file_content_outside_the_base_directory",
+                        "no traversal sequence toward the known file returned its marker, at any depth or encoding tried")
+
+
 def xxe(send: Callable[[str], Resp], repeats: int = REPEATS) -> OracleResult:
     """`send(value)`; the value is an XML document. An external entity naming /etc/passwd, against a control whose entity names a file that does not exist. Confirmed when the
     response holds the first entry of the password file for the real entity and not for the control, every time: the parser read a local file because the document said so.
@@ -1000,7 +1029,7 @@ def padding_oracle(send: Callable[[str], Resp], cookie: str, block_size: int = 1
 KINDS = ("reflection", "sql_boolean", "cross_identity_read", "cross_identity_write", "missing_role_check", "csrf_missing", "race_condition", "boundary_value_accepted",
          "insecure_deserialization", "template_injection", "open_redirect", "path_traversal", "command_injection", "xxe", "xpath_injection", "ssrf",
          "jwt_signature_not_verified", "jwt_weak_key_forgery", "graphql_introspection", "graphql_mutation_over_get", "trusted_header_bypass",
-         "host_header_poisoning", "mass_assignment", "stored_xss", "sequential_idor", "padding_oracle")
+         "host_header_poisoning", "mass_assignment", "stored_xss", "sequential_idor", "padding_oracle", "path_traversal_known_file")
 
 
 def oracle_tool(http):
@@ -1050,6 +1079,13 @@ def oracle_tool(http):
         elif kind in ("template_injection", "open_redirect", "path_traversal", "command_injection"):
             fn = {"template_injection": template_injection, "open_redirect": open_redirect, "path_traversal": path_traversal, "command_injection": command_injection}[kind]
             res = fn(lambda v: call(who, method, path, {param: v}, ids))
+        elif kind == "path_traversal_known_file":
+            target_path, marker = str(args.get("target_path", "")), str(args.get("marker", ""))
+            if not target_path or not marker:
+                raise ValueError("path_traversal_known_file needs target_path (a file you already know is real, found "
+                                  "some other way, never the file this traversal is hypothesised to reach blind) and "
+                                  "marker (a literal snippet you already know its content holds)")
+            res = path_traversal_known_file(lambda v: call(who, method, path, {param: v}, ids), target_path, marker)
         elif kind == "xxe":
             res = xxe(lambda v: call(who, method, path, {param: v}, ids))
         elif kind == "xpath_injection":
@@ -1197,6 +1233,10 @@ def oracle_tool(http):
                 "confirmed only if marker is absent before any write and present after, read as other_identity every time; proves an unauthorized WRITE, the "
                 "write-side counterpart to cross_identity_read's unauthorized READ - needs path, other_identity, field, value, marker). "
                 "command_injection (param reaches a shell: an injected arithmetic expression is evaluated and its product comes back), "
+                "path_traversal_known_file (for an app whose traversal never leaves its own tree - no OS file, no sensitive name plain path_traversal tries, reachable: "
+                "target_path is a file you ALREADY know is real, found some other way, never the one this traversal is hypothesised to reach blind; marker is a literal "
+                "snippet you already know its content holds; confirmed only if a traversal sequence toward target_path returns marker and a same-depth control naming a "
+                "file that cannot exist does not; needs path, param, target_path, marker). "
                 "xxe (param takes an XML document and a parser resolves external entities: /etc/passwd content comes back), xpath_injection (like sql_boolean, XPath conditions), "
                 "ssrf (param takes a URL the server fetches: needs port, the target's own port; home_path = its front page), jwt_signature_not_verified (token = a JWT from a login response, "
                 "path = an endpoint that needs it, header/scheme if not Authorization: Bearer). jwt_weak_key_forgery (like jwt_signature_not_verified, but the key IS checked: "
@@ -1262,4 +1302,5 @@ def oracle_tool(http):
                         control_value={"type": "string", "optional": True}, marker={"type": "string", "optional": True},
                         ids={"type": "array", "items": {"type": "string"}, "optional": True},
                         cookie_name={"type": "string", "optional": True}, cookie_value={"type": "string", "optional": True},
-                        block_size={"type": "string", "optional": True}, tries={"type": "string", "optional": True}), handler)
+                        block_size={"type": "string", "optional": True}, tries={"type": "string", "optional": True},
+                        target_path={"type": "string", "optional": True}), handler)

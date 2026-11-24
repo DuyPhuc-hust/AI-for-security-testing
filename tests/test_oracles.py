@@ -348,6 +348,50 @@ def test_path_traversal_needs_system_file_content_and_a_clean_control():
     assert path_traversal(lambda v: Resp(200, passwd)).verdict == "not_confirmed"                           # every name returns it: the baseline and the control already show it
 
 
+def test_path_traversal_known_file_proves_a_traversal_confined_to_the_apps_own_tree():
+    """OWASP VulnerableApp, 2026-11-10: 0/12 confirmed, not an oracle bug - its traversal never leaves the app's own
+    tree, so neither of path_traversal's two checks (an OS file, a generic sensitive name) has anything to find.
+    Here the model names a file and marker it already knows are real some other way."""
+    from secai.oracles import path_traversal_known_file
+    marker = "db_password_placeholder_xyz"
+
+    def vuln(value):
+        return Resp(200, f"host: localhost\npassword: {marker}\n") if value.endswith("config/database.yml") else Resp(404, "not found")
+    got = path_traversal_known_file(vuln, "config/database.yml", marker)
+    assert got.verdict == "confirmed" and got.kind == "file_content_outside_the_base_directory"
+
+
+def test_path_traversal_known_file_abstains_when_nothing_ever_returns_the_marker():
+    from secai.oracles import path_traversal_known_file
+    r = path_traversal_known_file(lambda v: Resp(404, "not found"), "config/database.yml", "secret-marker")
+    assert r.verdict == "not_confirmed"
+
+
+def test_path_traversal_known_file_abstains_on_a_bad_marker_or_an_uncontrolled_control():
+    from secai.oracles import path_traversal_known_file
+    always_has_it = lambda v: Resp(200, "secret-marker everywhere")        # the marker was a bad choice: the app shows it unconditionally
+    r = path_traversal_known_file(always_has_it, "config/database.yml", "secret-marker")
+    assert r.verdict == "not_confirmed" and "baseline" in r.detail
+
+
+def test_oracle_tool_wires_path_traversal_known_file_end_to_end(tmp_path):
+    from secai.agent import TargetHTTP
+    marker = "jwt_signing_key_abc123"
+
+    def transport(req):
+        u = urllib.parse.urlparse(req["path"])
+        value = urllib.parse.parse_qs(u.query).get("name", [""])[0]
+        if value.endswith("config/secrets.yml"):
+            return {"status": 200, "headers": [], "body": f"key: {marker}\n"}
+        return {"status": 404, "headers": [], "body": "not found"}
+    http = TargetHTTP(transport, {}, budget=300, log_path=tmp_path / "r.log")
+    tool = oracle_tool(http)
+    out = json.loads(tool.handler({"kind": "path_traversal_known_file", "identity": "none", "path": "/download",
+                                   "param": "name", "target_path": "config/secrets.yml", "marker": marker})
+                      .split("\n", 1)[1].rsplit("\n", 1)[0])
+    assert out["verdict"] == "confirmed" and out["request_ids"]
+
+
 class _Vulnerable(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass

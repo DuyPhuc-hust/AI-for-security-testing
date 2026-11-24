@@ -91,13 +91,16 @@ thêm một **vết từng bước** (`*_agent_trace.md/json`).
   redirect, mỗi request có id `R01…`. Request đi vào bằng `docker exec` **bên trong container target** trên mạng
   `--internal`, vì Docker không cho publish port của mạng nội bộ ra host.
 - **`run_oracle`** (`secai/oracles.py`, chỉ module 5b): công cụ thứ ba, riêng cho việc **xác nhận lỗ hổng bằng code
-  xác định** thay vì để model tự phán. 26 loại oracle (`KINDS`, thêm `cross_identity_write` 2026-11-24 — vế ghi
-  của `cross_identity_read`, cho trường hợp route GET kiểm quyền nhưng route POST cạnh nó thì không — và
-  `padding_oracle` cùng ngày, cho cookie/token tự chế bằng AES-CBC mà server lộ ra server có kiểm padding PKCS7
-  hợp lệ hay không, đủ để giải mã từng byte không cần khoá — CWE-310):
+  xác định** thay vì để model tự phán. 27 loại oracle (`KINDS`, thêm `cross_identity_write` 2026-11-24 — vế ghi
+  của `cross_identity_read`, cho trường hợp route GET kiểm quyền nhưng route POST cạnh nó thì không — `padding_oracle`
+  cùng ngày, cho cookie/token tự chế bằng AES-CBC mà server lộ ra server có kiểm padding PKCS7 hợp lệ hay không, đủ
+  để giải mã từng byte không cần khoá — CWE-310 — và `path_traversal_known_file` cùng ngày, cho app mà traversal
+  không ra khỏi cây thư mục của chính nó: model tự nêu file/marker đã biết chắc là có thật thay vì đoán tên nhạy
+  cảm chung):
   reflection, sql_boolean, cross_identity_read, cross_identity_write,
   sequential_idor, missing_role_check, csrf_missing, race_condition, mass_assignment, stored_xss,
-  trusted_header_bypass, host_header_poisoning, jwt_weak_key_forgery, ssrf, xxe, command_injection, padding_oracle… Mỗi loại tự
+  trusted_header_bypass, host_header_poisoning, jwt_weak_key_forgery, ssrf, xxe, command_injection, padding_oracle,
+  path_traversal_known_file… Mỗi loại tự
   gửi một cặp (hoặc chuỗi) request payload + control rồi so sánh response bằng code, trả `confirmed`/
   `not_confirmed`/lỗi tham số — model không tự quyết "đã xác nhận", chỉ chọn loại oracle và tham số. `scan_gate`
   (mục 3.1.1, cổng `gate` của vòng lặp) **ép buộc** mọi finding CWE-639 (IDOR) phải trích ít nhất 2 id của cùng

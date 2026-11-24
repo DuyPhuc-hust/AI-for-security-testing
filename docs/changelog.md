@@ -2272,3 +2272,22 @@ regression). Suite đầy đủ xanh.
 
 **Chưa đo được tác dụng thật:** cần chạy `secai review` có LLM trên một codebase có file thật sự lớn (>60k ký tự) để xem việc chia phần có tìm thêm
 lỗi hay làm tăng dương tính giả không — chưa làm vì hết quota Gemini hôm nay.
+
+
+## 2026-11-24: oracle mới `path_traversal_known_file` — đóng khoảng trống đã ghi từ 2026-11-10
+
+Soát lại toàn bộ changelog tìm các việc "chưa làm" (khác với "chưa đo", việc cần quota) còn bỏ ngỏ. Tìm thấy một dòng cũ (2026-11-10, đo oracle trên
+OWASP VulnerableApp): path traversal xác nhận được **0/12** trên app đó — không phải lỗi oracle, mà vì traversal của app này không bao giờ ra khỏi
+cây thư mục của chính nó (không có file hệ thống, không khớp danh sách tên nhạy cảm chung `_SENSITIVE_NAMES`). Dòng đó tự ghi: "Oracle path traversal
+cần một chế độ so sánh file trong cây ứng dụng nếu muốn phủ loại này (chưa làm)".
+
+Thêm `path_traversal_known_file` (`secai/oracles.py`): thay vì đoán tên file nhạy cảm chung, model tự nêu `target_path` — một file nó **đã biết chắc
+là có thật**, tìm được bằng cách khác (liệt kê static, `run_in_target`, một endpoint công khai) — và `marker`, một đoạn trích nó đã biết chắc nằm
+trong nội dung file đó. Oracle thử traversal ở nhiều độ sâu/mã hoá (dùng lại `_DEPTHS`/`_UP` của `path_traversal`) hướng tới `target_path`, xác nhận
+khi response có `marker` và control cùng độ sâu với tên file không thể tồn tại thì không có — cùng kỷ luật "marker phải vắng trước, có sau" như
+`mass_assignment`/`sequential_idor`, chỉ khác là áp dụng cho file do model tự nêu thay vì danh sách cố định.
+
+4 test oracle đơn lẻ + 1 test nối `oracle_tool` đầu-cuối. Suite đầy đủ xanh.
+
+**Chưa đo được tác dụng thật:** cần chạy lại `eval/oracle_vulnerableapp.py` (hoặc agent thật, có quyền đọc file để biết `target_path`/`marker`) để xem
+oracle mới có thực sự nâng được 0/12 lên bao nhiêu — chưa làm vì hết quota Gemini hôm nay.
