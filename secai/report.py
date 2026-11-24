@@ -565,6 +565,10 @@ def scan_markdown(report, tests_dir: Path) -> str:
     if report.replay:
         out.append(f"- Re-sent by the tool: {report.replay.get('reproduced', 0)} reproduced, {report.replay.get('not_reproduced', 0)} not reproduced "
                    f"(moved to unconfirmed leads), {report.replay.get('not_replayable', 0)} not re-sendable (a request that writes is never sent twice)")
+    if report.specificity:
+        out.append(f"- Quote specificity check: {report.specificity.get('specific', 0)} specific, {report.specificity.get('non_discriminating', 0)} "
+                   f"non-discriminating (the quote also appears in responses the finding does not cite; moved to unconfirmed leads), "
+                   f"{report.specificity.get('not_checked', 0)} not compared (too few other responses)")
     out += ["", "## Findings", "Proven: each cites a quote verified in a real response, or a deterministic oracle that confirmed it from requests code sent itself."]
     out += _finding_table(findings) if findings else ["", "(none - see Unconfirmed leads below if the model raised any)"]
     for f in findings:

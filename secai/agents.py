@@ -924,7 +924,7 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
         report = run.result
         # an id the agent invented cannot be traced to a real response, and a quote must be in what that response showed
         from .dynamic_scan import (enforce_entry_point_coverage, keep_cited, keep_coverage_cited, keep_coverage_consistent,
-                                    keep_secure_entry_points_consistent, replay_check)
+                                    keep_secure_entry_points_consistent, replay_check, specificity_check)
         keep_cited(report, http.texts)
         keep_coverage_cited(report, http.texts)
         confirmed = {rid: r.kind for r in http.oracle_results if r.verdict == "confirmed" for rid in r.requests}
@@ -935,6 +935,7 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
                 f.status = "exploited"
         # then code sends the safe requests of each proof again, while the target is still up: a quote that does not come back is no proof
         report.replay = replay_check(report, http.replay)
+        report.specificity = specificity_check(report, http.texts)
         keep_coverage_consistent(report)
         keep_secure_entry_points_consistent(report)
         enforce_entry_point_coverage(report, entry_points)

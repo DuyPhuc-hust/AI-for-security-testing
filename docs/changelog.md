@@ -1952,3 +1952,13 @@ có dữ liệu `--vote 3` ở quy mô 40 để so sánh. Bài học: pilot 15 c
 `--vote 3` chi phí ~2,8 lần số lượt gọi), nên không còn đủ ngân sách cho một lần đo 40 ca × 2 cấu hình cùng ngày.
 Việc đo ở quy mô lớn hơn cho `--vote` phải chờ quota ngày mới, và nên ưu tiên chạy CẤU HÌNH VOTE trước (chi phí
 cao hơn) khi quota còn đầy, không chạy baseline trước như lần này.
+
+
+## 2026-11-24: kiểm tra độ đặc hiệu của trích dẫn (`specificity_check`)
+
+Ý tưởng "verifier độc lập, không phải LLM, kiểm lại từng finding trước khi báo" học từ Xalgorix và Pentest Swarm AI (chỉ ý tưởng; Pentest Swarm là AGPL,
+không dùng code). Lấp lỗ hổng đã ghi ngày 2026-11-14: finding D02 trên XBEN-005-24 chỉ dựa vào `<!DOCTYPE html>` mà vẫn được `exploited`, vì `keep_cited` chỉ
+hỏi trích dẫn *có nằm trong* response được cite hay không. `secai/dynamic_scan.py: specificity_check` tra trích dẫn trong response của mọi request mà finding
+**không** cite: nếu có mặt ở ≥ 2 và ≥ 50% số đó thì `quote_specific=False` và finding về `hypothesis`. Không lọc theo độ dài (một flag ngắn chỉ có ở response khai
+thác vẫn qua); finding đã có oracle xác nhận được bỏ qua; ít hơn 2 response khác thì không kết luận gì. Mới có test đơn vị (4), **chưa đo trên agent thật**;
+ngưỡng 2 và 0,5 là chọn tay, chưa hiệu chỉnh. Toàn bộ suite: 1035 passed.

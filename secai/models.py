@@ -320,6 +320,9 @@ class ScanFinding(BaseModel):
     reproduced: Optional[bool] = Field(default=None, description="Set by the tool, leave null: the tool re-sent the safe (GET/HEAD) requests the "
                                        "finding cites and looked for the quote again. true = it came back every time, false = it did not (the "
                                        "finding is then `hypothesis`), null = nothing could be re-sent (a request that writes is never re-sent)")
+    quote_specific: Optional[bool] = Field(default=None, description="Set by the tool, leave null: false = the quoted passage also appears in "
+                                           "the responses to requests this finding does NOT cite (a boilerplate string like '<!DOCTYPE html>' "
+                                           "proves nothing), so the finding is `hypothesis`; true = it does not; null = not checked")
     counterevidence: str = Field(default="", description="the strongest case AGAINST this being a real/severe "
                                  "finding that was actually checked (a specific control, precondition, or "
                                  "narrowed scope) and why it did not clear the finding - empty only if nothing "
@@ -355,6 +358,8 @@ class ScanReport(BaseModel):
                                           "the pass/fail summary in secure_entry_points")
     replay: dict[str, int] = Field(default_factory=dict, description="Set by the tool: how many exploited findings were re-sent and came back "
                                    "(reproduced), did not (not_reproduced) or could not be re-sent (not_replayable)")
+    specificity: dict[str, int] = Field(default_factory=dict, description="Set by the tool: exploited findings whose quote does not appear in "
+                                        "uncited responses (specific), does (non_discriminating, moved to hypothesis) or could not be compared (not_checked)")
 
 
 # --------------------------------------------------------------------------
