@@ -2887,3 +2887,14 @@ x1, chưa xác định rõ x2) - không có cụm thứ hai đủ lớn để k�
 pháp luận: phần lớn khoảng cách 0,22 so với 0,66-0,73 đã nêu trước đó là do so sánh hai cấu hình pipeline khác
 nhau (một lượt so với có vote/verify), không phải bằng chứng về khoảng cách ngôn ngữ Java/Python ở cùng cấu hình -
 khoảng cách thật, nếu so đúng cơ chế, gần 0,38 so với 0,22 hơn là 0,66-0,73 so với 0,22.
+
+
+## 2026-11-25: Thử so sánh model (`gemini-3.8-flash`) thất bại - hạn mức riêng 20 request/ngày, không phải 500
+
+Định chạy `gemini-3.8-flash` trên cùng 40 ca/seed 7 đã dùng cho baseline-40 (2026-11-19, `gemini-3.5-flash-lite`,
+recall 0,49) để có RQ so sánh model - nhưng cả 40/40 ca đều lỗi `Provider quota exhausted (limit 20 requests per
+day; model gemini-3.8-flash)` ngay từ ca đầu tiên. Khác với `gemini-3.5-flash-lite` (500 request/ngày), model này
+có hạn mức riêng chỉ 20/ngày trên key free - không đủ chạy dù chỉ 1 lần qua hết mẫu 40 ca. Không thu được số liệu
+nào, không có gì để so sánh. Xoá thư mục output rỗng (toàn lỗi). Để lại cho phiên sau: thử model khác có hạn mức
+đủ lớn (hoặc chạy mẫu nhỏ hơn 20 ca cho vừa hạn mức `gemini-3.8-flash`), hoặc kiếm thêm key/provider khác hẳn để
+có so sánh chéo thật sự (OpenAI/Claude/DeepSeek) thay vì chỉ các model Gemini.
