@@ -285,3 +285,72 @@ def test_java_taint_rules_need_request_data_to_reach_the_sink(tmp_path):
            "    int id = Integer.parseInt(r.getParameter(\"id\"));\n"
            "    s.executeQuery(\"select * from t where id=\" + id);\n  }\n}\n")
     assert _semgrep_java(CANDIDATE_RULES, src, tmp_path) == [("java-sql-injection", 5)]
+
+
+def _semgrep_go(config, source, tmp_path):
+    (tmp_path / "app.go").write_text(source)
+    proc = subprocess.run(["semgrep", "scan", "--config", str(config), "--no-git-ignore", "--json", "--quiet",
+                           "--metrics=off", str(tmp_path)], capture_output=True, text=True)
+    return sorted((r["check_id"].split(".")[-1], r["start"]["line"]) for r in json.loads(proc.stdout)["results"])
+
+
+@needs_semgrep
+def test_go_weak_hash_flags_md5_and_sha1_not_sha256(tmp_path):
+    src = ("package main\nimport (\n  \"crypto/md5\"\n  \"crypto/sha1\"\n  \"crypto/sha256\"\n)\n"
+           "func a() { h := md5.New(); _ = h }\n"                         # 7
+           "func b(d []byte) [20]byte { return sha1.Sum(d) }\n"           # 8
+           "func c(d []byte) [32]byte { return sha256.Sum256(d) }\n")     # 9 safe
+    assert _semgrep_go(LOCAL_RULES, src, tmp_path) == [("go-weak-hash", 7), ("go-weak-hash", 8)]
+
+
+@needs_semgrep
+def test_go_insecure_random_flags_math_rand_not_crypto_rand(tmp_path):
+    src = ("package main\nimport (\n  crand \"crypto/rand\"\n  \"math/rand\"\n)\n"
+           "func a() int { return rand.Intn(1000000) }\n"                            # 6 insecure
+           "func b() []byte { buf := make([]byte, 16); crand.Read(buf); return buf }\n")  # 7 safe (crypto/rand)
+    assert _semgrep_go(LOCAL_RULES, src, tmp_path) == [("go-insecure-random", 6)]
+
+
+@needs_semgrep
+def test_go_tls_insecure_skip_verify_flags_literal_true_only(tmp_path):
+    src = ("package main\nimport (\n  \"crypto/tls\"\n  \"net/http\"\n)\n"
+           "func bad() *http.Transport { return &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} }\n"  # 6
+           "func good() *http.Transport { return &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}} }\n"  # 7 safe
+           "func adversarial(skip bool) *http.Transport { return &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: skip}} }\n")  # 8 near-miss: not a literal
+    assert _semgrep_go(LOCAL_RULES, src, tmp_path) == [("go-tls-insecure-skip-verify", 6)]
+
+
+@needs_semgrep
+def test_go_sql_injection_concat_flags_sprintf_and_direct_concat_not_placeholders(tmp_path):
+    """go-sql-injection-concat (modeled on python-security.yaml's sql-string-formatting): a non-taint, syntactic
+    rule - it fires on fmt.Sprintf or "..."+x string construction handed to Query/Exec regardless of where the
+    value comes from, and never on a parameterised placeholder ("?") or a query assigned through an intermediate
+    variable (left for future taint work, same limitation java-sql-injection-concat documents for Java)."""
+    src = ("package main\nimport (\n  \"database/sql\"\n  \"fmt\"\n)\n"
+           "func direct(db *sql.DB, id string) (*sql.Rows, error) {\n"
+           "  return db.Query(fmt.Sprintf(\"SELECT * FROM users WHERE id = %s\", id))\n}\n"                 # 7 insecure
+           "func viaVar(db *sql.DB, name string) (*sql.Rows, error) {\n"
+           "  q := \"SELECT * FROM users WHERE name = '\" + name + \"'\"\n  return db.Query(q)\n}\n"        # 11 not flagged: one hop through a variable
+           "func concatDirect(db *sql.DB, name string) (*sql.Rows, error) {\n"
+           "  return db.Query(\"SELECT * FROM users WHERE name = '\"+name+\"'\", nil)\n}\n"                 # 14 insecure
+           "func parameterised(db *sql.DB, id string) (*sql.Rows, error) {\n"
+           "  return db.Query(\"SELECT * FROM users WHERE id = ?\", id)\n}\n"                                # 17 safe
+           "func constant(db *sql.DB) (*sql.Rows, error) {\n  return db.Query(\"SELECT * FROM users\")\n}\n")  # 19 safe
+    assert _semgrep_go(LOCAL_RULES, src, tmp_path) == [("go-sql-injection-concat", 7), ("go-sql-injection-concat", 14)]
+
+
+@needs_semgrep
+def test_go_command_injection_shell_flags_dynamic_shell_string_not_argv_or_constants(tmp_path):
+    """go-command-injection-shell (modeled on python-security.yaml's subprocess-shell-true): os/exec never invokes
+    a shell on its own, so the risky-by-construction pattern is spelling out "sh"/"bash" -c with a command string
+    built by Sprintf/concatenation; passing arguments separately (no shell) or a literal command is not flagged."""
+    src = ("package main\nimport (\n  \"fmt\"\n  \"os/exec\"\n)\n"
+           "func direct(host string) ([]byte, error) {\n"
+           "  cmd := exec.Command(\"sh\", \"-c\", fmt.Sprintf(\"ping -c 1 %s\", host))\n  return cmd.Output()\n}\n"  # 7 insecure
+           "func concatDirect(host string) ([]byte, error) {\n"
+           "  cmd := exec.Command(\"bash\", \"-c\", \"ping -c 1 \"+host)\n  return cmd.Output()\n}\n"               # 11 insecure
+           "func noShell(host string) ([]byte, error) {\n"
+           "  cmd := exec.Command(\"ping\", \"-c\", \"1\", host)\n  return cmd.Output()\n}\n"                       # 14 safe: no shell, argv
+           "func constantShell() ([]byte, error) {\n"
+           "  cmd := exec.Command(\"sh\", \"-c\", \"ping -c 1 localhost\")\n  return cmd.Output()\n}\n")            # 17 safe: literal command
+    assert _semgrep_go(LOCAL_RULES, src, tmp_path) == [("go-command-injection-shell", 7), ("go-command-injection-shell", 11)]

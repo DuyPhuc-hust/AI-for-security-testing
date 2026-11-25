@@ -2718,4 +2718,67 @@ chưa đủ dữ liệu để phân biệt giữa ba khả năng này.
 
 **Giới hạn**: 18/176 ca (10%), một mẫu, một model nhỏ, một lần chạy - không đại diện cho cả track. Chạy full-176
 (`--benchmark-java` không `--sample`) để có số liệu chính thức vẫn để dành cho phiên có nhiều quota hơn. Dữ liệu ở
+
+## 2026-11-25: `rules/go-security.yaml` — bước đầu tiên cho Go (5 luật non-taint, CWE-328/330/295/89/78), chưa có track benchmark
+
+Bối cảnh: Go chưa có bất kỳ coverage nào (không rule, không oracle, không track PR-review) - đề cương
+(`docs/de_cuong.md`) cam kết mở rộng đa ngôn ngữ, Java đã có bước đầu (3 luật SAST + track PR-review 176 ca) hôm
+nay; Go là ngôn ngữ tiếp theo, nhưng CHỈ làm lớp nền luật tĩnh (analogous với Java TRƯỚC khi có track benchmark),
+không làm track PR-review đầy đủ (không có corpus kiểu OWASP BenchmarkJava cho Go để dựng case).
+
+**Xác nhận trước khi viết luật** (đúng quy ước "không hardcode list ngôn ngữ/suffix" của dự án): đọc toàn bộ
+`secai/languages.py` - Go đã được pygments (`GoLexer`) nhận diện qua nội dung file, không cần sửa gì ở tầng phát
+hiện ngôn ngữ; `secai/code_scan.py` nạp mọi `rules/<lang>.yaml` chỉ bằng cách trỏ `semgrep --config` vào CẢ THƯ MỤC
+`rules/` (`LOCAL_RULES = DATA_ROOT / "rules"`), nên thêm `rules/go-security.yaml` là đủ để luật chạy, không cần sửa
+code - đúng pattern Java đã dùng.
+
+**Nguồn**: không tìm thấy benchmark Go nào đã được scope trong `docs/related_work.md`/`docs/open_source_map.md`
+(chỉ có 2 dòng nhắc gosec làm nguồn ý tưởng cho Threagile, không phải benchmark case); không có quota LLM và
+không có corpus Go thật trong phiên này để đo recall/precision như Java đã làm trên BenchmarkJava. Vì vậy **mọi
+luật ở đây giới hạn nghiêm ngặt vào mẫu rủi ro-do-cấu-trúc (risky by construction)** - không cần biết giá trị có
+từ request người dùng hay không để kết luận là lỗi, đúng bar `python-security.yaml`'s `sql-string-formatting`/
+`subprocess-shell-true`/`weak-hash-md5` và `java-security.yaml`'s `java-insecure-random`/`java-tls-validation-off`
+(luật không-taint, luôn bật) - KHÔNG viết luật one-hop-taint kiểu `java-sql-injection-concat` vì luật đó ít nhất
+còn đo được 0 báo nhầm trên 2740 file BenchmarkJava thật, còn Go ở đây không có corpus nào để xác nhận tỷ lệ báo
+nhầm của một suy đoán "biến này chắc từ request".
+
+5 luật mới (`rules/go-security.yaml`, viết từ hiểu biết công khai về thư viện chuẩn Go, không chép luật của ai):
+- `go-weak-hash` (CWE-328): `md5.New()`/`md5.Sum()`/`sha1.New()`/`sha1.Sum()` - không bắt `sha256`.
+- `go-insecure-random` (CWE-330): `rand.Intn/Int31/Int31n/Int63/Int63n/Float64/Float32/Perm/Shuffle` - các hàm này
+  CHỈ tồn tại ở `math/rand`, không có ở `crypto/rand` (`crypto/rand` chỉ có `Read`/`Int`/`Prime`), nên khớp tên hàm
+  không phụ thuộc việc resolve xem `rand` được alias từ package nào (semgrep OSS không resolve import Go) - cố ý
+  loại `rand.Read`/`rand.Int` ra khỏi luật vì hai tên đó TRÙNG ở cả hai package, khớp theo tên sẽ không chính xác.
+- `go-tls-insecure-skip-verify` (CWE-295): `tls.Config{..., InsecureSkipVerify: true, ...}` - chỉ khớp literal
+  `true`, biến (`InsecureSkipVerify: skip`) không bị bắt (adversarial near-miss có chủ đích, xem test).
+- `go-sql-injection-concat` (CWE-89): `db.Query/QueryContext/QueryRow/QueryRowContext/Exec/ExecContext` với
+  `fmt.Sprintf(...)` hoặc `"..." + x` / `"..." + x + "..."` ngay tại lời gọi - không theo taint qua biến trung
+  gian (đúng giới hạn đã ghi cho Java: một bước gán biến thì không bắt, để dành cho taint thật sau này).
+- `go-command-injection-shell` (CWE-78): `exec.Command("sh"/"bash"/"/bin/sh"/"/bin/bash", "-c", ...)` với chuỗi
+  lệnh dựng từ `fmt.Sprintf`/nối chuỗi - khác Python (`subprocess` có `shell=True` tường minh), `os/exec` của Go
+  KHÔNG tự gọi shell, nên mẫu rủi ro tương đương là chỉ định shell tường minh (`sh -c`) CỘNG VỚI một chuỗi lệnh
+  không phải literal; gọi `exec.Command("ping", "-c", "1", host)` (không shell, đối số tách riêng) không bị bắt.
+
+**Cân nhắc và loại bỏ** (cần taint/ngữ cảnh thật để chính xác, giống bài học Java hôm nay - một helper liên-hàm
+hay một nhánh gấp hằng số đánh bại luật chỉ-cú-pháp): path traversal (CWE-22, `filepath.Join`/`os.Open` với giá
+trị request) - không có corpus Go để đo tỷ lệ báo nhầm của một suy đoán one-hop như Java đã làm được trên
+BenchmarkJava; hardcoded credentials (CWE-798) - Go không có một API "secret key ứng dụng" đơn lẻ phổ biến như
+Flask's `app.secret_key` để viết một luật hẹp tương tự `hardcoded-flask-secret`; XSS `text/template` so với
+`html/template` (CWE-79) - việc dùng cái nào "sai" phụ thuộc đầu ra có phải HTML hay không, không thấy được từ
+import hay lời gọi riêng lẻ.
+
+**Kiểm tra**: `semgrep scan --config rules/go-security.yaml --validate` sạch (5 luật, 0 lỗi cấu hình). Chạy trực
+tiếp `semgrep --config rules/go-security.yaml` lên 5 fixture .go viết tay (mỗi luật: TP trực tiếp, TP/TN theo thiết
+kế hẹp, và ít nhất một near-miss đối nghịch - vd. `InsecureSkipVerify: skip` biến thay vì literal, `exec.Command`
+không shell, SQL qua biến trung gian) xác nhận khớp CHÍNH XÁC dòng mong đợi, không hơn không kém. 5 test mới trong
+`tests/test_rules.py` (theo đúng khuôn các test Java thêm hôm nay: `_semgrep_go` helper, mỗi luật một test khẳng
+định TP+TN+near-miss) lặp lại đúng các assertion đó qua pytest.
+
+**Chưa làm, để lại cho phiên sau**: không có track PR-review Go (không corpus benchmark Go kiểu OWASP
+BenchmarkJava/176-ca Java để dựng case thật/an toàn), không có oracle Go, không đo recall/precision trên bất kỳ
+corpus Go thật nào (mọi con số ở đây chỉ từ fixture tự viết, không phải benchmark độc lập) - đây là lớp nền luật
+tĩnh y hệt Java TRƯỚC khi có track benchmark hôm nay, chưa phải full parity. Bước tiếp theo tự nhiên: tìm hoặc dựng
+một corpus Go thật (vd. cổng OWASP Benchmark sang Go nếu có, hoặc dự án CVE Go thật) để đo recall/precision thật
+như đã làm cho Java.
+
+Dữ liệu ở
 `eval/results/2026-11-25/pr_java_llm_sample/` và `..._scores.json`.
