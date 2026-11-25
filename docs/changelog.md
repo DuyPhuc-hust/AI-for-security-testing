@@ -2291,3 +2291,26 @@ khi response có `marker` và control cùng độ sâu với tên file không th
 
 **Chưa đo được tác dụng thật:** cần chạy lại `eval/oracle_vulnerableapp.py` (hoặc agent thật, có quyền đọc file để biết `target_path`/`marker`) để xem
 oracle mới có thực sự nâng được 0/12 lên bao nhiêu — chưa làm vì hết quota Gemini hôm nay.
+
+
+## 2026-11-25: `eval/diff_pr_reports.py` — so hai thư mục report PR-review đã lưu, không tốn quota
+
+Đối chiếu với `eval/recheck_scan.py` (re-check dynamic scan offline từ `responses.jsonl`): bên PR-review thiếu một
+công cụ tương đương để kiểm tra một lần sửa logic chấm điểm mà không chạy lại LLM. Đọc kỹ `eval/evaluate_pr.py`
+trước khi viết gì mới: nó đã chấm điểm hoàn toàn offline sẵn — chỉ đọc `reports/<dir>/*.json` (do
+`eval/run_pr_eval.py` ghi) và ground truth qua `pr_cases.load()`, không gọi LLM, không cần API key — nên không có
+khoảng trống ở chỗ đó. Khoảng trống thật là: `evaluate_pr.py --baseline` chỉ gate theo recall/precision **tổng**
+(pass/fail), không nói **case nào** đổi kết quả.
+
+Thêm `eval/diff_pr_reports.py`: nhận hai thư mục report (vd. `reports/pr_vote_full_v2` cũ và mới sau khi sửa
+`pr_scoring.py`), chấm lại cả hai bằng đúng matcher của `pr_scoring.match()`, rồi so **từng case_id** xem có đổi
+giữa "đúng" (đủ recall, không fp thừa, verdict không sai) và "sai" hay không — in ra danh sách case
+`wrong -> right` / `right -> wrong` cụ thể, không chỉ con số tổng. Case thiếu kết quả hoặc lỗi/refused ở một bên
+được gắn `correct=None` (không bị tính nhầm là sai) và xuất hiện riêng (`newly scored`/`no longer scored`), không
+lẫn vào hai nhóm trên.
+
+11 test mới (`tests/test_diff_pr_reports.py`): `case_outcome` cho kết quả thiếu/lỗi, đúng, thiếu recall, thừa fp,
+verdict sai, và case không bị chấm verdict; `classify()` đủ 8 tổ hợp none/true/false; `diff()` bắt được một case
+lật từ sai sang đúng và một case tụt từ đúng sang sai, báo case lạ (không có trong ground truth) và case không có
+kết quả ở cả hai bên mà không crash; một test end-to-end qua `main()` với ground truth giả (monkeypatch
+`pr_cases.load`/`to_cases`) và hai thư mục report tổng hợp nhỏ. Suite đầy đủ xanh: 1160 passed, 4 skipped.
