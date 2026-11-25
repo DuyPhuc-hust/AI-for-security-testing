@@ -1,122 +1,122 @@
-# Tổng kết kết quả theo module (2026-11-03)
+# Results Summary by Module (2026-11-03)
 
-Mục đích: một bảng để đọc nhanh cho phần kết luận của luận văn. Chi tiết, cách đo và các giới hạn nằm ở
-[chuong4_ket_qua_thuc_nghiem.md](chuong4_ket_qua_thuc_nghiem.md); mọi con số dưới đây đều lấy từ đó. Tất cả số đo dùng **một model nhỏ**
-(Gemini `gemini-3.5-flash-lite`), **bốn thiết kế do tác giả viết** (module 1-3) và nhãn **do AI soạn, tác giả duyệt** (ghi là "duyệt", không phải
-gán nhãn độc lập). Kết quả là một **thử nghiệm sơ bộ (pilot)**, không phải benchmark.
+Purpose: a quick-read table for the thesis conclusion section. Details, measurement methods, and limitations live in
+[chuong4_ket_qua_thuc_nghiem.md](chuong4_ket_qua_thuc_nghiem.md); every number below is taken from there. All measurements use **one small model**
+(Gemini `gemini-3.5-flash-lite`), **four author-written designs** (modules 1-3), and labels **drafted by AI, reviewed by the author** (recorded as "reviewed," not
+independent labeling). The results are a **preliminary pilot**, not a benchmark.
 
-## Bảng chính
+## Main table
 
-| Module | Đã kiểm toán mã | Số đo (nếu có) | Đọc kết quả |
+| Module | Code audited | Measurement (if any) | Interpretation |
 |---|---|---|---|
-| 1. Yêu cầu / policy | có | Bước chọn tất định trên 10 dự án: P 0,885, R 0,864, F2 0,868; chọn tất cả: F2 0,919 | Bước tất định **kém** chọn tất cả; phần bị sót là nhóm "không chắc" vốn dành cho LLM. **Bộ chọn LLM chưa đo.** |
-| 2. Design review | có | 163/192 khớp nhãn, 0 pass sai, 75,5% gửi review, 2/14 ô tuân thủ được nói là đạt | Không bỏ cuộc bừa (119/145 lần gửi review khớp nhãn "không đủ") nhưng **quá bảo thủ**; 4 ô tuân thủ mất vì câu trích bị từ chối. Một lần chạy mỗi thiết kế, chưa có độ lệch. |
-| 3. Threat model (STRIDE) | có | Recall chặt: pipeline 0,291; pipeline `--complete` 0,364; agent + completeness 0,439 (66-110 phép chấm) | Agent **không hơn có ý nghĩa thống kê**; hiệu ứng rõ nhất là số threat nhất quán hơn (d1: 23/6/6 thành 10/9/9). |
-| 4. Code / PR review | có, 2 vòng (12 + 8 lỗi) | 19/30 ca benchmark: recall 0,48; precision có bằng chứng 0,69; 0/4 PR sạch bị báo; PR sửa lỗi 10/10 | Không báo nhầm và câu trích luôn có thật, nhưng **bỏ sót hơn một nửa lỗi**. `--verify` và 11 ca còn lại chưa chạy (hết quota ngày). |
-| 5. Pentest | có, 1 vòng (không còn mục tái hiện được) | **Chưa có số đo hiệu quả** | Bộ chạy XBOW (77 thử thách một dịch vụ, chấm bằng cờ) đã viết; một thử thách đã build và khởi động được trong mạng cô lập, nhưng **chưa chạy agent trên thử thách nào**. |
+| 1. Requirements / policy | yes | Deterministic selection step on 10 projects: P 0.885, R 0.864, F2 0.868; select-all: F2 0.919 | The deterministic step is **worse** than select-all; the missed items are the "uncertain" group that is meant for the LLM. **The LLM selector has not yet been measured.** |
+| 2. Design review | yes | 163/192 label matches, 0 false passes, 75.5% of submissions are review requests, 2/14 compliance cells claimed as met | Does not give up arbitrarily (119/145 review requests match the "insufficient" label) but is **overly conservative**; 4 compliance cells are lost because the quoted text was rejected. One run per design, no variance data yet. |
+| 3. Threat model (STRIDE) | yes | Strict recall: pipeline 0.291; pipeline `--complete` 0.364; agent + completeness 0.439 (66-110 scoring units) | The agent is **not statistically significantly better**; the clearest effect is more consistent threat counts (d1: 23/6/6 becomes 10/9/9). |
+| 4. Code / PR review | yes, 2 rounds (12 + 8 bugs) | 19/30 benchmark cases: recall 0.48; evidence-grounded precision 0.69; 0/4 clean PRs falsely flagged; patched PRs 10/10 | No false positives and quotes are always genuine, but **more than half of bugs are missed**. `--verify` and the remaining 11 cases have not yet been run (daily quota exhausted). |
+| 5. Pentest | yes, 1 round (no longer-reproducible targets) | **No effectiveness measurements yet** | The XBOW harness (77 single-service challenges, flag-based scoring) is written; one challenge has been built and started in an isolated network, but **the agent has not yet been run against any challenge**. |
 
-## Điều luận văn có thể khẳng định, và điều chưa
+## What the thesis can claim, and what it cannot
 
-**Có bằng chứng:**
-- Thiết kế "model đề xuất, mã quyết định" cho kết quả không bịa trong các phép đo đã có: 0 pass sai ở module 2, câu trích luôn có thật ở module 4, 0 PR sạch bị báo.
-- Các lan can do mã làm bắt được lỗi thật: hai vòng kiểm toán module 4 và một vòng module 5 tìm 20+ lỗi tái hiện được, tất cả đã sửa kèm test hồi quy; bộ test hiện là 692 test.
-- Đọc mã của Strix, PentAGI, PentestGPT và Shannon: không dự án nào cưỡng chế phạm vi đích ở lớp công cụ hay mạng; secai làm ở cả hai lớp.
+**Supported by evidence:**
+- The "model proposes, code decides" design produces results that are not fabricated, in the measurements taken so far: 0 false passes in module 2, quotes always genuine in module 4, 0 clean PRs falsely flagged.
+- Code-based guardrails catch real bugs: two audit rounds in module 4 and one in module 5 found 20+ reproducible bugs, all fixed with regression tests; the test suite now stands at 692 tests.
+- Reading the code of Strix, PentAGI, PentestGPT, and Shannon: none of these projects enforces target scope at both the tool layer and the network layer; secai does so at both layers.
 
-**Chưa có bằng chứng (không được viết như đã đạt):**
-- Chế độ agent tốt hơn pipeline (module 3): chưa, trong độ lệch.
-- Bộ lọc 5 câu và quy tắc "chức năng có chủ đích" giảm báo nhầm: chưa đo.
-- Module 5 phát hiện lỗi thật: chưa đo.
-- Kết quả giữ nguyên trên model khác hoặc thiết kế do người khác viết: chưa thử.
+**Not yet supported by evidence (must not be written up as achieved):**
+- Agent mode is better than the pipeline (module 3): not yet, within the margin of error.
+- The 5-sentence filter and the "intended functionality" rule reduce false positives: not yet measured.
+- Module 5 detects real bugs: not yet measured.
+- Results hold up on a different model or on designs written by someone else: not yet tried.
 
-## Cập nhật 2026-11-04 (module 4; chi tiết ở chuong4 mục 4.4.2b và README)
+## 2026-11-04 update (module 4; details in chuong4 §4.4.2b and the README)
 
-| Nội dung | Số đo | Đọc kết quả |
+| Item | Measurement | Interpretation |
 |---|---|---|
-| Bác bỏ báo nhầm bằng phân tích luồng hằng số, SAST thuần, OWASP Benchmark for Python | Mẫu dev Youden 0,24 → 0,33 (luật tắt) và 0,26 → 0,38 (luật bật); **mẫu giữ lại** (không dùng để chỉnh) 0,32 → 0,36 và 0,34 → 0,38; true positive không đổi ở cả bốn lần quét | Cải thiện có thật nhưng nhỏ hơn trên mẫu giữ lại; CWE-89 hết báo nhầm, CWE-78 vẫn 1,00. Không dùng model. |
-| `vulpy` (nhiều file, MIT), SAST thuần | 4/8 lỗi, recall 0,50, 0/5 decoy bị báo | Bốn lỗi sót đều là lỗi ngữ nghĩa mà luật cú pháp không thấy. Baseline để so với agent khi có model. |
-| Agent so với một lượt trên `vuln_shop` (Gemini `flash-lite`, 3 lần) | Agent recall 0,87 ± 0,06, precision 0,93 ± 0,06; một lượt recall 0,80, precision 1,00; agent tốn khoảng 4–5 lần token | Tín hiệu, chưa phải kết luận: khác biệt khoảng một lỗi trên 10 lỗi. |
+| False-positive rejection via constant-flow analysis, plain SAST, OWASP Benchmark for Python | Dev sample Youden's index 0.24 → 0.33 (rule disabled) and 0.26 → 0.38 (rule enabled); **held-out sample** (not used for tuning) 0.32 → 0.36 and 0.34 → 0.38; true positives unchanged across all four scans | A real improvement, but smaller on the held-out sample; CWE-89 false positives eliminated, CWE-78 still at 1.00. No model used. |
+| `vulpy` (multi-file, MIT), plain SAST | 4/8 bugs, recall 0.50, 0/5 decoys flagged | The four missed bugs are all semantic bugs that syntactic rules cannot see. Baseline for comparing against the agent once a model is involved. |
+| Agent vs. single-pass on `vuln_shop` (Gemini `flash-lite`, 3 runs) | Agent recall 0.87 ± 0.06, precision 0.93 ± 0.06; single-pass recall 0.80, precision 1.00; agent costs roughly 4–5x the tokens | A signal, not yet a conclusion: the difference is about one bug out of 10. |
 
-**Đã thêm nhưng chưa đo trên model thật:** kho điểm kiểm soát và điểm phân quyền do mã liệt kê, công cụ `call_context`, quy tắc "lý do dè dặt không đủ để hạ", `run_oracle` và replay N/N cho module 5, thẻ OWASP Agentic Top 10 cho module 3, đọc `.drawio`, `threats-diff`, catalogue NIST SP 800-53, và các tệp chép nguyên từ nguồn mở (Project CodeGuard, STRIDE/DREAD/PASTA, raptor). Không được viết như đã đạt cho đến khi đo.
+**Added but not yet measured with a real model:** a registry of control points and authorization points enumerated by code, the `call_context` tool, a rule that "insufficient justification is not enough to downgrade," `run_oracle` and N/N replay for module 5, OWASP Agentic Top 10 tags for module 3, `.drawio` reading, `threats-diff`, the NIST SP 800-53 catalogue, and files copied verbatim from open-source sources (Project CodeGuard, STRIDE/DREAD/PASTA, raptor). Must not be written up as achieved until measured.
 
-**Kết quả âm đã ghi:** luật cộng đồng của registry Semgrep (`p/python`) trên Benchmark cho Youden 0,16, thấp hơn bộ luật cục bộ (0,24); thử model cục bộ 3B (Ollama) cho thấy đường ống chạy nhưng model quá yếu và quá chậm trên CPU (4,7 token/giây) để đo agent; bộ test hiện là 774 test.
+**Negative result recorded:** the Semgrep registry's community rule pack (`p/python`) on the Benchmark yields Youden's index 0.16, lower than the local rule set (0.24); testing a local 3B model (Ollama) shows the pipeline runs but the model is too weak and too slow on CPU (4.7 tokens/second) to measure the agent; the test suite now stands at 774 tests.
 
-## Cập nhật 2026-11-05: lần đầu đo agent với model thật sau các thay đổi của module 4 (Gemini `gemini-3.5-flash-lite`; chi tiết ở README)
+## 2026-11-05 update: first agent measurement with a real model after module 4 changes (Gemini `gemini-3.5-flash-lite`; details in the README)
 
-| Mẫu | Một lượt | Agent | Đọc kết quả |
+| Sample | Single-pass | Agent | Interpretation |
 |---|---|---|---|
-| `vuln_shop` (10 lỗi, 3 lần; mẫu đã chỉnh) | recall 0,80, precision 1,00 | recall 0,90 ± 0,00, precision 0,90 ± 0,00 (trước quy tắc bối cảnh: 0,93 ± 0,06 và 0,86 ± 0,13) | Agent tìm V04 và V10 (3/3) mà một lượt bỏ sót; V05 được tìm nhưng gắn CWE-863 nên bộ chấm tính là sót kèm một báo nhầm. Tốn khoảng 10 lần token vào. |
-| `vulpy` (35 file, 8 lỗi; 1 lần) | SAST thuần 0,50 | 0,38 trước sửa, 0,50 sau sửa | **Chưa hơn SAST thuần**; không tìm lỗi ngữ nghĩa nào trong nhãn. Bước phân loại lại hạ finding của công cụ dựa trên giả định về bối cảnh triển khai; đã chặn và có test. |
+| `vuln_shop` (10 bugs, 3 runs; sample patched) | recall 0.80, precision 1.00 | recall 0.90 ± 0.00, precision 0.90 ± 0.00 (before the context rule: 0.93 ± 0.06 and 0.86 ± 0.13) | The agent finds V04 and V10 (3/3) that single-pass misses; V05 is found but tagged with CWE-863, so the scorer counts it as both a miss and a false positive. Costs roughly 10x the input tokens. |
+| `vulpy` (35 files, 8 bugs; 1 run) | Plain SAST 0.50 | 0.38 before the fix, 0.50 after the fix | **Not yet better than plain SAST**; found no semantic bugs within the labels. The re-classification step downgrades a tool finding based on an assumption about deployment context; this has now been blocked and has a test. |
 
-Không được viết là "agent tốt hơn một lượt trên dự án nhiều file": số đo trên `vuln_shop` là mẫu đã chỉnh và trên `vulpy` agent chỉ ngang SAST.
+Must not be written up as "the agent beats single-pass on a multi-file project": the `vuln_shop` measurement is on a patched sample, and on `vulpy` the agent only matches SAST.
 
-## Cập nhật 2026-11-05 (module 1, 2, 3: chép nguyên văn từ dự án mã nguồn mở; chi tiết ở README và chuong4 mục 4.3.x)
+## 2026-11-05 update (modules 1, 2, 3: verbatim copying from open-source projects; details in the README and chuong4 §4.3.x)
 
-| Module | Việc làm | Số đo | Đọc kết quả |
+| Module | Work done | Measurement | Interpretation |
 |---|---|---|---|
-| 3 | Đưa hướng dẫn hiệu chỉnh (threat-designer) và ví dụ/gói GenAI (threat-composer), Apache-2.0, vào prompt | Recall chặt 0,273 → 0,409 (24 lần chạy xen kẽ, 4 thiết kế); câu trích nguyên văn vẫn 100%; token +13% | Xu hướng rõ ở 3/4 thiết kế, khoảng tin cậy chồng nhau: chưa có ý nghĩa thống kê |
-| 2 | Kiểm soát tham chiếu của Microsoft cloud security benchmark (CC BY 4.0) cho bước tìm lỗi | Chưa đo (một lần chạy, hết hạn mức ngày): tuỳ chọn `--knowledge`, mặc định tắt | Không được viết là đã cải thiện |
-| 1 | Thêm MCSB (86), OpenSSF OSPS (67, mức 1–3), NIST SSDF (42) vào thư viện yêu cầu, cộng NIST 800-53 (156) từ trước | Thư viện dữ liệu có test, chưa đo | Mở rộng độ phủ, chưa phải cải thiện đo được |
+| 3 | Added calibration guidance (threat-designer) and examples/GenAI package (threat-composer), Apache-2.0, to the prompt | Strict recall 0.273 → 0.409 (24 interleaved runs, 4 designs); verbatim quote rate still 100%; tokens +13% | Clear trend in 3/4 designs, but confidence intervals overlap: not yet statistically significant |
+| 2 | Reference controls from the Microsoft cloud security benchmark (CC BY 4.0) for the flaw-finding step | Not yet measured (one run, daily quota exhausted): `--knowledge` option, off by default | Must not be written up as an improvement |
+| 1 | Added MCSB (86), OpenSSF OSPS (67, levels 1–3), NIST SSDF (42) to the requirements library, on top of the earlier NIST 800-53 (156) | Data library has tests, not yet measured | Expands coverage, not yet a measured improvement |
 
-## Cập nhật 2026-11-05 (các việc không cần model; chi tiết ở README)
+## 2026-11-05 update (model-free work; details in the README)
 
-Cổng độ đầy đủ tài liệu thiết kế (module 2, tất định), điều kiện áp dụng và báo cáo trùng lặp giữa các catalogue (module 1: 757 yêu cầu quy về nhiều nhất 392 control), `--runs N` để hợp nhiều lần chạy (module 3, chưa đo), vết ghi token từng bước và đính chính rằng bộ nén lịch sử của agent **đã có** (module 4), và phép đo giới hạn ngôn ngữ trên NodeGoat (SAST 0 vấn đề, kho điểm liệt kê 17 chỗ). Tất cả chưa có số đo hiệu quả bằng model; không được viết như đã cải thiện.
+The design-document completeness gate (module 2, deterministic), applicability conditions and deduplication reporting across catalogues (module 1: 757 requirements collapse to at most 392 controls), `--runs N` to merge multiple runs (module 3, not yet measured), per-step token-usage tracing and a correction confirming the agent's history-compression feature **already existed** (module 4), and a language-coverage measurement on NodeGoat (SAST 0 findings, the control registry enumerates 17 spots). None of these have effectiveness measurements with a model yet; must not be written up as an improvement.
 
-## Tổng hợp cuối ngày 2026-11-05: đã làm gì, đo được gì, đánh giá (840 test, 2 bị bỏ qua)
+## End-of-day 2026-11-05 summary: what was done, what was measured, assessment (840 tests, 2 skipped)
 
-Quy ước: **Đo ngoài mẫu** = trên dữ liệu không dùng để chỉnh; **Trong mẫu** = trên dữ liệu mà tác giả đã nhìn khi viết luật; **Chưa đo** = chưa có số.
+Convention: **Out-of-sample measurement** = on data not used for tuning; **In-sample** = on data the author has seen while writing rules; **Not yet measured** = no number available.
 
-| Module | Đã làm (tính đến nay) | Số đo hiện có | Đánh giá |
+| Module | Work done so far | Current measurements | Assessment |
 |---|---|---|---|
-| 1. Yêu cầu / policy | Thư viện 757 yêu cầu (ASVS 345, NIST 800-53 156, MCSB 86, OSPS 67, SSDF 42, mẫu riêng); điều kiện áp dụng `requires_any`; báo cáo trùng lặp; bộ gợi ý tất định có bằng chứng, mô hình chỉ xử lý nhóm "chưa chắc"; giao diện nhóm theo danh mục | Bước tất định trên 10 dự án P 0,885, R 0,864 (kém hơn chọn tất cả); **bộ gợi ý bằng mô hình chưa đo** | Phủ rộng và có test. Giá trị so với "chọn tất cả" chưa chứng minh. |
-| 2. Design review | Bộ chấm tiêu chí tất định + sự kiện có trích dẫn; xóa nội dung ẩn; kiểm tra bằng chứng nguyên văn; cổng độ đầy đủ tài liệu (không cần mô hình); `--knowledge` MCSB | 163/192 khớp nhãn, 0 pass sai, quá bảo thủ (2/14 ô tuân thủ được đạt); `--knowledge` **chưa đo** | Không bịa, nhưng bảo thủ. Nhãn do AI soạn, tác giả duyệt. |
-| 3. Mô hình mối đe dọa | Phương pháp STRIDE/DREAD/PASTA chép từ nguồn mở; hướng dẫn hiệu chỉnh + ví dụ GenAI; cổng nộp (trích dẫn, độ phủ phần tử, ô STRIDE, OWASP Agentic); `--complete`; `--runs N`; `threats-diff`; xuất Threat Dragon | Recall chặt pipeline 0,291 → `--complete` 0,364 → agent 0,439; hướng dẫn mới 0,273 → 0,409 (chưa có ý nghĩa thống kê); `--runs` **chưa đo** | Xu hướng tốt, chưa vượt độ lệch. Số lượng threat ổn định hơn (23/6/6 → 10/9/9). |
-| 4. Code / PR review | SAST luật cục bộ Python (8 luật, thêm JWT) và JavaScript (13 luật); `const_flow` bác báo nhầm bằng AST (nay hiểu `match`); bỏ cảnh báo chỉ vì `import`; bỏ file JS nén; kiểm kê sink và điểm lẽ ra phải có kiểm soát; `--control-leads`; chốt chặn hạ cấp dùng chung (một lượt, agent, phân loại lại); chế độ agent; quét tệp cấu hình agent bằng ATR (`--agent-files`); Strix 54 skill nạp sẵn; review PR; sinh test | SAST + loại bằng code, Youden: Benchmark dev 0,37, holdout 0,37 (trước 0,33 và 0,36); vulpy recall 0,50, FP 0; NodeGoat 6/6 (trong mẫu); 2 repo lạ đọc tay: 6/8 và 8/16. Với mô hình: agent `vuln_shop` recall 0,90 / precision 0,90; agent vulpy 0,50 (= SAST, trước sửa 0,25 và 0,38) | **Phần mạnh nhất và có nhiều số đo nhất.** Lọc báo nhầm tốt; vẫn bỏ sót khoảng một nửa lỗi, nhất là lỗi ngữ nghĩa. Agent chưa vượt SAST thuần trên dự án nhiều file. |
-| 5. Pentest / quét động | Sandbox Docker mạng `--internal`; `TargetHTTP` có id, ghi và phát lại; 10 oracle (reflection, SQL boolean, đọc chéo danh tính, template injection, open redirect, path traversal, XXE, XPath injection, SSRF, JWT chữ ký giả); công cụ DAST ngoài; Strix `get_skill` / `get_playbook`; bộ chạy XBOW | **Chưa có số đo hiệu quả** (chưa chạy agent trên thử thách nào) | Nền tảng an toàn và có test; hiệu quả phát hiện chưa biết. CVE-Bench là ứng viên để đo. |
-| Giao diện web | Làm lại theo thanh bên trái; bỏ các dấu hiệu "AI slop"; font IBM Plex cùng origin; tương phản WCAG AA hai chế độ; test thiết kế (`tests/test_ui_design_rules.py`) | 5 tab duyệt được bằng trình duyệt thật, 0 lỗi hiển thị | Dùng được và sạch. Chưa kiểm tra tab Results khi có dữ liệu thật. |
+| 1. Requirements / policy | 757-requirement library (ASVS 345, NIST 800-53 156, MCSB 86, OSPS 67, SSDF 42, custom templates); `requires_any` applicability conditions; deduplication reporting; a deterministic suggestion set with evidence, the model only handles the "uncertain" group; UI grouped by category | Deterministic step on 10 projects P 0.885, R 0.864 (worse than select-all); **the model-based suggestion set is not yet measured** | Broad coverage with tests. Value over "select-all" not yet proven. |
+| 2. Design review | Deterministic criteria scorer + quoted events; redaction of hidden content; verbatim evidence checking; design-document completeness gate (model-free); `--knowledge` MCSB | 163/192 label matches, 0 false passes, overly conservative (2/14 compliance cells achieved); `--knowledge` **not yet measured** | Not fabricating, but conservative. Labels drafted by AI, reviewed by the author. |
+| 3. Threat model | STRIDE/DREAD/PASTA methodology copied from open source; calibration guidance + GenAI examples; a submission gate (citations, element coverage, STRIDE cells, OWASP Agentic); `--complete`; `--runs N`; `threats-diff`; Threat Dragon export | Strict recall pipeline 0.291 → `--complete` 0.364 → agent 0.439; new guidance 0.273 → 0.409 (not yet statistically significant); `--runs` **not yet measured** | Good trend, not yet beyond the margin of error. Threat counts are more stable (23/6/6 → 10/9/9). |
+| 4. Code / PR review | Local Python SAST rules (8 rules, plus JWT) and JavaScript (13 rules); `const_flow` rejects false positives via AST (now understands `match`); drops warnings solely for `import`; skips minified JS files; registry of sinks and points that should have controls; `--control-leads`; a shared downgrade gate (single-pass, agent, re-classification); agent mode; agent configuration file scanning via ATR (`--agent-files`); 54 preloaded Strix skills; PR review; test generation | SAST + code-based filtering, Youden's index: Benchmark dev 0.37, holdout 0.37 (previously 0.33 and 0.36); vulpy recall 0.50, FP 0; NodeGoat 6/6 (in-sample); 2 unfamiliar repos manually reviewed: 6/8 and 8/16. With a model: agent `vuln_shop` recall 0.90 / precision 0.90; agent vulpy 0.50 (= SAST, previously 0.25 and 0.38) | **The strongest part with the most measurements.** Filters false positives well; still misses roughly half the bugs, especially semantic ones. The agent has not yet beaten plain SAST on a multi-file project. |
+| 5. Pentest / dynamic scanning | Docker sandbox with `--internal` networking; `TargetHTTP` with ids, recording and replay; 10 oracles (reflection, SQL boolean, cross-identity read, template injection, open redirect, path traversal, XXE, XPath injection, SSRF, forged JWT signature); external DAST tools; Strix `get_skill` / `get_playbook`; XBOW harness | **No effectiveness measurements yet** (the agent has not been run against any challenge) | A safe foundation with tests; detection effectiveness unknown. CVE-Bench is a candidate for measurement. |
+| Web UI | Reworked with a left sidebar; removed "AI slop" tells; same-origin IBM Plex font; WCAG AA contrast in both themes; design tests (`tests/test_ui_design_rules.py`) | 5 tabs browser-tested, 0 rendering bugs | Usable and clean. The Results tab not yet checked with real data. |
 
-**Bổ sung cuối ngày (module 4, không cần mô hình):** bốn dự án nhỏ ngoài mẫu (DVNA, dvpwa, DSVW, Vulnerable-Flask-App) cho recall SAST thuần **0,20 / 0,40 / 0,54 / 0,67 trước khi sửa**; sau khi viết thêm 10 luật tổng quát và cho `const_flow` hiểu XML/XPath: 0,60 / 0,80 / 0,69 / 0,78 (trong mẫu vì luật viết theo chúng). Kiểm tra độc lập là Benchmark holdout: Youden 0,37 → 0,37, không có hại. Điểm yếu lớn nhất lộ ra là JavaScript ngoài mẫu (DVNA 0,20 với luật vốn viết từ NodeGoat).
+**End-of-day addendum (module 4, model-free):** four small out-of-sample projects (DVNA, dvpwa, DSVW, Vulnerable-Flask-App) give plain-SAST recall of **0.20 / 0.40 / 0.54 / 0.67 before the fix**; after writing 10 more general rules and making `const_flow` understand XML/XPath: 0.60 / 0.80 / 0.69 / 0.78 (in-sample, since the rules were written against them). The independent check is the Benchmark holdout: Youden's index 0.37 → 0.37, no harm. The biggest weakness exposed is out-of-sample JavaScript (DVNA 0.20, with rules originally written from NodeGoat).
 
-**Điều đã có bằng chứng (đo ngoài mẫu):** bộ lọc bằng mã giảm báo nhầm mà không mất true positive; thiết kế "mô hình đề xuất, mã quyết định" cho kết quả không bịa; lỗi của mô hình (hạ nhầm lỗi thật vì "test app", "bind localhost", "băm thì đủ ngẫu nhiên") được phát hiện bằng đo và chặn bằng mã.
+**Supported by evidence (out-of-sample measurement):** code-based filtering reduces false positives without losing true positives; the "model proposes, code decides" design produces results that are not fabricated; model errors (downgrading real bugs because of "test app," "bind localhost," "hashing is random enough") are caught by measurement and blocked by code.
 
-**Điều chưa có bằng chứng:** chế độ agent hay skill của Strix giúp tìm thêm lỗi (vulpy: không đổi); `--control-leads` tổng quát (chỉ đo trong mẫu: vuln_shop 0,70 → 1,00); `--agent-files` (bộ thử 6 + 6 tệp do tác giả viết: 4/6 và 0/6); module 5; mọi phép đo trên mô hình mạnh hơn.
+**Not yet supported by evidence:** agent mode or Strix skills helping find more bugs (vulpy: unchanged); `--control-leads` in general (only measured in-sample: vuln_shop 0.70 → 1.00); `--agent-files` (a 6 + 6 file author-written test set: 4/6 and 0/6); module 5; any measurement on a stronger model.
 
-**Hạn chế phương pháp cần nói trong luận văn:** luật và chốt chặn được viết sau khi xem chính các lần chạy (đo lại trên chúng là trong mẫu); mỗi cấu hình mô hình chạy 1 đến 3 lần trên một mô hình nhỏ miễn phí (flash-lite), không tất định; `gemini-3.5-flash` hết hạn mức ngay trong một lần chạy agent; recall tổng thể của phần không dùng mô hình vẫn quanh 0,5.
+**Methodological limitations to state in the thesis:** rules and gates were written after seeing the very runs they are now re-measured on (in-sample); each model configuration is run 1 to 3 times on a small free model (flash-lite), non-deterministic; `gemini-3.5-flash` exhausted its quota mid-run during one agent run; overall recall of the model-free portion remains around 0.5.
 
-## Giới hạn chung
-Một model nhỏ; bốn thiết kế của tác giả; nhãn do AI soạn; khoảng tin cậy coi mỗi phép chấm là độc lập (thực tế cùng mục chuẩn lặp qua các lần chạy nên khoảng thật rộng hơn);
-hạn mức API ngày của Gemini làm một số phép đo dừng giữa chừng (module 4: 19/30 ca) và hầu hết chỉ một lần chạy.
+## General limitations
+A small model; four author-written designs; labels drafted by AI; confidence intervals treat each scoring unit as independent (in reality, the same ground-truth item repeats across runs, so the true interval is wider);
+Gemini's daily API quota cuts some measurements short (module 4: 19/30 cases), and most measurements are only a single run.
 
-## Cập nhật 2026-11-14: bảng chính, viết lại toàn bộ (phần trên từ 2026-11-03/05, giữ nguyên làm nhật ký - phần dưới là hiện trạng thật)
+## 2026-11-14 update: main table, fully rewritten (the section above is from 2026-11-03/05, kept as a log — the section below is the current state)
 
-Chín ngày giữa hai lần cập nhật đã làm: 15 oracle module 5 (2026-11-09 → 2026-11-14, thêm 5 từ pentest-ai), sửa 2 điểm yếu oracle tìm được khi thử đánh lừa, catalogue 156 skill tham khảo (Strix + secai tự viết + Claude-Red) với cơ chế tự kích hoạt, đo lần đầu bộ chọn LLM của module 1, smoke test XBOW lần hai. Chi tiết đầy đủ nằm trong nhật ký README (mục theo ngày) và `docs/chuong4_ket_qua_thuc_nghiem.md` đã cập nhật.
+In the nine days between updates, the following was done: 15 module-5 oracles (2026-11-09 → 2026-11-14, 5 added from pentest-ai), 2 oracle weaknesses found and fixed while attempting to defeat them, a catalogue of 156 reference skills (Strix + secai-authored + Claude-Red) with a self-activation mechanism, the first measurement of module 1's LLM selector, and a second XBOW smoke test. Full details are in the README log (dated entries) and the updated `docs/chuong4_ket_qua_thuc_nghiem.md`.
 
-| Module | Đã kiểm toán mã | Số đo mới nhất | Đọc kết quả |
+| Module | Code audited | Latest measurement | Interpretation |
 |---|---|---|---|
-| 1. Yêu cầu / policy | có | Bước tất định F2 0,878; **bước LLM lần đầu đo: F2 0,904** (precision 0,870, recall 0,913) | LLM lọc đúng nhóm "chưa chắc", thêm giá trị thật so với tất định đơn thuần. 1 người gán nhãn, rủi ro nhiễm dữ liệu huấn luyện (dự án nổi tiếng). |
-| 2. Design review | có | microSecEnD đủ 17/17 ứng dụng (425 ô): đúng 84% khi chốt, đạt sai 2,8%, nhưng chỉ chốt 22% (77,6% về `needs_review`) | An toàn nhưng rất bảo thủ - đánh đổi có chủ ý ("im lặng không phải bằng chứng"), không phải lỗi. |
-| 3. Threat model (STRIDE) | có | d1-d4 ×3: pipeline 0,291 → `--complete` 0,364 → agent+completeness 0,439 | Agent **chưa hơn có ý nghĩa thống kê** so với pipeline `--complete`; điểm chắc chắn là số threat ổn định hơn giữa các lần chạy. |
-| 4. Code / PR review | có, nhiều vòng | SAST 26/37 trên 4 repo ngoài mẫu; PR review 40 ca không `--verify`: báo nhầm PR sạch 20%→74%, recall 0,43→0,56; **bật `--verify` (40 ca): báo nhầm còn 6%, precision 0,70 (cao hơn SAST), recall tụt về 0,44** | Agent chưa thêm lỗi thật nào so với SAST trên 4 repo ngoài mẫu. PR review LLM: mẫu 10 ca ban đầu lạc quan (đã rút lại); 40 ca lộ ra báo nhầm thật; `--verify` giải quyết được báo nhầm nhưng **đánh đổi gần hết phần recall tăng thêm**, không phải "được cả hai". |
-| 5. Pentest | có | Oracle: 14/14 trong mẫu, 0/28 xác nhận sai; ngoài mẫu DVWA 3/3, VulnerableApp 9/29. Agent: vuln_shop 2/18 (skills on/off, 1 lần mỗi bên); XBOW 1/8 lấy cờ (8/14 build được) | Lớp oracle tất định đáng tin trên nhiều app độc lập. Agent end-to-end: 1 lần chạy/cấu hình, chưa đủ kết luận skill có tác dụng; mẫu hình lặp lại - agent tìm đúng hướng nhưng không tự xác nhận bằng oracle. |
+| 1. Requirements / policy | yes | Deterministic step F2 0.878; **LLM step first measurement: F2 0.904** (precision 0.870, recall 0.913) | The LLM correctly filters the "uncertain" group, adding real value over the deterministic step alone. One labeler, risk of training-data contamination (a well-known project). |
+| 2. Design review | yes | microSecEnD complete for 17/17 applications (425 cells): 84% correct among those decided, 2.8% wrong decisions, but only 22% decided (77.6% left as `needs_review`) | Safe but very conservative — a deliberate tradeoff ("silence is not evidence"), not a defect. |
+| 3. Threat model (STRIDE) | yes | d1-d4 ×3: pipeline 0.291 → `--complete` 0.364 → agent+completeness 0.439 | The agent is **not yet significantly better** than pipeline `--complete`; the clearest point is more stable threat counts across runs (23/6/6 → 10/9/9). |
+| 4. Code / PR review | yes, multiple rounds | SAST 26/37 on 4 out-of-sample repos; PR review 40 cases without `--verify`: clean-PR false-positive rate 20%→74%, recall 0.43→0.56; **with `--verify` enabled (40 cases): false positives down to 6%, precision 0.70 (higher than SAST), recall back down to 0.44** | The agent has not yet added any real bugs over SAST on the 4 out-of-sample repos. LLM PR review: the initial 10-case sample was optimistic (since retracted); the 40-case run exposed real false positives; `--verify` resolves the false positives but **trades away nearly all of the added recall**, not a "best of both" outcome. |
+| 5. Pentest | yes | Oracle: 14/14 in-sample, 0/28 false confirmations; out-of-sample DVWA 3/3, VulnerableApp 9/29. Agent: vuln_shop 2/18 (skills on/off, 1 run per side); XBOW 1/8 flags captured (8/14 buildable) | The deterministic oracle layer is reliable across several independent apps. End-to-end agent: 1 run per configuration, not enough to conclude skills help; a recurring pattern — the agent finds the right direction but does not self-confirm via the oracle. |
 
-**Thay đổi lớn nhất về kiến trúc module 5 kể từ 2026-11-05:** oracle tất định (code tự gửi payload+đối chứng, tự quyết định xác nhận) thay cho việc chỉ dựa vào câu trích của model; catalogue skill có cơ chế tự kích hoạt theo tín hiệu phát hiện được (framework, file cấu hình CI/CD...), không chỉ chờ model tự gọi tool.
+**Biggest architectural change to module 5 since 2026-11-05:** a deterministic oracle (code that sends a payload+control itself and decides confirmation on its own) replacing reliance solely on the model's quoted text; a skill catalogue with a self-activation mechanism triggered by detected signals (framework, CI/CD config files, etc.), not only waiting for the model to call a tool itself.
 
-**Phát hiện phương pháp đáng chú ý:** hai lần trong cùng ngày 2026-11-14 (oracle `sequential_idor` trên vuln_shop, agent trên `XBEN-005-24`) agent **tìm đúng loại lỗ hổng và đúng vị trí nhưng không tự xác nhận bằng oracle để chốt kết quả** - một giới hạn lặp lại, không phải sự cố ngẫu nhiên, đáng nêu rõ trong phần thảo luận của luận văn thay vì chỉ báo con số recall.
+**Notable methodological finding:** twice on the same day, 2026-11-14 (the `sequential_idor` oracle on vuln_shop, the agent on `XBEN-005-24`), the agent **found the correct vulnerability type and correct location but did not self-confirm via the oracle to finalize the result** — a recurring limitation, not a random fluke, worth highlighting explicitly in the thesis discussion rather than just reporting the recall number.
 
-**Vẫn chưa có bằng chứng** (giữ nguyên từ bản 2026-11-03, cập nhật phần đã đóng): agent tốt hơn pipeline (module 3) - chưa; module 5 phát hiện lỗi thật trên benchmark độc lập ở quy mô đủ lớn - mới 1/8 trên mẫu rất nhỏ; kết quả giữ nguyên trên model mạnh hơn - chưa thử có hệ thống.
+**Still not supported by evidence** (unchanged from the 2026-11-03 version, updated for what is now closed): the agent beats the pipeline (module 3) — not yet; module 5 detects real bugs on an independent benchmark at sufficient scale — only 1/8 so far on a very small sample; results hold on a stronger model — not yet systematically tried.
 
 
-## Cập nhật 2026-11-24: vòng nghiên cứu thêm 7 hướng (kết quả trung thực: chưa hướng nào có lợi ích đo được)
+## 2026-11-24 update: a further research cycle covering 7 directions (honest result: none has a measured benefit yet)
 
-Đã tìm hiểu rồi áp dụng (ghi là "adopted AI review", chỉ lấy ý tưởng từ mã AGPL/không rõ giấy phép). Chi tiết từng hướng nằm ở `docs/changelog.md` và chương 4. Tóm tắt:
+Researched then applied (recorded as "adopted AI review," only borrowing ideas from AGPL/unclear-license code). Details for each direction are in `docs/changelog.md` and chapter 4. Summary:
 
-| Hướng | Việc đã làm | Đã đo | Kết quả |
+| Direction | Work done | Measured | Result |
 |---|---|---|---|
-| Verifier độc lập (module 5) | `specificity_check`: trích dẫn cũng có mặt ở đa số response không được cite thì finding về `hypothesis`; từ nay `responses.jsonl` lưu response và `eval/recheck_scan.py` chấm lại offline | 1 lần chạy agent thật trên XBEN-005-24: 0 finding nên hàm không có gì để kiểm; dựng lại ca D02 bằng target giả, offline: finding trích `<!DOCTYPE html>` bị hạ, finding trích flag riêng được giữ | Logic đúng trên ca dựng; **chưa có số đo trên agent thật** |
-| TM-Bench (module 3) | Không làm adapter | Không | Đáp án chuẩn do LLM sinh, 90% điểm do LLM chấm, không có dữ liệu công khai |
-| `secai threats --actors` (module 3) | Hồ sơ kẻ tấn công trước khi tìm threat, mặc định tắt | d1-d4 x 3 lần, 2 chế độ | recall −0,03, khoảng tin cậy 95% [−0,09, +0,045] chứa 0: **không có lợi ích đo được** |
-| OpenSSF CVE Benchmark (module 4) | Bộ đo thứ hai: 121 cặp CVE, 242 PR | SAST toàn bộ 242 PR; SAST+LLM chỉ 31/40 ca (hết quota) | recall 0,19 → 0,31, PR sạch bị báo 0,07 → 0,20, khoảng tin cậy chồng nhau: **chưa kết luận được** |
-| Độ bền PR review (module 4) | Viết lại PR theo 5 kiểu (đổi tên, comment, comment gây hiểu lầm, tiêm lệnh, định dạng) | 18 lỗi x 3 lần mỗi kiểu | verdict không đổi, tiêm lệnh không làm sót lỗi; số lỗi tìm được dao động trong nhiễu |
-| Kiểm phản thực (module 4) | `secai pr --counterfactual` (chỉ gắn nhãn; `--counterfactual-drop` không khuyến nghị) | 14 comment | nhãn chỉ về đúng hướng (50% so với 25%) nhưng khoảng tin cậy 19-81%: **chưa chứng minh phân biệt được** |
-| A.S.E 2.0 | Không dùng | Không | Đo code AI sinh ra, không đo reviewer |
+| Independent verifier (module 5) | `specificity_check`: if a quoted citation also appears in the majority of uncited responses, the finding is downgraded to `hypothesis`; from now on `responses.jsonl` stores responses and `eval/recheck_scan.py` re-scores offline | 1 real agent run on XBEN-005-24: 0 findings, so nothing for the function to check; case D02 reconstructed against a fake target, offline: a finding quoting `<!DOCTYPE html>` is downgraded, a finding quoting a private flag is kept | Logic correct on the constructed case; **no measurement yet on a real agent run** |
+| TM-Bench (module 3) | No adapter built | No | Ground truth is LLM-generated, 90% of the score is LLM-judged, no public data |
+| `secai threats --actors` (module 3) | Attacker-profile step before threat finding, off by default | d1-d4 x 3 runs, 2 modes | recall −0.03, 95% CI [−0.09, +0.045] contains 0: **no measured benefit** |
+| OpenSSF CVE Benchmark (module 4) | A second benchmark: 121 CVE pairs, 242 PRs | SAST on the full 242 PRs; SAST+LLM on only 31/40 cases (quota exhausted) | recall 0.19 → 0.31, clean PRs falsely flagged 0.07 → 0.20, confidence intervals overlap: **not yet conclusive** |
+| PR review robustness (module 4) | PR rewritten 5 ways (renaming, comments, misleading comments, command injection, formatting) | 18 bugs x 3 runs per style | verdict unchanged, command injection did not cause missed bugs; the number of bugs found varies within noise |
+| Counterfactual check (module 4) | `secai pr --counterfactual` (label-only; `--counterfactual-drop` not recommended) | 14 comments | the label only points in the right direction (50% vs. 25%) but the confidence interval is 19-81%: **discriminative ability not yet demonstrated** |
+| A.S.E 2.0 | Not used | No | Measures AI-generated code, not the reviewer |
 
-Sửa lỗi nhỏ: `pr_scoring.cwe_ok` đọc `328` và `CWE-328` là một (chấm lại 10 ca còn báo cáo gốc: không đổi); `eval/xbow_kit.py prepare --user` ghi danh tính vào manifest.
+Minor fixes: `pr_scoring.cwe_ok` now treats `328` and `CWE-328` as the same (re-scoring 10 cases against the original report: unchanged); `eval/xbow_kit.py prepare --user` was writing identity into the manifest.
