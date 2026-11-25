@@ -46,10 +46,11 @@ def test_deep_languages_are_left_to_semgrep_unless_asked(tmp_path):
 
 def test_coverage_note_says_which_languages_got_which_depth(tmp_path):
     (tmp_path / "a.py").write_text("x = 1\n")
-    (tmp_path / "a.go").write_text("package main\n")
+    (tmp_path / "a.go").write_text("package main\n")        # Go now has its own Semgrep rules (rules/go-security.yaml) too, so it reports as "deep", not "specific"
+    (tmp_path / "a.rb").write_text("x = 1\n")               # no Semgrep rules for Ruby, but polyglot has Ruby-specific line patterns
     (tmp_path / "a.zig").write_text("const x = 1;\n")        # a language the old suffix table did not list: now read, and said to have only the language-independent patterns
     note = coverage_note(scan_polyglot(tmp_path)[1])
-    assert "deep rules: Python (1)" in note and "line patterns written for the language" in note and "Go (1)" in note
+    assert "deep rules: Go (1), Python (1)" in note and "line patterns written for the language" in note and "Ruby (1)" in note
     assert "only the language-independent patterns" in note and "Zig (1)" in note
 
 
