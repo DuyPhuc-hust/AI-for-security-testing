@@ -935,6 +935,32 @@ def test_padding_oracle_abstains_when_the_split_is_not_reproducible():
     assert r.verdict == "not_confirmed" and "not a reliable signal" in r.detail
 
 
+# ---------------- self-consistency across every request/response oracle ----------------
+# secai/pr_counterfactual.py's quote-check exists because an LLM can report a finding its own evidence does not back up.
+# A deterministic oracle cannot hallucinate that way - `confirmed` is computed straight from Resp objects it was handed, never
+# claimed by a model - but it CAN have a bug that confirms on no real signal (a comparison that is accidentally always true,
+# say). The analogous self-consistency check here is: fed a target that answers every request with the byte-identical body,
+# no oracle has anything to find a difference in, so none of them may report `confirmed`. This is a regression net across the
+# whole module (a new oracle that forgets its own control/differential check trips it), not a per-oracle behaviour test -
+# those already exist above and for every oracle not covered here.
+
+def test_no_oracle_confirms_when_every_request_gets_the_identical_response():
+    from secai.oracles import (command_injection, graphql_introspection, graphql_mutation_over_get, open_redirect,
+                                path_traversal, ssrf, template_injection, xpath_injection)
+
+    flat_text = "nothing here moves, " * 20
+    flat = lambda *a, **k: Resp(200, flat_text)                        # noqa: E731 - same body whatever the request was
+    home = Resp(200, flat_text)
+    checks = {"reflection": reflection(flat, repeats=1), "sql_boolean": sql_boolean(flat, "a", repeats=1),
+              "template_injection": template_injection(flat, repeats=1), "command_injection": command_injection(flat, repeats=1),
+              "open_redirect": open_redirect(flat, repeats=1), "path_traversal": path_traversal(flat, repeats=1),
+              "xpath_injection": xpath_injection(flat, "a", repeats=1), "ssrf": ssrf(flat, home, [22, 80], repeats=1),
+              "graphql_introspection": graphql_introspection(flat, repeats=1),
+              "graphql_mutation_over_get": graphql_mutation_over_get(flat, repeats=1)}
+    confirmed = {name: r for name, r in checks.items() if r.verdict == "confirmed"}
+    assert not confirmed, confirmed
+
+
 def test_oracle_tool_wires_padding_oracle_end_to_end(tmp_path):
     """mallory's agent found a cookie it believes is base64 IV+ciphertext; code tampers it through the real budgeted transport, as the
     oracle_tool's `padding_oracle` kind - the model never flips bytes or classifies a response itself."""
