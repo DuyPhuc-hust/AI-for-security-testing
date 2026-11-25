@@ -1,572 +1,737 @@
-# Công trình liên quan và những gì đã áp dụng
+# Related work and what was applied
 
-Tài liệu này dùng cho chương "Công trình liên quan" của báo cáo. Các dự án bên dưới đã được **đọc mã nguồn**
-(clone, chỉ đọc, không chạy) để rút ra ý tưởng. **Không có dòng code hay prompt nào được sao chép**: mọi prompt và
-code trong `secai` do nhóm tự viết lại; ý tưởng được ghi công ở đây. Giấy phép được đọc trực tiếp từ file LICENSE
-của từng repo (ngày commit đã xem: 2026-10).
+This document is for the "Related Work" chapter of the report. The projects below have had **their source code
+read** (cloned, read-only, not run) to extract ideas. **No line of code or prompt was copied**: every prompt and
+piece of code in `secai` was rewritten from scratch by the team; ideas are credited here. Licenses were read
+directly from the LICENSE file of each repo (date of commit reviewed: 2026-10).
 
-## 1. Dự án tham khảo
+## 1. Reference projects
 
-| Dự án | Giấy phép | Điều học được | Áp dụng trong secai |
+| Project | License | What was learned | Applied in secai |
 |---|---|---|---|
-| [anthropics/claude-code-security-review](https://github.com/anthropics/claude-code-security-review) | MIT, © 2025 Anthropic | Pipeline hai bước: tìm lỗi rồi một lượt riêng để loại false positive, có độ tin cậy và lý do; chỉ báo lỗi do PR mới thêm vào | `--second-pass` / tùy chọn "Second sceptical pass" ([code_scan.py](../secai/code_scan.py)); prompt tự viết |
-| [mrwadams/stride-gpt](https://github.com/mrwadams/stride-gpt) | MIT, © 2024 Matt Adams | Kiểm tra bằng chứng bằng code (không tốn token) rằng đoạn mã AI trích dẫn có thật; DFD, điểm rủi ro, tách module | [evidence.py](../secai/evidence.py); DFD Mermaid + điểm rủi ro trong [report.py](../secai/report.py) |
-| [awslabs/threat-designer](https://github.com/awslabs/threat-designer) | Apache-2.0, © Amazon | Schema threat có kiểu (asset, data flow, trust boundary), cú pháp mô tả threat, phân tích thiếu sót (gap) | Thêm `DataFlow`, `trust_boundaries`, cú pháp threat trong prompt; ma trận bao phủ STRIDE xác định (không dùng LLM) |
-| [iris-sast/iris](https://github.com/iris-sast/iris) | MIT, © 2024 Ziyang Li, Saikat Dutta | LLM lọc kết quả của công cụ phân tích tĩnh; gợi ý riêng theo từng CWE trong prompt lọc; cặp mã lỗi/đã vá trong benchmark | [cwe_hints.yaml](../policies/cwe_hints.yaml) (28 gợi ý tự viết); cặp `vuln_shop`/`vuln_shop_fixed` đã có từ trước |
-| [protectai/vulnhuntr](https://github.com/protectai/vulnhuntr) | **AGPL-3.0** | Lấy thêm ngữ cảnh theo từng vòng cho repo lớn | **Chỉ ý tưởng, không dùng code/prompt** do copyleft. Chưa triển khai (xem mục 4) |
-| [OWASP ASVS](https://github.com/OWASP/ASVS) | **CC BY-SA 4.0** | Yêu cầu bảo mật dạng máy đọc được (CSV/JSON) | Chính sách trong `catalog.yaml` vẫn chỉ *tham chiếu mã* ASVS 4.0.3 (không có bản ánh xạ chính thức 4.0.3→5.0 cho ~104 mục để làm lại tự động); **ASVS 5.0 đầy đủ đã có riêng** ở `policies/asvs_5.0.yaml` (345 yêu cầu, import bằng `scripts/import_asvs.py`, preset riêng) — không phải thiếu hoàn toàn như dòng này từng ngụ ý |
+| [anthropics/claude-code-security-review](https://github.com/anthropics/claude-code-security-review) | MIT, © 2025 Anthropic | A two-step pipeline: find bugs, then a separate pass to remove false positives, with a confidence level and rationale; only flags bugs newly introduced by the PR | `--second-pass` / the "Second sceptical pass" option ([code_scan.py](../secai/code_scan.py)); prompt written from scratch |
+| [mrwadams/stride-gpt](https://github.com/mrwadams/stride-gpt) | MIT, © 2024 Matt Adams | Checking evidence via code (no token cost) that the code snippet the AI cites actually exists; DFD, risk score, module breakdown | [evidence.py](../secai/evidence.py); DFD in Mermaid + risk score in [report.py](../secai/report.py) |
+| [awslabs/threat-designer](https://github.com/awslabs/threat-designer) | Apache-2.0, © Amazon | A typed threat schema (asset, data flow, trust boundary), threat-description syntax, gap analysis | Added `DataFlow`, `trust_boundaries`, threat syntax in the prompt; deterministic STRIDE coverage matrix (not LLM-based) |
+| [iris-sast/iris](https://github.com/iris-sast/iris) | MIT, © 2024 Ziyang Li, Saikat Dutta | LLM filtering of static-analysis tool results; per-CWE hints in the filtering prompt; buggy/patched code pairs in the benchmark | [cwe_hints.yaml](../policies/cwe_hints.yaml) (28 hints, written from scratch); the `vuln_shop`/`vuln_shop_fixed` pair already existed beforehand |
+| [protectai/vulnhuntr](https://github.com/protectai/vulnhuntr) | **AGPL-3.0** | Round-based additional context retrieval for large repos | **Idea only, no code/prompt used**, due to copyleft. Not yet implemented (see section 4) |
+| [OWASP ASVS](https://github.com/OWASP/ASVS) | **CC BY-SA 4.0** | Machine-readable (CSV/JSON) security requirements | The policy in `catalog.yaml` still only *references the code* of ASVS 4.0.3 (no official 4.0.3→5.0 mapping exists for ~104 items to automate the move); **a complete ASVS 5.0 has since been added separately** in `policies/asvs_5.0.yaml` (345 requirements, imported via `scripts/import_asvs.py`, its own preset) — it is no longer entirely missing as this line used to imply |
 
-Không xem xét kỹ: OWASP Threat Dragon (chưa clone, không kiểm tra giấy phép), OWASP Benchmark (chưa kiểm tra
-giấy phép; chỉ mượn cách chấm điểm). Công cụ pentest tự động nhắm vào hệ thống đang chạy nằm ngoài phạm vi đồ án.
+Not thoroughly reviewed: OWASP Threat Dragon (not cloned, license not checked), OWASP Benchmark (license not
+checked; only its scoring method was borrowed). Automated pentest tools targeting live systems are out of scope
+for this project.
 
-> Vòng nghiên cứu thứ hai (theo từng module, kèm đích đánh giá bên ngoài): xem [open_source_map.md](open_source_map.md).
+> Second research round (by module, with external evaluation targets): see [open_source_map.md](open_source_map.md).
 
-## 2. Điểm khác biệt của secai
-- Test bảo mật do AI sinh **được thực thi thật** trong sandbox Docker không mạng, khẳng định hành vi *an toàn*
-  (fail = có lỗi), và được **kiểm tra tính hợp lệ** bằng cách chạy lại trên bản đã vá. STRIDE GPT chỉ sinh test dạng
-  văn bản (Gherkin) và không chạy.
-- Chính sách là **thư viện chọn được** (preset / bộ lọc / AI đề xuất / AI sinh có duyệt), và chọn chính sách quyết
-  định finding nào được sinh test.
-- Đánh giá có **ground truth, mẫu code an toàn (decoy) và chỉ số Youden**, trong khi claude-code-security-review chỉ có
-  harness chạy thử trên một PR, không có điểm chuẩn.
+## 2. What sets secai apart
+- AI-generated security tests are **actually executed** in a network-isolated Docker sandbox, asserting *safe*
+  behavior (fail = bug found), and are **validated** by re-running them against the patched version. STRIDE GPT
+  only generates tests in text form (Gherkin) and does not run them.
+- Policy is a **selectable library** (preset / filter / AI-suggested / AI-generated with approval), and the chosen
+  policy determines which findings get tests generated for them.
+- Evaluation has **ground truth, safe-code decoy samples, and a Youden index**, whereas claude-code-security-review
+  only has a harness that runs once on a single PR, with no benchmark.
 
-## 3. Tài liệu học thuật (đã đối chiếu trang arXiv)
+## 3. Academic literature (cross-checked against the arXiv page)
 - Z. Li, S. Dutta, M. Naik. *IRIS: LLM-Assisted Static Analysis for Detecting Security Vulnerabilities*. arXiv:2405.17238
-  (v3, 2025). CodeQL phát hiện 27/120 lỗ hổng của CWE-Bench-Java, IRIS + GPT-4 phát hiện 55. *Trang arXiv không nêu
-  hội nghị; hãy kiểm tra nơi công bố chính thức trước khi trích dẫn.*
+  (v3, 2025). CodeQL detects 27/120 vulnerabilities in CWE-Bench-Java, IRIS + GPT-4 detects 55. *The arXiv page does
+  not state the venue; check the official publication venue before citing.*
 - Y. Ding et al. *Vulnerability Detection with Code Language Models: How Far Are We?* (PrimeVul). ICSE 2025,
-  arXiv:2403.18624. Mô hình 7B giảm từ 68.26% F1 (BigVul) xuống 3.09% (PrimeVul); đề xuất đánh giá theo **cặp mã lỗi/đã vá**.
+  arXiv:2403.18624. A 7B model drops from 68.26% F1 (BigVul) to 3.09% (PrimeVul); proposes evaluation via **vulnerable/patched code pairs**.
 - G. P. Bhandari, A. Naseer, L. Moonen. *CVEfixes: Automated Collection of Vulnerabilities and Their Fixes from
-  Open-Source Software*. PROMISE 2021, arXiv:2107.08760. 5,365 CVE, 5,495 commit sửa lỗi.
+  Open-Source Software*. PROMISE 2021, arXiv:2107.08760. 5,365 CVEs, 5,495 fix commits.
 
-**Đã xác minh thêm, 2026-11-18 (xem §21):**
-- B. et al. *ZeroFalse: Improving Precision in Static Analysis with LLMs*. arXiv:2510.02534 (10/2025), giấy phép bài
-  báo CC BY 4.0, không có mã nguồn công khai tìm được. F1 0,912 trên OWASP Java Benchmark bằng LLM phán quyết lại
-  kết quả SAST đã làm giàu bằng trace luồng dữ liệu và ngữ cảnh riêng theo CWE - gần như cùng kiến trúc với secai
-  (SAST + LLM lọc) nhưng trên Java và điểm cao hơn hẳn.
+**Further verified, 2026-11-18 (see §21):**
+- B. et al. *ZeroFalse: Improving Precision in Static Analysis with LLMs*. arXiv:2510.02534 (10/2025), paper
+  license CC BY 4.0, no publicly findable source code. F1 0.912 on the OWASP Java Benchmark by having an LLM
+  re-judge SAST results enriched with data-flow traces and per-CWE context — an architecture nearly identical to
+  secai's (SAST + LLM filtering), but on Java and with a much higher score.
 - *LLM4FPM: Utilizing Precise and Complete Code Context to Guide LLM in Automatic False Positive Mitigation*.
-  arXiv:2411.03079v2. Loại được >85% báo nhầm trên 8 dự án mã nguồn mở bằng cách trích ngữ cảnh mã đầy đủ hơn trước
-  khi hỏi LLM.
+  arXiv:2411.03079v2. Eliminates >85% of false positives across 8 open-source projects by extracting fuller code
+  context before querying the LLM.
 
-**Đã xác minh thêm, 2026-11-20 (xem §22):**
+**Further verified, 2026-11-20 (see §22):**
 - Tencent + Fudan. *Reducing False Positives in Static Bug Detection with LLMs: An Empirical Study in Industry*.
-  ICSE 2026 SEIP, arXiv:2601.18844 (trước đó ghi "chưa xác minh" - nay đã đối chiếu). Majority-vote 3 lượt (chống
-  nhiễu ngẫu nhiên của LLM) là MỘT thành phần trong tổ hợp kỹ thuật đạt loại 94-98% báo nhầm, recall 0,86-0,88, trên
-  hệ thống quảng cáo thật của Tencent - không tách riêng được đóng góp của riêng vote.
+  ICSE 2026 SEIP, arXiv:2601.18844 (previously marked "unverified" — now cross-checked). A 3-round majority vote
+  (to counter LLM random noise) is ONE component of a combined technique that eliminates 94-98% of false
+  positives, with recall 0.86-0.88, on Tencent's real advertising system — the contribution of the vote alone is
+  not isolated.
 - M. A. Ullah, A. Serwadda. *Vibe Coding on Trial: Operating Characteristics of Unanimous LLM Juries*. arXiv:2602.18492
-  (02/2026). Lập luận **đồng thuận tuyệt đối (unanimity) hợp lý hơn đa số (majority)** khi chi phí sai (chấp nhận
-  nhầm cái sai) cao hơn chi phí từ chối nhầm cái đúng (rơi về người duyệt) - đúng tình huống secai đang đo (báo
-  nhầm PR sạch tốn hơn bỏ sót, theo RQ2 quy mô 222).
+  (02/2026). Argues that **absolute consensus (unanimity) is more sensible than majority** when the cost of a
+  wrong acceptance (accepting a false positive) is higher than the cost of a wrong rejection (falling back to a
+  human reviewer) — exactly the situation secai is measuring (false-positiving a clean PR costs more than missing
+  one, per RQ2 at scale 222).
 
-**Chưa xác minh** (agent nghiên cứu nhắc tới nhưng mình chưa đối chiếu nguồn; kiểm tra trước khi dùng): CVE-Genie
-(arXiv:2509.01835), các con số trong OWASP Benchmark và Juliet/SARD.
+**Unverified** (mentioned by a research agent but not yet cross-checked by us; verify before use): CVE-Genie
+(arXiv:2509.01835), the figures in OWASP Benchmark and Juliet/SARD.
 
-## 4. Chưa làm (hướng cho đồ án tốt nghiệp)
-- **Lấy ngữ cảnh theo vòng** cho file/repo lớn (hiện file > 60k ký tự bị bỏ qua và ghi vào báo cáo).
-- **Tập dữ liệu ngoài — một phần đã làm.** "10 lỗi trên một ứng dụng là điểm yếu lớn nhất khi bảo vệ" vẫn
-  đúng cho module 2/3/5, nhưng module 4 giờ có baseline SAST-only thật trên **OWASP Benchmark for Python**
-  (220 file, 14 CWE — xem README "Kết quả hiện có"): P 0.62, R 0.26, F1 0.36, Youden 0.10. Hạ tầng
-  (`scripts/fetch_targets.sh`, `eval/make_benchmark_truth.py`, `eval/ground_truth_benchmarkpython.yaml`) đã
-  có sẵn từ commit đầu nhưng chưa từng chạy thật cho tới lần này; chạy nó mới lộ ra một bug thật đáng kể của
-  chính secai (semgrep bị `.gitignore` của repo bao ngoài âm thầm chặn hoàn toàn trên các thư mục như
-  `data/`/`targets/` — đã vá, xem commit "Fix semgrep silently scanning zero files..."). **Còn thiếu:** chạy
-  lại với LLM bật (SAST+LLM trên benchmark) khi có API key, và cặp mã lỗi/đã vá Python từ CVEfixes cho
-  module 2/3/5 như đề xuất ban đầu.
-- Ánh xạ chính sách sang yêu cầu **ASVS 5.0** (cần tôn trọng ShareAlike nếu chép lời văn của ASVS).
-- Cache theo hash(nội dung file + bộ chính sách + phiên bản prompt) để giảm chi phí; pass phân tích thiếu sót (gap) bằng LLM.
+## 4. Not yet done (directions for the graduation thesis)
+- **Round-based context retrieval** for large files/repos (currently files > 60k characters are skipped and noted
+  in the report).
+- **External dataset — partially done.** "10 bugs on a single application is the biggest weakness during
+  defense" still holds for modules 2/3/5, but module 4 now has a real SAST-only baseline on the **OWASP Benchmark
+  for Python** (220 files, 14 CWEs — see the README's "Current results"): P 0.62, R 0.26, F1 0.36, Youden 0.10.
+  The infrastructure (`scripts/fetch_targets.sh`, `eval/make_benchmark_truth.py`,
+  `eval/ground_truth_benchmarkpython.yaml`) has existed since the very first commit but had never actually been
+  run until now; running it uncovered a real, significant bug in secai itself (semgrep was being silently blocked
+  entirely on directories like `data/`/`targets/` by the repo's own `.gitignore` — fixed, see the commit "Fix
+  semgrep silently scanning zero files..."). **Still missing:** re-running with the LLM enabled (SAST+LLM on the
+  benchmark) once an API key is available, and vulnerable/patched Python code pairs from CVEfixes for modules
+  2/3/5 as originally proposed.
+- Mapping policies to **ASVS 5.0** requirements (ShareAlike must be respected if ASVS wording is copied).
+- Caching by hash(file content + policy set + prompt version) to reduce cost; an LLM-based gap-analysis pass.
 
-## 6. Kiểm thử HTTP thật trong mạng cô lập (module 5, chế độ `http`)
+## 6. Real HTTP testing in an isolated network (module 5, `http` mode)
 
-Ngoài chế độ `inprocess` (Flask test client), module 5 có thêm chế độ `http`: ứng dụng của người dùng được
-build thành image riêng (`secai/http_target.py`) và chạy trên mạng Docker `--internal` — không có gateway, không
-có đường ra internet, không publish port ra máy host. Test do AI sinh gửi HTTP thật qua một client Python bị
-giới hạn cứng số request và ghi log từng request (`secai/_http_client.py`); import `requests`/`socket`/
-`urllib.request` trực tiếp trong code AI sinh bị cấm ở bước kiểm tra AST, nên không có đường nào để tự mở kết nối
-ngoài client đó.
+In addition to the `inprocess` mode (Flask test client), module 5 has an `http` mode: the user's application is
+built into its own image (`secai/http_target.py`) and run on a Docker `--internal` network — no gateway, no path
+out to the internet, no port published to the host. AI-generated tests send real HTTP requests through a Python
+client with a hard-capped request count and per-request logging (`secai/_http_client.py`); directly importing
+`requests`/`socket`/`urllib.request` in AI-generated code is forbidden at the AST-check step, so there is no way
+to open a connection other than through that client.
 
-Test ở chế độ `http` chỉ được sinh ra để xác nhận lỗi mà module 4 (code review) đã tìm thấy — không có bước tự
-do khám phá, không tự tra cứu exploit/CVE, không gọi công cụ tấn công ngoài.
+Tests in `http` mode are only generated to confirm bugs already found by module 4 (code review) — there is no free
+exploration step, no self-directed exploit/CVE lookup, no call to external attack tools.
 
-Đã kiểm chứng bằng Docker thật (`tests/test_http_mode.py`): 2 test tham chiếu (SQL injection, IDOR) xác nhận đúng
-trên `vuln_shop`, cả 2 pass trên `vuln_shop_fixed`, mẫu an toàn không bị báo nhầm; log request được nhúng vào báo
-cáo để tái hiện.
+Verified with a real Docker run (`tests/test_http_mode.py`): 2 reference tests (SQL injection, IDOR) correctly
+confirm the bug on `vuln_shop`, both pass on `vuln_shop_fixed`, and the safe version is not flagged as a false
+positive; the request log is embedded into the report for reproduction.
 
-## 8. Scenario engine (mini-DSL): mở rộng probe một bước thành nhiều bước
+## 8. Scenario engine (mini-DSL): extending a one-step probe into multiple steps
 
-Vẫn giữ nguyên nguyên tắc "probe là dữ liệu, secai tự thực thi, AI không viết code": `Scenario`
-(`secai/models.py`) là danh sách `Step` theo đúng 4 thao tác `send`/`extract`/`assert`/`repeat`, được diễn
-giải bởi một trình thông dịch Python xác định (`secai/_scenario_runner.py`) — không có nhánh
-`eval`/`exec`/import động nào trong toàn bộ module.
+Still keeping the principle "the probe is data, secai itself executes it, the AI does not write code": `Scenario`
+(`secai/models.py`) is a list of `Step`s using exactly 4 operations — `send`/`extract`/`assert`/`repeat` —
+interpreted by a deterministic Python interpreter (`secai/_scenario_runner.py`) — there is no `eval`/`exec`/dynamic
+import branch anywhere in the entire module.
 
-**Khoảng trống được lấp:** Probe một bước không thể kiểm thử lỗi cần giá trị động (ID vừa tạo, token CSRF từ
-response trước) hay chuỗi lặp có giới hạn mà không liệt kê thủ công từng request (như brute-force trước đây phải
-liệt kê N probe riêng). Scenario giải quyết cả hai bằng 4 thao tác tối giản: `extract` đọc giá trị từ response
-thật (status/header/json_path/regex/text_contains), `assert` so sánh (gồm so hai bước với nhau, gộp luôn vai trò
-"compare" thay vì thêm một động từ riêng), `repeat` lặp có giới hạn cứng (`MAX_REPEAT=15`, tổng bước
-`MAX_STEPS=16`).
+**Gap filled:** A one-step probe cannot test bugs that require a dynamic value (a just-created id, a CSRF token
+from a previous response) or a bounded repeated sequence without manually listing out each request (as
+brute-force previously had to list N separate probes). Scenario solves both with 4 minimal operations: `extract`
+reads a value from a real response (status/header/json_path/regex/text_contains), `assert` compares values
+(including comparing two steps against each other, folding the "compare" role in rather than adding a separate
+verb), `repeat` loops with a hard cap (`MAX_REPEAT=15`, total steps `MAX_STEPS=16`).
 
-**Kiểm chứng:** 27 test đơn vị (không cần Docker, dùng client giả) cho từng loại extractor/assert/repeat/giới hạn
-ngân sách; 2 test Docker thật trên `vuln_shop`: chứng minh IDOR bằng cách trích owner id thật từ response
-`/orders/1` (của alice) rồi so với owner id thật của `/orders/2` (của bob) — một việc Probe một bước không biểu
-diễn được; và xác nhận cơ chế chống bịa bằng chứng hoạt động đúng với cả evidence đến từ scenario (id bước không
-có thật bị loại khỏi finding, giống hệt cơ chế đã có cho probe).
+**Verification:** 27 unit tests (no Docker needed, using a fake client) covering each kind of
+extractor/assert/repeat/budget limit; 2 real Docker tests on `vuln_shop`: proving IDOR by extracting the real
+owner id from the response to `/orders/1` (alice's) and comparing it to the real owner id of `/orders/2` (bob's) —
+something a one-step Probe cannot express; and confirming that the anti-fabrication-of-evidence mechanism also
+works correctly for evidence coming from a scenario (a step id that doesn't actually exist is excluded from the
+finding, exactly like the existing mechanism for probes).
 
-**Vulnerability chain (PoC xuyên nhiều route, không chỉ một lỗ hổng đơn lẻ):** `Scenario.steps` không bị ràng
-buộc vào một route — mỗi `send` step có `path` riêng, nên một scenario có thể dùng giá trị rò rỉ ở route A
-(IDOR tại `/orders/<id>`) để thực hiện hành động có đặc quyền ở route B (`/admin/users/<id>/delete`), chứng
-minh **impact đầy đủ** thay vì chỉ sự tồn tại của từng lỗ hổng riêng lẻ. `SCENARIO_PLAN_SYSTEM` yêu cầu rõ:
-khi một giá trị rò rỉ ở một entry point cho phép kiểm thử impact ở entry point khác, phải chain chúng trong
-cùng một scenario; `JUDGE_SYSTEM` yêu cầu `reproduction` thuật lại toàn bộ chain theo thứ tự khi các bước
-`send` chạm nhiều path khác nhau. `ScenarioStepResult` ghi lại `method`/`path` **thật** (đã thay thế biến) của
-mỗi lần gửi, để cả judge lẫn báo cáo đều thấy chính xác request nào đã thật sự được gửi ở từng bước — không chỉ
-suy luận từ lời tường thuật. Kiểm chứng bằng test Docker thật: alice đọc được `user_id` của bob qua IDOR ở
-`/orders/2`, giá trị đó được dùng để xóa tài khoản của bob qua `/admin/users/2/delete` (không cần đăng nhập) —
-thành công trên `vuln_shop`, bị chặn trên `vuln_shop_fixed` (ownership check làm bước 1 thất bại, khiến giá trị
-rò rỉ không tồn tại để dùng ở bước 2). Vẫn không có dòng code AI nào được thực thi — toàn bộ chain vẫn chỉ là
-`send`/`extract`/`assert` do `_scenario_runner.py` diễn giải.
+**Vulnerability chain (a PoC spanning multiple routes, not just a single isolated vulnerability):** `Scenario.steps`
+is not bound to a single route — each `send` step has its own `path`, so a scenario can use a value leaked at
+route A (an IDOR at `/orders/<id>`) to perform a privileged action at route B
+(`/admin/users/<id>/delete`), demonstrating **full impact** rather than just the existence of each individual
+vulnerability. `SCENARIO_PLAN_SYSTEM` explicitly requires: when a value leaked at one entry point allows testing
+impact at another entry point, they must be chained within the same scenario; `JUDGE_SYSTEM` requires the
+`reproduction` to narrate the whole chain in order when `send` steps touch multiple different paths.
+`ScenarioStepResult` records the **actual** `method`/`path` (with variables substituted) of each request sent, so
+that both the judge and the report see exactly which request was really sent at each step — not just an inference
+from the narrative. Verified with a real Docker test: alice reads bob's `user_id` via the IDOR at `/orders/2`,
+and that value is used to delete bob's account via `/admin/users/2/delete` (no login required) — succeeding on
+`vuln_shop`, blocked on `vuln_shop_fixed` (the ownership check makes step 1 fail, so the leaked value never
+exists to be used in step 2). Still no line of AI code is ever executed — the entire chain is still just
+`send`/`extract`/`assert` interpreted by `_scenario_runner.py`.
 
-## 8b. Coverage ledger: "negative space" của báo cáo
+## 8b. Coverage ledger: the "negative space" of the report
 
-Mỗi finding của module 5b giờ đi kèm một *coverage ledger*: với mỗi (entry_point, risk_area) thực sự đã xét
-trong bằng chứng thật, ghi lại outcome (`no_issue_found`/`ruled_out`/`not_applicable`/`needs_follow_up`) kèm
-bằng chứng bắt buộc nếu outcome khác "đã báo cáo". Đây là mô hình **dữ liệu báo cáo thuần túy**, không liên
-quan thực thi code — mục đích là trả lời không chỉ "tìm thấy gì" mà cả "đã xét những gì và vì sao không thành
-finding", phần "negative space" mà một báo cáo client cần để đáng tin.
+Every finding from module 5b now comes with a *coverage ledger*: for each (entry_point, risk_area) actually
+examined in real evidence, an outcome is recorded (`no_issue_found`/`ruled_out`/`not_applicable`/`needs_follow_up`)
+along with mandatory evidence if the outcome is anything other than "reported". This is a purely **report-data
+model**, unrelated to code execution — its purpose is to answer not just "what was found" but also "what was
+examined and why it did not become a finding", the "negative space" a client report needs in order to be
+trustworthy.
 
-secai áp dụng (schema/wording tự viết): thêm `CoverageEntry` (`entry_point`, `risk_area`,
-`outcome` ∈ `no_issue_found/ruled_out/not_applicable/needs_follow_up`, `evidence`) và field `coverage:
-list[CoverageEntry]` vào `ScanReport` (`secai/models.py`), bổ sung thêm bên cạnh `secure_entry_points`/
-`not_probed` cũ (không phá tương thích ngược). `JUDGE_SYSTEM` yêu cầu LLM điền một dòng coverage cho mỗi
-(entry_point, risk area) thực sự đã xét trong bằng chứng thật, nêu rõ kiểm soát nào đã loại trừ rủi ro hoặc vì
-sao chưa kết luận được — thay vì chỉ nói "an toàn" một cách chung chung. `scan_markdown` render thêm bảng
-"Coverage - what was checked and how it closed". Đây chính là phần giải quyết trực tiếp yêu cầu "kiểm thử sâu
-và chi tiết": báo cáo giờ nêu rõ *đã kiểm tra risk gì, loại trừ bằng cơ chế nào*, không chỉ liệt kê entry point
-"an toàn".
+secai applies this (schema/wording written from scratch): added `CoverageEntry` (`entry_point`, `risk_area`,
+`outcome` ∈ `no_issue_found/ruled_out/not_applicable/needs_follow_up`, `evidence`) and a field `coverage:
+list[CoverageEntry]` to `ScanReport` (`secai/models.py`), added alongside the existing `secure_entry_points`/
+`not_probed` (without breaking backward compatibility). `JUDGE_SYSTEM` requires the LLM to fill in one coverage
+line for every (entry_point, risk area) actually examined in real evidence, stating which control ruled out the
+risk or why no conclusion could be reached — instead of just saying "safe" in a generic way. `scan_markdown`
+renders an additional "Coverage - what was checked and how it closed" table. This is precisely the part that
+directly addresses the requirement for "deep and detailed testing": the report now states clearly *what risk was
+checked and by what mechanism it was ruled out*, not just a list of entry points marked "safe".
 
-## 10. Đẩy mạnh lõi 5b: mở rộng số lượng và kiến thức kỹ thuật
+## 10. Strengthening the core of 5b: expanding scope and technical knowledge
 
-Yêu cầu làm cho **chính module pentest của đồ án** (5b) mạnh gần bằng một agent pentest chuyên biệt. Thực
-hiện đúng khuôn kiến trúc đã có — nới số lượng và phạm vi kiến thức, không nới ranh giới thực thi:
+A requirement to make **the thesis's own pentest module** (5b) nearly as strong as a dedicated pentest agent.
+Implemented strictly within the existing architectural frame — widening quantity and scope of knowledge, not
+widening the execution boundary:
 
-- **Giới hạn cứng được nâng đáng kể**, vẫn là số hữu hạn ghi rõ trong source (không có chế độ "không giới
-  hạn"): `DEFAULT_MAX_PROBES_PER_ENTRY` 3→5, `DEFAULT_MAX_TOTAL_PROBES` 60→120, `DEFAULT_MAX_REQUESTS` 400→800,
+- **Hard limits substantially raised**, still finite numbers stated explicitly in the source (no "unlimited"
+  mode): `DEFAULT_MAX_PROBES_PER_ENTRY` 3→5, `DEFAULT_MAX_TOTAL_PROBES` 60→120, `DEFAULT_MAX_REQUESTS` 400→800,
   `DEFAULT_MAX_SCENARIOS` 5→8 (`secai/dynamic_scan.py`); `MAX_STEPS` 12→16, `MAX_REPEAT` 10→15
-  (`secai/_scenario_runner.py`); `--rounds` mặc định 2→3, trần tối đa 5→8 (`secai/cli.py`). Mỗi lần nâng vẫn
-  đi kèm test khóa giá trị (`tests/test_dynamic_scan.py::test_scan_bounds_are_still_hard_caps_but_raised_for_thoroughness`)
-  để một thay đổi vô tình sau này không âm thầm nới hay siết lại các con số đã được cân nhắc.
-- **Mở rộng `policies/scan_categories.yaml` từ 6 lên 12 nhóm kỹ thuật** (vẫn chỉ là văn bản hint nối vào
-  `PLAN_SYSTEM`, viết dựa trên OWASP Testing Guide công khai): thêm `ssrf` (chỉ trỏ vào
-  địa chỉ trong mạng sandbox cô lập, không bao giờ ra ngoài), `security_misconfig` (header bảo mật thiếu,
-  banner debug, path cấu hình bị lộ), `csrf_clickjacking`, `open_redirect`, `insecure_deserialization_xxe`
-  (chỉ kiểm tra bằng entity/payload vô hại, không khai thác XXE thật để đọc file), `info_disclosure` (lộ
-  stack trace, id-enumeration qua khác biệt 403/404, field JSON thừa so với UI).
-- Không có field hay cơ chế thực thi mới: mọi kỹ thuật trên vẫn nằm gọn trong `Probe`/`Scenario` sẵn có
-  (method/path/header/body, `send`/`extract`/`assert`/`repeat`); "mạnh hơn" đến từ số lượng được phép dò sâu
-  hơn và kiến thức tấn công rộng hơn trong prompt lập kế hoạch, không phải từ việc nới ranh giới thực thi.
+  (`secai/_scenario_runner.py`); `--rounds` default 2→3, hard ceiling 5→8 (`secai/cli.py`). Each increase is
+  accompanied by a value-locking test
+  (`tests/test_dynamic_scan.py::test_scan_bounds_are_still_hard_caps_but_raised_for_thoroughness`)
+  so that a future accidental change cannot silently loosen or tighten these carefully considered numbers.
+- **Expanded `policies/scan_categories.yaml` from 6 to 12 technical groups** (still just hint text appended into
+  `PLAN_SYSTEM`, written based on the public OWASP Testing Guide): added `ssrf` (only pointing at
+  addresses within the isolated sandbox network, never outbound), `security_misconfig` (missing security headers,
+  debug banners, exposed config paths), `csrf_clickjacking`, `open_redirect`, `insecure_deserialization_xxe`
+  (only tested with harmless entities/payloads, no real XXE exploitation to read files), `info_disclosure` (stack
+  trace leakage, id-enumeration via 403/404 differences, extra JSON fields beyond the UI).
+- No new field or execution mechanism: every technique above still fits entirely within the existing
+  `Probe`/`Scenario` (method/path/header/body, `send`/`extract`/`assert`/`repeat`); "stronger" comes from the
+  quantity allowed for deeper probing and broader attack knowledge in the planning prompt, not from widening the
+  execution boundary.
 
-## 11. Vòng nghiên cứu thứ ba: reviewer bảo mật dựa trên agent (Cloudflare, OpenAI, Anthropic)
+## 11. Third research round: agent-based security reviewers (Cloudflare, OpenAI, Anthropic)
 
-Nguồn đã đọc (ngày xem: 2026-10-26). Hai nguồn đầu đọc trực tiếp; **OpenAI Codex Security chỉ qua các bài tóm tắt**
-(trang chính trả HTTP 403), nên chi tiết kiến trúc và mọi con số của nó là *thứ cấp, chưa xác minh*.
+Sources read (date reviewed: 2026-10-26). The first two sources were read directly; **OpenAI Codex Security was
+only read via summary articles** (the main page returns HTTP 403), so its architectural details and every number
+about it are *secondary, unverified*.
 
-| Dự án | Điều học được | Áp dụng trong secai |
+| Project | What was learned | Applied in secai |
 |---|---|---|
-| [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill) (MIT) | 6 pha: trinh sát → săn lỗi theo **coverage ledger** → **verifier mới (ngữ cảnh sạch) cố bác bỏ từng ứng viên** → xuất bản ghi theo schema → xác minh độc lập → báo cáo chỉ sinh từ bản ghi đã xác minh. Ba kết luận tách bạch: `confirmed` / `needs_validation` / `rejected`. Lỗi đã bị lớp phòng thủ khác chặn chỉ là "hardening note" | [verify.py](../secai/verify.py): một lượt gọi riêng cho mỗi finding, kết luận `confirmed`/`needs_validation`/`rejected`, `--verify`; báo cáo hiển thị rõ "chưa chứng minh" khác "đã bác bỏ" |
-| [Cloudflare AI code review](https://blog.cloudflare.com/ai-code-review/) | Tối đa 7 reviewer chuyên biệt + coordinator gộp trùng/lọc suy đoán; **phần "đừng báo cái gì" quan trọng hơn phần "báo cái gì"**; phân tầng theo rủi ro (trivial/lite/full, đường dẫn nhạy cảm luôn full); **xóa thẻ ranh giới prompt khỏi nội dung người dùng**; circuit breaker + failback theo loại lỗi; retry khi đầu ra bị cắt | `NOISE_RULES` ([llm.py](../secai/llm.py)) dùng chung cho triage/PR/design/verifier; `wrap_artifact` vô hiệu hóa thẻ `</artifact>` giả; `--tiered` cho PR review ([pr_review.py](../secai/pr_review.py)); retry theo loại lỗi và thử lại khi đầu ra bị cắt trong agent loop |
-| [OpenAI Codex Security](https://openai.com/index/introducing-aardvark/) (trước là Aardvark; *thứ cấp*) | Threat model của dự án dẫn đường cho việc soi code; **xác nhận lỗi trong sandbox trước khi báo cáo**; sau đó mới đề xuất và kiểm tra bản vá | `review --threat-model`: mỗi file được kiểm tra với từng threat của module 3, báo cáo "Threat coverage" ([code_scan.py](../secai/code_scan.py)); `finding_outcomes`: kết quả module 5 gắn ngược vào từng finding (đã tái hiện / không tái hiện / test không đáng tin) |
-| [Anthropic claude-code-security-review](https://www.anthropic.com/news/automate-security-reviews-with-claude-code) | Quét theo diff, lọc false positive; README tự nhận **chưa chống được prompt injection**, chỉ nên dùng cho PR tin cậy | Đã có từ vòng 1 (mục 1); điểm hạn chế trên giờ được xử lý một phần bằng việc vô hiệu hóa thẻ ranh giới |
+| [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill) (MIT) | 6 phases: recon → bug hunting via a **coverage ledger** → **a fresh verifier (clean context) tries to refute each candidate** → publishing records to a schema → independent verification → a report generated only from verified records. Three distinct conclusions: `confirmed` / `needs_validation` / `rejected`. A bug already blocked by another defensive layer is only a "hardening note" | [verify.py](../secai/verify.py): a separate call for each finding, concluding `confirmed`/`needs_validation`/`rejected`, `--verify`; the report clearly distinguishes "not yet proven" from "refuted" |
+| [Cloudflare AI code review](https://blog.cloudflare.com/ai-code-review/) | Up to 7 specialized reviewers + a coordinator that merges duplicates/filters speculation; the "what NOT to report" section matters more than "what to report"; risk-tiered (trivial/lite/full, sensitive paths always full); **stripping prompt-boundary tags from user content**; circuit breaker + failback by error type; retry when output is truncated | `NOISE_RULES` ([llm.py](../secai/llm.py)) shared across triage/PR/design/verifier; `wrap_artifact` neutralizes fake `</artifact>` tags; `--tiered` for PR review ([pr_review.py](../secai/pr_review.py)); error-type-specific retry and retrying on truncated output in the agent loop |
+| [OpenAI Codex Security](https://openai.com/index/introducing-aardvark/) (formerly Aardvark; *secondary*) | The project's threat model guides code review; **confirming bugs in a sandbox before reporting**; only then proposing and checking a patch | `review --threat-model`: every file is checked against each threat from module 3, with a "Threat coverage" report ([code_scan.py](../secai/code_scan.py)); `finding_outcomes`: module 5's results are linked back to each finding (reproduced / not reproduced / test not reliable) |
+| [Anthropic claude-code-security-review](https://www.anthropic.com/news/automate-security-reviews-with-claude-code) | Diff-based scanning, false-positive filtering; the README itself acknowledges it **does not yet defend against prompt injection**, should only be used on trusted PRs | Already covered in round 1 (section 1); this limitation is now partly addressed by neutralizing boundary tags |
 
-Nhận xét tự đánh giá (đối chiếu mã nguồn trước khi sửa): module 1–4 là *một lượt gọi LLM cho mỗi file/tài liệu*,
-không có bước phản biện độc lập, không nối threat model với code review, `wrap_artifact` không lọc thẻ đóng, và
-prompt chỉ liệt kê điều cần báo. Đó là các khoảng trống mà mục này lấp.
+Self-assessment (checked against the source code before making changes): modules 1–4 were *a single LLM call per
+file/document*, with no independent challenge step, no link between threat model and code review, `wrap_artifact`
+did not filter closing tags, and the prompt only listed what to report. These are the gaps this section fills.
 
-**Đã làm sau đó (cùng ngày):** reviewer chuyên biệt cho *code review* (`review --hunt`, dùng hướng dẫn MIT của Cloudflare),
-luật secret Gitleaks, bộ loại trừ nhiễu của Anthropic, ASVS 5.0, báo cáo khoảng trống catalog pytm, PR lớn chia lô —
-xem [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
+**Done afterward (same day):** a specialized reviewer for *code review* (`review --hunt`, using Cloudflare's MIT
+guidance), the Gitleaks secret rules, Anthropic's noise-exclusion set, ASVS 5.0, the pytm catalog gap report,
+batched large-PR handling — see [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 
-**Chưa làm:** coordinator bằng LLM (hiện gộp xác định); tự động sinh và kiểm tra bản vá (Codex Security có bước này); circuit breaker/failback giữa các model;
-loại trừ nhiễu cho PR review (mới áp dụng cho code review). **Chưa đo:** chưa có
-số liệu so sánh trước/sau trên benchmark với LLM thật (hạn mức API) — mọi cải tiến trên mới được kiểm tra bằng test
-offline với LLM giả lập, nên chưa thể khẳng định chúng tăng độ chính xác bao nhiêu.
+**Not yet done:** an LLM-based coordinator (currently a deterministic merge); automatic patch generation and
+checking (Codex Security has this step); circuit breaker/failback across models; noise exclusion for PR review
+(currently only applied to code review). **Not yet measured:** no before/after comparison on a benchmark with a
+real LLM (API quota constraints) — every improvement above has only been checked with offline tests against a
+simulated LLM, so it cannot yet be stated how much they improve accuracy.
 
-**Cập nhật (vòng 4):** coverage ledger cho code review đã làm ([ledger.py](../secai/ledger.py), chuyển mã từ Cloudflare); trạng thái finding
-qua các lần push ([pr_state.py](../secai/pr_state.py), dẫn xuất từ PR-Agent); `confirmed` phải có trace hợp lệ
-([trace_check.py](../secai/trace_check.py), chuyển mã từ Cloudflare). Chi tiết: THIRD_PARTY_NOTICES.md.
+**Update (round 4):** the coverage ledger for code review is done ([ledger.py](../secai/ledger.py), code ported
+from Cloudflare); finding status across pushes
+([pr_state.py](../secai/pr_state.py), derived from PR-Agent); `confirmed` must have a valid trace
+([trace_check.py](../secai/trace_check.py), code ported from Cloudflare). Details: THIRD_PARTY_NOTICES.md.
 
-## 12. Vòng nghiên cứu cho module 3 (threat model), 2026-10-31
+## 12. Research round for module 3 (threat model), 2026-10-31
 
-Đọc từ nguồn gốc, không dùng bài tổng hợp; giấy phép lấy từ tệp LICENSE đã tải về (xem THIRD_PARTY_NOTICES.md).
+Read from original sources, not summary articles; licenses taken from downloaded LICENSE files (see
+THIRD_PARTY_NOTICES.md).
 
-**Tài liệu học thuật.** Chỉ tìm được **một** benchmark chấm threat model do LLM sinh ra cho cả thiết kế:
-Munshi và cs. (Amazon), *ACSE-Eval*, arXiv:2505.11565 (100 kịch bản AWS, 115 threat, hai kỹ sư bảo mật viết đáp án;
-độ phủ khung STRIDE/ATT&CK/OWASP, ROUGE-L, cosine embedding, độ phủ CWE; trung bình ± SE trên 3 lần chạy, nhiệt độ 0; STRIDE tốt nhất 98,7%,
-ATT&CK 49,9%, CWE 39,1%; **không** báo cáo precision hay F1). Bộ dữ liệu công khai trên Hugging Face, giấy phép dữ liệu không nêu trong bài
-(mã đánh giá MIT) nên **không tải về**. Mbaka và Tuma, ESEM 2024 (arXiv:2408.07537), thí nghiệm 2×2: LLM giúp tìm nhiều threat thật hơn nhưng
-cũng thêm nhiều dương tính giả (khoảng 7,4 so với 3,1 trên mỗi người, bản chạy thử 41 sinh viên); sơ đồ luồng dữ liệu không cải thiện có ý nghĩa.
-Các bài phân loại STRIDE cho 5G (arXiv:2505.04101, 2605.10808) báo độ chính xác tối đa 72% và hiện tượng bịa. **Không tìm thấy** bài nào đo ablation
-của nhiều lượt, truy xuất catalog, DFD trước hay tự phản biện cho việc sinh threat (chưa kiểm chứng là không tồn tại): ablation của đồ án là mới, không trùng.
-**Không tìm thấy** định nghĩa citable cho độ chất lượng không nhãn; các chỉ số của secai (truy vết bằng chứng, trùng lặp, ô STRIDE còn trống,
-id tồn tại) là định nghĩa của nhóm.
+**Academic literature.** Found only **one** benchmark scoring LLM-generated threat models for design as a whole:
+Munshi et al. (Amazon), *ACSE-Eval*, arXiv:2505.11565 (100 AWS scenarios, 115 threats, answer key written by two
+security engineers; STRIDE/ATT&CK/OWASP framework coverage, ROUGE-L, cosine embedding, CWE coverage; mean ± SE
+over 3 runs, temperature 0; best STRIDE 98.7%, ATT&CK 49.9%, CWE 39.1%; **does not** report precision or F1). The
+dataset is public on Hugging Face, the data license is not stated in the paper (the evaluation code is MIT), so
+it was **not downloaded**. Mbaka and Tuma, ESEM 2024 (arXiv:2408.07537), a 2×2 experiment: an LLM helps find more
+real threats but also adds many more false positives (about 7.4 vs 3.1 per person, in a 41-student pilot run); a
+data-flow diagram does not meaningfully improve results. STRIDE classification papers for 5G (arXiv:2505.04101,
+2605.10808) report accuracy capping out around 72% and fabrication phenomena. **No paper was found** measuring
+ablations of multiple rounds, catalog retrieval, DFD-first, or self-critique for threat generation (not confirmed
+to not exist): the thesis's ablation is new, not duplicative. **No citable definition was found** for unlabeled
+quality; secai's metrics (evidence traceability, duplication, empty STRIDE cells, id existence) are the team's
+own definitions.
 
-**Dự án mã nguồn mở đã đọc:** awslabs/threat-composer (Apache-2.0; schema và thiết kế đánh giá), RedHat agentic-threat-modeling (Apache-2.0),
-threat-model-cookbook (CC BY 4.0), argus-tm, hai repo MIT nhỏ (llm-threat-modeling-agents, llm-threat-modeling), threatspec (MIT, đã ngừng).
-Bẫy giấy phép: kho OWASP LLM Top 10 là **CC BY-SA 4.0**, kho OWASP AI Security and Privacy Guide **không có LICENSE**, repo CSA MAESTRO chỉ có dòng "MIT" trong README
-và không phải bản thân khung MAESTRO: cả ba chỉ trích dẫn id, không chép.
+**Open-source projects read:** awslabs/threat-composer (Apache-2.0; schema and evaluation design),
+RedHat agentic-threat-modeling (Apache-2.0), threat-model-cookbook (CC BY 4.0), argus-tm, two small MIT repos
+(llm-threat-modeling-agents, llm-threat-modeling), threatspec (MIT, discontinued).
+License trap: the OWASP LLM Top 10 repo is **CC BY-SA 4.0**, the OWASP AI Security and Privacy Guide repo **has no
+LICENSE**, the CSA MAESTRO repo has only the word "MIT" in its README and is not the MAESTRO framework itself:
+all three are only cited by id, nothing copied.
 
-**Quyết định (đã làm):** (1) bảng STRIDE theo loại phần tử của Microsoft SDL 2006, viết lại 4 dòng + trích dẫn; (2) năm luật cấu trúc theo id và CWE của Threagile (MIT),
-**viết lại** theo schema của secai, không chép mã; (3) bảng id CWE/CAPEC (điều khoản MITRE: giữ bản quyền và giấy phép) và ATLAS (Apache-2.0) trích từ dữ liệu gốc
-để kiểm id trong `references` offline: kiểm tra này loại được id bịa, **không** chứng minh id đúng ngữ cảnh; (4) bằng chứng threat phải là câu nguyên văn,
-kiểm bằng code như bước design review; (5) công cụ chấm `eval/evaluate_design.py` nhận nhiều lần chạy và in độ chồng lấn giữa các lần.
-**Không làm:** xuất thêm định dạng threat-composer (đã có Threat Dragon), tải ACSE-Eval, nhúng văn bản OWASP LLM Top 10.
-Còn mở: ánh xạ STRIDE-CAPEC không có nguồn chính thức (XML của CAPEC không có từ "STRIDE"), nên không khẳng định có.
+**Decisions (done):** (1) a STRIDE-by-element-type table from Microsoft SDL 2006, rewritten as 4 lines + citation;
+(2) five id- and CWE-based structural rules from Threagile (MIT), **rewritten** to secai's own schema, no code
+copied; (3) a CWE/CAPEC id table (MITRE terms: retain copyright and license notice) and ATLAS (Apache-2.0)
+extracted from the original data to check ids in `references` offline: this check eliminates fabricated ids, it
+**does not** prove an id is contextually correct; (4) threat evidence must be a verbatim sentence, checked by code
+like the design-review step; (5) the scoring tool `eval/evaluate_design.py` accepts multiple runs and prints the
+overlap between runs.
+**Not done:** exporting to the threat-composer format as well (Threat Dragon export already exists), downloading
+ACSE-Eval, embedding OWASP LLM Top 10 text.
+Still open: there is no official source for a STRIDE-CAPEC mapping (the CAPEC XML contains no word "STRIDE"), so
+its existence cannot be asserted.
 
-## 13. Vòng nghiên cứu cho module 4 (review code và PR), 2026-11-02
+## 13. Research round for module 4 (code and PR review), 2026-11-02
 
-Ba hướng nghiên cứu độc lập, mỗi hướng đọc mã nguồn thật trong bản clone (không chạy mã), rồi tôi tự kiểm lại các điểm quyết định trong clone trước khi dùng.
-Số đo F1 của các bài báo chỉ đọc ở mức tóm tắt, trên model mạnh và bài toán lọc cảnh báo của bộ quét tĩnh, nên **chưa dùng làm bằng chứng** cho hệ thống này.
+Three independent research threads, each reading real source code from a clone (code not run), with decision
+points re-checked by me in the clone before use. F1 figures from papers that were only read at the summary level,
+on strong models and the alert-filtering problem for static scanners, are therefore **not yet used as evidence**
+for this system.
 
-| Hướng | Dự án (giấy phép) | Lấy gì | Không lấy gì và vì sao |
+| Thread | Project (license) | What was taken | What was not taken and why |
 |---|---|---|---|
-| Đầu vào PR | reviewdog (MIT) | `unquoteCStyle` chuyển sang Python (`secai/pr_review.py`); ý tưởng bản đồ (đường dẫn mới, dòng mới) để biết dòng nào neo được | phần Go còn lại |
-| | unidiff (MIT) | dùng làm dependency để đọc diff theo số dòng của header `@@` | whatthepatch: yếu hơn (`splitlines`, không có tách đường dẫn quote) |
-| | PR-Agent (MIT) | cách tách dòng chỉ theo `\n`; thông báo file bị bỏ trong prompt | gói theo ngân sách token |
-| | claude-code-security-review (MIT) | chỉ làm ví dụ ngược: chỉ lấy tối đa 100 file, loại cả file nếu chứa `@generated` (kẻ tấn công lợi dụng được) | |
-| Kiểm chứng, giảm báo nhầm | claude-code-security-review (MIT) | 8 tiền lệ đưa vào bước xác minh (`PRECEDENTS` trong `secai/llm.py`) | tiền lệ "không cần rate limiting" (mâu thuẫn POL-12), "secrets trên đĩa", "audit log"; và cách xử lý lỗi **fail-open** (giữ finding với điểm 10.0) |
-| | PR-Agent (MIT) | ý tưởng chấm lại từng đề xuất ở lượt thứ hai | điểm số 0–10: chưa có số đo nào cho thấy nó có ích; vết nguồn→đích kiểm bằng code chặt hơn |
-| | IRIS (MIT) | ý tưởng gợi ý theo CWE và phải nêu nguồn, đích; thành danh sách kiểm tra phân quyền trong prompt PR (`AUTHZ_CHECK`, tự viết) | |
-| | vulnhuntr (AGPL-3.0) | chỉ ý tưởng (xin thêm ngữ cảnh khi cần) | không chép mã hay prompt |
-| Bảo vệ reviewer | ruff, rustc (MIT) | danh sách ký tự bidi và ký tự ẩn (`secai/hidden_chars.py`) | |
-| | PR-Agent (MIT) | kiểm tra tác giả comment trạng thái; một marker duy nhất; thoát `-->`; chỉ giải quyết khi head SHA đổi | đọc cấu hình từ nhánh mặc định: chưa cần vì secai nhận cấu hình từ dòng lệnh |
+| PR input | reviewdog (MIT) | `unquoteCStyle` ported to Python (`secai/pr_review.py`); the mapping idea (new path, new line) to know which line can be anchored | the remaining Go code |
+| | unidiff (MIT) | used as a dependency to read the diff by line number from the `@@` header | whatthepatch: weaker (`splitlines`, no quoted-path parsing) |
+| | PR-Agent (MIT) | the approach of splitting lines only by `\n`; notifying skipped files in the prompt | token-budget packing |
+| | claude-code-security-review (MIT) | used only as a negative example: caps at 100 files max, excludes any file containing `@generated` (exploitable by an attacker) | |
+| Verification, false-positive reduction | claude-code-security-review (MIT) | 8 precedents included in the verification step (`PRECEDENTS` in `secai/llm.py`) | the precedents "rate limiting not needed" (conflicts with POL-12), "secrets on disk", "audit log"; and the **fail-open** error handling (keeping a finding at score 10.0) |
+| | PR-Agent (MIT) | the idea of re-scoring each proposal in a second pass | the 0–10 score: no metric yet shows it is useful; source→sink trace checked more strictly by code |
+| | IRIS (MIT) | the idea of CWE-specific hints requiring a stated source and sink; turned into an authorization checklist in the PR prompt (`AUTHZ_CHECK`, written from scratch) | |
+| | vulnhuntr (AGPL-3.0) | idea only (requesting more context when needed) | no code or prompt copied |
+| Reviewer protection | ruff, rustc (MIT) | the list of bidi and hidden characters (`secai/hidden_chars.py`) | |
+| | PR-Agent (MIT) | checking comment-author status; a single marker; escaping `-->`; only resolving when the head SHA changes | reading config from the default branch: not needed yet since secai takes config from the command line |
 
-**Phát hiện nhờ nghiên cứu:** luật loại trừ "dịch vụ không cần rate limiting" mà `secai/exclusions.py` lấy từ Anthropic mâu thuẫn với POL-12 ("Login must be rate limited"),
-và có thể góp phần vào việc sót CWE-307; đã sửa. Phần gợi ý theo CWE chỉ được đưa vào prompt khi bộ quét tĩnh đã tìm ra finding thuộc CWE đó, nên với lỗi **thiếu kiểm tra**
-(CWE-307, 639, 862) model không được nhắc đi tìm; đã thêm danh sách kiểm tra vào prompt PR.
+**Discovered through research:** the "service does not need rate limiting" exclusion rule that `secai/exclusions.py`
+took from Anthropic conflicts with POL-12 ("Login must be rate limited"), and may have contributed to missing
+CWE-307; this has been fixed. The CWE-specific hints are only added to the prompt when the static scanner has
+already produced a finding of that CWE, so for bugs that are **missing checks** (CWE-307, 639, 862) the model is
+never prompted to go look for them; a checklist has been added to the PR prompt.
 
-**Chưa kiểm chứng bằng số đo:** tác động của tiền lệ trong bước xác minh lên tỷ lệ báo nhầm trên PR sạch, và của danh sách kiểm tra phân quyền lên recall CWE-307/639/862.
+**Not yet verified with a metric:** the impact of the verification-step precedents on the false-positive rate on
+clean PRs, and the impact of the authorization checklist on CWE-307/639/862 recall.
 
-**Những tấn công mà không biện pháp nào ở trên chặn được (hạn chế phải ghi vào luận văn):** chỉ thị bằng chữ thường trong comment, docstring, tên file, tiêu đề PR mà model làm theo;
-tách payload qua nhiều file hoặc nhiều lần push; mã độc viết sao cho model cho là lành; payload mã hóa (base64); ký tự giống nhau (homoglyph); file bị bỏ vì quá lớn;
-token của bot bị lộ hoặc maintainer sửa comment của bot; PR từ fork làm lộ secrets nếu workflow cấu hình sai.
+**Attacks that none of the above measures block (a limitation that must be stated in the thesis):** lowercase
+instructions in comments, docstrings, filenames, or PR titles that the model follows; splitting a payload across
+multiple files or multiple pushes; malicious code written to look benign to the model; encoded payloads
+(base64); homoglyph characters; a file skipped for being too large; a bot's token being leaked or a maintainer
+editing a bot's comment; a PR from a fork leaking secrets if the workflow is misconfigured.
 
-## 14. Vòng nghiên cứu cho module 2 và chế độ agent (2026-11-02)
+## 14. Research round for module 2 and agent mode (2026-11-02)
 
-Ba hướng độc lập, mỗi hướng đọc mã nguồn hoặc bài báo thật; các điểm quyết định tôi tự kiểm lại trong bản clone trước khi dùng. Câu hỏi xuất phát từ số đo:
-module 2 không có pass nhầm hay bỏ nhầm trên 192 ô nhưng 85% ô ở `needs_review`, và chế độ `--agent` thực chất chỉ điều phối các lượt chấm cố định.
+Three independent threads, each reading real source code or real papers; decision points were re-checked by me in
+the clone before use. The question arose from a metric: module 2 has no false pass or false fail across 192
+cells, but 85% of cells land in `needs_review`, and `--agent` mode is actually just coordinating fixed scoring
+rounds.
 
-**1. Ai quyết định "không áp dụng", dựa trên gì** (đã đọc: OpenSCAP/XCCDF, OSCAL, NIST SP 800-53 r5, ASVS 5.0, Checkov, InSpec, Threagile, pytm; Kubescape, Kyverno, Gatekeeper, Prowler chỉ lướt qua)
+**1. Who decides "not applicable", and based on what** (read: OpenSCAP/XCCDF, OSCAL, NIST SP 800-53 r5, ASVS 5.0,
+Checkov, InSpec, Threagile, pytm; Kubescape, Kyverno, Gatekeeper, Prowler only skimmed)
 
-| Nguồn (giấy phép) | Cơ chế | Điều rút ra |
+| Source (license) | Mechanism | Takeaway |
 |---|---|---|
-| XCCDF/OpenSCAP (LGPL-2.1) | `notapplicable` do **engine** quyết định từ bộ chọn `<platform>` (CPE) khai báo trên luật; tách riêng `notchecked`, `notselected` | tách "không áp dụng" khỏi "chưa kiểm được"; chỉ lấy ý tưởng, không chép mã (LGPL) |
-| OSCAL (CC0), NIST 800-53 r5, ASVS 5.0 | `not-applicable` kèm lý do; NIST: "lý do cho mọi quyết định cắt giảm"; ASVS: phải ghi trong báo cáo | **con người** quyết định và ghi lý do |
-| Checkov, Threagile, pytm (Apache-2.0, MIT) | bộ chọn/điều kiện do tác giả luật viết, **code đánh giá trên mô hình có cấu trúc**; pytm dùng điều kiện qua AST có danh sách cho phép | mô hình của secai: bộ chọn là `requires_any` và `system_types` |
-| InSpec (Apache-2.0) | `only_if` kèm thông điệp; waiver tách riêng, bắt buộc `justification` | điều kiện cộng lý do, và kênh miễn trừ do người sở hữu |
-| AWS Security Agent (tài liệu công khai, độc quyền) | trường "Applicability" văn xuôi trên từng yêu cầu, **cùng LLM** đọc design và quyết cả áp dụng lẫn tuân thủ; tài liệu không nêu yêu cầu bằng chứng | đây chính là cơ chế ban đầu của secai (`not_applicable_when`) và là điểm yếu đã đo |
+| XCCDF/OpenSCAP (LGPL-2.1) | `notapplicable` is decided by the **engine** from a `<platform>` selector (CPE) declared on the rule; `notchecked` and `notselected` are kept separate | separate "not applicable" from "could not be checked"; idea only taken, no code copied (LGPL) |
+| OSCAL (CC0), NIST 800-53 r5, ASVS 5.0 | `not-applicable` with a reason; NIST: "a reason for every tailoring decision"; ASVS: must be recorded in the report | a **human** decides and records the reason |
+| Checkov, Threagile, pytm (Apache-2.0, MIT) | selectors/conditions written by the rule's author, **code evaluated against a structured model**; pytm uses AST-based conditions with an allowlist | secai's model: selectors are `requires_any` and `system_types` |
+| InSpec (Apache-2.0) | `only_if` with a message; a waiver is kept separate, requiring a `justification` | condition plus reason, and an exemption channel owned by the asset owner |
+| AWS Security Agent (public docs, proprietary) | an "Applicability" prose field on each requirement, the **same LLM** reads the design and decides both applicability and compliance; the docs do not mention an evidence requirement | this was secai's original mechanism (`not_applicable_when`) and is a measured weakness |
 
-Kết luận của báo cáo: trong các nguồn đã đọc, **không công cụ nào để thành phần chấm tuân thủ tự do quyết định không áp dụng**; AWS là ngoại lệ duy nhất. Chưa tìm kiếm trên GitHub các công cụ mã nguồn mở kiểm tài liệu bằng LLM.
+Report conclusion: among the sources reviewed, **no tool lets the compliance-scoring component freely decide
+"not applicable"**; AWS is the only exception found. GitHub has not yet been searched for open-source tools that
+check documents with an LLM.
 
-**2. Kiểm tài liệu bằng LLM mà không bỏ cuộc ở mọi thứ** (đọc bài báo; số trong bảng là của các tác giả, đo trong điều kiện khác ta)
+**2. Checking documents with an LLM without giving up on everything** (papers read; figures in the table are the
+authors' own, measured under conditions different from ours)
 
-| Mẫu hình | Bằng chứng đo được | Đánh giá cho secai |
+| Pattern | Measured evidence | Assessment for secai |
 |---|---|---|
-| Trích xuất sự kiện rồi quy tắc xác định (PolicyGuard, arXiv 2606.32004, đã đọc bản đầy đủ) | độ chính xác 93,4 so với 73–76; F1 vi phạm 73,7 so với khoảng 42; **một** lĩnh vực (NDA), dữ liệu riêng, mã không công bố, không đo tỷ lệ bỏ cuộc hay kết luận sai | xác nhận cấu trúc, **không** xác nhận độ an toàn của ta |
-| Xác minh/entailment bằng lượt gọi riêng hoặc NLI (TRUE, SelfCheckGPT, RAGAS, FActScore) | trùng từ kém hơn entailment rõ rệt (TRUE: AUC 63–71 so với khoảng 81–86), nhưng đó là AUC, không phải tỷ lệ sai ở ngưỡng cố định | đáng thử, chưa có số đo an toàn |
-| Hiệu chỉnh từ chối (conformal factuality, v.v.) | cần tập nhãn lớn; ta chỉ có 192 ô trên 4 design | chưa dùng được |
+| Extract facts then apply deterministic rules (PolicyGuard, arXiv 2606.32004, full paper read) | accuracy 93.4 vs 73–76; violation F1 73.7 vs around 42; **one** domain (NDA), private data, code not released, no measurement of give-up rate or wrong-conclusion rate | confirms the structure, does **not** confirm the safety of ours |
+| Verification/entailment via a separate call or NLI (TRUE, SelfCheckGPT, RAGAS, FActScore) | lexical overlap is clearly weaker than entailment (TRUE: AUC 63–71 vs around 81–86), but that is AUC, not an error rate at a fixed threshold | worth trying, no safety metric yet |
+| Calibrated refusal (conformal factuality, etc.) | needs a large labeled set; we only have 192 cells across 4 designs | not usable yet |
 
-Không nguồn nào đo tỷ lệ "không áp dụng" sai trên tài liệu thiết kế; mọi nhận định về độ an toàn đối với secai là **chưa kiểm chứng**.
+No source measures the false-"not-applicable" rate on design documents; every claim about secai's safety here is
+**unverified**.
 
-**3. Kiến trúc agent trong mã nguồn mở** (đã đọc mã: Strix, PentAGI, SWE-agent, OpenHands software-agent-sdk, Aider, OpenAI Agents SDK; Claude Code qua tài liệu; Shannon, LangGraph chỉ một phần)
+**3. Agent architectures in open source** (code read: Strix, PentAGI, SWE-agent, OpenHands software-agent-sdk,
+Aider, OpenAI Agents SDK; Claude Code via documentation; Shannon, LangGraph only partially)
 
-- **Phản hồi khi bị từ chối:** kết quả bị kiểm tra sai thì **trả lại cho agent kèm đúng nội dung sai**, cho thử lại vài lần (SWE-agent `max_requeries=3`, Aider `max_reflections=3`, PentAGI 3 lần kèm bộ sửa tham số, Strix trả `Validation failed` kèm danh sách lỗi). SWE-agent chạy linter, thấy lỗi mới thì hoàn tác và in đúng chỗ sai.
-- **"Xong" bị chặn** bằng công cụ nộp có kiểm tra (Strix `finish_scan`), hoặc hook Stop từ chối nếu chưa đủ (OpenHands, Claude Code).
-- **Hỏi người dùng là một công cụ** (PentAGI `ask`, Strix `wait_for_user`), và ở chế độ tự động thì trả lỗi.
-- **Bộ phát hiện lặp và giới hạn:** PentAGI nhắc khi gọi cùng một lệnh 3 lần; OpenHands quét 20 sự kiện cuối.
-- **Bằng chứng đo được rằng phản hồi khi bị từ chối giảm báo nhầm: không có.** Chỉ có lời tuyên bố của tác giả (Strix 96% trên một benchmark, không tách phần kiểm tra; PentAGI "gấp đôi", không điều kiện) và một bài báo SWE-agent mà báo cáo chưa kiểm.
-- **Giấy phép:** MIT hoặc Apache-2.0 (giữ thông báo) cho PentAGI, SWE-agent, OpenHands, Strix, Aider, OpenAI Agents SDK; **Shannon là AGPL-3.0, không chép**.
+- **Response to a rejection:** a result that fails a check is **returned to the agent with the exact content of
+  what was wrong**, allowing a few retries (SWE-agent `max_requeries=3`, Aider `max_reflections=3`, PentAGI 3
+  tries plus a parameter-fixing set, Strix returns `Validation failed` with an error list). SWE-agent runs a
+  linter, and if it finds a new error, reverts and prints exactly where the mistake is.
+- **"Done" is gated** by a checked submission tool (Strix `finish_scan`), or a Stop hook that rejects if not
+  sufficient yet (OpenHands, Claude Code).
+- **Asking the user is a tool** (PentAGI `ask`, Strix `wait_for_user`), and in automatic mode this returns an
+  error instead.
+- **Loop detection and limits:** PentAGI warns when the same command is called 3 times in a row; OpenHands scans
+  the last 20 events.
+- **Measured evidence that responding to a rejection reduces false positives: none exists.** Only the authors'
+  own claims (Strix 96% on one benchmark, without separating out the verification part; PentAGI "doubled", no
+  conditions given) and one SWE-agent paper this report has not checked.
+- **License:** MIT or Apache-2.0 (notice retained) for PentAGI, SWE-agent, OpenHands, Strix, Aider, OpenAI Agents
+  SDK; **Shannon is AGPL-3.0, not copied**.
 
-**Quyết định đã làm** (sau khi đối chiếu ba hướng): agent làm chủ, code làm lan can. `secai/design_facts.py`: agent ghi sự kiện về hệ thống kèm câu trích, code kiểm (nguyên văn, một câu khẳng định đơn, có từ phủ định, nói đúng về sự kiện, và quét toàn bộ tài liệu tìm chỗ mâu thuẫn rồi trả các dòng đó cho agent), rồi **code** đánh giá `requires_any` và `system_types` của từng chính sách trên các sự kiện, ghi kết quả "không áp dụng" kèm sự kiện và câu trích làm bằng chứng; sự kiện thiếu thì chính sách vẫn được chấm. Thêm vào đó, câu trả lời bị code từ chối được nói rõ lý do (kèm câu thật gần nhất) và được sửa **một lần**, nhưng chỉ được sửa cùng loại kết luận đã nêu (một lần chạy thử đã cho thấy nếu cho đổi loại thì model chuyển "không áp dụng" bị từ chối thành "tuân thủ" trích cùng câu để qua kiểm tra).
-**Không làm:** bảng suy ra thủ công ("không có đăng nhập thì không có phiên"), công cụ `ask_user` và giao diện chat (tác giả chọn agent chạy một mạch đến cuối), bộ xác minh LLM riêng (chưa có số đo an toàn).
-**Bảng ánh xạ** đặc trưng sang sự kiện (`ENABLED_BY`, `ABSENCE_WORDS`) do AI soạn nháp, **chưa được tác giả duyệt**; lần mô phỏng đầu đã loại nhầm 5 chính sách vì hai ánh xạ quá rộng và đã gỡ.
+**Decision made** (after cross-checking the three threads): the agent leads, the code is the guardrail.
+`secai/design_facts.py`: the agent records facts about the system together with a quote, the code checks them
+(verbatim, a single declarative clause, has a negation word, correctly describes the fact, and scans the whole
+document for contradicting places and returns those lines to the agent), then **code** evaluates `requires_any`
+and `system_types` for each policy against the facts, recording a "not applicable" result along with the fact and
+quote as evidence; a policy is still scored even when a fact is missing. In addition, an answer rejected by code
+states the reason (with the nearest real quote) and gets fixed **once**, but only allowed to be fixed within the
+same stated conclusion type (one trial run showed that if the type is allowed to change, the model turns a
+rejected "not applicable" into "compliant" quoting the same sentence just to pass the check).
+**Not done:** a manually derived inference table ("no login means no session"), an `ask_user` tool and a chat
+interface (the author chose an agent that runs uninterrupted to the end), a separate LLM-based verifier (no
+safety metric yet).
+**The feature-to-fact mapping table** (`ENABLED_BY`, `ABSENCE_WORDS`) was drafted by the AI, **not yet reviewed by
+the author**; the first simulation run wrongly excluded 5 policies because two mappings were too broad, and these
+have since been removed.
 
-## 15. Module 5 (pentest agent): vòng nghiên cứu ngày 2026-11-03
+## 15. Module 5 (pentest agent): research round on 2026-11-03
 
-**Nguồn và độ tin cậy.** Do một agent con đọc README các repo qua công cụ tóm tắt (WebFetch), nên chỉ mức README được coi là đã xem; chi tiết cấp mã (vòng lặp, giá trị ngân sách) **chưa kiểm chứng** và phải đọc mã trước khi dựa vào. HexStrike chưa nghiên cứu. Bài trắng của XBOW chưa đọc trực tiếp (chỉ qua tìm kiếm: xbow.com/platform, darkreading.com).
+**Sources and reliability.** Since a sub-agent read project READMEs via a summarization tool (WebFetch), only the
+README level is considered reviewed; code-level details (loop logic, budget values) are **unverified** and must be
+read in the source before relying on them. HexStrike was not researched. The XBOW white paper was not read
+directly (only via search: xbow.com/platform, darkreading.com).
 
-| Dự án | Giấy phép | Điều README nêu | Điều README không nêu |
+| Project | License | What the README states | What the README does not state |
 |---|---|---|---|
-| Strix (usestrix/strix) | Apache-2.0 | nhiều agent (recon / exploit / post-exploit) chia sẻ phát hiện; Docker bắt buộc; chạy PoC bằng Python; chế độ diff-scope cho CI; thoát mã khác 0 khi có lỗ hổng | cưỡng chế phạm vi bằng mã (chỉ có lời dặn "stay within scope"); giá trị ngân sách |
-| PentAGI (vxcontrol/pentagi) | MIT theo trang repo (có `EULA.md`, chưa đọc) | nhiều vai (Pentester, Coder, Searcher, Adviser, Reflector...); mọi lệnh chạy trong container; cảnh báo mount `docker.sock` = quyền host; `MAX_GENERAL_AGENT_TOOL_CALLS`=100, `MAX_LIMITED_AGENT_TOOL_CALLS`=20; bộ theo dõi lặp (beta, tắt mặc định) | allowlist đích, cách xác minh finding |
-| Shannon (KeygraphHQ/shannon) | **AGPL-3.0** (chỉ lấy ý tưởng) | pipeline 6 pha (recon, phân tích mã, đối chiếu và loại trùng, exploit, validate, báo cáo); "No exploit, no report"; CI chỉ tính `status: exploited` | giới hạn chi phí cứng |
-| PentestGPT (GreyDGL) | MIT | pipeline theo giai đoạn trên Claude Code / Codex CLI; bản cũ có Pentesting Task Tree | cưỡng chế phạm vi, xác minh finding |
-| CAI (aliasrobotics/cai) | "MIT + độc quyền" (phần dẫn xuất openai-agents-python là MIT, phần thêm chỉ cho nghiên cứu; SPDX chưa xác minh) | handoff, tracing, guardrail chống prompt injection (arXiv:2508.21669, chưa đọc); repo đã archived | số liệu độc lập |
-| XBOW (đóng) | không mở | agent khám phá, bộ validator tất định quyết định cái gì là finding; "can't be proven, doesn't ship" | chi tiết kỹ thuật |
+| Strix (usestrix/strix) | Apache-2.0 | multiple agents (recon / exploit / post-exploit) sharing findings; Docker required; runs PoCs in Python; a diff-scope mode for CI; nonzero exit code when a vulnerability is found | enforcing scope by code (only the instruction "stay within scope"); budget values |
+| PentAGI (vxcontrol/pentagi) | MIT per the repo page (an `EULA.md` exists, not read) | multiple roles (Pentester, Coder, Searcher, Adviser, Reflector...); every command runs in a container; warns that mounting `docker.sock` = host privileges; `MAX_GENERAL_AGENT_TOOL_CALLS`=100, `MAX_LIMITED_AGENT_TOOL_CALLS`=20; a loop-detector (beta, off by default) | target allowlist, how findings are verified |
+| Shannon (KeygraphHQ/shannon) | **AGPL-3.0** (idea only) | a 6-phase pipeline (recon, code analysis, cross-reference and dedup, exploit, validate, report); "No exploit, no report"; CI only counts `status: exploited` | hard cost limits |
+| PentestGPT (GreyDGL) | MIT | a staged pipeline on Claude Code / Codex CLI; the older version had a Pentesting Task Tree | enforcing scope, verifying findings |
+| CAI (aliasrobotics/cai) | "MIT + proprietary" (the part derived from openai-agents-python is MIT, the additional part is research-only; SPDX not verified) | handoff, tracing, a prompt-injection guardrail (arXiv:2508.21669, not read); repo is archived | independent metrics |
+| XBOW (closed) | not open | an exploring agent, a deterministic validator decides what counts as a finding; "can't be proven, doesn't ship" | technical details |
 
-**Quyết định thiết kế đề xuất cho module 5** (chưa thực hiện; cần quyết định của tác giả về cách agent chạy lệnh):
-1. Một finding chỉ được báo khi có bằng chứng thực thi do **mã tất định** kiểm tra (dấu canary lặp lại trong phản hồi, mã trạng thái, so sánh trước/sau); agent chỉ đề xuất. Trạng thái `hypothesis` / `exploited`, chỉ `exploited` vào cổng CI (ý từ XBOW và Shannon).
-2. Phạm vi cưỡng chế **bằng mã** ở tầng công cụ (allowlist host/cổng, từ chối request ngoài phạm vi) và tầng mạng của container. README của Strix, PentAGI, PentestGPT chỉ dựa vào lời dặn, đây là chỗ secai có thể làm tốt hơn.
-3. Giới hạn cứng nhiều lớp: số lần gọi công cụ, token, thời gian, số request tới đích (ý từ PentAGI).
-4. Chặn lặp vô ích (cùng một lệnh gọi lặp N lần) và có bước "reflect" khi model không ra lệnh gọi công cụ (ý từ PentAGI; chi tiết ngưỡng chưa kiểm chứng ở mã).
-5. Tách vai theo quyền (vai chỉ lập kế hoạch khác vai có shell), whitelist công cụ theo vai.
-6. Sandbox: container riêng, không mount `docker.sock`, mạng cô lập, không chạy bằng root.
-7. Ghi vết đầy đủ từng bước, kèm các bước tái hiện trong báo cáo (secai đã có `trace_markdown`).
+**Proposed design decisions for module 5** (not yet implemented; requires the author's decision on how the agent
+runs commands):
+1. A finding is only reported when there is execution evidence checked by **deterministic code** (a repeated
+   canary marker in the response, status code, before/after comparison); the agent only proposes. States
+   `hypothesis` / `exploited`, only `exploited` gates CI (idea from XBOW and Shannon).
+2. Scope enforced **by code** at the tool layer (host/port allowlist, rejecting out-of-scope requests) and at the
+   container's network layer. The READMEs of Strix, PentAGI, PentestGPT rely only on instructions — this is
+   somewhere secai can do better.
+3. Multi-layer hard limits: number of tool calls, tokens, time, number of requests to the target (idea from
+   PentAGI).
+4. Blocking useless loops (the same call repeated N times) and a "reflect" step when the model issues no tool
+   call (idea from PentAGI; threshold details unverified in code).
+5. Separating roles by privilege (a planning-only role differs from a role with a shell), tool whitelists per
+   role.
+6. Sandbox: a separate container, no `docker.sock` mount, isolated network, not running as root.
+7. Full step-by-step logging, with reproduction steps in the report (secai already has `trace_markdown`).
 
-**Không làm:** coi lời dặn "stay in scope" là biện pháp duy nhất; để LLM tự xác nhận finding của chính nó; mount `docker.sock`; chép mã Shannon (AGPL) hoặc phần độc quyền của CAI; dùng số liệu tự công bố ("zero false positive") làm bằng chứng.
+**Not done:** treating the "stay in scope" instruction as the only measure; letting the LLM confirm its own
+findings; mounting `docker.sock`; copying Shannon's code (AGPL) or CAI's proprietary part; using self-reported
+figures ("zero false positive") as evidence.
 
-**Giấy phép:** hiện chỉ lấy ý tưởng và trích dẫn, không chép mã, nên chưa cần thêm vào `THIRD_PARTY_NOTICES.md`; nếu sau này chép mã MIT/Apache thì thêm dòng bản quyền của chủ repo (tên chính xác cần đọc LICENSE từng repo).
+**License:** currently only ideas and citations are used, no code copied, so nothing needs to be added to
+`THIRD_PARTY_NOTICES.md` yet; if code is copied under MIT/Apache in the future, add the exact copyright line of
+the repo owner (needs reading each repo's LICENSE for the exact name).
 
-## 16. Vòng nghiên cứu thứ tư, đọc mã nguồn (2026-11-03)
+## 16. Fourth research round, reading source code (2026-11-03)
 
-Ba agent con đọc mã đã clone (chỉ đọc, không chạy), mỗi nhận định ghi rõ **đã kiểm trong mã** (V), **chỉ README** hoặc **không tìm thấy**; tôi tự kiểm lại các điểm quyết định (bộ phát hiện lặp của PentAGI, `_exact_receipt_slice` của PentestGPT, `existing_request_ids` của Strix, `score_grounding` của SecOpsTM, cờ `NET_ADMIN` của Strix, các tệp LICENSE). Không tải mô hình, không chạy mã của dự án khác.
+Three sub-agents read already-cloned code (read-only, not run), with each claim marked as **verified in code**
+(V), **README only**, or **not found**; I personally re-checked the decision points (PentAGI's loop detector,
+PentestGPT's `_exact_receipt_slice`, Strix's `existing_request_ids`, SecOpsTM's `score_grounding`, Strix's
+`NET_ADMIN` flag, the LICENSE files). No model was downloaded, no other project's code was run.
 
-**Kết quả âm tính đáng ghi:** không có dự án mã nguồn mở nào kiểm một tài liệu thiết kế theo danh mục yêu cầu rồi trả pass/fail/not-applicable/needs-review kèm bằng chứng (chỉ có code review, sinh threat model, hoặc "skill" chỉ có prompt); không có benchmark cho bài toán đó với nhãn not-applicable; không có công cụ threat model LLM kiểu DFD-trước nào có đánh giá recall/precision đã công bố. Phạm vi tìm kiếm là tìm web và clone, nên có thể sót repo năm 2026.
+**A negative result worth noting:** no open-source project was found that checks a design document against a
+requirement catalog and returns pass/fail/not-applicable/needs-review with evidence (only code review, threat
+model generation, or "skill" files that are prompt-only exist); no benchmark exists for that problem with a
+not-applicable label; no DFD-first LLM threat-modeling tool exists with published recall/precision. The search
+scope was web search and cloning, so a 2026 repo may have been missed.
 
-| Dự án | Giấy phép (tệp LICENSE) | Cơ chế đã đọc trong mã | Dùng trong secai |
+| Project | License (LICENSE file) | Mechanism read in code | Used in secai |
 |---|---|---|---|
-| SecOpsTM (`ai_threat_grounding.score_grounding`) | Apache-2.0 | cờ offline: CVE không có trong đầu vào, công nghệ mâu thuẫn với thẻ thành phần; độ tin cậy từ tín hiệu kiểm được | `secai/threat_grounding.py`, nối vào `threat_gate` (viết lại, không chép) |
-| SecOpsTM (`docs/evaluation.md`, V ở mức tài liệu, chưa đọc `metrics.py`) | Apache-2.0 | độ ổn định giữa các lần chạy: Dice, tỷ lệ threat có mặt ở mọi lần, CV số threat; chính họ báo Dice 0,09-0,40 với Mistral | `run_stability` trong `eval/evaluate_design.py` (công thức viết lại từ mô tả) |
-| SecOpsTM (`core/debate_engine.py`) | Apache-2.0 | tranh luận Red/Blue; tài liệu của họ ghi "nghiêng về tiêu cực" | không dùng; dẫn làm bằng chứng phản đối tự phản biện bằng model |
-| PentestGPT (agent mới `pentestgpt_agent/`) | MIT, © 2023 Grey_D | bằng chứng phải là trích nguyên văn từ biên nhận hành động do runtime ghi (`_exact_receipt_slice`); EXPLOIT phải trích TEST mới nhất | `ScanFinding.evidence_quote` + `quote_verified` trong `keep_traceable` |
-| Strix | Apache-2.0 | finding bị loại nếu id request trích dẫn không tồn tại (`existing_request_ids`); phạm vi chỉ bằng prompt; container thêm `NET_ADMIN`/`NET_RAW`, người dùng trong nhóm sudo | đã có tương đương (id probe phải có phản hồi); **không** bắt chước sandbox của họ |
-| PentAGI | MIT, © 2025 PentAGI Development Team (`EULA.md` chưa đọc) | cùng lời gọi lặp liên tiếp: ở lần thứ 3 trả lại câu trả lời thật trước đó, hủy ở lần 7 (`repeatingDetector`); 100/20 lời gọi công cụ cho agent chung/giới hạn | `MAX_STATEFUL_REPEATS`: lời gọi `http_request` lặp lần thứ 6 không gửi nữa và trả lại câu trả lời trước |
-| CAI (`guardrails.py`) | MIT cho phần dẫn xuất openai-agents-python **cộng** giấy phép nghiên cứu cho `src/cai` (chỉ ý tưởng) | `sanitize_external_content`: gộp chuỗi `=`/`-` dài để chống giả mạo ranh giới | `wrap_artifact` gộp chuỗi 10 ký tự trở lên |
-| Shannon | AGPL-3.0 | "exploited/blocked" là schema + prompt, không phải xác thực tất định | chỉ ý tưởng |
-| Gemini CLI security extension | Apache-2.0 | bộ lọc 5 câu đều phải Yes; số dòng lấy từ đoạn trích nguyên văn; tệp `vuln_allowlist.txt` (V ở `analyze.toml`, chưa đọc thân công cụ MCP) | **chưa làm**: allowlist cho `pr_state` (đề xuất) |
-| seclab-taskflows (GitHub) | MIT | định nghĩa sanitizer/nguồn đầu vào theo từng loại lỗi; đường đi bắt buộc file:dòng; lượt kiểm lại hàm nhắc tới có thật | **chưa làm**: khóa `sanitizers:`, `user_inputs:` trong `cwe_hints.yaml` (đề xuất) |
-| oss-fuzz-gen | Apache-2.0 | tìm ngược người gọi từ sink về entry point, độ sâu giới hạn | **chưa làm** (vừa) |
-| adr-compliance-benchmark | MIT (162 văn bản ADR có giấy phép riêng, không phân phối lại) | LLM trả lời tiêu chí nhị phân/thứ tự, **mã** tính lớp tổng bằng số học chính xác; macro-F1 0,56, kappa 0,32 | độc lập ủng hộ thiết kế của secai; chấm lại offline là đề xuất |
-| aireg-bench | **không có LICENSE** trong bản clone (chỉ ý tưởng) | sinh tài liệu từ phác thảo × yêu cầu × (vi phạm cài sẵn hoặc "tuân thủ"), nhãn đúng theo cấu tạo | **chưa làm**: bộ sinh thiết kế có lỗi cài sẵn để đo pass nhầm (vừa) |
-| Kademos | METADATA ghi MIT, tệp LICENSE ghi Apache-2.0 (mâu thuẫn) | ánh xạ regex đặc trưng sang chương ASVS | chỉ làm test phủ định cho `FEATURES` |
+| SecOpsTM (`ai_threat_grounding.score_grounding`) | Apache-2.0 | offline flags: a CVE not present in the input, a technology conflicting with a component tag; a confidence derived from checkable signals | `secai/threat_grounding.py`, wired into `threat_gate` (rewritten, not copied) |
+| SecOpsTM (`docs/evaluation.md`, V at the documentation level, `metrics.py` not read) | Apache-2.0 | stability across runs: Dice, the proportion of a threat present in every run, CV of threat count; they themselves report Dice 0.09-0.40 with Mistral | `run_stability` in `eval/evaluate_design.py` (formula rewritten from the description) |
+| SecOpsTM (`core/debate_engine.py`) | Apache-2.0 | a Red/Blue debate; their own documentation notes it "skews negative" | not used; cited as evidence against self-critique by model |
+| PentestGPT (new agent `pentestgpt_agent/`) | MIT, © 2023 Grey_D | evidence must be a verbatim quote from an action receipt recorded by the runtime (`_exact_receipt_slice`); EXPLOIT must quote the latest TEST | `ScanFinding.evidence_quote` + `quote_verified` in `keep_traceable` |
+| Strix | Apache-2.0 | a finding is discarded if the cited request id does not exist (`existing_request_ids`); scope is prompt-only; container adds `NET_ADMIN`/`NET_RAW`, user is in the sudo group | an equivalent already exists (the probe id must have a response); their sandbox approach is **not** copied |
+| PentAGI | MIT, © 2025 PentAGI Development Team (`EULA.md` not read) | the same repeated call in a row: on the 3rd time, returns the previous actual answer, aborts on the 7th (`repeatingDetector`); 100/20 tool calls for the general/limited agent | `MAX_STATEFUL_REPEATS`: a repeated `http_request` call on the 6th time is not sent and the previous answer is returned |
+| CAI (`guardrails.py`) | MIT for the part derived from openai-agents-python **plus** a research license for `src/cai` (idea only) | `sanitize_external_content`: collapses long runs of `=`/`-` characters to defend against boundary spoofing | `wrap_artifact` collapses runs of 10+ characters |
+| Shannon | AGPL-3.0 | "exploited/blocked" is schema + prompt, not deterministic authentication | idea only |
+| Gemini CLI security extension | Apache-2.0 | a 5-statement filter that must all be Yes; line numbers taken from the verbatim excerpt; a `vuln_allowlist.txt` file (V at `analyze.toml`, MCP tool body not read) | **not done yet**: an allowlist for `pr_state` (proposed) |
+| seclab-taskflows (GitHub) | MIT | sanitizer/input-source definitions per bug class; the required path file:line; a re-check pass confirming referenced functions actually exist | **not done yet**: `sanitizers:`, `user_inputs:` keys in `cwe_hints.yaml` (proposed) |
+| oss-fuzz-gen | Apache-2.0 | tracing callers backward from the sink to the entry point, with a depth limit | **not done yet** (just now) |
+| adr-compliance-benchmark | MIT (162 ADR documents under their own license, not redistributed) | an LLM answers binary/ordinal criteria, **code** computes the aggregate layer with exact arithmetic; macro-F1 0.56, kappa 0.32 | independently supports secai's design; offline re-scoring is a proposal |
+| aireg-bench | **no LICENSE** in the clone (idea only) | generates documents from draft × requirement × (injected violation or "compliant"), labels correct by construction | **not done yet**: a design generator with injected bugs to measure the false-pass rate (just now) |
+| Kademos | METADATA says MIT, LICENSE file says Apache-2.0 (conflicting) | regex mapping of features to ASVS chapters | only negative tests for `FEATURES` were done |
 
-**Dữ liệu đánh giá.** CVEfixes (mã MIT, dữ liệu CC BY 4.0, cần ghi công; chất lượng nhãn chưa kiểm) hợp để dựng "PR có lỗi" bằng cách revert commit sửa lỗi; đây là đề xuất, **chưa làm**. PrimeVul: mã MIT, dữ liệu không nêu giấy phép nên không đóng gói; chỉ mượn cách chấm VD-S. CyberSecEval: giấy phép Llama 3.2, sai loại bài toán. XBOW validation benchmarks (Apache-2.0, 104 thử thách có cờ tiêm vào, chấm tất định, nhưng chính repo ghi đã bão hòa) và Juice Shop (danh sách thử thách làm đáp án) là lựa chọn đầu cho module 5. SEVRA-BENCH, PRWeaver, malicious-pull-requests: chỉ thấy qua đoạn trích tìm kiếm, giấy phép chưa biết.
+**Evaluation data.** CVEfixes (code MIT, data CC BY 4.0, attribution required; label quality unverified) is
+suitable for building a "buggy PR" by reverting the fix commit; this is a proposal, **not yet done**. PrimeVul:
+code MIT, data license not stated so not bundled; only its VD-S scoring method was borrowed. CyberSecEval: Llama
+3.2 license, wrong problem type. XBOW validation benchmarks (Apache-2.0, 104 challenges with injected flags,
+deterministic scoring, but the repo itself notes it is saturated) and Juice Shop (challenge list as answer key)
+are the first choices for module 5. SEVRA-BENCH, PRWeaver, malicious-pull-requests: only seen via search
+snippets, license unknown.
 
-**Đính chính §15** (đọc mã thay vì README): bộ phát hiện lặp của PentAGI không bị tắt mặc định ở đường mã đã đọc (ngưỡng 3 và 7); phạm vi của Strix chỉ bằng prompt và có kiểm tra id request mà §15 không nêu; "no exploit, no report" của Shannon là luật schema và prompt, không phải xác thực tất định; agent hiện tại của PentestGPT gần ý XBOW hơn nhiều so với Task Tree cũ mà §15 mô tả; giấy phép CAI là MIT cộng giấy phép nghiên cứu. Về tầng công cụ và mạng, trong mã đã đọc của Strix, PentAGI, PentestGPT và Shannon không nơi nào cưỡng chế phạm vi đích ở lớp công cụ hay mạng: đó là chỗ secai đã đi trước (client chỉ nhận đường dẫn, mạng nội bộ, runner không phải root).
+**Correction to §15** (from reading code instead of README): PentAGI's loop-detector is not off by default in
+the code path read (thresholds 3 and 7); Strix's scope is prompt-only and does include a request-id check that
+§15 did not mention; Shannon's "no exploit, no report" is a schema and prompt rule, not deterministic
+authentication; PentestGPT's current agent is much closer to XBOW's approach than the old Task Tree that §15
+described; CAI's license is MIT plus a research license. On the tool and network layers, in the code read for
+Strix, PentAGI, PentestGPT, and Shannon, none of them enforce target scope at the tool or network layer: that is
+where secai is already ahead (the client only accepts a path, the network is internal-only, the runner is not
+root).
 
-**Đã làm sau vòng này (có test, chưa đo trên model thật):** cờ grounding cho threat; chỉ số ổn định giữa các lần chạy; trích dẫn bằng chứng của module 5 phải có trong phản hồi ghi lại; giới hạn lặp `http_request`; gộp chuỗi phân cách dài; từ chối bản mẫu chưa điền; test phủ định cho từ vựng đặc trưng (không tìm thấy khớp nhầm trong từ thường).
+**Done after this round (with tests, not yet measured on a real model):** grounding flags for threats; a
+run-to-run stability metric; module 5's evidence quote must be present in the recorded response; a limit on
+`http_request` repetition; collapsing long separator runs; rejecting unfilled templates; negative tests for
+feature vocabulary (no false matches found in common words).
 
-**Lấy trực tiếp từ các dự án trên (có thông báo trong `THIRD_PARTY_NOTICES.md`, LICENSE chép vào `third_party/`):** (1) bộ lọc cuối năm câu của Gemini CLI security extension (Apache-2.0), viết lại thành năm trường boolean `FinalFilter` trong `secai/verify.py`; **mã quyết định**: một câu "không" (hoặc không trả lời) thì finding không được báo là confirmed mà thành `needs_validation`, nêu câu bị trượt; (2) quy tắc "chức năng có chủ đích không phải lỗ hổng" và "chỉ tính cái đạt được từ chính mã", cùng yêu cầu kịch bản tấn công có file, dòng, đầu vào, đặc quyền (seclab-taskflows, MIT), diễn đạt lại trong `INTENDED_USE`; (3) allowlist cho PR (ý của `vuln_allowlist.txt`), định dạng YAML của secai, **bắt buộc có `justification`**: `secai pr --allowlist FILE`, comment được chấp nhận không bị xóa mà nằm trong mục "dropped" kèm lý do. Chưa đo trên model thật: không biết bộ lọc năm câu làm giảm báo nhầm bao nhiêu và có làm mất phát hiện đúng không (cần chạy `eval/run_pr_eval.py` có key).
+**Taken directly from the projects above (notice given in `THIRD_PARTY_NOTICES.md`, LICENSE copied into
+`third_party/`):** (1) the Gemini CLI security extension's final sentence filter (Apache-2.0), rewritten as five
+boolean fields `FinalFilter` in `secai/verify.py`; **code decides**: a single "no" (or no answer) means the
+finding is not reported as confirmed but becomes `needs_validation`, naming the failed sentence; (2) the rule
+"intended functionality is not a vulnerability" and "only count what is achieved from the actual code", along
+with requiring an attack scenario with file, line, input, and privilege (seclab-taskflows, MIT), rephrased in
+`INTENDED_USE`; (3) an allowlist for PRs (idea from `vuln_allowlist.txt`), secai's own YAML format,
+**`justification` mandatory**: `secai pr --allowlist FILE`, an accepted comment is not deleted but placed in a
+"dropped" section with its reason. Not yet measured on a real model: it is unknown how much the five-statement
+filter reduces false positives, and whether it also loses true positives (needs running
+`eval/run_pr_eval.py` with a key).
 
-## 17. Vòng nghiên cứu thứ năm: dự án mới cho module 3, 4 và kiến trúc agent (2026-11-04)
+## 17. Fifth research round: new projects for module 3, 4, and agent architecture (2026-11-04)
 
-Ba agent con đọc mã (clone nông, không chạy, không import); giấy phép lấy từ file LICENSE. Mọi cơ chế dưới đây **chưa đo** trên benchmark của secai.
+Three sub-agents read code (shallow clones, not run, not imported); licenses taken from LICENSE files. Every
+mechanism below is **not yet measured** on secai's benchmark.
 
-| Dự án (giấy phép, commit) | Cơ chế đã đọc trong mã | Trạng thái trong secai |
+| Project (license, commit) | Mechanism read in code | Status in secai |
 |---|---|---|
-| visa/visa-vulnerability-agentic-harness (Apache-2.0 theo NOTICE và header; file LICENSE chỉ có phần mở đầu; `0e6f00d`) | skill `missing-controls` (lỗi là kiểm soát vắng mặt, liệt kê mọi chỗ, bác bỏ nếu có ở đâu đó) và `sibling-instances` (quét mọi chỗ cùng mẫu sau khi xác nhận một lỗi) | **chép nguyên** hai file vào `third_party/`, tool `get_lens` của `review --agent`, cổng nộp yêu cầu đã đọc `missing-controls` |
-| capitalone/VulnHunter (Apache-2.0) | liệt kê sink trước, cổng 0 (hành vi có chủ đích?) đến 3 (kẻ tấn công được khả năng MỚI?), bất biến "số dòng bảng verdict = số ứng viên" | **đã làm một phần**: bác bỏ `high`/`critical` phải có `refutation` kiểm được (`secai/verify.py`); chưa làm cổng 0-3 và bất biến số dòng (đường tuần tự của secai đã luôn cho mỗi finding một verdict) |
-| Lazarus-AI/clearwing (MIT) | xếp hạng file (bề mặt, ảnh hưởng, tiếp cận) trước khi tiêu ngân sách; bác bỏ phải trích file:dòng; tìm biến thể | **đã làm một phần**: xếp hạng file (`secai/file_rank.py`) và bác bỏ phải trích dòng; chưa làm tìm biến thể |
-| openai/codex-security (Apache-2.0) | lượt kiểm toán độc lập không giả thuyết, hợp kết quả; bốn trạng thái `reportable/suppressed/not_applicable/deferred` | chưa làm |
-| anthropics/defending-code-reference-harness (Apache-2.0) | 3 phiếu xác minh độc lập, chính sách riêng cho phiếu chia đôi | chưa làm |
-| SunWeb3Sec/llm-sast-scanner | **không có file LICENSE** (README ghi MIT): chỉ ý tưởng, đếm 100% sink | không dùng |
-| OpenHands software-agent-sdk (MIT, `a6af570`) | `StuckDetector` (5 luật, nhắc một lần rồi dừng), `LLMSummarizingCondenser` (tóm tắt phần giữa, giữ nguyên đầu và đuôi, không cắt giữa lời gọi và kết quả) | luật kẹt **đã làm** (`AgentLoop._stuck_note`); condenser chưa làm (phải giữ request id và câu trích) |
-| hackingBuddyGPT (MIT) | cây ngân sách `Limits` (con xin quá phần cha còn lại thì bị từ chối), planner gọi sub-agent như một tool, thành công là hàm tất định của đầu ra lệnh | **đã làm** một phần: `Budget` dùng chung cho `secai all --agent` (con xin quá thì bị kẹp, không bị từ chối); chưa có planner gọi sub-agent |
-| Aider (Apache-2.0) / SWE-agent (MIT) | vòng phản chiếu với bộ kiểm tất định, tối đa 3 lần; lịch sử rút gọn "N dòng bị lược" | chưa làm |
-| pentestagent (MIT) / VulnBot (MIT) | kho ghi chú chung có trường bắt buộc theo loại; trạng thái do model tự đặt, không ai kiểm | chưa làm; chỉ lấy ý tưởng "trạng thái chỉ mã tất định mới được nâng" |
-| davidmatousek/tachi (Apache-2.0, `3ecba74`) + haabe/mycelium (MIT, `d44421b`) | thành phần LLM/MCP có thêm hạng mục bắt buộc; thẻ OWASP LLM tách khỏi STRIDE | **đã làm** (`Threat.owasp_llm`, `llm_check`) |
-| microsoft/clarity-agent (MIT) | duyệt từng mục catalogue xem áp dụng hay không | chưa làm; **không chép CSV** (tóm tắt OWASP có thể mang CC BY-SA) |
-| jmanico/grim-prompter (MIT) | pha thách thức với yêu cầu phản chứng; chỉ gộp hai threat khi cùng tác nhân và ranh giới | chưa làm |
+| visa/visa-vulnerability-agentic-harness (Apache-2.0 per NOTICE and header; the LICENSE file only has the preamble; `0e6f00d`) | the `missing-controls` skill (a bug is an absent control, list every location, refute if present anywhere) and `sibling-instances` (scan every location for the same pattern after confirming one bug) | **copied verbatim**, two files into `third_party/`, the `get_lens` tool of `review --agent`, the submission gate already reads `missing-controls` |
+| capitalone/VulnHunter (Apache-2.0) | lists sinks first, a gate from 0 (intended behavior?) to 3 (does the attacker gain a NEW capability?), the invariant "number of verdict-table rows = number of candidates" | **partially done**: refuting `high`/`critical` must have a checkable `refutation` (`secai/verify.py`); gate 0-3 and the row-count invariant not done (secai's sequential path has always given every finding a verdict) |
+| Lazarus-AI/clearwing (MIT) | ranking files (surface, impact, reachability) before spending budget; a refutation must quote file:line; finding variants | **partially done**: file ranking (`secai/file_rank.py`) and refutation must quote a line; variant-finding not done |
+| openai/codex-security (Apache-2.0) | an independent audit pass with no prior hypothesis, merging results; four states `reportable/suppressed/not_applicable/deferred` | not done |
+| anthropics/defending-code-reference-harness (Apache-2.0) | 3 independent verification votes, a separate policy for a split vote | not done |
+| SunWeb3Sec/llm-sast-scanner | **no LICENSE file** (README says MIT): idea only, counts 100% of sinks | not used |
+| OpenHands software-agent-sdk (MIT, `a6af570`) | `StuckDetector` (5 rules, warns once then stops), `LLMSummarizingCondenser` (summarizes the middle part, keeps the start and end intact, never cuts between a call and its result) | the stuck-loop rule **is done** (`AgentLoop._stuck_note`); the condenser not done (must preserve request ids and quotes) |
+| hackingBuddyGPT (MIT) | a `Limits` budget tree (a child requesting more than the parent's remaining share is rejected), a planner calling a sub-agent as a tool, success as a deterministic function of command output | **partially done**: `Budget` is shared by `secai all --agent` (a child requesting too much is capped, not rejected); no planner-calls-sub-agent yet |
+| Aider (Apache-2.0) / SWE-agent (MIT) | a reflection loop with a deterministic check, up to 3 times; history truncated "N lines elided" | not done |
+| pentestagent (MIT) / VulnBot (MIT) | a shared notes repository with mandatory fields per type; status is self-assigned by the model, unchecked by anyone | not done; only the idea "status can only be promoted by deterministic code" was taken |
+| davidmatousek/tachi (Apache-2.0, `3ecba74`) + haabe/mycelium (MIT, `d44421b`) | LLM/MCP components get an additional mandatory category; the OWASP LLM tag is kept separate from STRIDE | **done** (`Threat.owasp_llm`, `llm_check`) |
+| microsoft/clarity-agent (MIT) | going through each catalog item to check applicability | not done; **CSV not copied** (the OWASP summary may carry CC BY-SA) |
+| jmanico/grim-prompter (MIT) | a challenge phase requiring counter-evidence; two threats are only merged when they share the same actor and boundary | not done |
 
-**Không dùng, có lý do:** hexstrike-ai (không có vòng LLM, bảng điểm tay), deep-eye (pipeline, `fp_replay` coi phản xạ payload là bằng chứng: yếu), BugTraceAI, HackSynth, Shannon, Pentest-Swarm-AI, Cairn (AGPL: chỉ ý tưởng).
+**Not used, with reasons:** hexstrike-ai (no LLM loop, manual scoring table), deep-eye (a pipeline whose
+`fp_replay` treats payload reflection as evidence: weak), BugTraceAI, HackSynth, Shannon, Pentest-Swarm-AI, Cairn
+(AGPL: idea only).
 
+## 18. Sixth research round: four new project groups (2026-11-04)
 
+Three sub-agents read code (shallow clones, not run, not imported); licenses taken from LICENSE files. Every
+mechanism below is **not yet measured** on secai's benchmark. Starting source for module 4:
+[Semgrep's comparison of open-source AI code security harnesses](https://semgrep.dev/blog/2026/comparing-open-source-ai-code-security-harnesses/).
 
-## 18. Vòng nghiên cứu thứ sáu: bốn nhóm dự án mới (2026-11-04)
+**Module 4 (code review)**
 
-Ba agent con đọc mã (clone nông, không chạy, không import); giấy phép lấy từ file LICENSE. Mọi cơ chế dưới đây **chưa đo** trên benchmark của secai. Nguồn khởi đầu cho module 4: [so sánh các harness bảo mật mã nguồn mở của Semgrep](https://semgrep.dev/blog/2026/comparing-open-source-ai-code-security-harnesses/).
-
-**Module 4 (review code)**
-
-| Dự án (giấy phép, commit) | Cơ chế đã đọc trong mã | Trạng thái trong secai |
+| Project (license, commit) | Mechanism read in code | Status in secai |
 |---|---|---|
-| cisco-open/ai-deep-sast (Apache-2.0, `741a9e0`; `asvs_5.0.0.json` đi kèm là CC BY-SA, không chép) | `triager.py::_build_investigation_context`: mỗi lần triage nhận thân hàm, 3 caller, 5 callee từ chỉ mục hàm do mã dựng; hai tầng (checklist rồi sâu); dừng khi phủ đủ **và** năng suất giảm | **đã làm** ngữ cảnh caller/callee (`secai/call_context.py`, tool `call_context`); chưa làm tiêu chí dừng theo năng suất |
-| google/mantis (Apache-2.0, `1e15346`) | quét mọi call-site bằng grep (chỉ mục chỉ xếp hạng, không giới hạn); phân loại rẻ từng file rồi mới kiểm sâu; trạng thái NEEDS_RESEARCH thay vì FALSE_POSITIVE khi không khớp | một phần: call-site qua `call_context`; chưa làm hai làn |
-| vercel-labs/deepsec (Apache-2.0, `4fa6722`) | `slug-notes.ts`: một câu "kiểm gì trước khi báo" cho mỗi lớp lỗi, chỉ chèn cho lớp mà bộ quét chạm; `buildRevalidatePrompt`: false-positive phải nêu biện pháp cụ thể, được phép trả `uncertain` | **đã làm** ghi chú theo lớp (`sinks.CLASS_NOTES`, câu viết lại, không chép) |
-| gadievron/raptor (MIT, `8f8c992`) | cổng "không dè dặt": một chữ "maybe/unclear" trong lập luận là điều chưa kiểm; `trust_level` cho entry point; săn biến thể 3 mức | **đã làm** dạng "một lý do hạ bậc có chữ dè dặt chỉ được thành `uncertain`" (`agents.HEDGE`); `trust_level` **đã làm** (`secai/trust.py`) |
-| trailofbits/skills (CC BY-SA 4.0) | `fp-check` (phát biểu lại claim trước, 6 cổng, bảng lý lẽ phải bác), `variant-analysis`, đếm caller của hàm bị sửa trong diff | chỉ ý tưởng (copyleft); chưa làm |
-| paper "Sifting the Noise" (arXiv 2601.22952) | agent chỉ hơn prompt thường với model mạnh; giảm dương tính giả quá tay làm mất lỗi thật | khớp với đo của secai (recall giảm khi hạ quá tay) |
+| cisco-open/ai-deep-sast (Apache-2.0, `741a9e0`; the bundled `asvs_5.0.0.json` is CC BY-SA, not copied) | `triager.py::_build_investigation_context`: each triage pass receives the function body, 3 callers, 5 callees from a function index built by code; two tiers (checklist then deep); stops when coverage is sufficient **and** yield is declining | caller/callee context **done** (`secai/call_context.py`, the `call_context` tool); a yield-based stop criterion not done |
+| google/mantis (Apache-2.0, `1e15346`) | scans every call site via grep (the index only ranks, does not limit); a cheap per-file classification first then a deeper check; a `NEEDS_RESEARCH` state instead of `FALSE_POSITIVE` when there's no match | partial: call-sites via `call_context`; the two-lane approach not done |
+| vercel-labs/deepsec (Apache-2.0, `4fa6722`) | `slug-notes.ts`: one sentence of "what to check before reporting" per bug class, inserted only for the class the scanner actually touched; `buildRevalidatePrompt`: a false-positive must name a specific mitigating measure, `uncertain` is allowed as an answer | **done**: per-class notes (`sinks.CLASS_NOTES`, sentences rewritten, not copied) |
+| gadievron/raptor (MIT, `8f8c992`) | a "no hedging" gate: a single "maybe/unclear" word in the reasoning marks it as unchecked; `trust_level` for entry points; 3-level variant hunting | **done** in the form "a single downgrade reason containing a hedge word can only become `uncertain`" (`agents.HEDGE`); `trust_level` **done** (`secai/trust.py`) |
+| trailofbits/skills (CC BY-SA 4.0) | `fp-check` (restate the claim first, 6 gates, a table of arguments that must be refuted), `variant-analysis`, counting callers of a function changed in the diff | idea only (copyleft); not done |
+| paper "Sifting the Noise" (arXiv 2601.22952) | an agent only slightly beats a plain prompt with a strong model; over-aggressive false-positive reduction loses real bugs | matches secai's own measurement (recall drops when filtering too aggressively) |
 
 **Module 5 (pentest agent)**
 
-| Dự án (giấy phép, commit) | Cơ chế đã đọc trong mã | Trạng thái trong secai |
+| Project (license, commit) | Mechanism read in code | Status in secai |
 |---|---|---|
-| 0xSteph/pentest-ai (MIT, `97bc34c`) | `verification_recipe` máy đọc được, không có recipe thì chỉ là ứng viên; **N/N replay**; cặp control (payload và chuỗi trơ); loại receipt trung thực (`unescaped_reflection`, không gọi là "XSS verified"); scope gate phủ mọi trường URL của recipe | **đã làm** replay N/N (`dynamic_scan.replay_check`, `TargetHTTP.replay`) và control twin (`secai/oracles.py`, tool `run_oracle`); chưa làm recipe |
-| JoasASantos/NeuroSploit (MIT, `92e8959`, Rust, chỉ đọc như thiết kế) | harness tự gửi lại request agent khai (chỉ verb an toàn) và thay lời agent bằng byte quan sát được; validator theo CWE (baseline/attack/lặp, IDOR hai danh tính, ma trận authz "403 so với lỗi nghiệp vụ"); canary do harness sinh | replay, baseline/attack, canary và IDOR hai danh tính **đã làm** (`secai/oracles.py`); ma trận authz "403 so với lỗi nghiệp vụ" chưa làm |
-| Keygraph/Shannon (AGPL-3.0) | mức bằng chứng L1–L4 (chỉ L3+ mới là exploited), công cụ `add_exploit` kiểm id theo hàng đợi, `prerequisites` | chỉ ý tưởng (AGPL), không chép |
-| straylabs-ai/deadend-cli (AGPL-3.0), Buttercup (AGPL-3.0), Atlantis (LICENSE là GPL-3.0, README ghi MIT) | validator regex cờ rồi LLM; PoV phải tái hiện dưới sanitizer (không áp dụng cho web) | không dùng |
+| 0xSteph/pentest-ai (MIT, `97bc34c`) | a machine-readable `verification_recipe`, without a recipe it is only a candidate; **N/N replay**; a control pair (payload and inert sequence); honest receipt categories (`unescaped_reflection`, not labeled "XSS verified"); the scope gate covers every URL field of the recipe | **done**: N/N replay (`dynamic_scan.replay_check`, `TargetHTTP.replay`) and control twins (`secai/oracles.py`, the `run_oracle` tool); the recipe not done |
+| JoasASantos/NeuroSploit (MIT, `92e8959`, Rust, read only as design reference) | the harness itself re-sends requests claimed by the agent (safe verbs only) and replaces the agent's claim with observed bytes; a per-CWE validator (baseline/attack/repeat, two-identity IDOR, a "403 vs business-logic error" authorization matrix); canary generated by the harness | replay, baseline/attack, canary, and two-identity IDOR **done** (`secai/oracles.py`); the "403 vs business-logic error" authorization matrix not done |
+| Keygraph/Shannon (AGPL-3.0) | evidence levels L1–L4 (only L3+ counts as exploited), an `add_exploit` tool checking ids against a queue, `prerequisites` | idea only (AGPL), not copied |
+| straylabs-ai/deadend-cli (AGPL-3.0), Buttercup (AGPL-3.0), Atlantis (LICENSE is GPL-3.0, README says MIT) | a regex-flagging validator then an LLM; the PoV must reproduce under a sanitizer (not applicable to web) | not used |
 
-**Module 1–3**
+**Modules 1–3**
 
-| Dự án (giấy phép, commit) | Cơ chế đã đọc trong mã | Trạng thái trong secai |
+| Project (license, commit) | Mechanism read in code | Status in secai |
 |---|---|---|
-| mrwadams/stride-gpt (MIT, `17f6ebf`) | thẻ agentic ASI01–ASI10: phát hiện mẫu kiến trúc bằng từ khoá (RAG, đa agent, thực thi mã, tool/MCP, bộ nhớ), mỗi mẫu bắt buộc một số mục; trường `OWASP_ASI`; cổng synthesis (aggregation phải nối với threat thật, emergent phải có bằng chứng kiểm được); DFD từ ảnh và draw.io (swimlane là ranh giới tin cậy) | **đã làm** `Threat.owasp_asi`, `asi_check` (mỗi thành phần chỉ bị hỏi các mục mà loại của nó kéo theo), nhắc trong `threat_gate`; chưa làm cổng synthesis và đọc ảnh; **đã làm** đọc draw.io (`secai/drawio.py`) |
-| usnistgov/oscal-content (phạm vi công cộng, CC0) | catalogue NIST SP 800-53 rev5 (JSON, 10,4 MB), baseline LOW/MODERATE/HIGH | **đã làm**: chép nguyên vào `third_party/nist-800-53/`, sinh `policies/nist_800_53_moderate.yaml` (156 control) |
-| oscal-compass/compliance-trestle, compliance-to-policy (Apache-2.0) | resolve profile (chọn control theo baseline), chuỗi yêu cầu → rule → check → kết quả quan sát | chưa làm; chỉ ý tưởng |
-| OWASP LLM Top 10 repo (CC BY-SA 4.0) | `LLM01..LLM10` | không chép (ShareAlike); secai chỉ dùng id và tên |
-| ivan-sincek/threat-modeling-agent-skills (MIT, `e6edc3d`), emmanuelgjr/llm-threat-modeling-agents (MIT, `3a3c0df`) | bước phân rã (ranh giới, entry point, control) và lượt theo từng môi trường; dedupe theo nguyên nhân gốc; diff hai lần chạy | diff **đã làm** (`secai threats-diff`); chưa làm bước phân rã và lượt theo môi trường |
-| Yrek/TMSupportAgent (Business Source License 1.1) | bước người duyệt sau khi trích | không dùng (không chép được) |
+| mrwadams/stride-gpt (MIT, `17f6ebf`) | ASI01–ASI10 agentic tags: keyword-based architecture-pattern detection (RAG, multi-agent, code execution, tool/MCP, memory), each pattern requiring a certain set of items; an `OWASP_ASI` field; a synthesis gate (aggregation must link to a real threat, emergent must have checkable evidence); DFD from images and draw.io (a swimlane is a trust boundary) | `Threat.owasp_asi` **done**, `asi_check` (each component is only asked about the items its type implies), prompted in `threat_gate`; the synthesis gate and image reading not done; draw.io reading **done** (`secai/drawio.py`) |
+| usnistgov/oscal-content (public domain, CC0) | the NIST SP 800-53 rev5 catalog (JSON, 10.4 MB), LOW/MODERATE/HIGH baselines | **done**: copied verbatim into `third_party/nist-800-53/`, generated `policies/nist_800_53_moderate.yaml` (156 controls) |
+| oscal-compass/compliance-trestle, compliance-to-policy (Apache-2.0) | profile resolution (selecting controls by baseline), the chain requirement → rule → check → observed result | not done; idea only |
+| OWASP LLM Top 10 repo (CC BY-SA 4.0) | `LLM01..LLM10` | not copied (ShareAlike); secai only uses the ids and names |
+| ivan-sincek/threat-modeling-agent-skills (MIT, `e6edc3d`), emmanuelgjr/llm-threat-modeling-agents (MIT, `3a3c0df`) | a decomposition step (boundaries, entry points, controls) and a pass per environment; dedup by root cause; diffing two runs | diffing **done** (`secai threats-diff`); the decomposition step and per-environment pass not done |
+| Yrek/TMSupportAgent (Business Source License 1.1) | a human-review step after extraction | not used (could not be copied) |
 
-Không tìm thấy dự án mã nguồn mở nào làm trích yêu cầu bảo mật từ tài liệu hoặc kiểm độ đầy đủ của threat model; đó là "không thấy", không phải "không tồn tại".
+No open-source project was found that extracts security requirements from a document or checks a threat model's
+completeness; this is "not found", not "does not exist".
 
+## 19. Sixth and seventh research rounds: verbatim copies for modules 1, 2, 3 (2026-11-05)
 
-## 19. Vòng nghiên cứu thứ sáu và bảy: chép nguyên văn cho module 1, 2, 3 (2026-11-05)
+Three sub-agents read code (shallow clones, not run, not imported); licenses taken from LICENSE files, I
+re-verified the sources that were copied. Unlike previous rounds, this round prioritizes **copying files verbatim**
+(MIT, Apache-2.0, CC0, public domain, CC BY only requiring attribution) and wiring them into the code; each source
+has a LICENSE and NOTICE (see `THIRD_PARTY_NOTICES.md`).
 
-Ba agent con đọc mã (clone nông, không chạy, không import); giấy phép lấy từ file LICENSE, tôi xác minh lại các nguồn được chép. Khác các vòng trước, vòng này ưu tiên **chép nguyên file** (MIT, Apache-2.0, CC0, phạm vi công cộng, CC BY chỉ cần ghi công) và nối vào code; mỗi nguồn có LICENSE và NOTICE (xem `THIRD_PARTY_NOTICES.md`).
-
-| Module | Nguồn (giấy phép) | Đã chép | Nối vào |
+| Module | Source (license) | Copied | Wired into |
 |---|---|---|---|
-| 3 | awslabs/threat-designer (Apache-2.0) | `prompts.py`: khối `<quality_guidance>` và các đoạn THREAT SOURCES/TRUST BOUNDARIES/DATA FLOWS | `threat_knowledge.system_addition()` vào prompt hệ thống của pipeline và agent |
-| 3 | awslabs/threat-composer (Apache-2.0) | 40 câu threat mẫu (có nhãn STRIDE), gói threat GenAI (37 threat gắn OWASP LLM Top 10) | ví dụ cách viết theo từng chữ STRIDE; gói GenAI chỉ khi thiết kế nhắc tới model ngôn ngữ |
-| 2 | Microsoft cloud security benchmark v1 (CC BY 4.0) | bảng `.xlsx` | `policies/mcsb_v1.yaml` (86 control, ánh xạ NIST 800-53 r4); `design_knowledge.controls_block()` (mạng, danh tính, đặc quyền, dữ liệu, nhật ký) cho bước tìm lỗi, **tuỳ chọn `--knowledge`, mặc định tắt vì chưa đo** |
-| 1 | ossf/security-baseline (Apache-2.0) | 8 họ `OSPS-*.yaml` và 14 tệp ánh xạ | `policies/ossf_osps_baseline.yaml` (67 yêu cầu, mức trưởng thành 1–3, tham chiếu chéo sang SSDF, OpenCRE, CSF, SLSA, CRA…); họ SA gồm 4 yêu cầu về độ đầy đủ của tài liệu thiết kế |
-| 1 | NIST SP 800-218 SSDF (phạm vi công cộng, CC0) | catalogue OSCAL JSON | `policies/nist_ssdf.yaml` (42 task, tham chiếu ASVS 4.0, NIST SP 800-53, CSF, SP 800-160) |
+| 3 | awslabs/threat-designer (Apache-2.0) | `prompts.py`: the `<quality_guidance>` block and the THREAT SOURCES/TRUST BOUNDARIES/DATA FLOWS passages | `threat_knowledge.system_addition()` into the pipeline's and agent's system prompt |
+| 3 | awslabs/threat-composer (Apache-2.0) | 40 example threat sentences (STRIDE-labeled), the GenAI threat pack (37 threats tagged with OWASP LLM Top 10) | examples of how to write for each STRIDE letter; the GenAI pack only when the design mentions a language model |
+| 2 | Microsoft cloud security benchmark v1 (CC BY 4.0) | the `.xlsx` table | `policies/mcsb_v1.yaml` (86 controls, mapped to NIST 800-53 r4); `design_knowledge.controls_block()` (network, identity, privilege, data, logging) for the bug-hunting step, **`--knowledge` option, off by default since not yet measured** |
+| 1 | ossf/security-baseline (Apache-2.0) | 8 `OSPS-*.yaml` families and 14 mapping files | `policies/ossf_osps_baseline.yaml` (67 requirements, maturity levels 1–3, cross-referenced to SSDF, OpenCRE, CSF, SLSA, CRA…); the SA family has 4 requirements on design-document completeness |
+| 1 | NIST SP 800-218 SSDF (public domain, CC0) | OSCAL JSON catalog | `policies/nist_ssdf.yaml` (42 tasks, referencing ASVS 4.0, NIST SP 800-53, CSF, SP 800-160) |
 
-**Không chép, có lý do:** Threagile (MIT, nhưng 43 luật là mã Go và cần trường dữ liệu mà schema của secai không có); mappings-explorer (Apache-2.0, 2 MB, ánh xạ NIST 800-53 sang ATT&CK, nhưng threat của secai trích CAPEC/CWE chứ không phải ATT&CK nên chưa có nơi dùng); OpenThreatModel (CC BY-SA); CSA MAESTRO (không có file LICENSE); dữ liệu OpenCRE và OWASP AI Exchange (chưa xác minh được giấy phép); các mục mở rộng SA-8 của NIST (trừu tượng, dễ thành "không đủ bằng chứng"); CNCF whitepaper và obsTR (một tác giả, chưa chép).
+**Not copied, with reasons:** Threagile (MIT, but the 43 rules are Go code and need data fields secai's schema
+does not have); mappings-explorer (Apache-2.0, 2 MB, NIST 800-53 to ATT&CK mapping, but secai's threats cite
+CAPEC/CWE rather than ATT&CK so there is no place to use it yet); OpenThreatModel (CC BY-SA); CSA MAESTRO (no
+LICENSE file); OpenCRE data and OWASP AI Exchange (license could not be verified); NIST's SA-8 extended items
+(too abstract, easily becomes "insufficient evidence"); the CNCF whitepaper and obsTR (single author, not
+copied).
 
+**Further reading on 2026-11-06 (no code copied):** AgentGG (agentgg-dev/agentgg, Apache-2.0, TypeScript, 459
+stars) has a step that verifies each finding using a model with read tools: it makes the model trace through
+multiple files before concluding, treats `uncertain` as an honest result for "maybe something's there but not
+sure", and when the model returns empty, writes `uncertain` with a "cut off midway" note instead of letting the
+model fabricate a reason (`VALIDATION_CUT_SHORT`). secai already has the first two ideas (the agent reads across
+multiple files, a downgrade step that keeps `uncertain`), and for the third idea, `retriage_tool_findings` skips a
+file when the answer is cut short, i.e. keeps the prior verdict unchanged. The TypeScript code could not be
+reused directly; only the idea was taken. gosec (Apache-2.0): the list of Go constructs that need checking was
+taken, and a sample-code set with an expected bug count was used to measure (see `THIRD_PARTY_NOTICES.md`).
+Brakeman: a custom license (GitHub reports NOASSERTION, not a standard open-source license), idea only taken,
+nothing copied.
 
-**Đọc thêm ngày 2026-11-06 (không chép mã):** AgentGG (agentgg-dev/agentgg, Apache-2.0, TypeScript, 459 sao) có bước kiểm chứng từng phát hiện bằng model có công cụ đọc: nó bắt model lần theo chuỗi gọi qua nhiều file trước khi kết luận, coi `uncertain` là kết quả trung thực cho "có lẽ có gì đó nhưng không chắc", và khi model trả về rỗng thì ghi `uncertain` kèm thông báo "bị cắt giữa chừng" thay vì để model bịa một lý do (`VALIDATION_CUT_SHORT`). secai đã có hai ý đầu (agent đọc nhiều file, bước hạ cấp giữ `uncertain`) và với ý thứ ba thì `retriage_tool_findings` bỏ qua file khi câu trả lời bị cắt, tức là giữ nguyên verdict cũ. Mã TypeScript không dùng lại được trực tiếp; chỉ lấy ý. gosec (Apache-2.0): lấy danh sách cấu trúc Go cần kiểm tra và dùng bộ mã mẫu có số lỗi kỳ vọng để đo (xem `THIRD_PARTY_NOTICES.md`). Brakeman: giấy phép riêng (GitHub báo NOASSERTION, không phải giấy phép mã nguồn mở chuẩn), chỉ lấy ý, không chép.
+## 20. Module 5 research round: SnailSploit/Claude-Red (2026-11-14)
 
+The most notable project found in this round: `SnailSploit/Claude-Red` (MIT, ~10,700 stars, 79 `SKILL.md` files,
+23 groups — web, auth, Active Directory, wireless, cloud, mobile, AI security, exploit dev, fuzzing, C2, social
+engineering...). Comparing each topic against secai's existing catalog (mostly already vendored from Strix, see
+`THIRD_PARTY_NOTICES.md`):
 
-## 20. Vòng nghiên cứu module 5: SnailSploit/Claude-Red (2026-11-14)
+- **Already overlapping with Strix** (nothing further copied): SQLi, XSS, SSRF, SSTI, XXE, IDOR, file upload, RCE,
+  deserialization, race condition, request smuggling, open redirect, GraphQL, business logic, JWT, OAuth, mass
+  assignment.
+- **Out of scope for the module 5 agent** (the sandbox only runs HTTP, with no corresponding target): wireless
+  (802.11, WPA2/3, EAP, WPS, BLE/Zigbee/Z-Wave/LoRa), Active Directory, mobile (Android/iOS), IoT/firmware/ICS,
+  binary exploitation (stack/heap, ROP), fuzzing (libFuzzer/AFL++), post-exploitation/C2, physical social
+  engineering.
+- **Two topics that are genuinely new, within HTTP scope**: WAF bypass and HTTP parameter pollution — rewritten
+  in secai's own words (not copied verbatim, since the format and voice differ entirely — see
+  `THIRD_PARTY_NOTICES.md`), at `policies/secai_skills/vulnerabilities/waf_bypass.md` and
+  `parameter_pollution.md`.
 
-Dự án đáng chú ý nhất tìm được trong vòng này: `SnailSploit/Claude-Red` (MIT, ~10.700 sao, 79 file `SKILL.md`, 23 nhóm - web, auth, Active Directory, wireless, cloud, mobile, AI security, exploit dev, fuzzing, C2, kỹ nghệ xã hội...). Đối chiếu từng chủ đề với catalogue hiện có của secai (chủ yếu là Strix đã vendor, xem `THIRD_PARTY_NOTICES.md`):
+**Update, same day:** after further deliberation, the final decision was to **vendor all 79 files verbatim**, but
+not as a separate tree under `third_party/claude-red/Skills/` — they are kept in `policies/claude_red_skills/`
+(secai's own data tree, alongside ASVS/OSPS/SSDF/MCSB), keeping only the MIT license text at
+`third_party/claude-red/LICENSE` (the same pattern already used for `pr-agent`, `reviewdog`, `reviewbench`...).
+Technical details and rationale are in `THIRD_PARTY_NOTICES.md` ("SnailSploit/Claude-Red, copied unmodified into
+secai's own data tree").
 
-- **Đã trùng Strix** (không chép thêm): SQLi, XSS, SSRF, SSTI, XXE, IDOR, file upload, RCE, deserialization, race condition, request smuggling, open redirect, GraphQL, business logic, JWT, OAuth, mass assignment.
-- **Ngoài phạm vi agent module 5** (sandbox chỉ chạy HTTP, không có target tương ứng): wireless (802.11, WPA2/3, EAP, WPS, BLE/Zigbee/Z-Wave/LoRa), Active Directory, mobile (Android/iOS), IoT/firmware/ICS, khai thác nhị phân (stack/heap, ROP), fuzzing (libFuzzer/AFL++), post-exploitation/C2, kỹ nghệ xã hội vật lý.
-- **Hai chủ đề thật sự mới, trong phạm vi HTTP**: WAF bypass và HTTP parameter pollution - viết lại bằng lời secai (không chép nguyên văn vì khuôn dạng và giọng văn khác hẳn - xem `THIRD_PARTY_NOTICES.md`), tại `policies/secai_skills/vulnerabilities/waf_bypass.md` và `parameter_pollution.md`.
+## 21. Research round for RQ2 at large scale: ways to reduce false positives in LLM PR review (2026-11-18)
 
-**Cập nhật cùng ngày:** sau khi cân nhắc qua lại, quyết định cuối cùng là **vendor nguyên văn cả 79 file**, nhưng không tách thành cây riêng dưới `third_party/claude-red/Skills/` - để chúng trong `policies/claude_red_skills/` (cây dữ liệu của chính secai, cùng chỗ với ASVS/OSPS/SSDF/MCSB), chỉ giữ văn bản giấy phép MIT ở `third_party/claude-red/LICENSE` (đúng khuôn đã dùng cho `pr-agent`, `reviewdog`, `reviewbench`...). Chi tiết kỹ thuật và lý do ở `THIRD_PARTY_NOTICES.md` ("SnailSploit/Claude-Red, copied unmodified into secai's own data tree").
+Motivation: RQ2 has just measured the full 222/222 PRs for the first time (§4.4.3
+`chuong4_ket_qua_thuc_nghiem.md`), showing that at increased scale, SAST+LLM has a *grounded* precision (0.49) and
+a false-positive rate on clean PRs (0.32) **worse** than SAST alone (0.53 / 0.21) — the opposite of the "best of
+both" impression suggested by the earlier, smaller 40-case sample. Looking for any project/paper that correctly
+addresses this exact problem (LLM review false positives increasing at scale) that secai has not yet tried.
 
-## 21. Vòng nghiên cứu cho RQ2 ở quy mô lớn: tìm cách giảm báo nhầm khi LLM review PR (2026-11-18)
+- **Cursor, technical blog post "Building Bugbot"** (cursor.com/blog/building-bugbot, 01/2026). Not source
+  code/a paper (just a company blog post, no license needed since only the idea is taken) — per the blog, they
+  run **8 parallel review passes with randomly shuffled file/diff order, then take a majority vote**, which they
+  call one of the most effective improvements for reducing false positives in LLM-based PR review in a real
+  product. secai currently only has one detection pass + one separate refutation pass per comment (`--verify`),
+  with no multiple independent DETECTION passes followed by a vote — this is a mechanism genuinely not yet tried,
+  matching exactly the problem just measured, but costing ~N times more tokens if N passes are run. **Best
+  candidate to try**, noted in `docs/de_cuong.md` under "not yet done" as the next direction.
+- **ZeroFalse** (arXiv:2510.02534) and **LLM4FPM** (arXiv:2411.03079v2) — confirmed to be real (see §3), but both
+  need new infrastructure (data-flow trace extraction, fuller code context per finding) that secai does not yet
+  have; better suited to be cited as comparative context in the thesis (ZeroFalse achieves F1 0.912 on a Java
+  benchmark with an architecture close to secai's) than to implement immediately.
+- **SWR-Bench** (arXiv:2509.01494, "Assessing LLM Performance in Real-World Code Review Comment Generation") —
+  not security-specific, but its main conclusion (precision, not recall, is the main bottleneck of LLM-based
+  review, and lack of project-specific knowledge is the main cause of false positives) matches exactly the
+  pattern secai just measured — worth citing as evidence that this is a general weakness of LLM review, not a
+  flaw unique to secai.
+- **No other** measurement of LLM PR review at a sufficiently large scale (100+ cases) with precision/FPR
+  figures directly comparable to secai's own numbers could be found — public figures vary wildly by
+  model/setup (one company blog reports one model achieving 100% recall on the OWASP Benchmark, another only
+  1.1%, with a warning that the model may have memorized that benchmark) — exactly the warning secai's own README
+  already states about this risk, with no stronger source to cite.
 
-Động lực: RQ2 vừa đo đủ 222/222 PR lần đầu (§4.4.3 `chuong4_ket_qua_thuc_nghiem.md`) cho thấy khi tăng quy mô, SAST+LLM
-có precision *grounded* (0,49) và tỉ lệ báo nhầm trên PR sạch (0,32) **tệ hơn** SAST đơn thuần (0,53 / 0,21) - ngược
-với ấn tượng "được cả hai" mà mẫu 40 ca nhỏ hơn từng gợi ý. Tìm xem có dự án/bài báo nào xử lý đúng vấn đề này (báo
-nhầm của LLM review tăng ở quy mô lớn) mà secai chưa thử.
+## 22. Ninth research round: multi-vote, pentest agent benchmarks, LLM-generated PoCs (2026-11-20)
 
-- **Cursor, blog kỹ thuật "Building Bugbot"** (cursor.com/blog/building-bugbot, 01/2026). Không phải mã nguồn/bài báo
-  (chỉ blog của hãng, không cần giấy phép vì chỉ lấy ý tưởng) - theo blog, chạy **8 lượt review song song với thứ tự
-  file/diff bị xáo trộn ngẫu nhiên rồi vote đa số**, họ gọi đây là một trong những cải tiến hiệu quả nhất để giảm báo
-  nhầm trong review PR bằng LLM ở sản phẩm thật. secai hiện chỉ có một lượt phát hiện + một lượt phản chứng riêng cho
-  từng comment (`--verify`), chưa có nhiều lượt PHÁT HIỆN độc lập rồi vote - đây là một cơ chế thật sự chưa thử, đúng
-  hướng với vấn đề vừa đo được, nhưng tốn thêm ~N lần token nếu chạy N lượt. **Ứng viên tốt nhất để thử nghiệm**, ghi
-  vào `docs/de_cuong.md` mục "chưa làm" làm hướng tiếp theo.
-- **ZeroFalse** (arXiv:2510.02534) và **LLM4FPM** (arXiv:2411.03079v2) - đã xác minh là có thật (xem §3), nhưng cả hai
-  cần hạ tầng mới (trích trace luồng dữ liệu, ngữ cảnh mã đầy đủ hơn mỗi finding) mà secai chưa có; phù hợp hơn để
-  trích dẫn làm bối cảnh so sánh trong luận văn (ZeroFalse đạt F1 0,912 trên benchmark Java bằng kiến trúc gần giống
-  secai) hơn là triển khai ngay.
-- **SWR-Bench** (arXiv:2509.01494, "Assessing LLM Performance in Real-World Code Review Comment Generation") - không
-  chuyên về bảo mật, nhưng kết luận chính của nó (precision, không phải recall, là nút thắt chính của review bằng
-  LLM, và việc thiếu kiến thức riêng của từng dự án là nguyên nhân chính gây báo nhầm) khớp đúng với mẫu hình secai
-  vừa đo được - đáng trích dẫn làm bằng chứng rằng đây là điểm yếu chung của LLM review, không phải lỗi riêng của secai.
-- **Không tìm được** một lần đo LLM review PR nào khác ở quy mô đủ lớn (100+ ca) với số precision/FPR có thể so sánh
-  trực tiếp với số của secai - các con số công khai dao động rất mạnh theo model/thiết lập (một blog hãng báo một
-  model đạt recall 100% trên OWASP Benchmark, model khác chỉ 1,1%, kèm cảnh báo model có thể đã học thuộc benchmark
-  đó) - đúng cảnh báo mà README của secai đã tự nêu về rủi ro này, không có nguồn mạnh hơn để trích.
+Motivation: the `--vote` feature (proposed in §21, Bugbot-style) has just been implemented (`vote_merge`/
+`review_pr_voted` in `secai/pr_review.py`) and is in the process of being measured at the scale of 222 PRs
+(blocked by quota, see `docs/changelog.md` 2026-11-20). Looking for any new research (after §21) that says more
+about whether voting actually picks the right answer, and anything relevant to RQ3 (generating security tests)
+and RQ5 (agent mode) not yet measured.
 
-## 22. Vòng nghiên cứu thứ chín: multi-vote, pentest agent benchmark, sinh PoC bằng LLM (2026-11-20)
+**Vote/ensemble for LLM review — mixed signal, worth recording as a limitation of the thesis:**
+- Tencent + Fudan, ICSE 2026 SEIP, arXiv:2601.18844 (verified, see §3): a 3-round majority vote is part of a
+  combined technique achieving 94-98% false-positive elimination on a real system — **supports the voting
+  direction**, but does not isolate the vote's own contribution.
+- M. A. Ullah, A. Serwadda, arXiv:2602.18492 (02/2026, the main experiment is on text-to-SQL rather than code
+  review in general, needs careful reading before citing it as evidence for code review): argues that
+  **absolute consensus (unanimity) is more sensible than majority** when the cost of wrongly accepting is higher
+  than the cost of wrongly rejecting — matching exactly secai's situation (RQ2 at scale 222: SAST+LLM
+  false-positives clean PRs at 0.32 vs SAST at 0.21, worse). Consensus voting also guards against *correlated*
+  judge error across rounds, which majority voting does not guard against, if the rounds share the same
+  model/same bias.
+- A technical blog post and a personal experiment (DEV Community, running a 7B model 51 times, not peer-reviewed
+  research) warns the opposite: majority voting can pick what is "repeated most often" (persistence) rather than
+  what is correct, and setting the threshold too high loses exactly the rare/hard bugs that only a few rounds
+  catch.
 
-Động lực: tính năng `--vote` (đề xuất ở §21, Bugbot-style) vừa được cài (`vote_merge`/`review_pr_voted` trong
-`secai/pr_review.py`) và đang trong quá trình đo ở quy mô 222 PR (gặp bế tắc quota, xem `docs/changelog.md`
-2026-11-20). Tìm xem có nghiên cứu mới nào (sau §21) nói rõ hơn về việc vote có thực sự chọn đúng không, có gì cho
-RQ3 (sinh test bảo mật) và RQ5 (chế độ agent) chưa đo.
+  **A concrete, low-cost proposal (infrastructure already exists, no new code needed):** `vote_merge()`/
+  `review_pr_voted()` already accepts a `quorum` parameter independent of `votes` (default `votes // 2 + 1` =
+  majority) but the CLI (`secai pr --vote N`) does not yet let `quorum` be set to anything other than majority.
+  A cheap experiment would be comparing `--vote 3` quorum=2 (majority, currently measured) against quorum=3
+  (absolute consensus) on the **same existing 40-case sample** (seed 7) — no new detection pass is needed if the
+  raw data of the 3 independent passes per case is kept (currently `review_pr_voted` only returns the merged
+  result; a small change is needed to log each pass separately and then merge offline with different quorums —
+  **cheaper than re-running the vote since it costs no additional LLM calls**). Noted in `docs/de_cuong.md` under
+  "not yet done" as the next direction for RQ2.
 
-**Vote/ensemble cho LLM review - tín hiệu trái chiều, đáng ghi vào giới hạn của luận văn:**
-- Tencent + Fudan, ICSE 2026 SEIP, arXiv:2601.18844 (đã xác minh, xem §3): majority-vote 3 lượt là một phần của tổ
-  hợp đạt 94-98% loại báo nhầm trên hệ thống thật - **ủng hộ hướng vote**, nhưng không tách riêng đóng góp của vote.
-- M. A. Ullah, A. Serwadda, arXiv:2602.18492 (02/2026, thí nghiệm chính trên text-to-SQL chứ không phải code review
-  nói chung, cần đọc kỹ trước khi trích là bằng chứng cho code review): lập luận **đồng thuận tuyệt đối (unanimity)
-  hợp lý hơn đa số** khi chi phí chấp nhận nhầm cao hơn chi phí từ chối nhầm - khớp đúng tình huống secai (RQ2 quy
-  mô 222: SAST+LLM báo nhầm trên PR sạch 0,32 so với SAST 0,21, tệ hơn). Vote đồng thuận còn chống được lỗi *tương
-  quan* giữa các lượt (judge error correlated) mà vote đa số không chống được, nếu các lượt dùng cùng model/cùng
-  thiên kiến.
-- Bài blog kỹ thuật và một thực nghiệm cá nhân (DEV Community, chạy model 7B 51 lần, không phải nghiên cứu có bình
-  duyệt) cảnh báo ngược: vote đa số có thể chọn cái "được lặp lại nhiều" (persistence) thay vì cái đúng, và hạ
-  ngưỡng quá cao làm mất đúng những lỗi hiếm/khó mà chỉ vài lượt bắt được.
+**RQ3 (generating security tests) — a warning and counter-evidence for the measured 4/8-valid result
+(2026-11-19):**
+- CyberGym, arXiv:2506.02548: the same validation method secai already uses — a PoC/test is actually run against
+  the version BEFORE and AFTER the patch to confirm the bug is reproduced — **independent counter-evidence
+  supporting secai's method** (not an oddly invented approach).
+- PoC-Gym, arXiv:2602.04165 ("I Can't Believe It's Not a Valid Exploit"): warns that the success rate of
+  LLM-generated PoCs is easily inflated by a loose measurement method — **further reason to keep the real-run
+  validation step** (not trusting the LLM's own judgment alone) that secai already does, and to avoid
+  over-interpreting the 4/8 figure (2026-11-19) as "50% validity" in general without stating the sample size
+  clearly (1 project, 1 run).
+- Another web-PoC study (arXiv:2510.10148) reports real PoCs running successfully at 8-34% depending on the CVE
+  disclosure stage — similar order of magnitude to secai's measured 4/8 = 50% (higher, but a different
+  benchmark/different model, not directly comparable).
 
-  **Đề xuất cụ thể, chi phí rẻ (hạ tầng đã có sẵn, không cần code mới):** `vote_merge()`/`review_pr_voted()` đã nhận
-  tham số `quorum` độc lập với `votes` (mặc định `votes // 2 + 1` = đa số) nhưng CLI (`secai pr --vote N`) chưa
-  cho đặt `quorum` khác đa số. Một thử nghiệm rẻ là so sánh `--vote 3` quorum=2 (đa số, đang đo) với quorum=3 (đồng
-  thuận tuyệt đối) trên **cùng mẫu 40 ca** đã có (seed 7) - không cần lượt phát hiện mới nếu giữ lại dữ liệu thô của
-  3 lượt độc lập mỗi ca (hiện `review_pr_voted` chỉ trả về kết quả đã hợp nhất, cần sửa nhỏ để log riêng từng lượt
-  rồi hợp nhất lại ngoại tuyến với quorum khác nhau - **rẻ hơn chạy lại vote vì không tốn thêm lượt gọi LLM nào**).
-  Ghi vào `docs/de_cuong.md` mục "chưa làm" làm hướng tiếp theo cho RQ2.
+**RQ5 (agent mode) — candidate benchmarks for measurement, not yet implemented:**
+- AutoPenBench (arXiv:2410.03225, source code available): 33 tasks in Docker, measured by milestone rather than a
+  binary success/failure — the milestone-based measurement approach could be borrowed for RQ5 instead of just
+  "found N bugs". Their main finding (worth citing): a fully automated agent is mainly limited because
+  **the LLM's randomness reduces reliability**, and a human-assisted version performs much better — matching
+  secai's own concern that "agent mode is not yet measured".
+- "Decoupled Web Penetration Testing Benchmark" (2026): separates vulnerability discovery from exploitation by
+  seeding bugs with a known answer key — close to how secai's `vuln_shop` already works (seeded bugs), could be
+  a comparison source when RQ5 is measured. The figures on this page are self-reported, the original paper has
+  not been cross-checked.
+- No open-source pentest agent tool was found that enforces scope by code (network/tool-layer allowlist)
+  combined with real-run PoC validation CyberGym-style — exactly the differentiator already noted in section 2,
+  still true in this round of searching.
 
-**RQ3 (sinh test bảo mật) - cảnh báo và đối chứng cho kết quả 4/8 hợp lệ đã đo (2026-11-19):**
-- CyberGym, arXiv:2506.02548: cùng phương pháp xác nhận secai đã dùng - PoC/test được chạy thật trên bản TRƯỚC và
-  SAU khi vá để xác nhận tái hiện được lỗi - **đối chứng độc lập ủng hộ cách đo của secai** (không phải tự nghĩ ra
-  cách làm lạ).
-- PoC-Gym, arXiv:2602.04165 ("I Can't Believe It's Not a Valid Exploit"): cảnh báo tỉ lệ thành công của PoC do LLM
-  sinh dễ bị thổi phồng theo cách đo không chặt - **lý do thêm để giữ nguyên bước xác nhận chạy thật** (không tin
-  riêng LLM tự phán) mà secai đã làm, và để không diễn giải quá tay con số 4/8 (2026-11-19) là "validity 50%" nói
-  chung mà không nêu rõ cỡ mẫu (1 project, 1 lần chạy).
-- Nghiên cứu web-PoC khác (arXiv:2510.10148) báo tỉ lệ PoC thật chạy được 8-34% tùy giai đoạn công bố CVE - cùng cỡ
-  với 4/8 = 50% secai đo được (cao hơn, nhưng khác benchmark/khác model, không so trực tiếp được).
+**Could not be verified** (only via a third-party summary, original paper not read): Tencent's 94-98% figure
+(different summary sources report slightly different numbers); the exact results of arXiv:2602.18492 (the main
+experiment is text-to-SQL, not code review — be careful citing it as direct evidence); self-reported figures from
+Argus/Pensar Apex (vendor benchmark, code not read).
 
-**RQ5 (chế độ agent) - benchmark ứng viên khi đo, chưa triển khai:**
-- AutoPenBench (arXiv:2410.03225, có mã nguồn): 33 tác vụ trong Docker, đo theo mốc (milestone) thay vì nhị phân
-  thành công/thất bại - cách đo milestone có thể mượn cho RQ5 thay vì chỉ "tìm được N lỗi".
-  Phát hiện chính của họ (đáng trích): agent tự động hoàn toàn bị giới hạn chủ yếu vì **độ ngẫu nhiên của LLM làm
-  giảm độ tin cậy**, bản có người hỗ trợ tốt hơn hẳn - cùng hướng với lo ngại "agent mode chưa đo được" của secai.
-- "Decoupled Web Penetration Testing Benchmark" (2026): tách riêng phát hiện lỗ hổng khỏi khai thác bằng cách gài
-  lỗi có đáp án chuẩn - gần với cách `vuln_shop` của secai đã làm (lỗi gài sẵn), có thể là nguồn so sánh khi RQ5 đo.
-  Số liệu trên trang này là tự công bố, chưa đối chiếu bài gốc.
-- Không tìm được công cụ pentest agent mã nguồn mở nào cưỡng chế phạm vi bằng mã (allowlist tầng mạng/công cụ) kết
-  hợp với xác nhận PoC chạy thật kiểu CyberGym - đúng điểm khác biệt đã ghi ở mục 2, vẫn đúng ở vòng tìm này.
+## 23. Tenth research round: reading real code and direct integration (2026-11-20)
 
-**Không xác minh được** (chỉ qua tóm tắt bên thứ ba, chưa đọc bài gốc): tỉ lệ 94-98% của Tencent (nguồn tóm tắt
-khác nhau ghi số hơi khác nhau); kết quả chính xác của arXiv:2602.18492 (thí nghiệm chính là text-to-SQL, không
-phải code review bảo mật - cẩn thận khi trích làm bằng chứng trực tiếp); các con số tự công bố của Argus/Pensar Apex
-(vendor benchmark, chưa đọc mã).
+Unlike previous rounds (which only read ideas and then rewrote them), this round **clones and reads real source
+code** (not taking at face value the entries recorded in §17 from the 2026-11-04 round, since those may be
+outdated or mistaken), re-verifies the license via the actual `LICENSE` file in the cloned repo, then integrates
+directly into secai.
 
-## 23. Vòng nghiên cứu thứ mười: đọc mã thật và tích hợp trực tiếp (2026-11-20)
+**Re-verified and integrated:**
 
-Khác các vòng trước (chỉ đọc ý tưởng rồi viết lại), vòng này **clone và đọc mã nguồn thật** (không tin suông các
-mục đã ghi ở §17 từ vòng 2026-11-04, vì đó có thể đã lỗi thời hoặc ghi nhầm), xác minh lại license bằng file
-`LICENSE` thật trong repo đã clone, rồi tích hợp trực tiếp vào secai.
+- **anthropics/defending-code-reference-harness** (Apache-2.0, confirmed with a real `LICENSE` file, commit
+  `d3bea6b`, 2026-08-06) - the repo is real, not something a prior agent fabricated. `.claude/skills/triage/SKILL.md`
+  section "3c. Tally votes" clearly describes: when N independent verifier passes fail to reach a majority (a
+  tie, or the majority is CANNOT_VERIFY), this is an **explicit policy decision**, not a silent drop — three
+  choices: `precision` (discard, default), `recall` (keep, flagged `needs_manual_test`), `ask` (ask the user).
+  This is prompt/markdown for Claude Code to execute itself, not runnable Python code, so **there is nothing to
+  copy verbatim** — only the idea (an explicit policy for edge cases) was taken, rewritten to fit secai's own
+  voting shape (how many passes confirmed a comment group, quite different from their tally of
+  TRUE/FALSE/CANNOT_VERIFY on a single, already-identified candidate).
+  **Integrated:** `vote_merge()` in [`secai/pr_review.py`](../secai/pr_review.py) gained a parameter
+  `near_miss_policy: str = "precision"` - **the default behavior is unchanged from before** (every existing test
+  still passes unmodified); when set to `"recall"`, a candidate missing exactly 1 vote to reach quorum is kept
+  instead of discarded, clearly marked in the comment body (`"(near-miss vote, kept under recall policy) ..."`).
+  Exposed via the CLI as `--vote-near-miss {precision,recall}`. The `"ask"` policy (asking the user mid-run)
+  **not done** - doesn't fit a batch-evaluation harness (`eval/run_pr_eval.py`) that runs non-interactively. Test:
+  `tests/test_pr_tiering.py` (`test_vote_merge_near_miss_policy_*`, 4 new cases).
+  **Important note for the thesis:** this parameter has NOT been measured on a real model (only unit-tested with
+  fake data) - before using `--vote-near-miss recall` for any reported figures, it must be measured on the same
+  existing sample (40 cases, seed 7) to know how much it changes precision/recall/FPR, the same way `--vote`
+  itself was measured in §21 before being used in reporting.
 
-**Đã xác minh lại và tích hợp:**
+- **Lazarus-AI/clearwing** (MIT, confirmed with a real `LICENSE` file, (c) 2026 Eric Hartford, commit `975c23d`,
+  2026-11-05) - the repo is real, and the "variant-finding" item §17 recorded is indeed accurate (not something a
+  prior agent fabricated), located at `clearwing/sourcehunt/variant_loop.py` ("Variant Hunter Loop", confirmed
+  via test `tests/test_knowledge_source_entities.py::test_variant_finding_links_to_parent` and the knowledge-graph
+  edge `VARIANT_OF`). Mechanism: for each confirmed finding, asks the model to generate ONE cheap regex plus a
+  semantic description, then greps the entire codebase for structural matches (excluding the original finding's
+  own file:line), feeding each match back into the pool as a new hypothesis ("a similar pattern was just
+  confirmed at X:Y, check whether this spot has the same bug").
+  **Integrated:** a new module [`secai/variant_search.py`](../secai/variant_search.py)
+  (`generate_pattern`/`search_variants`/`find_variants`) - fully rewritten in secai's own style, using the
+  existing `code_scan.iter_source_files` instead of reimplementing clearwing's own `os.walk`/directory-exclusion
+  list (avoiding duplication, per the no-hardcoding/don't-rewrite-what-already-exists principle); no line of
+  clearwing's code copied. The result of `find_variants()` is NEW `Finding`s, NOT YET verified (`verdict=None`) -
+  the module only suggests places worth a second look, drawing no conclusion itself. Test:
+  `tests/test_variant_search.py` (8 cases, simulated LLM via `FakeLLM.structured()`).
+  **Not yet wired into the pipeline:** no CLI flag yet calls `find_variants()` (e.g. `secai review --variants`,
+  run once for each `true_positive` finding after triage) - left as a next step, since wiring into
+  `code_scan.py`/`review` is the pipeline currently being really measured (`eval/evaluate.py`), and risks changing
+  current measured behavior if done hastily without carefully reviewing the entire triage flow.
 
-- **anthropics/defending-code-reference-harness** (Apache-2.0, xác nhận file `LICENSE` thật, commit `d3bea6b`,
-  2026-08-06) - repo có thật, không phải agent trước bịa ra. `.claude/skills/triage/SKILL.md` mục "3c. Tally
-  votes" mô tả rõ: khi N lượt verifier độc lập không đạt đa số (hòa, hoặc đa số là CANNOT_VERIFY), đây là một
-  **quyết định chính sách tường minh**, không âm thầm loại bỏ - ba lựa chọn `precision` (loại, mặc định), `recall`
-  (giữ, đánh dấu `needs_manual_test`), `ask` (hỏi người dùng). Đây là prompt/markdown cho Claude Code tự thực thi,
-  không phải mã Python chạy được, nên **không có gì để chép nguyên văn** - chỉ ý tưởng (chính sách tường minh cho
-  trường hợp biên) được viết lại cho đúng hình dạng vote của secai (nhóm comment được bao nhiêu lượt xác nhận,
-  khác hẳn tally TRUE/FALSE/CANNOT_VERIFY trên một ứng viên đã định danh sẵn của họ).
-  **Đã tích hợp:** `vote_merge()` trong [`secai/pr_review.py`](../secai/pr_review.py) có thêm tham số
-  `near_miss_policy: str = "precision"` - **hành vi mặc định giữ nguyên y hệt trước đây** (mọi test cũ vẫn pass
-  không sửa); khi set `"recall"`, một ứng viên thiếu đúng 1 phiếu để đạt quorum được giữ lại thay vì loại, đánh dấu
-  rõ trong nội dung comment (`"(near-miss vote, kept under recall policy) ..."`). Lộ ra CLI qua `--vote-near-miss
-  {precision,recall}`. Chính sách `"ask"` (hỏi người dùng giữa chừng) **chưa làm** - không hợp với harness đo hàng
-  loạt (`eval/run_pr_eval.py`) chạy không tương tác. Test: `tests/test_pr_tiering.py`
-  (`test_vote_merge_near_miss_policy_*`, 4 ca mới).
-  **Lưu ý quan trọng cho luận văn:** tham số này CHƯA được đo trên model thật (chỉ có unit test với dữ liệu giả
-  định) - trước khi dùng `--vote-near-miss recall` cho bất kỳ số liệu nào, phải đo trên cùng mẫu đã có (40 ca, seed
-  7) để biết nó đổi precision/recall/FPR bao nhiêu, giống cách `--vote` tự nó được đo ở §21 trước khi dùng cho báo
-  cáo.
-
-- **Lazarus-AI/clearwing** (MIT, xác nhận file `LICENSE` thật, (c) 2026 Eric Hartford, commit `975c23d`,
-  2026-11-05) - repo có thật, và mục "tìm biến thể" mà §17 ghi là đúng thật (không phải agent trước bịa), nằm ở
-  `clearwing/sourcehunt/variant_loop.py` ("Variant Hunter Loop", xác nhận qua test
-  `tests/test_knowledge_source_entities.py::test_variant_finding_links_to_parent` và cạnh đồ thị tri thức
-  `VARIANT_OF`). Cơ chế: với mỗi finding đã xác nhận, nhờ model sinh MỘT regex rẻ + một câu mô tả ngữ nghĩa, rồi
-  grep toàn bộ mã nguồn tìm chỗ khớp cấu trúc (loại trừ đúng file:dòng của finding gốc), đưa mỗi chỗ khớp trở lại
-  pool làm giả thuyết mới ("một mẫu tương tự vừa được xác nhận tại X:Y, kiểm xem chỗ này có cùng lỗi không").
-  **Đã tích hợp:** module mới [`secai/variant_search.py`](../secai/variant_search.py)
-  (`generate_pattern`/`search_variants`/`find_variants`) - viết lại hoàn toàn bằng phong cách secai, dùng
-  `code_scan.iter_source_files` có sẵn thay vì tự viết lại `os.walk`/danh sách thư mục bỏ qua của clearwing (tránh
-  trùng lặp, đúng nguyên tắc không hardcode/không viết lại cái đã có); không chép dòng mã nào của clearwing. Kết
-  quả `find_variants()` là các `Finding` MỚI, CHƯA xác minh (`verdict=None`) - module chỉ đề xuất chỗ cần xem lại,
-  không tự kết luận gì. Test: `tests/test_variant_search.py` (8 ca, LLM giả lập qua `FakeLLM.structured()`).
-  **Chưa nối vào pipeline**: chưa có cờ CLI nào gọi `find_variants()` (vd. `secai review --variants`, chạy một lần
-  cho mỗi finding `true_positive` sau triage) - để lại làm hướng tiếp theo, vì nối vào `code_scan.py`/`review`
-  đang là pipeline được đo thật (`eval/evaluate.py`), rủi ro đổi hành vi đo hiện tại nếu làm vội trong lúc không
-  review kỹ toàn bộ luồng triage.
-
-**Quyết định không tích hợp sâu hơn (ghi lại để không lặp lại công sức tìm hiểu):**
-- Mô hình trạng thái 4 mức `reportable`/`suppressed`/`not_applicable`/`deferred` của **openai/codex-security**
-  (Apache-2.0, xác nhận file `LICENSE` thật, commit `9b7b90c`, lấy từ `sdk/typescript/docs/sdk.md` và
-  `cli-skills.test.ts`, TypeScript không phải Python) có thật, đúng như §17 đã ghi. Không tích hợp vào
-  `Finding.verdict` của secai (hiện là `true_positive`/`false_positive`/`uncertain`) trong vòng này vì đây là
-  thay đổi schema lan rộng (ảnh hưởng `report.py`, `eval/evaluate.py`, `store.py`, web UI...), rủi ro cao hơn giá
-  trị thêm được so với 2 mục trên - cần một phiên riêng, đọc kỹ toàn bộ nơi `verdict` được dùng trước khi đổi.
+**Decision not to integrate further (recorded to avoid repeating the research effort):**
+- The 4-state model `reportable`/`suppressed`/`not_applicable`/`deferred` of **openai/codex-security**
+  (Apache-2.0, confirmed with a real `LICENSE` file, commit `9b7b90c`, taken from `sdk/typescript/docs/sdk.md`
+  and `cli-skills.test.ts`, TypeScript not Python) is real, exactly as §17 recorded. Not integrated into secai's
+  `Finding.verdict` (currently `true_positive`/`false_positive`/`uncertain`) in this round because it is a
+  wide-reaching schema change (affecting `report.py`, `eval/evaluate.py`, `store.py`, the web UI...), with higher
+  risk than added value compared to the two items above - needs its own dedicated session, carefully reading
+  every place `verdict` is used before changing it.

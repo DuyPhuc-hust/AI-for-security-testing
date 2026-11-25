@@ -1,65 +1,68 @@
-# Bản đồ dự án mã nguồn mở theo module
+# Open-source project map by module
 
-Kết quả vòng nghiên cứu thứ hai: với mỗi module, dự án mở nào đáng tham khảo, giấy phép ra sao, và lấy gì. Giấy phép
-đều được **đọc từ file LICENSE của bản clone** (trừ chỗ ghi "chưa xác minh"). Code clone chỉ được đọc, không chạy.
-Nguyên tắc: tự viết lại, chỉ ghi công ý tưởng; chỉ chép code/dữ liệu khi giấy phép cho phép và có ghi công.
+Result of the second research round: for each module, which open-source projects are worth consulting, what their
+license is, and what was taken. Licenses are all **read from the LICENSE file of the clone** (except where marked
+"unverified"). Cloned code was only read, never run. Principle: rewrite everything ourselves, only give credit for
+ideas; only copy code/data when the license permits it and with attribution given.
 
-## 1. Theo module
+## 1. By module
 
-| Module | Dự án | Giấy phép | Kết luận | Lấy gì |
+| Module | Project | License | Conclusion | What was taken |
 |---|---|---|---|---|
-| 1. Requirements | OWASP ASVS 5.0 | CC BY-SA 4.0 | dữ liệu + ghi công | 345 yêu cầu (L1 70 · L2 183 · L3 92), thêm trường `level`. **Không có cột CWE** ở bản 5.0; CWE phải đi qua ASVS 4.0.3 và file chuyển đổi 4.0.3→5.0. Phần chép nguyên văn phải tách riêng file |
-| | OSPS Baseline (OpenSSF) | Apache-2.0 | dữ liệu + ghi công | **Đã xong** (không còn draft): `policies/ossf_osps_baseline.yaml` (67 yêu cầu, preset cộng dồn `osps-l1/l2/l3`, tham chiếu chéo SSDF/OpenCRE/CSF/SLSA/CRA); 4 yêu cầu SA dùng trong `secai/design_completeness.py` |
-| | NIST OSCAL content | phạm vi công cộng | dữ liệu | SSDF dạng máy đọc; mô hình catalog → profile → resolved catalog tương ứng preset của secai |
-| | Compliance Trestle · OpenSSF Scorecard | Apache-2.0 | ý tưởng | Bộ kiểm tra catalog (id trùng, tham chiếu treo); ma trận truy vết COVERED/PARTIAL/GAP |
-| | Semgrep rules registry | Semgrep Rules License v1.0 (**không phải OSI**: dùng nội bộ, cấm phân phối lại) | không đóng gói | Chỉ gọi lúc chạy; người dùng tự tải |
-| 2. Design review | OWASP Threat Model Library | MIT | ý tưởng/dữ liệu | **Đã xong**: schema trích xuất có cấu trúc (actors/data stores/flows/assumptions) đã có thật trong `secai/models.py` (`Component`, `DataFlow`, `trust_boundaries`, `assumptions`), không còn chỉ là ý tưởng |
-| | OWASP CheatSheetSeries | CC BY-SA 4.0 | chỉ liên kết | Ánh xạ "nhóm lỗi → cheat sheet URL"; không chép văn bản |
-| | ACSE-Eval (code MIT, **dữ liệu giấy phép mâu thuẫn**: CC BY-SA vs CC BY-NC-SA) | | ý tưởng | Cách chấm threat sinh ra so với danh sách chuẩn; không đóng gói dữ liệu |
-| 3. Threat model | Threagile | MIT | ý tưởng | Quy tắc rủi ro có sẵn STRIDE + CWE |
-| | OWASP pytm | MIT | dữ liệu + ghi công | 114 mẫu threat (điều kiện, mức độ, tham chiếu CAPEC/CWE) làm danh mục kiểm tra độ đầy đủ |
-| | Red Hat agentic-threat-modeling | Apache-2.0 | ý tưởng (**adopted AI review**) | Lập hồ sơ kẻ tấn công (8 loại) trước khi liệt kê threat: `secai threats --actors`, tự viết lại, không chép; đo 2026-11-24: chưa có lợi ích có ý nghĩa |
-| | TM-Bench, STRIDE GPT | không có repo/dữ liệu công khai (TM-Bench); MIT (STRIDE GPT) | chỉ đọc | TM-Bench: đáp án là threat model do LLM sinh, chấm bằng LLM-judge; không dùng |
-| | OWASP Threat Dragon | Apache-2.0 | định dạng đích | JSON v2 để xuất kết quả mở được trong công cụ thật; bảng loại thành phần → nhóm STRIDE |
-| | Open Threat Model (OTM) | CC BY-SA 4.0 | chỉ tham chiếu | Không chép spec/ví dụ vào repo MIT |
-| 4. Code / PR review | Gitleaks | MIT | dữ liệu + ghi công | ~130 luật phát hiện secret (regex + entropy) để port sang Python |
-| | PR-Agent (Qodo) | MIT | ý tưởng/code | Đăng review theo dòng, dự phòng khi neo dòng sai, chống trùng comment, nén diff |
-| | Opengrep | LGPL-2.1 | công cụ ngoài | Gọi như tiến trình ngoài, đọc luật Semgrep, xuất SARIF |
-| | IRIS, claude-code-security-review | MIT | đã áp dụng ý tưởng | Xem related_work.md |
-| | vulnhuntr, Kodus | AGPL-3.0 | chỉ ý tưởng | Không dùng code/prompt |
-| | CIVER (arXiv:2610.36010), Attributable Security Review / MalPR-Bench (arXiv:2608.25730) | bài báo; không đọc/không dùng mã nguồn | adopted AI review (chỉ ý tưởng) | Kiểm tra can thiệp: xoá dòng bị dẫn chứng, hỏi lại; lỗi thật phải biến mất ở can thiệp đích và vẫn còn ở can thiệp đối chứng (`secai/pr_counterfactual.py`, `secai pr --counterfactual`). Viết lại từ đầu, không tái hiện kết quả của hai bài |
-| | Adaptive Code Revision Attacks (arXiv:2610.05399) | bài báo | adopted AI review (chỉ ý tưởng) | Kẻ tấn công đổi thứ reviewer đọc, không đổi hành vi của code: các phép viết lại giữ nguyên chương trình (kiểm bằng AST) trong `eval/pr_rewrites.py`, `eval/pr_robustness.py`. Không dùng AFCRA/AFCRA-Bench; chỉ đo tính bền trước phép viết lại cố định, không có kẻ tấn công thích ứng theo phản hồi |
-| | A.S.E 2.0 / CASE-Bench (arXiv:2611.06294) | bài báo | không dùng | Đo code do LLM *sinh ra* (145 tác vụ Docker từ CVE), không phải reviewer; không tìm thấy liên kết bộ dữ liệu trong bài. Xem docs/changelog.md |
-| 5. Security tests | Schemathesis | MIT | thư viện/ý tưởng | Test theo đặc tả OpenAPI (không cần harness viết tay); mẫu kiểm tra BOLA/IDOR |
-| | RESTler | MIT | ý tưởng | Danh mục "checker" bảo mật REST (truy cập chéo, rò rỉ, use-after-free) làm mẫu test |
-| | nsjail | Apache-2.0 | ý tưởng | Danh sách giới hạn tài nguyên và seccomp để siết sandbox |
-| Đánh giá | OWASP Benchmark for Python | **GPL-3.0** | dữ liệu chấm điểm, không đóng gói | 1230 test (452 lỗi + 778 bản an toàn), 14 CWE, có đáp án CSV |
-| | vulpy | MIT | đích đánh giá | Cặp `bad/` và `good/` cho sẵn mẫu an toàn; cần gán nhãn tay (~20 lỗi) |
-| | OWASP Juice Shop | MIT | đích mở rộng JS | 22 dòng có chú thích lỗi + 116 challenge; cần ánh xạ CWE tay |
-| | CASTLE | (C, ngoài phạm vi) | chỉ trích dẫn | |
+| 1. Requirements | OWASP ASVS 5.0 | CC BY-SA 4.0 | data + attribution | 345 requirements (L1 70 · L2 183 · L3 92), added a `level` field. **No CWE column** in the 5.0 release; CWE must go through ASVS 4.0.3 and the 4.0.3→5.0 conversion file. Any verbatim-copied part must be kept in a separate file |
+| | OSPS Baseline (OpenSSF) | Apache-2.0 | data + attribution | **Done** (no longer a draft): `policies/ossf_osps_baseline.yaml` (67 requirements, cumulative presets `osps-l1/l2/l3`, cross-references to SSDF/OpenCRE/CSF/SLSA/CRA); 4 SA requirements used in `secai/design_completeness.py` |
+| | NIST OSCAL content | public domain | data | Machine-readable SSDF; catalog → profile → resolved catalog model corresponds to secai's presets |
+| | Compliance Trestle · OpenSSF Scorecard | Apache-2.0 | idea | Catalog check suite (duplicate ids, dangling references); traceability matrix COVERED/PARTIAL/GAP |
+| | Semgrep rules registry | Semgrep Rules License v1.0 (**not OSI**: internal use only, redistribution prohibited) | not bundled | Only invoked at run time; the user downloads it themselves |
+| 2. Design review | OWASP Threat Model Library | MIT | idea/data | **Done**: the structured extraction schema (actors/data stores/flows/assumptions) already exists in `secai/models.py` (`Component`, `DataFlow`, `trust_boundaries`, `assumptions`), no longer just an idea |
+| | OWASP CheatSheetSeries | CC BY-SA 4.0 | links only | Mapping of "issue category → cheat sheet URL"; no text copied |
+| | ACSE-Eval (code MIT, **conflicting license data**: CC BY-SA vs CC BY-NC-SA) | | idea | How to score generated threats against a reference list; no data bundled |
+| 3. Threat model | Threagile | MIT | idea | Ready-made STRIDE + CWE risk rules |
+| | OWASP pytm | MIT | data + attribution | 114 threat templates (conditions, severity, CAPEC/CWE references) used as a completeness-check catalog |
+| | Red Hat agentic-threat-modeling | Apache-2.0 | idea (**adopted AI review**) | Building an attacker profile (8 types) before listing threats: `secai threats --actors`, rewritten from scratch, not copied; measured 2026-11-24: no meaningful benefit yet |
+| | TM-Bench, STRIDE GPT | no public repo/data (TM-Bench); MIT (STRIDE GPT) | read only | TM-Bench: the answer key is a threat model generated by an LLM, graded by an LLM judge; not used |
+| | OWASP Threat Dragon | Apache-2.0 | target format | JSON v2 to export results that can be opened in the real tool; component type → STRIDE category table |
+| | Open Threat Model (OTM) | CC BY-SA 4.0 | reference only | Spec/examples not copied into the MIT repo |
+| 4. Code / PR review | Gitleaks | MIT | data + attribution | ~130 secret-detection rules (regex + entropy) to be ported to Python |
+| | PR-Agent (Qodo) | MIT | idea/code | Posting line-level review comments, fallback when a line can't be anchored, duplicate-comment prevention, diff compression |
+| | Opengrep | LGPL-2.1 | external tool | Invoked as an external process, reads Semgrep rules, outputs SARIF |
+| | IRIS, claude-code-security-review | MIT | idea already applied | See related_work.md |
+| | vulnhuntr, Kodus | AGPL-3.0 | idea only | No code/prompt used |
+| | CIVER (arXiv:2610.36010), Attributable Security Review / MalPR-Bench (arXiv:2608.25730) | paper; source code not read/not used | adopted AI review (idea only) | Intervention check: delete the cited lines, re-ask; a real bug must disappear under the target intervention and still be present under the control intervention (`secai/pr_counterfactual.py`, `secai pr --counterfactual`). Rewritten from scratch, does not reproduce the results of these two papers |
+| | Adaptive Code Revision Attacks (arXiv:2610.05399) | paper | adopted AI review (idea only) | An attacker changes the order in which the reviewer reads the code without changing the code's behavior: program-preserving rewrites (checked via AST) in `eval/pr_rewrites.py`, `eval/pr_robustness.py`. AFCRA/AFCRA-Bench not used; only measures robustness against fixed rewrites, with no attacker adaptive to feedback |
+| | A.S.E 2.0 / CASE-Bench (arXiv:2611.06294) | paper | not used | Measures code *generated* by an LLM (145 Docker tasks from CVEs), not a reviewer; no dataset link found in the paper. See docs/changelog.md |
+| 5. Security tests | Schemathesis | MIT | library/idea | Testing from an OpenAPI spec (no hand-written harness needed); BOLA/IDOR test patterns |
+| | RESTler | MIT | idea | Catalog of REST security "checkers" (cross-access, leakage, use-after-free) as test templates |
+| | nsjail | Apache-2.0 | idea | List of resource limits and seccomp settings to tighten the sandbox |
+| Evaluation | OWASP Benchmark for Python | **GPL-3.0** | scoring data, not bundled | 1230 tests (452 flawed + 778 safe versions), 14 CWEs, with a CSV answer key |
+| | vulpy | MIT | evaluation target | Ready-made `bad/` and `good/` pairs for safe samples; needs manual labeling (~20 bugs) |
+| | OWASP Juice Shop | MIT | JS extension target | 22 lines with annotated bugs + 116 challenges; needs manual CWE mapping |
+| | CASTLE | (C, out of scope) | citation only | |
 
-Loại khỏi phạm vi: công cụ tấn công tự động, benchmark tái hiện CVE bằng agent (CyberGym, SEC-bench, CVE-Bench), template exploit của Nuclei.
+Excluded from scope: automated attack tools, CVE-reproduction agent benchmarks (CyberGym, SEC-bench, CVE-Bench), Nuclei exploit templates.
 
-## 2. Đã làm (đánh giá trên dữ liệu bên ngoài)
-- `scripts/fetch_targets.sh`: tải đích đánh giá ở **commit đã ghim** vào `targets/` (git-ignored, không commit code GPL).
-- `eval/make_benchmark_truth.py`: lấy mẫu phân tầng, có seed (mặc định 8 lỗi + 8 bản an toàn mỗi CWE) → `eval/ground_truth_benchmarkpython.yaml`
-  chỉ chứa sự kiện (tên file, CWE, nhãn), không có code.
-- `eval/evaluate.py`: chế độ chấm theo file kiểu OWASP Benchmark; khoảng tin cậy Wilson 95%; bảng theo từng CWE;
-  `--strict-cwe` để tắt danh sách CWE tương đương (do tác giả tự chọn, xem `cwe_equivalents`).
+## 2. Done (evaluation on external data)
+- `scripts/fetch_targets.sh`: downloads the evaluation target at a **pinned commit** into `targets/` (git-ignored, GPL code not committed).
+- `eval/make_benchmark_truth.py`: takes a stratified, seeded sample (default 8 flawed + 8 safe per CWE) → `eval/ground_truth_benchmarkpython.yaml`
+  containing only facts (file name, CWE, label), no code.
+- `eval/evaluate.py`: OWASP-Benchmark-style per-file scoring mode; 95% Wilson confidence interval; per-CWE table;
+  `--strict-cwe` to disable the CWE-equivalence list (chosen by the author, see `cwe_equivalents`).
 
-**Baseline SAST (chưa có AI)** trên mẫu 109 lỗi + 111 file an toàn (Benchmark for Python commit `f129148`, seed 42):
+**SAST baseline (no AI yet)** on a sample of 109 flawed + 111 safe files (Benchmark for Python commit `f129148`, seed 42):
 
-| Cấu hình | Recall (95% CI) | FPR file an toàn (95% CI) | Youden |
+| Configuration | Recall (95% CI) | FPR on safe files (95% CI) | Youden |
 |---|---|---|---|
-| Bandit + 7 luật Semgrep cục bộ, CWE chính xác | 0.25 (0.18–0.34) | 0.15 (0.10–0.23) | 0.09 |
-| Bandit + 7 luật Semgrep cục bộ, CWE tương đương | 0.32 (0.24–0.41) | 0.15 (0.10–0.23) | 0.17 |
-| Bandit + Semgrep `p/python`, CWE tương đương (Semgrep 1.177.0) | 0.33 (0.25–0.42) | 0.17 (0.11–0.25) | 0.16 |
+| Bandit + 7 local Semgrep rules, exact CWE | 0.25 (0.18–0.34) | 0.15 (0.10–0.23) | 0.09 |
+| Bandit + 7 local Semgrep rules, equivalent CWE | 0.32 (0.24–0.41) | 0.15 (0.10–0.23) | 0.17 |
+| Bandit + Semgrep `p/python`, equivalent CWE (Semgrep 1.177.0) | 0.33 (0.25–0.42) | 0.17 (0.11–0.25) | 0.16 |
 
-Nhận xét (một lần chạy, một mẫu): bộ luật lớn gần như không cải thiện. SAST báo nhầm **100%** file an toàn ở CWE-78 và CWE-89
-(không phân biệt được bản an toàn) và bắt **0%** ở CWE-22, 79, 94, 601, 611, 643, 614, 501, 90. Hai nhóm này là chỗ module AI
-(lọc false positive; tìm thêm lỗi) cần chứng minh giá trị. Đáp án Benchmark do dự án gán, chưa được tự kiểm tra từng ca.
+Honest observation (one run, one sample): the larger rule set brings almost no improvement. SAST flagged **100%** of
+the safe files as false positives for CWE-78 and CWE-89 (unable to distinguish the safe versions) and caught **0%**
+for CWE-22, 79, 94, 601, 611, 643, 614, 501, 90. These two groups are exactly where the AI module (filtering false
+positives; finding more bugs) needs to prove its value. The Benchmark's answer key is assigned by the project and
+has not been individually verified case by case.
 
-Tái hiện:
+Reproduction:
 ```bash
 scripts/fetch_targets.sh benchmarkpython
 python eval/make_benchmark_truth.py --per-cwe 8 --copy-to targets/benchmark_sample
@@ -67,57 +70,66 @@ python -m secai --out reports/bench review targets/benchmark_sample --no-llm [--
 python eval/evaluate.py reports/bench/code_review.json --truth eval/ground_truth_benchmarkpython.yaml
 ```
 
-## 2b. Đã đưa vào (vòng ba, 2026-10-26)
-Chi tiết giấy phép và commit: [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
-- **Gitleaks** (MIT): `third_party/gitleaks/gitleaks.toml` — **222 luật** (không phải ~130 như ước tính ở bảng trên) + trình thông dịch Python
-  [`secai/secrets.py`](../secai/secrets.py).
-- **pytm** (MIT): `third_party/pytm/threats.json` — 113 mẫu (không phải 114: một mục `DEPRECATED`), dùng cho báo cáo khoảng trống
-  [`secai/threatlib.py`](../secai/threatlib.py).
-- **OWASP ASVS 5.0.0** (CC BY-SA 4.0): [`policies/asvs_5.0.yaml`](../policies/asvs_5.0.yaml) (345 yêu cầu, 204 có CWE qua bảng ánh xạ chính thức
-  *be → 5.0.0*), sinh bằng [`scripts/import_asvs.py`](../scripts/import_asvs.py); các mục 3 (bộ kiểm tra catalog), 4 (nhập ASVS) và 6 (luật Gitleaks) của lộ trình dưới đây đã làm.
-- **Cloudflare security-audit-skill** (MIT) và **claude-code-security-review** (MIT): xem THIRD_PARTY_NOTICES.md.
-- **ReviewBench** (KyleSau, MIT) và bài của GitHub về chỉ số grounded/augmented (RQ2): lấy bộ so khớp tất định, ghép một-một, quy tắc "lỗi không phải
-  không thấy gì", Wilson, cổng hồi quy → `eval/pr_scoring.py` (ported); dữ liệu và cách dựng PR là của secai. Không lấy giám khảo LLM (chưa hiệu chỉnh với nhãn người).
-- **OpenSSF CVE Benchmark** (MIT; **adopted, AI review**): bộ đánh giá PR review thứ hai, độc lập với OWASP Benchmark, gồm CVE JS/TS thật. Repo của họ chỉ có metadata (commit trước/sau vá, file và dòng lỗi, CWE) nên không chép gì: clone metadata và tải đúng hai commit của từng dự án vào `targets/` (không commit) lúc chạy; chỉ facts (id, commit, danh sách file, dòng kỳ vọng tính từ diff thật) nằm trong `eval/ground_truth_ossf.yaml`. Mỗi CVE thành hai PR: PR đưa lỗi vào (base = bản vá, head = bản lỗi) và chính PR vá (PR sạch). → `eval/ossf_cases.py`.
-- Đã đọc nhưng không lấy gì: `claudecode/evals/` của claude-code-security-review — chỉ là trình chạy audit trên PR GitHub thật (ghi thành công,
-  thời gian, số finding), **không có đáp án chuẩn nên không chấm precision/recall**; mô tả trước đó của mình về nó là sai.
-- Chưa làm: xuất Threat Dragon JSON (mục 5), mẫu test RESTler / Schemathesis (7), đích vulpy / Juice Shop (8), lấy ngữ cảnh theo vòng (9).
+## 2b. Integrated (third round, 2026-10-26)
+License and commit details: [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
+- **Gitleaks** (MIT): `third_party/gitleaks/gitleaks.toml` — **222 rules** (not ~130 as estimated in the table above) + Python
+  interpreter [`secai/secrets.py`](../secai/secrets.py).
+- **pytm** (MIT): `third_party/pytm/threats.json` — 113 templates (not 114: one entry is `DEPRECATED`), used for the gap
+  report [`secai/threatlib.py`](../secai/threatlib.py).
+- **OWASP ASVS 5.0.0** (CC BY-SA 4.0): [`policies/asvs_5.0.yaml`](../policies/asvs_5.0.yaml) (345 requirements, 204 with CWE via the official
+  *be → 5.0.0* mapping table), generated with [`scripts/import_asvs.py`](../scripts/import_asvs.py); items 3 (catalog check suite), 4 (ASVS import) and 6 (Gitleaks rule) of the roadmap below are done.
+- **Cloudflare security-audit-skill** (MIT) and **claude-code-security-review** (MIT): see THIRD_PARTY_NOTICES.md.
+- **ReviewBench** (KyleSau, MIT) and GitHub's post on the grounded/augmented metric (RQ2): the deterministic matching scheme,
+  one-to-one pairing, the "a miss is not a non-finding" rule, Wilson CI, and the regression gate were taken → `eval/pr_scoring.py` (ported); the data
+  and how PRs are constructed are secai's own. The LLM judge was not taken (not calibrated against human labels).
+- **OpenSSF CVE Benchmark** (MIT; **adopted, AI review**): a second, independent PR-review evaluation set, made up of real JS/TS CVEs. Their
+  repo only contains metadata (pre-/post-patch commits, file and line of the bug, CWE), so nothing was copied: the metadata is cloned and the two
+  exact commits for each project are downloaded into `targets/` (not committed) at run time; only facts (id, commit, file list, expected lines
+  computed from the real diff) live in `eval/ground_truth_ossf.yaml`. Each CVE becomes two PRs: a PR that introduces the bug (base = patched
+  version, head = buggy version) and the patch PR itself (clean PR). → `eval/ossf_cases.py`.
+- Read but nothing taken: `claudecode/evals/` from claude-code-security-review — it is only a runner that runs the audit on real GitHub PRs
+  (recording success, timing, finding counts), **with no ground truth, so precision/recall cannot be scored**; our earlier description of it
+  was wrong.
+- Not yet done: exporting Threat Dragon JSON (item 5), RESTler / Schemathesis test templates (item 7), vulpy / Juice Shop targets (item 8), round-based context retrieval (item 9).
 
-## 2c. Luật SAST cho các CWE bắt 0% (vòng bốn, 2026-10-26)
-Giấy phép các nguồn luật Python đã đọc từ file LICENSE (chi tiết ở THIRD_PARTY_NOTICES.md): semgrep-rules (Semgrep Rules License, không
-phải mã nguồn mở), trailofbits (AGPL-3.0), opengrep-rules (Commons Clause) — **không chép được**; dlint (BSD) trùng Bandit. Nên luật mới là
-**tự viết**: [`rules-candidates/python-taint.yaml`](../rules-candidates/python-taint.yaml) (8 luật taint cho Flask: CWE-22, 79, 94, 601, 611, 643, 90,
-501) và luật cookie CWE-614 trong `rules/python-security.yaml`.
+## 2c. SAST rules for the CWEs that catch 0% (fourth round, 2026-10-26)
+Licenses of the Python rule sources were read from their LICENSE files (details in THIRD_PARTY_NOTICES.md): semgrep-rules (Semgrep Rules License, not
+open source), trailofbits (AGPL-3.0), opengrep-rules (Commons Clause) — **could not be copied**; dlint (BSD) overlaps with Bandit. So the new rules were
+**written from scratch**: [`rules-candidates/python-taint.yaml`](../rules-candidates/python-taint.yaml) (8 taint rules for Flask: CWE-22, 79, 94, 601, 611, 643, 90,
+501) and a CWE-614 cookie rule in `rules/python-security.yaml`.
 
-Đo bằng cách tái hiện đúng lệnh ở mục 2, **chỉ SAST, không LLM**, trên hai mẫu: *phát triển* (220 file, seed 42, mẫu cũ) và *giữ riêng*
-(673 file, seed 7, đã loại mọi file trùng mẫu phát triển; không có CWE-611 và gần như không có CWE-89/78, nên hai loại này chỉ kiểm được trên mẫu
-phát triển). Luật được viết và chỉnh chỉ dựa trên mẫu phát triển; mẫu giữ riêng được đo **6 lần** (baseline, bản luật đầu, bản cuối có/không luật ứng viên, rồi
-hai lần sau khi sửa nhãn Bandit để các hàng của bảng cùng điều kiện) — đó là số báo cáo, không dùng để chỉnh luật.
+Measured by reproducing the exact command from item 2 above, **SAST only, no LLM**, on two samples: *development*
+(220 files, seed 42, the old sample) and *held-out* (673 files, seed 7, with every file overlapping the development sample removed; it has no
+CWE-611 and almost no CWE-89/78, so these two categories can only be checked on the development sample). Rules were written and tuned only using the
+development sample; the held-out sample was measured **6 times** (baseline, first rule version, final version with/without candidate rules, then
+twice more after correcting the Bandit label so the table's rows share the same conditions) — those are reporting runs, not used to tune the rules.
 
-| Cấu hình | Phát triển: recall · FPR · Youden | Giữ riêng: recall · FPR · Youden |
+| Configuration | Development: recall · FPR · Youden | Held-out: recall · FPR · Youden |
 |---|---|---|
-| Trước đây (Bandit + 7 luật cục bộ) | 0,32 · 0,15 · 0,17 | 0,36 · 0,02 · 0,34 |
-| Mặc định hiện tại (+ luật cookie CWE-614, + sửa nhãn Bandit eval/exec) | 0,47 · 0,23 · 0,24 | 0,45 · 0,09 · 0,37 |
-| Cùng cấu hình nhưng **chưa** sửa nhãn Bandit | 0,39 · 0,15 · 0,24 | 0,41 · 0,02 · 0,39 |
-| + luật ứng viên taint (`--candidate-rules on`; tự bật khi có LLM), cùng nhãn Bandit đã sửa | 0,70 · 0,43 · 0,26 | 0,67 · 0,30 · 0,37 |
+| Previously (Bandit + 7 local rules) | 0.32 · 0.15 · 0.17 | 0.36 · 0.02 · 0.34 |
+| Current default (+ CWE-614 cookie rule, + corrected Bandit eval/exec label) | 0.47 · 0.23 · 0.24 | 0.45 · 0.09 · 0.37 |
+| Same configuration but **without** the corrected Bandit label | 0.39 · 0.15 · 0.24 | 0.41 · 0.02 · 0.39 |
+| + candidate taint rules (`--candidate-rules on`; auto-enabled when an LLM is present), with the corrected Bandit label | 0.70 · 0.43 · 0.26 | 0.67 · 0.30 · 0.37 |
 
-Đọc kết quả thật thà:
-- Luật cookie (CWE-614) là cải thiện sạch duy nhất: TPR 1,00, FPR 0 trên cả hai mẫu.
-- Sửa nhãn Bandit (`eval`/`exec` từ CWE-78 sang CWE-94) làm báo cáo **đúng hơn** (gợi ý CWE cho model đúng loại lỗi) nhưng **làm số đo xấu đi
-  một chút**: Bandit cờ cả 8/8 ca lỗi lẫn 8/8 bản an toàn, nay được tính đúng CWE-94 nên FPR của nhóm này là 1,00. Mình giữ nhãn đúng.
-- Luật taint đẩy recall từ ~0,45 lên ~0,7 nhưng FPR tăng gần bằng (0,09 lên 0,30 trên mẫu giữ riêng), **Youden gần như không đổi**: ở các nhóm 22, 79, 94, 601, 643 TPR ≈ FPR, tức luật chưa
-  phân biệt ca lỗi với bản an toàn song sinh (khác biệt nằm ở guard, nhánh hằng, phép cắt lát — Semgrep taint không giải được; cắt lát là giới hạn của engine,
-  đã thử khai báo bộ truyền taint mà không có tác dụng). Vì vậy chúng là *ứng viên* cho LLM lọc, **chưa đo được giá trị khi có LLM**.
+Reading the results honestly:
+- The cookie rule (CWE-614) is the only clean improvement: TPR 1.00, FPR 0 on both samples.
+- Correcting the Bandit label (`eval`/`exec` from CWE-78 to CWE-94) makes the report **more accurate** (suggesting the right CWE to the model for
+  that bug class) but **makes the metric look slightly worse**: Bandit flags both 8/8 flawed cases and 8/8 safe cases, and since these are now
+  counted under the correct CWE-94, this group's FPR is 1.00. We kept the correct label.
+- The taint rules push recall from ~0.45 to ~0.7 but FPR rises by almost as much (0.09 to 0.30 on the held-out sample), with **Youden essentially
+  unchanged**: in groups 22, 79, 94, 601, 643, TPR ≈ FPR, meaning the rules do not yet distinguish the flawed case from its safe twin (the
+  difference lies in guards, constant branches, slicing — which Semgrep taint cannot solve; slicing is a limitation of the engine, declaring
+  a taint propagator was tried with no effect). So these are *candidates* for LLM filtering, **whose value with an LLM has not yet been measured**.
 
-## 3. Lộ trình cải thiện đề xuất (xếp theo giá trị / công sức)
-1. **Siết sandbox** (S): `--cap-drop ALL`, `no-new-privileges`, hệ thống tệp chỉ đọc + tmpfs, tùy chọn gVisor. Hiện mới có `--network none`, giới hạn RAM/CPU/process, user `nobody`.
-2. **Chạy AI trên mẫu Benchmark** (khi có API key): SAST → + AI → + lượt lọc → + kiểm tra bằng chứng, ≥ 3 lần mỗi cấu hình. Đây là số liệu chính của chương thực nghiệm.
-3. **Bộ kiểm tra catalog** (M): id trùng, CWE/ASVS không tồn tại, thiếu "must"; chạy trên cả mẫu AI sinh.
-4. **Nhập ASVS 5.0** vào file dữ liệu riêng có ghi công, thêm `level` và bộ lọc theo mức (M).
-5. **Xuất threat model sang Threat Dragon JSON** + kiểm tra đầy đủ bằng bảng STRIDE theo loại thành phần (M).
-6. **Port luật Gitleaks** sang Python để phát hiện secret (S); đăng review PR qua GitHub API có dự phòng neo dòng (M).
-7. **Mẫu test từ RESTler**, đo độ hợp lệ test chặt hơn (chạy lặp phát hiện flaky, bản đột biến) (M); test theo OpenAPI bằng Schemathesis (M).
-8. **Đích thứ hai**: gán nhãn vulpy `bad/good` (~20 lỗi, 2–3 giờ); Juice Shop nếu mở rộng sang JS.
-9. ~~Lấy ngữ cảnh theo vòng cho file > 60k ký tự (L).~~ Module 2/3 đã có từ lâu; **module 4 làm 2026-11-24**
-   (`code_windows`/`triage_large_file`, xem docs/changelog.md) — thợ săn theo loại lỗi và lượt lọc thứ hai vẫn
-   chưa chia phần, chỉ lượt triage chính.
+## 3. Proposed improvement roadmap (ordered by value / effort)
+1. **Tighten the sandbox** (S): `--cap-drop ALL`, `no-new-privileges`, read-only filesystem + tmpfs, optional gVisor. Currently there is only `--network none`, RAM/CPU/process limits, and the `nobody` user.
+2. **Run AI on the Benchmark sample** (once an API key is available): SAST → + AI → + filtering pass → + evidence check, ≥ 3 runs per configuration. This is the main metric of the experimental chapter.
+3. **Catalog check suite** (M): duplicate ids, nonexistent CWE/ASVS, missing "must"; run also on AI-generated samples.
+4. **Import ASVS 5.0** into a separate data file with attribution, adding `level` and a level-based filter (M).
+5. **Export the threat model to Threat Dragon JSON** + a completeness check via the STRIDE table by component type (M).
+6. **Port the Gitleaks rules** to Python for secret detection (S); post PR review comments via the GitHub API with a line-anchor fallback (M).
+7. **Test templates from RESTler**, measuring test-validity more strictly (repeated runs to detect flakiness, mutated versions) (M); OpenAPI-based testing with Schemathesis (M).
+8. **A second target**: label vulpy's `bad/good` (~20 bugs, 2–3 hours); Juice Shop if extended to JS.
+9. ~~Round-based context retrieval for files > 60k characters (L).~~ Modules 2/3 have had this for a long time; **module 4 done on 2026-11-24**
+   (`code_windows`/`triage_large_file`, see docs/changelog.md) — the per-bug-category hunter and the second filtering pass are still
+   not split out, only the main triage pass is.
