@@ -2683,3 +2683,39 @@ chọn đáng cân nhắc (rẻ hơn, ít nhất không tệ hơn) chứ không 
 
 Dữ liệu đầy đủ ở `eval/results/2026-11-25/pr_verify3_pilot/` (per-case) và
 `eval/results/2026-11-25/pr_verify3_pilot_scores.json` (điểm số).
+
+
+## 2026-11-25: LLM-review thật lần đầu trên mẫu nhỏ của track Java (18/176 ca, chưa phải full-176)
+
+Đóng một phần khoảng trống còn lại (full 176-ca Java `--benchmark-java` qua `eval/run_pr_eval.py --reviewer llm`
+chưa từng chạy với model thật) - nhưng CHỈ chạy mẫu nhỏ, không phải full-176, vì tại thời điểm này chỉ còn 1 key
+còn quota (key1 đã hết hạn mức 500 request/ngày từ phép đo `--verify-rounds` trước đó cùng ngày) và không muốn mạo
+hiểm hết quota giữa chừng trên một lần chạy dài.
+
+`--sample N --seed` hoá ra dùng được chung cho cả `--benchmark` và `--benchmark-java` (không cần cờ riêng) - lấy
+mẫu 18 ca (`--only benchmark-vulnerable,benchmark-safe --benchmark-java --sample 18 --seed 42`), review đơn giản
+`--tiered` (không `--vote`/`--verify-rounds` - thiết lập baseline một lượt trước khi cộng thêm ensemble), Gemini
+3.5-flash-lite:
+
+```
+python eval/run_pr_eval.py --reviewer llm --benchmark-java --only benchmark-vulnerable,benchmark-safe \
+  --sample 18 --seed 42 --out eval/results/2026-11-25/pr_java_llm_sample \
+  --global-args "--provider openai --model gemini-3.5-flash-lite --base-url https://generativelanguage.googleapis.com/v1beta/openai/" \
+  --pr-args "--tiered"
+```
+
+18/18 ca chấm được (0 lỗi schema). Kết quả: **recall 0,44 (0,19-0,73)**, **precision grounded 0,22 (0,09-0,45)**,
+**PR sạch bị báo nhầm 0,56 (5/9)**, verdict chấp nhận được 0,72. Chi phí: 413 918 token vào / 9 815 token ra, 18
+lệnh review (1 lệnh/ca, đúng vì không dùng vote/verify-rounds).
+
+**So với baseline SAST-only trên Java** (mục ngay trên, đo tĩnh không quota): recall gần như 0,00 (3/2740 toàn kho)
+→ 0,44 với LLM - cùng hướng với cú nhảy lớn đã thấy ở track Python (SAST-only ~0,26 → SAST+LLM ~0,94, xem bảng
+"Kết quả hiện có" cũ), nhưng **precision ở đây THẤP HƠN NHIỀU** so với Python (0,22 so với 0,66) - 14/18 comment
+không khớp gì và hơn nửa số PR sạch (5/9) bị báo nhầm. Có thể do: (a) mẫu 18 ca quá nhỏ để tin cậy (khoảng tin cậy
+recall 0,19-0,73 rất rộng), (b) model chưa quen cú pháp Java/Servlet bằng Python nên tự tin sai nhiều hơn, (c) 3
+luật SAST Java mới thêm hôm nay chưa kịp góp phần lọc vì bản thân chúng recall quá thấp để làm "mồi" tốt cho LLM -
+chưa đủ dữ liệu để phân biệt giữa ba khả năng này.
+
+**Giới hạn**: 18/176 ca (10%), một mẫu, một model nhỏ, một lần chạy - không đại diện cho cả track. Chạy full-176
+(`--benchmark-java` không `--sample`) để có số liệu chính thức vẫn để dành cho phiên có nhiều quota hơn. Dữ liệu ở
+`eval/results/2026-11-25/pr_java_llm_sample/` và `..._scores.json`.

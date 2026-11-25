@@ -1,0 +1,78 @@
+{
+  "summary": "Reviewed the addition of BenchmarkTest00994.java which handles cookies and stores values in the HTTP session. The servlet endpoints do not explicitly enforce authentication or authorization checks.",
+  "verdict": "comment",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00994.java",
+      "line": 33,
+      "severity": "medium",
+      "cwe": "CWE-306",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "The doGet endpoint is publicly accessible without explicit authentication or authorization checks.",
+      "suggestion": "Add authentication and authorization checks to verify that the request is authorized to access this endpoint.",
+      "evidence": "    public void doGet(HttpServletRequest request, HttpServletResponse response)",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "testcode/BenchmarkTest00994.java",
+      "line": 50,
+      "severity": "medium",
+      "cwe": "CWE-306",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "The doPost endpoint reads user-controlled cookie data and stores it in the session without verifying the user's identity or authorization.",
+      "suggestion": "Ensure that authentication and session validation are enforced before processing user-supplied data in doPost.",
+      "evidence": "    public void doPost(HttpServletRequest request, HttpServletResponse response)",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {},
+  "review_state": {
+    "schema_version": 1,
+    "findings": [
+      {
+        "finding_id": "177d40845e74",
+        "state": "ACTIVE",
+        "path": "testcode/BenchmarkTest00994.java",
+        "line": 50,
+        "severity": "medium",
+        "cwe": "CWE-306",
+        "title": "The doPost endpoint reads user-controlled cookie data and stores it in the session without verifying the user's identity or authorization.",
+        "evidence": "public void doPost(HttpServletRequest request, HttpServletResponse response)",
+        "reopened_count": 0,
+        "first_seen": "2026-11-25T09:55:53.829500Z",
+        "last_seen": "2026-11-25T09:55:53.829500Z"
+      },
+      {
+        "finding_id": "a1cf99e5b9d5",
+        "state": "ACTIVE",
+        "path": "testcode/BenchmarkTest00994.java",
+        "line": 33,
+        "severity": "medium",
+        "cwe": "CWE-306",
+        "title": "The doGet endpoint is publicly accessible without explicit authentication or authorization checks.",
+        "evidence": "public void doGet(HttpServletRequest request, HttpServletResponse response)",
+        "reopened_count": 0,
+        "first_seen": "2026-11-25T09:55:53.829500Z",
+        "last_seen": "2026-11-25T09:55:53.829500Z"
+      }
+    ],
+    "last_run": {
+      "head_sha": "39a8db5e7213d0fafcbddd4a0b0b62f739336248",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

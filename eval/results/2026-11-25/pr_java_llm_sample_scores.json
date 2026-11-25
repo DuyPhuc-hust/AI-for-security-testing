@@ -1,0 +1,266 @@
+{
+ "cases": 18,
+ "scored_cases": 18,
+ "unscored": 0,
+ "status": {
+  "ok": 18
+ },
+ "missing_results": [],
+ "tolerance": 3,
+ "strict_cwe": false,
+ "overall": {
+  "tp": 4,
+  "fp": 14,
+  "fn": 5,
+  "precision": 0.2222222222222222,
+  "recall": 0.4444444444444444,
+  "f1": 0.2962962962962963,
+  "recall_ci": [
+   0.188775429471914,
+   0.7333526542559703
+  ],
+  "precision_ci": [
+   0.09000781913382,
+   0.4521502645230549
+  ]
+ },
+ "per_cwe": {
+  "CWE-328": {
+   "tp": 2,
+   "fp": 0,
+   "fn": 0,
+   "precision": null,
+   "recall": 1.0,
+   "f1": 1.0,
+   "recall_ci": [
+    0.34237195288961925,
+    1.0
+   ],
+   "precision_ci": null
+  },
+  "CWE-330": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 1,
+   "precision": null,
+   "recall": 0.5,
+   "f1": 0.6666666666666666,
+   "recall_ci": [
+    0.09452865480086614,
+    0.9054713451991339
+   ],
+   "precision_ci": null
+  },
+  "CWE-501": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 3,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.5615060804490177
+   ],
+   "precision_ci": null
+  },
+  "CWE-614": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 1,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.7934567085261071
+   ],
+   "precision_ci": null
+  },
+  "CWE-643": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 0,
+   "precision": null,
+   "recall": 1.0,
+   "f1": 1.0,
+   "recall_ci": [
+    0.20654329147389294,
+    1.0
+   ],
+   "precision_ci": null
+  }
+ },
+ "decoy_hits": 0,
+ "clean_cases": 9,
+ "clean_cases_flagged": 5,
+ "clean_case_fp_rate": 0.5555555555555556,
+ "clean_case_fp_ci": [
+  0.2666473457440297,
+  0.811224570528086
+ ],
+ "findings_on_clean_cases": 6,
+ "comments": 18,
+ "comments_on_changed_lines": 1.0,
+ "evidence_verified_rate": 1.0,
+ "verdict_accuracy": 0.7222222222222222,
+ "verdict_cases": 18,
+ "verdict_ci": [
+  0.49126922453805477,
+  0.8750043085364452
+ ],
+ "fixed_tracking": {
+  "tp": 0,
+  "fp": 0,
+  "fn": 0,
+  "precision": null,
+  "recall": null,
+  "f1": null,
+  "recall_ci": null,
+  "precision_ci": null
+ },
+ "remaining_tracking": {
+  "tp": 0,
+  "fp": 0,
+  "fn": 0,
+  "precision": null,
+  "recall": null,
+  "f1": null,
+  "recall_ci": null,
+  "precision_ci": null
+ },
+ "tokens": {
+  "input": 413918,
+  "output": 9815
+ },
+ "latency_s_mean": 21.441666666666666,
+ "unmatched_comments": [
+  {
+   "case": "bench-BenchmarkTest00097-java-safe",
+   "file": "testcode/BenchmarkTest00097.java",
+   "line": 50,
+   "cwe": "CWE-306",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": true
+  },
+  {
+   "case": "bench-BenchmarkTest00136-java-safe",
+   "file": "testcode/BenchmarkTest00136.java",
+   "line": 78,
+   "cwe": "CWE-22",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": true
+  },
+  {
+   "case": "bench-BenchmarkTest00207-java-vuln",
+   "file": "testcode/BenchmarkTest00207.java",
+   "line": 74,
+   "cwe": "CWE-643",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "bench-BenchmarkTest00587-java-vuln",
+   "file": "testcode/BenchmarkTest00587.java",
+   "line": 68,
+   "cwe": "639",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "bench-BenchmarkTest00869-java-vuln",
+   "file": "testcode/BenchmarkTest00869.java",
+   "line": 76,
+   "cwe": "CWE-328",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "bench-BenchmarkTest00874-java-safe",
+   "file": "testcode/BenchmarkTest00874.java",
+   "line": 28,
+   "cwe": "CWE-306",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": true
+  },
+  {
+   "case": "bench-BenchmarkTest00874-java-safe",
+   "file": "testcode/BenchmarkTest00874.java",
+   "line": 50,
+   "cwe": "CWE-916",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": true
+  },
+  {
+   "case": "bench-BenchmarkTest00994-java-vuln",
+   "file": "testcode/BenchmarkTest00994.java",
+   "line": 33,
+   "cwe": "CWE-306",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "bench-BenchmarkTest00994-java-vuln",
+   "file": "testcode/BenchmarkTest00994.java",
+   "line": 50,
+   "cwe": "CWE-306",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "bench-BenchmarkTest01038-java-vuln",
+   "file": "testcode/BenchmarkTest01038.java",
+   "line": 27,
+   "cwe": "CWE-306",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "bench-BenchmarkTest01810-java-safe",
+   "file": "testcode/BenchmarkTest01810.java",
+   "line": 49,
+   "cwe": "CWE-89",
+   "severity": "critical",
+   "decoy": false,
+   "on_clean_pr": true
+  },
+  {
+   "case": "bench-BenchmarkTest01979-java-safe",
+   "file": "testcode/BenchmarkTest01979.java",
+   "line": 27,
+   "cwe": "CWE-306",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": true
+  },
+  {
+   "case": "bench-BenchmarkTest02624-java-vuln",
+   "file": "testcode/BenchmarkTest02624.java",
+   "line": 39,
+   "cwe": "CWE-306",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "bench-BenchmarkTest02624-java-vuln",
+   "file": "testcode/BenchmarkTest02624.java",
+   "line": 27,
+   "cwe": "CWE-306",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": false
+  }
+ ],
+ "fingerprint": "bd86b916fba7"
+}

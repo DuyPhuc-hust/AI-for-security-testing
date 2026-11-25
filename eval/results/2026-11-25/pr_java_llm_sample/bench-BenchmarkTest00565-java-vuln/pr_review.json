@@ -1,0 +1,18 @@
+{
+  "summary": "The PR adds a test servlet that creates a cookie with the Secure flag explicitly set to false, which violates encryption in transit / secure cookie best practices if sensitive data were handled.",
+  "verdict": "approve",
+  "comments": [],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {},
+  "review_state": {
+    "schema_version": 1,
+    "findings": [],
+    "last_run": {
+      "head_sha": "0a2b2141719d1be58d0aaf19937e22b78fd9a675",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

@@ -1,0 +1,78 @@
+{
+  "summary": "The PR adds a benchmark servlet endpoint that performs unparameterized SHA-512 hashing without a salt and lacks authentication/authorization checks.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00874.java",
+      "line": 28,
+      "severity": "high",
+      "cwe": "CWE-306",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "The servlet endpoint /hash-01/BenchmarkTest00874 is publicly accessible and performs sensitive actions without verifying authentication or authorization.",
+      "suggestion": "Add authentication and authorization checks or filters to ensure only authorized users can access this endpoint.",
+      "evidence": "public class BenchmarkTest00874 extends HttpServlet {",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "testcode/BenchmarkTest00874.java",
+      "line": 50,
+      "severity": "high",
+      "cwe": "CWE-916",
+      "policy_ids": [
+        "POL-01"
+      ],
+      "comment": "SHA-512 without a per-user salt is inadequate for hashing passwords or sensitive credentials securely against rainbow table attacks.",
+      "suggestion": "import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;\n// Use an adaptive hashing algorithm with a per-user salt such as Argon2 or bcrypt.",
+      "evidence": "            java.security.MessageDigest md =",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {},
+  "review_state": {
+    "schema_version": 1,
+    "findings": [
+      {
+        "finding_id": "5895369149b3",
+        "state": "ACTIVE",
+        "path": "testcode/BenchmarkTest00874.java",
+        "line": 28,
+        "severity": "high",
+        "cwe": "CWE-306",
+        "title": "The servlet endpoint /hash-01/BenchmarkTest00874 is publicly accessible and performs sensitive actions without verifying authentication or authorization.",
+        "evidence": "public class BenchmarkTest00874 extends HttpServlet {",
+        "reopened_count": 0,
+        "first_seen": "2026-11-25T09:59:00.631706Z",
+        "last_seen": "2026-11-25T09:59:00.631706Z"
+      },
+      {
+        "finding_id": "5da8ffeb1723",
+        "state": "ACTIVE",
+        "path": "testcode/BenchmarkTest00874.java",
+        "line": 50,
+        "severity": "high",
+        "cwe": "CWE-916",
+        "title": "SHA-512 without a per-user salt is inadequate for hashing passwords or sensitive credentials securely against rainbow table attacks.",
+        "evidence": "java.security.MessageDigest md =",
+        "reopened_count": 0,
+        "first_seen": "2026-11-25T09:59:00.631706Z",
+        "last_seen": "2026-11-25T09:59:00.631706Z"
+      }
+    ],
+    "last_run": {
+      "head_sha": "c72fb8797f6472a78d225d621c81b408a6bb6020",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}
