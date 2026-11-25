@@ -2511,3 +2511,53 @@ kết luận gì về giá trị thật của oracle này.
 không tổng quát hoá rằng oracle "không có giá trị" hay "agent không bao giờ tìm được" loại lỗi này. Báo cáo thô lưu ở
 `eval/results/2026-11-25/cookie_secure_flag_scan/` (`dynamic_scan.json`, `dynamic_scan.md`,
 `dynamic_scan_agent_trace.{json,md}`, `dynamic_scan/requests.log`).
+
+## 2026-11-25: Chạy lại với `--skills` - lần này agent CÓ gọi oracle cookie, nhưng vẫn báo "no_issue_found"
+
+Nối tiếp mục trên cùng ngày: câu hỏi để lại là bật `--skills` (playbook theo từng loại lỗi cho planner + judge, khác
+với `get_skill`/`get_playbook` vốn đã bật mặc định) có khiến agent nghĩ tới việc dò cờ `Secure` của cookie phiên hay
+không. Đo một lần nữa, cùng target, cùng model, chỉ thêm `--skills`.
+
+**Lệnh chạy:** probe lại key 1 (còn hạn mức), dùng suốt phiên.
+```
+secai --agent --provider openai --model gemini-3.5-flash-lite \
+  --base-url https://generativelanguage.googleapis.com/v1beta/openai/ \
+  --out eval/results/2026-11-25/cookie_secure_flag_scan_skills \
+  scan samples/vuln_shop --sandbox docker --max-requests 60 --skills
+```
+Target tự dựng/tháo bởi `secai scan --sandbox docker`; không container/network nào mới còn sót sau khi lệnh thoát
+(có 2 container/network cũ từ 2026-10-21 không liên quan, vẫn còn từ trước phiên này, không đụng tới).
+
+**Kết quả: lần này agent CÓ gọi `run_oracle` với `kind: cookie_missing_secure_flag` - 3 lần (bước 18-20), nhắm cả
+`/login` lẫn `/invoices/1`** - khác hẳn lần trước (0 lần gọi). Vậy `--skills` có vẻ đã đẩy agent nghĩ tới việc test
+cờ cookie, dù chưa thể kết luận chắc chắn đây là tác dụng của `--skills` hay ngẫu nhiên (một điểm đo). Tuy nhiên cả 3
+lần gọi đều về `verdict: not_confirmed` với lý do "'session' does not appear in this response's Set-Cookie header at
+all" (request R33/R34/R35) - và báo cáo cuối liệt `/login` vào mục "Cookie security flags: no_issue_found", tức
+**vẫn là âm tính giả**, không phải vì cookie thật sự an toàn.
+
+Lý do âm tính giả: tra `eval/results/2026-11-25/cookie_secure_flag_scan_skills/dynamic_scan/responses.jsonl` thấy
+cookie phiên thật sự được set ở `R03` (`POST /login` thành công, 200): `Set-Cookie: session=...; HttpOnly; Path=/` -
+đúng là thiếu `Secure` (xác nhận lại lỗi CWE-614 có thật). Nhưng 3 lần gọi oracle ở bước 18-20 lại trỏ tới R33 (`GET
+/login` -> 405 Method Not Allowed, không có Set-Cookie), R34 (`GET /invoices/1` -> 401 Unauthorized, không có
+Set-Cookie), R35 (lặp lại R33). Agent tự tạo request mới để "test" thay vì tái dùng response R03 đã có cookie - nên
+oracle tìm đúng theo `request_ids` nó được giao nhưng các request đó không mang Set-Cookie, nên hợp lý khi trả về
+"not_confirmed". Tức: `--skills` đã sửa đúng chỗ "agent không nghĩ tới việc test" (lần trước), nhưng lộ ra một khoảng
+cách khác - agent gọi oracle với request/path không phải nơi cookie thực sự được set, nên bằng chứng không khớp.
+Không sửa `secai/oracles.py` hay `secai/agents.py` trong phiên này (nhiệm vụ chỉ đo + ghi chép); đây là manh mối cho
+vòng cải thiện sau (có thể: oracle cookie nên tự tìm response gần nhất có Set-Cookie cho đúng tên cookie, thay vì chỉ
+dùng response ứng với request hiện tại).
+
+**Finding khác:** vẫn chỉ 1 finding xác nhận (D01, IDOR `/invoices/{id}`, CWE-639, confidence 1.00 - giống hệt lần
+trước) + 3 lead chưa xác nhận từ wapiti (CSP, X-Frame-Options, X-Content-Type-Options, đều `hypothesis` 0.60).
+
+**Chi phí:** 24 lời gọi model, 370 942 token vào / 3 217 token ra (gemini-3.5-flash-lite). So với lần không
+`--skills` (16 lời gọi, 249 451 vào / 844 ra): `--skills` tốn thêm ~8 lời gọi, ~121 500 token vào, ~2 373 token ra -
+đắt hơn đáng kể (khớp với mô tả README "`--skills` thêm ~700 token/lượt lập kế hoạch, ~1.500 token cho judge", cộng
+dồn qua nhiều vòng).
+
+**Giới hạn:** vẫn chỉ HAI điểm đo (có/không `--skills`), một model nhỏ, một target - không đủ để kết luận `--skills`
+nói chung giúp agent nghĩ tới việc test cookie phiên (có thể là nhiễu ngẫu nhiên của model), và không đủ để kết luận
+oracle `cookie_missing_secure_flag` "không có giá trị" - ở đây nó được gọi đúng nhưng bị cấp sai request để kiểm.
+Cần nhiều lần chạy hơn (seed/nhiệt độ khác nhau) trước khi coi đây là bằng chứng thống kê. Báo cáo thô lưu ở
+`eval/results/2026-11-25/cookie_secure_flag_scan_skills/` (`dynamic_scan.json`, `dynamic_scan.md`,
+`dynamic_scan_agent_trace.{json,md}`, `dynamic_scan/requests.log`, `dynamic_scan_tools/`).

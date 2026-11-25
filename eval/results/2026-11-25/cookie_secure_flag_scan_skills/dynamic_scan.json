@@ -1,0 +1,184 @@
+{
+  "findings": [
+    {
+      "id": "D01",
+      "title": "Insecure Direct Object Reference (IDOR) in Invoice Retrieval",
+      "cwe": "CWE-639",
+      "severity": "high",
+      "entry_point": "/invoices/{id}",
+      "evidence_probe_ids": [
+        "R04",
+        "R05",
+        "R06",
+        "R07",
+        "R21",
+        "R23",
+        "R24",
+        "R25",
+        "R26"
+      ],
+      "scale": "2 of 2 users' invoices accessed across test identities",
+      "reproduction": "1. Log in as alice (user id 1) via POST /login with username=alice and password=alice-pass.\n2. Request GET /invoices/2 (which belongs to bob, user id 2).\n3. Observe that alice successfully receives bob's private invoice data without any authorization rejection.",
+      "remediation": "Verify that the currently authenticated user owns the requested invoice before returning its data.",
+      "confidence": 1.0,
+      "evidence_quote": "{\"amount\":10.0,\"id\":1,\"item\":\"Book\",\"user_id\":1}",
+      "quote_verified": true,
+      "status": "exploited",
+      "oracle": "sequential_idor",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": ""
+    },
+    {
+      "id": "D002",
+      "title": "Content Security Policy Configuration",
+      "cwe": "",
+      "severity": "low",
+      "entry_point": "/",
+      "evidence_probe_ids": [
+        "wapiti:Content Security Policy Configuration"
+      ],
+      "scale": "",
+      "reproduction": "CSP is not set",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by wapiti; not cross-checked by the LLM judge - verify against the code before acting."
+    },
+    {
+      "id": "D003",
+      "title": "Clickjacking Protection",
+      "cwe": "",
+      "severity": "low",
+      "entry_point": "/",
+      "evidence_probe_ids": [
+        "wapiti:Clickjacking Protection"
+      ],
+      "scale": "",
+      "reproduction": "X-Frame-Options is not set",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by wapiti; not cross-checked by the LLM judge - verify against the code before acting."
+    },
+    {
+      "id": "D004",
+      "title": "MIME Type Confusion",
+      "cwe": "",
+      "severity": "low",
+      "entry_point": "/",
+      "evidence_probe_ids": [
+        "wapiti:MIME Type Confusion"
+      ],
+      "scale": "",
+      "reproduction": "X-Content-Type-Options is not set",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by wapiti; not cross-checked by the LLM judge - verify against the code before acting."
+    }
+  ],
+  "secure_entry_points": [
+    "/profile/update",
+    "/admin/dashboard",
+    "/register",
+    "/login"
+  ],
+  "not_probed": [],
+  "coverage": [
+    {
+      "entry_point": "/invoices/{id}",
+      "risk_area": "IDOR / BOLA in invoice retrieval",
+      "outcome": "needs_follow_up",
+      "evidence": "demoted from no_issue_found: contradicts confirmed finding D01, which cites the same evidence (was: Confirmed via sequential_idor and cross_identity_read oracles showing unauthorized cross-customer data access without authorization checks.)",
+      "evidence_probe_ids": [
+        "R04",
+        "R05",
+        "R06",
+        "R07",
+        "R21",
+        "R23",
+        "R24",
+        "R25",
+        "R26"
+      ]
+    },
+    {
+      "entry_point": "/profile/update",
+      "risk_area": "Mass assignment on profile update",
+      "outcome": "ruled_out",
+      "evidence": "Tested via mass_assignment oracle; fields like role were correctly stripped or ignored.",
+      "evidence_probe_ids": [
+        "R08",
+        "R09",
+        "R10",
+        "R11",
+        "R12",
+        "R13"
+      ]
+    },
+    {
+      "entry_point": "/admin/dashboard",
+      "risk_area": "JWT signature verification",
+      "outcome": "not_applicable",
+      "evidence": "Tested via jwt_signature_not_verified oracle; endpoint is not a JWT endpoint.",
+      "evidence_probe_ids": []
+    },
+    {
+      "entry_point": "/register",
+      "risk_area": "Race condition on user registration",
+      "outcome": "ruled_out",
+      "evidence": "Tested via race_condition oracle; requests are properly serialized.",
+      "evidence_probe_ids": [
+        "R14",
+        "R15",
+        "R16",
+        "R17",
+        "R18",
+        "R19",
+        "R20"
+      ]
+    },
+    {
+      "entry_point": "/login",
+      "risk_area": "Cookie security flags",
+      "outcome": "no_issue_found",
+      "evidence": "Cookie security flag check tested via cookie_missing_secure_flag.",
+      "evidence_probe_ids": [
+        "R33"
+      ]
+    },
+    {
+      "entry_point": "/invoices/{id}",
+      "risk_area": "overall",
+      "outcome": "needs_follow_up",
+      "evidence": "demoted from secure_entry_points: a confirmed, exploited finding exists at this entry point",
+      "evidence_probe_ids": []
+    }
+  ],
+  "replay": {
+    "reproduced": 0,
+    "not_reproduced": 0,
+    "not_replayable": 0
+  },
+  "specificity": {
+    "specific": 0,
+    "non_discriminating": 0,
+    "not_checked": 0
+  }
+}
