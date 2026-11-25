@@ -2293,6 +2293,7 @@ khi response có `marker` và control cùng độ sâu với tên file không th
 oracle mới có thực sự nâng được 0/12 lên bao nhiêu — chưa làm vì hết quota Gemini hôm nay.
 
 
+<<<<<<< HEAD
 ## 2026-11-25: oracle mới `cookie_missing_secure_flag` (CWE-614) — rà lại các CWE 0,00 recall của full-222
 
 Soát danh sách 10/26 nhóm CWE có recall 0,00 từ phép đo full-222 `--vote 3` (2026-11-23): CWE-20, CWE-307, CWE-327, CWE-330, CWE-346, CWE-352,
@@ -2376,3 +2377,26 @@ cùng lúc, chạy lại một mình thì qua, không liên quan tới thay đ�
 **Chưa đo được tác dụng thật:** chưa chạy `pr_robustness.py --case bench-<test>-java-vuln --benchmark-java` với LLM thật
 trên một case Java thật (cần `scripts/fetch_targets.sh java` + quota) để xem rewrite tiếng Anh/Java có thật sự làm reviewer
 đổi câu trả lời hay không — để lại cho vòng sau, đúng chính sách "đo thật, không giả định" của hai eval này.
+
+
+## 2026-11-25: `eval/diff_pr_reports.py` — so hai thư mục report PR-review đã lưu, không tốn quota
+
+Đối chiếu với `eval/recheck_scan.py` (re-check dynamic scan offline từ `responses.jsonl`): bên PR-review thiếu một
+công cụ tương đương để kiểm tra một lần sửa logic chấm điểm mà không chạy lại LLM. Đọc kỹ `eval/evaluate_pr.py`
+trước khi viết gì mới: nó đã chấm điểm hoàn toàn offline sẵn — chỉ đọc `reports/<dir>/*.json` (do
+`eval/run_pr_eval.py` ghi) và ground truth qua `pr_cases.load()`, không gọi LLM, không cần API key — nên không có
+khoảng trống ở chỗ đó. Khoảng trống thật là: `evaluate_pr.py --baseline` chỉ gate theo recall/precision **tổng**
+(pass/fail), không nói **case nào** đổi kết quả.
+
+Thêm `eval/diff_pr_reports.py`: nhận hai thư mục report (vd. `reports/pr_vote_full_v2` cũ và mới sau khi sửa
+`pr_scoring.py`), chấm lại cả hai bằng đúng matcher của `pr_scoring.match()`, rồi so **từng case_id** xem có đổi
+giữa "đúng" (đủ recall, không fp thừa, verdict không sai) và "sai" hay không — in ra danh sách case
+`wrong -> right` / `right -> wrong` cụ thể, không chỉ con số tổng. Case thiếu kết quả hoặc lỗi/refused ở một bên
+được gắn `correct=None` (không bị tính nhầm là sai) và xuất hiện riêng (`newly scored`/`no longer scored`), không
+lẫn vào hai nhóm trên.
+
+11 test mới (`tests/test_diff_pr_reports.py`): `case_outcome` cho kết quả thiếu/lỗi, đúng, thiếu recall, thừa fp,
+verdict sai, và case không bị chấm verdict; `classify()` đủ 8 tổ hợp none/true/false; `diff()` bắt được một case
+lật từ sai sang đúng và một case tụt từ đúng sang sai, báo case lạ (không có trong ground truth) và case không có
+kết quả ở cả hai bên mà không crash; một test end-to-end qua `main()` với ground truth giả (monkeypatch
+`pr_cases.load`/`to_cases`) và hai thư mục report tổng hợp nhỏ. Suite đầy đủ xanh: 1160 passed, 4 skipped.
