@@ -2293,7 +2293,6 @@ khi response có `marker` và control cùng độ sâu với tên file không th
 oracle mới có thực sự nâng được 0/12 lên bao nhiêu — chưa làm vì hết quota Gemini hôm nay.
 
 
-<<<<<<< HEAD
 ## 2026-11-25: oracle mới `cookie_missing_secure_flag` (CWE-614) — rà lại các CWE 0,00 recall của full-222
 
 Soát danh sách 10/26 nhóm CWE có recall 0,00 từ phép đo full-222 `--vote 3` (2026-11-23): CWE-20, CWE-307, CWE-327, CWE-330, CWE-346, CWE-352,
