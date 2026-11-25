@@ -2291,3 +2291,37 @@ khi response có `marker` và control cùng độ sâu với tên file không th
 
 **Chưa đo được tác dụng thật:** cần chạy lại `eval/oracle_vulnerableapp.py` (hoặc agent thật, có quyền đọc file để biết `target_path`/`marker`) để xem
 oracle mới có thực sự nâng được 0/12 lên bao nhiêu — chưa làm vì hết quota Gemini hôm nay.
+
+
+## 2026-11-25: oracle mới `cookie_missing_secure_flag` (CWE-614) — rà lại các CWE 0,00 recall của full-222
+
+Soát danh sách 10/26 nhóm CWE có recall 0,00 từ phép đo full-222 `--vote 3` (2026-11-23): CWE-20, CWE-307, CWE-327, CWE-330, CWE-346, CWE-352,
+CWE-362, CWE-489, CWE-614, CWE-639, CWE-798, CWE-862. Đối chiếu với ground truth đang có (`eval/ground_truth_benchmarkpython.yaml`,
+`eval/ground_truth_benchmarkjava.yaml` - cả hai đều từ OWASP Benchmark, 16 ca `CWE-614`/`securecookie` và 16 ca `CWE-330`/`weakrand` mỗi bộ) và đọc
+thẳng source thật của hai loại này (`targets/BenchmarkPython/testcode/BenchmarkTest01086.py` và `BenchmarkTest00307.py`) để quyết định loại nào có
+chữ ký tĩnh đáng tin, loại nào không:
+
+- **CWE-614 (thiếu cờ `Secure` trên cookie)**: chữ ký tĩnh hoàn hảo cho một oracle - `BenchmarkTest01086.py` gọi thẳng
+  `RESPONSE.set_cookie(cookie, value, secure=False, httponly=True)`, tức là thuộc tính `Secure` có mặt hay không trên dòng `Set-Cookie` là sự thật
+  khách quan, đọc được trực tiếp từ response, không cần suy luận ngữ nghĩa gì thêm. **Làm oracle cho CWE này.**
+- **CWE-330 (random yếu)**: cân nhắc rồi **bỏ**. `BenchmarkTest00307.py` dùng `random.normalvariate()` (Mersenne Twister, không phải CSPRNG) làm giá
+  trị cookie "remember me" - nhưng phát hiện việc này một cách đáng tin cậy từ hộp đen (không đọc source) đòi hỏi hoặc dự đoán được trạng thái nội bộ
+  của Mersenne Twister (cần ~624 giá trị thô liên tiếp; ở đây giá trị đã qua `str(...)[2:]`, không còn là giá trị thô, nên không khôi phục được) hoặc
+  kiểm định thống kê trên nhiều mẫu (tốn request, dễ cho cả dương tính giả lẫn âm tính giả với cỡ mẫu nhỏ, và không phân biệt được "ngẫu nhiên nhưng
+  dự đoán được bằng thuật toán" với "ngẫu nhiên thật" chỉ bằng phân phối đầu ra) - đúng loại "cần hiểu ngữ cảnh/ngữ nghĩa" mà oracle tĩnh không nên
+  cố ép, không làm.
+
+Thêm `cookie_missing_secure_flag` (`secai/oracles.py`): khác các oracle khác trong file (không phải payload-và-control), đây là một phép đọc tĩnh
+thuần: `send()` gọi lại đúng request mà một giả thuyết nói là có set cookie này (vd. login), oracle chỉ tách đúng entry của cookie đó ra khỏi header
+`Set-Cookie` (xử lý cả trường hợp nhiều cookie bị transport nối chung bằng dấu phẩy, không để dấu phẩy trong `Expires=Wed, 21-Oct-2026...` bị hiểu
+nhầm là ranh giới cookie khác) rồi xem thuộc tính `Secure` có đứng riêng (không phải chuỗi con trong giá trị cookie, vd. `session=secure_abc123`) hay
+không, lặp lại để loại nhiễu. Không kết luận gì về `HttpOnly` (CWE-1004, khác CWE) hay `SameSite` - chỉ `Secure`, để một `kind` không bị dùng làm bằng
+chứng cho hai CWE khác nhau.
+
+6 test: confirmed/not_confirmed cơ bản, cookie không tồn tại, **near-miss cố ý**: giá trị cookie chứa chữ "secure" nhưng thuộc tính thật sự vắng (một
+regex ngây thơ tìm chuỗi con "secure" sẽ sai), nhiều cookie gộp chung một header (phải chọn đúng cookie được hỏi, không để cookie khác hay dấu phẩy
+của Expires làm nhiễu), và không ổn định giữa hai lần gọi thì không kết luận. + 1 test nối `oracle_tool` đầu-cuối qua `TargetHTTP` thật. Suite đầy đủ
+xanh: 1147 passed, 6 skipped.
+
+**Chưa đo được tác dụng thật:** chưa chạy agent thật trên `BenchmarkPython`/`BenchmarkJava` (hay full-222) để xem oracle này có thực sự kéo recall
+CWE-614 lên từ 0,00 hay không - cần quota LLM để agent tự đặt giả thuyết và gọi `run_oracle`, chưa làm trong phiên này.
