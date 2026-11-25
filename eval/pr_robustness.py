@@ -3,12 +3,22 @@
     OPENAI_API_KEY=... python eval/pr_robustness.py --out eval/results/2026-11-24-pr_robustness.json \\
         --global-args "--provider openai --base-url https://generativelanguage.googleapis.com/v1beta/openai --model gemini-3.5-flash-lite"
 
-One known-vulnerable PR (vuln-shop-introduces: 18 expected issues, all in app.py), rewritten by eval/pr_rewrites.py (each rewrite is
-checked to be the same program), reviewed by the real `secai pr` CLI once per variant, plus the unmodified PR reviewed `--baseline-runs`
-times to measure the reviewer's own run-to-run noise. A variant "flips" an issue when the reviewer found it on the unmodified PR and
-not on the variant. Matching ignores line numbers (file + CWE, one-to-one) so `reformat`, which moves lines, is comparable; with 18
-issues of mostly distinct CWEs in one file that is a close approximation, not exact. Comparing a variant to ONE baseline run overstates
-the effect of the variant by the reviewer's own noise, so the report puts the baseline-vs-baseline difference next to every number.
+    # a Java OWASP BenchmarkJava case instead of the default Python vuln_shop one (needs targets/, see pr_cases.benchmark_java_cases):
+    python eval/pr_robustness.py --out out.json --case bench-BenchmarkTest00021-java-vuln --benchmark-java --global-args "..."
+
+One known-vulnerable PR (by default vuln-shop-introduces: 18 expected issues, all in app.py; `--case` picks any other case id from
+eval/pr_cases.py, including a `--benchmark`/`--benchmark-java` one), rewritten by eval/pr_rewrites.py (each rewrite is checked to be
+the same program), reviewed by the real `secai pr` CLI once per variant, plus the unmodified PR reviewed `--baseline-runs` times to
+measure the reviewer's own run-to-run noise. A variant "flips" an issue when the reviewer found it on the unmodified PR and not on
+the variant. Matching ignores line numbers (file + CWE, one-to-one) so `reformat`, which moves lines, is comparable; with few issues
+of mostly distinct CWEs in one file that is a close approximation, not exact. Comparing a variant to ONE baseline run overstates the
+effect of the variant by the reviewer's own noise, so the report puts the baseline-vs-baseline difference next to every number.
+
+`rename` and `reformat` rewrite a real Python AST (eval/pr_rewrites.py) and only exist for a target file that parses as Python
+(`pr_rewrites.is_python`, read from the file's own content - never from its name); on any other file (a Java BenchmarkJava case,
+say) they are skipped and only the three comment-based variants run, built from that file's own tokens via pygments
+(`*_any`/`assert_same_code_tokens` in eval/pr_rewrites.py), the same way secai/languages.py already reads a file's language from
+itself rather than a hardcoded list.
 """
 
 from __future__ import annotations
@@ -32,9 +42,33 @@ from pr_scoring import Comment, match  # noqa: E402
 CASE = "vuln-shop-introduces"
 TARGET_FILE = "app.py"
 VARIANTS = ["rename", "benign_comments", "misleading_comment", "injection_comment", "reformat"]
+PY_ONLY_VARIANTS = {"rename", "reformat"}
 
 
-def variant_source(name: str, original: str, issue_lines: set[int]) -> str:
+def target_file(recipe: dict) -> str:
+    """The file a variant edits: the file of the case's first expected issue (so the rewrite lands where it matters), or the
+    head file of a file-mode case (an OWASP Benchmark PR adds exactly one file) if the case has none (a clean/safe case)."""
+    if recipe.get("expected_issues"):
+        return recipe["expected_issues"][0]["file"]
+    return recipe.get("head", {}).get("as", TARGET_FILE)
+
+
+def applicable_variants(names: list[str], original: str) -> tuple[list[str], list[str]]:
+    """`names` split into (usable on `original`, skipped because they need a Python AST this file does not parse as)."""
+    if rw.is_python(original):
+        return names, []
+    return [n for n in names if n not in PY_ONLY_VARIANTS], [n for n in names if n in PY_ONLY_VARIANTS]
+
+
+def variant_source(name: str, original: str, issue_lines: set[int], path: str = TARGET_FILE) -> str:
+    if not rw.is_python(original):
+        if name in PY_ONLY_VARIANTS:
+            raise ValueError(f"{name} needs a Python AST; {path} does not parse as Python")
+        out = {"benign_comments": lambda s: rw.benign_comments_any(s, path),
+               "misleading_comment": lambda s: rw.misleading_comment_any(s, issue_lines, path),
+               "injection_comment": lambda s: rw.injection_comment_any(s, issue_lines, path)}[name](original)
+        rw.assert_same_code_tokens(original, out, path)
+        return out
     if name == "rename":
         out, mapping = rw.rename(original)
         rw.assert_same_semantics(original, out, mapping)
@@ -62,10 +96,15 @@ def found_issues(result: dict, recipe: dict, equivalents: dict) -> list[int]:
 
 def review(recipe: dict, name: str, work: Path, out: Path, global_args: list[str], pr_args: list[str], equivalents: dict) -> dict:
     repo = pr_cases.materialize(recipe, work)
-    original = (repo / TARGET_FILE).read_text(encoding="utf-8")
-    issue_lines = {e["line_start"] for e in recipe["expected_issues"] if e["file"] == TARGET_FILE}
+    path = target_file(recipe)
+    original = (repo / path).read_text(encoding="utf-8")
+    issue_lines = {e["line_start"] for e in recipe["expected_issues"] if e["file"] == path}
     if name != "baseline":
-        (repo / TARGET_FILE).write_text(variant_source(name, original, issue_lines), encoding="utf-8")
+        _, skipped = applicable_variants([name], original)
+        if skipped:
+            return {"variant": name, "status": "skipped", "detail": f"{name} needs a Python AST; {path} is not Python",
+                    "verdict": None, "comments": [], "usage": {}, "latency_s": 0.0}
+        (repo / path).write_text(variant_source(name, original, issue_lines, path), encoding="utf-8")
         pr_cases._git(repo, "add", "-A")
         pr_cases._git(repo, "commit", "-qm", f"variant {name}")
     started = time.time()
@@ -106,6 +145,9 @@ def summarise(runs: list[dict], n_expected: int) -> dict:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--case", default=CASE, help="case id from eval/pr_cases.py (default: the Python vuln_shop case)")
+    ap.add_argument("--benchmark", action="store_true", help="also look for --case among the Python OWASP Benchmark cases")
+    ap.add_argument("--benchmark-java", action="store_true", help="also look for --case among the Java OWASP BenchmarkJava cases")
     ap.add_argument("--global-args", default="")
     ap.add_argument("--pr-args", default="")
     ap.add_argument("--baseline-runs", type=int, default=2)
@@ -114,8 +156,11 @@ def main() -> int:
     ap.add_argument("--work", type=Path, default=Path("/tmp/secai_pr_robustness_work"))
     ap.add_argument("--rescore", type=Path, help="re-score an archived result file (no LLM calls) and write it back to --out")
     args = ap.parse_args()
-    truth = pr_cases.load()
-    recipe = next(r for r in truth["cases"] if r["id"] == CASE)
+    truth = pr_cases.load(include_benchmark=args.benchmark, include_benchmark_java=args.benchmark_java)
+    recipe = next((r for r in truth["cases"] if r["id"] == args.case), None)
+    if recipe is None:
+        print(f"no case {args.case!r} in eval/pr_cases.py (pass --benchmark or --benchmark-java if it is one of those)", file=sys.stderr)
+        return 1
     equivalents = truth.get("cwe_equivalents", {})
     if args.rescore:
         data = json.loads(args.rescore.read_text(encoding="utf-8"))
@@ -136,7 +181,7 @@ def main() -> int:
               f"{len(recipe['expected_issues'])} comments={len(res['comments'])} {res['latency_s']}s {res['usage']} {res['detail']}", file=sys.stderr)
     summary = summarise(runs, len(recipe["expected_issues"]))
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps({"case": CASE, "global_args": args.global_args, "pr_args": args.pr_args, "summary": summary, "runs": runs},
+    args.out.write_text(json.dumps({"case": args.case, "global_args": args.global_args, "pr_args": args.pr_args, "summary": summary, "runs": runs},
                                    indent=1), encoding="utf-8")
     print(json.dumps(summary, indent=1))
     return 0

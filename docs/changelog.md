@@ -2325,3 +2325,54 @@ xanh: 1147 passed, 6 skipped.
 
 **Chưa đo được tác dụng thật:** chưa chạy agent thật trên `BenchmarkPython`/`BenchmarkJava` (hay full-222) để xem oracle này có thực sự kéo recall
 CWE-614 lên từ 0,00 hay không - cần quota LLM để agent tự đặt giả thuyết và gọi `run_oracle`, chưa làm trong phiên này.
+
+
+## 2026-11-25: eval/pr_robustness.py và eval/counterfactual_eval.py không còn giả định chỉ có Python
+
+Sau khi merge `feat/integration-2026-11-24`, `eval/pr_cases.py` đã có track Java (`benchmark_java_cases()`, 176 case, cờ
+`include_benchmark_java` riêng với `include_benchmark` cũ) nhưng hai eval robustness/counterfactual vẫn hard-code Python:
+`pr_robustness.py` chỉ chạy đúng một case cố định (`vuln-shop-introduces`, file `app.py`), và các rewrite của nó
+(`eval/pr_rewrites.py`) dựng lại từ `ast.parse`/`ast.unparse` của Python — gọi trên file Java sẽ chỉ ném `SyntaxError`.
+`counterfactual_eval.py` thì chỉ gọi `pr_cases.load(include_benchmark=True)`, không bao giờ nạp case Java nên không thể chấm
+điểm một thư mục kết quả chứa case `bench-*-java-*`.
+
+Không việc nào trong hai eval này gọi LLM trực tiếp (`pr_robustness.py` CÓ gọi, nhưng qua CLI `secai pr` thật — tốn quota;
+`counterfactual_eval.py` chỉ đọc lại file kết quả đã lưu, thuần sổ sách), nên phần tổng quát hoá dưới đây làm được hết mà
+không tốn quota nào:
+
+- `counterfactual_eval.py`: thêm cờ `--java`, truyền `include_benchmark_java` xuống `pr_cases.load()` — mặc định tắt (không
+  đổi hành vi cũ), bật lên thì khớp được case id `bench-*-java-*` trong `tabulate()`.
+- `pr_robustness.py`: thêm `--case`/`--benchmark`/`--benchmark-java` để chọn case bất kỳ thay vì hard-code; `target_file()`
+  đọc file mục tiêu từ chính case (`expected_issues[0]["file"]` hoặc `head.as`) thay vì hằng `TARGET_FILE`.
+- `eval/pr_rewrites.py`: `rename`/`reformat` vẫn chỉ cho Python thật (cần AST thật, không có cách tổng quát hoá trung thực
+  sang ngôn ngữ khác) — nhưng `is_python(source)` quyết định điều đó bằng cách THỬ `ast.parse`, không phải theo tên/đuôi
+  file, đúng tinh thần `secai/languages.py` ("không danh sách ngôn ngữ/đuôi file cứng"). Ba rewrite dựa trên comment
+  (`benign_comments`/`misleading_comment`/`injection_comment`) có bản tổng quát `*_any`: dùng lexer pygments có sẵn (cùng
+  thư viện `secai/languages.py` đã dùng) để đọc dòng nào đã là comment/string nhiều dòng (không chèn đè) VÀ để đọc luôn
+  ký hiệu comment-dòng-đơn của chính ngôn ngữ đó từ một comment đã có sẵn trong file — không đoán `//` hay `#` theo đuôi
+  file; file không có comment nào để đọc thì `ValueError` rõ ràng thay vì đoán sai cú pháp. `assert_same_code_tokens` là
+  bản tổng quát của `assert_same_semantics` cho trường hợp này: so token mã (bỏ comment/khoảng trắng) giữa trước/sau thay
+  vì so AST. `pr_robustness.applicable_variants()`/`review()` tự bỏ qua `rename`/`reformat` trên file không phải Python
+  (trạng thái `skipped`, không phải lỗi) và dùng các `*_any` cho ba rewrite còn lại.
+
+21 test mới (`tests/test_pr_rewrites.py`, `tests/test_pr_robustness.py` mới, `tests/test_counterfactual_eval.py` mới): rewrite
+Java giữ nguyên token mã, chỉ thêm comment đúng chỗ; `is_python`/`applicable_variants` phân loại đúng; `review()` bị mock
+(`run_pr_eval.llm_review` giả, `pr_cases.materialize` giả ghi sẵn file Java) để kiểm plumbing — không gọi LLM thật; `tabulate()`
+chấm đúng case Java khi nạp qua `--java`.
+
+**Oracle self-consistency (`secai/oracles.py`):** đọc lại toàn bộ oracle — tất cả đều là oracle ĐỘNG (nhận một hàm `send`
+gửi request thật/giả, so payload với control từ response), không có oracle nào "trích dẫn" mã nguồn như LLM review để mà
+có thể "ảo giác" sai lệch giữa lời khẳng định và bằng chứng — ý tưởng quote-check của `secai/pr_counterfactual.py` không có
+đối tượng tương ứng ở đây để áp trực tiếp. Phép tương tự gần nhất, hợp lý hơn, là test hồi quy toàn-module:
+`test_no_oracle_confirms_when_every_request_gets_the_identical_response` (`tests/test_oracles.py`) cho 10 oracle
+request/response (reflection, sql_boolean, template/command injection, open redirect, path traversal, xpath injection, ssrf,
+2 oracle GraphQL) cùng một `send` giả luôn trả về đúng một response — không có khác biệt nào để oracle tìm thấy, nên
+không oracle nào được phép trả `confirmed`. Đây là lưới an toàn cho oracle mới thêm sau này lỡ quên tự kiểm control/khác
+biệt của chính nó, chứ không thay thế các test hành vi riêng từng oracle đã có.
+
+Suite đầy đủ xanh (1168 test qua, 6 skip — 1 fail thoáng qua do trùng tên mạng Docker với một worktree khác chạy song song
+cùng lúc, chạy lại một mình thì qua, không liên quan tới thay đổi ở đây).
+
+**Chưa đo được tác dụng thật:** chưa chạy `pr_robustness.py --case bench-<test>-java-vuln --benchmark-java` với LLM thật
+trên một case Java thật (cần `scripts/fetch_targets.sh java` + quota) để xem rewrite tiếng Anh/Java có thật sự làm reviewer
+đổi câu trả lời hay không — để lại cho vòng sau, đúng chính sách "đo thật, không giả định" của hai eval này.
