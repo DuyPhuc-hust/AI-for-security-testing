@@ -160,7 +160,8 @@ def _threats(args, llm) -> ThreatModel:
         _save_trace(args, "threat_model", run)
     else:
         tm = threat_model(args.design, llm, catalog=getattr(args, "catalog", False), complete=getattr(args, "complete", False),
-                          knowledge=not getattr(args, "no_knowledge", False), runs=getattr(args, "runs", 1))
+                          knowledge=not getattr(args, "no_knowledge", False), runs=getattr(args, "runs", 1),
+                          actors=getattr(args, "actors", False))
     gaps = library_gaps(tm)
     paths = report.write(args.out, "threat_model", report.threats_markdown(tm, args.design.name, gaps),
                          tm.model_dump() | {"library_gaps": gaps})
@@ -269,6 +270,17 @@ def _pr(args, llm):
         quorum = getattr(args, "verify_quorum", None) or (verify_rounds // 2 + 1)
         refine_review_voted(pr, change.files, llm, rounds=verify_rounds, keep_quorum=quorum, exclusions=None)
         enforce_verdict(pr, change)
+    if getattr(args, "counterfactual", False):
+        from .pr_counterfactual import counterfactual_check, drop_unattributed
+        from .pr_review import enforce_verdict
+        labels = counterfactual_check(pr, change.files, llm)
+        dropped = drop_unattributed(pr) if getattr(args, "counterfactual_drop", False) else 0
+        if dropped:
+            from .allowlist import settle_verdict
+            settle_verdict(pr)
+            enforce_verdict(pr, change)
+        print(f"[pr] counterfactual check: {labels}" + (f"; {dropped} not_attributed comment(s) dropped (listed)" if dropped else ""),
+              file=sys.stderr)
     if getattr(args, "allowlist", None):
         from .allowlist import apply_allowlist, load_allowlist, settle_verdict
         from .pr_review import enforce_verdict
@@ -411,6 +423,9 @@ def main(argv: list[str] | None = None) -> int:
                            "against the design by code; costs this many times as much")
             d.add_argument("--no-knowledge", action="store_true", help="leave out the calibration guidance, example threat statements and GenAI "
                            "reference threats copied from awslabs/threat-designer and threat-composer (to measure their effect)")
+            d.add_argument("--actors", action="store_true", help="profile the likely attackers first (apt, crime, insider, negligent, hacktivist, opportunistic, "
+                           "competitor, supply-chain: idea from RedHatProductSecurity/agentic-threat-modeling) and tag each threat with its actor; "
+                           "off by default, effect measured in eval/results/2026-11-24-actors_*.json")
             d.add_argument("--complete", action="store_true", help="completeness pass: one extra call for every "
                            "component / boundary-crossing flow the first pass left without a threat; the model adds "
                            "threats or states why none applies, and what stays unaddressed is listed in the report")
@@ -495,6 +510,11 @@ def main(argv: list[str] | None = None) -> int:
     pr.add_argument("--verify", action="store_true",
                     help="a fresh LLM call per comment tries to DISPROVE it (confirmed / needs validation / rejected); "
                     "rejected comments are dropped and listed, and a PR is only blocked on confirmed ones")
+    pr.add_argument("--counterfactual", action="store_true",
+                    help="experimental: label each comment by whether the weakness disappears when the line it cites is removed "
+                    "(and stays when an unrelated line is) - 2 extra LLM calls per comment; labels only, nothing is dropped")
+    pr.add_argument("--counterfactual-drop", action="store_true",
+                    help="with --counterfactual: also drop (and list) comments labelled not_attributed")
     pr.add_argument("--exclusions", choices=["off", "default", "strict"],
                     help="drop known noise (DoS, rate limits, ReDoS, tests, docs) from the comments")
     pr.add_argument("--known", type=Path, help="code_review.json of the base branch, to track which findings the PR fixes")

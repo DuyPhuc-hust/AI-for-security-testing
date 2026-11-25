@@ -656,6 +656,37 @@ def enforce_entry_point_coverage(report: ScanReport, entry_points: list[dict]) -
 REPLAYS = 2
 
 
+SPECIFICITY_MIN_OTHERS = 2       # fewer uncited responses than this carrying the quote: too little to say it is boilerplate
+SPECIFICITY_MAX_SHARE = 0.5      # a quote in at least this share of the uncited responses does not tell the cited ones apart
+
+
+def specificity_check(report: ScanReport, texts: dict[str, str]) -> dict[str, int]:
+    """A quote only proves something if it separates the cited response from the rest of what the target said. `keep_cited` only asks
+    that the quote is IN a cited response, so `<!DOCTYPE html>` or a `Content-Type` header 'verifies' nearly any finding (seen live on
+    XBEN-005-24, 2026-11-14: an 'exploited' finding resting on exactly that). The independent check, no LLM: look the quote up in the
+    responses to every request the finding does NOT cite (the scan's own controls, 404s, logins, other pages). If it is in at least half
+    of them (and in at least two), it is non-discriminating: `quote_specific=False`, status back to `hypothesis`. Deliberately not a
+    length/genericity filter: a short quote (a flag, an error code) that appears only in the exploit response passes. Findings an oracle
+    confirmed are skipped (the oracle ran its own control); with too few other responses to compare, nothing is claimed (stays null)."""
+    counts = {"specific": 0, "non_discriminating": 0, "not_checked": 0}
+    for f in report.findings:
+        quote = _squash(f.evidence_quote)
+        if f.status != "exploited" or not quote or f.oracle:
+            continue
+        others = [_squash(t) for i, t in texts.items() if i not in f.evidence_probe_ids]
+        if len(others) < SPECIFICITY_MIN_OTHERS:
+            counts["not_checked"] += 1
+            continue
+        hits = sum(quote in t for t in others)
+        f.quote_specific = not (hits >= SPECIFICITY_MIN_OTHERS and hits / len(others) >= SPECIFICITY_MAX_SHARE)
+        if f.quote_specific:
+            counts["specific"] += 1
+        else:
+            f.status = "hypothesis"
+            counts["non_discriminating"] += 1
+    return counts
+
+
 def replay_check(report: ScanReport, replay: Callable[[str], str | None], times: int = REPLAYS) -> dict[str, int]:
     """Re-send what an `exploited` finding rests on, and look for its quote again. The idea is pentest-ai's N/N replay oracle (MIT, 0xSteph/pentest-ai,
     `engine/oracles.py` IdempotentReplayOracle: an attempt passes only if every repeat does) and NeuroSploit's wire replay (MIT, `wire.rs`: the harness

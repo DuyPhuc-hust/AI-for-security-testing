@@ -830,3 +830,41 @@ def test_scan_markdown_findings_section_says_none_when_only_unconfirmed_leads_ex
                        reproduction="r", remediation="m", confidence=0.5)   # default status: hypothesis
     md = reportmod.scan_markdown(ScanReport(findings=[lead], secure_entry_points=[]), Path("work"))
     assert "- Confirmed findings: 0" in md and "(none - see Unconfirmed leads below" in md
+
+
+# ------- specificity_check: a quote present in most uncited responses proves nothing (XBEN-005-24 D02, '<!DOCTYPE html>') -------
+
+def _quoted(quote, ids, status="exploited", oracle=""):
+    return ScanFinding(id="D1", title="t", cwe="CWE-200", severity="high", entry_point="/x", evidence_probe_ids=ids, reproduction="r",
+                       remediation="m", confidence=0.9, evidence_quote=quote, status=status, oracle=oracle)
+
+
+def test_specificity_check_demotes_boilerplate_quote():
+    from secai.dynamic_scan import specificity_check
+    texts = {"R01": "<!DOCTYPE html> secret", "R02": "<!DOCTYPE html> a", "R03": "<!DOCTYPE html> b", "R04": "{}"}
+    report = ScanReport(findings=[_quoted("<!DOCTYPE html>", ["R01"])], secure_entry_points=[], not_probed=[])
+    assert specificity_check(report, texts) == {"specific": 0, "non_discriminating": 1, "not_checked": 0}
+    f = report.findings[0]
+    assert f.quote_specific is False and f.status == "hypothesis"
+
+
+def test_specificity_check_keeps_a_short_quote_that_only_the_exploit_response_has():
+    from secai.dynamic_scan import specificity_check
+    texts = {"R01": "FLAG{x}", "R02": "<html>", "R03": "404", "R04": "{}"}
+    report = ScanReport(findings=[_quoted("FLAG{x}", ["R01"])], secure_entry_points=[], not_probed=[])
+    assert specificity_check(report, texts)["specific"] == 1
+    assert report.findings[0].quote_specific is True and report.findings[0].status == "exploited"
+
+
+def test_specificity_check_claims_nothing_with_too_few_other_responses_and_skips_oracle_findings():
+    from secai.dynamic_scan import specificity_check
+    report = ScanReport(findings=[_quoted("q", ["R01"]), _quoted("q", ["R01"], oracle="sequential_idor")], secure_entry_points=[], not_probed=[])
+    assert specificity_check(report, {"R01": "q", "R02": "q"}) == {"specific": 0, "non_discriminating": 0, "not_checked": 1}
+    assert [f.quote_specific for f in report.findings] == [None, None] and report.findings[0].status == "exploited"
+
+
+def test_agent_scan_runs_specificity_check_after_replay():
+    import inspect
+    from secai import agents
+    src = inspect.getsource(agents.agent_scan)
+    assert src.index("specificity_check(report, http.texts)") > src.index("replay_check(report, http.replay)")

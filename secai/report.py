@@ -209,7 +209,7 @@ def threats_markdown(tm: ThreatModel, source: str, gaps: list[dict] | None = Non
             for t in tm.threats]
     for t in tm.threats:
         out += ["", f"### {_md(t.id)} - {_md(t.title)}",
-                f"**STRIDE:** {t.stride} · **Likelihood:** {t.likelihood} · **Impact:** {t.impact} · **Severity:** {t.severity}",
+                f"**STRIDE:** {t.stride}" + (f" · **Actor:** {t.actor}" if t.actor else "") + f" · **Likelihood:** {t.likelihood} · **Impact:** {t.impact} · **Severity:** {t.severity}",
                 "", _md(t.description), "", f"> Design evidence: {_md(t.design_evidence)}"
                 + (" ⚠ not found in the design" if t.evidence_verified is False else ""), "",
                 f"**Mitigation:** {_md(t.mitigation)}", "",
@@ -277,6 +277,10 @@ def pr_markdown(review: PRReview, change, known_by_id: dict) -> str:
         if c.verification and review.refinement:
             out += ["", {"confirmed": "**Verified:** a separate check traced it end to end. ",
                          "needs_validation": "**Needs validation:** "}.get(c.verification, "") + _pr_text(c.verification_reason[:300])]
+        if c.counterfactual in ("not_attributed", "unstable"):
+            out += ["", {"not_attributed": "**Counterfactual check:** the weakness is still there with the cited line removed, so this comment may be "
+                                           "about something else.",
+                         "unstable": "**Counterfactual check:** inconclusive (the answer also changed when an unrelated line was removed)."}[c.counterfactual]]
     if review.dropped_comments:
         out += ["", f"<details><summary>{len(review.dropped_comments)} comment(s) dropped after a second look</summary>", ""]
         out += [f"- `{c.file}:{c.line}` {_clip(c.comment, 120)} — {_clip(c.verification_reason, 160)}" for c in review.dropped_comments]
@@ -565,6 +569,10 @@ def scan_markdown(report, tests_dir: Path) -> str:
     if report.replay:
         out.append(f"- Re-sent by the tool: {report.replay.get('reproduced', 0)} reproduced, {report.replay.get('not_reproduced', 0)} not reproduced "
                    f"(moved to unconfirmed leads), {report.replay.get('not_replayable', 0)} not re-sendable (a request that writes is never sent twice)")
+    if report.specificity:
+        out.append(f"- Quote specificity check: {report.specificity.get('specific', 0)} specific, {report.specificity.get('non_discriminating', 0)} "
+                   f"non-discriminating (the quote also appears in responses the finding does not cite; moved to unconfirmed leads), "
+                   f"{report.specificity.get('not_checked', 0)} not compared (too few other responses)")
     out += ["", "## Findings", "Proven: each cites a quote verified in a real response, or a deterministic oracle that confirmed it from requests code sent itself."]
     out += _finding_table(findings) if findings else ["", "(none - see Unconfirmed leads below if the model raised any)"]
     for f in findings:

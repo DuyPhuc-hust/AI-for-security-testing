@@ -91,9 +91,16 @@ thêm một **vết từng bước** (`*_agent_trace.md/json`).
   redirect, mỗi request có id `R01…`. Request đi vào bằng `docker exec` **bên trong container target** trên mạng
   `--internal`, vì Docker không cho publish port của mạng nội bộ ra host.
 - **`run_oracle`** (`secai/oracles.py`, chỉ module 5b): công cụ thứ ba, riêng cho việc **xác nhận lỗ hổng bằng code
-  xác định** thay vì để model tự phán. 24 loại oracle (`KINDS`): reflection, sql_boolean, cross_identity_read,
+  xác định** thay vì để model tự phán. 27 loại oracle (`KINDS`, thêm `cross_identity_write` 2026-11-24 — vế ghi
+  của `cross_identity_read`, cho trường hợp route GET kiểm quyền nhưng route POST cạnh nó thì không — `padding_oracle`
+  cùng ngày, cho cookie/token tự chế bằng AES-CBC mà server lộ ra server có kiểm padding PKCS7 hợp lệ hay không, đủ
+  để giải mã từng byte không cần khoá — CWE-310 — và `path_traversal_known_file` cùng ngày, cho app mà traversal
+  không ra khỏi cây thư mục của chính nó: model tự nêu file/marker đã biết chắc là có thật thay vì đoán tên nhạy
+  cảm chung):
+  reflection, sql_boolean, cross_identity_read, cross_identity_write,
   sequential_idor, missing_role_check, csrf_missing, race_condition, mass_assignment, stored_xss,
-  trusted_header_bypass, host_header_poisoning, jwt_weak_key_forgery, ssrf, xxe, command_injection… Mỗi loại tự
+  trusted_header_bypass, host_header_poisoning, jwt_weak_key_forgery, ssrf, xxe, command_injection, padding_oracle,
+  path_traversal_known_file… Mỗi loại tự
   gửi một cặp (hoặc chuỗi) request payload + control rồi so sánh response bằng code, trả `confirmed`/
   `not_confirmed`/lỗi tham số — model không tự quyết "đã xác nhận", chỉ chọn loại oracle và tham số. `scan_gate`
   (mục 3.1.1, cổng `gate` của vòng lặp) **ép buộc** mọi finding CWE-639 (IDOR) phải trích ít nhất 2 id của cùng
@@ -218,7 +225,12 @@ báo "skipped" và ghi vào ledger là *deferred*, không cắt bớt). Các bư
    point, auth, input, sink); và `new_issues` — lỗi logic SAST không bắt được (IDOR, thiếu phân quyền…) với dòng
    code trích dẫn nguyên văn. Prompt có phần **"đừng báo cái gì"** (`NOISE_RULES`) dùng chung với PR review, design
    review và verifier: chỉ báo điều khai thác được trong chính hệ thống này, bỏ rủi ro lý thuyết, lời khuyên
-   defense-in-depth khi đã có kiểm soát chính, code test/ví dụ, lỗi phong cách.
+   defense-in-depth khi đã có kiểm soát chính, code test/ví dụ, lỗi phong cách. File dài hơn `MAX_FILE_CHARS`
+   (60 000 ký tự) trước đây bị **bỏ qua hoàn toàn** (không gửi model); từ 2026-11-24 `triage_large_file` đọc
+   theo từng phần ranh giới dòng (`code_windows`, cùng ý tưởng module 2/3 đã dùng từ trước), mỗi phần chỉ thấy
+   finding/dòng của chính nó, gộp lại bằng `_merge_triage_batches` (threat_checks giữ trạng thái mạnh nhất, verdict
+   khử trùng theo finding_id) — vẫn giữ đúng số dòng tuyệt đối của file gốc. Thợ săn theo loại lỗi (mục 4 dưới) và
+   lượt lọc thứ hai vẫn bỏ qua file loại này (chưa chia phần).
 3. **Review theo threat model** *(tùy chọn, `--threat-model`)*: mỗi file được đối chiếu với từng threat của module 3
    (`confirmed_in_code` / `mitigated` / `not_in_this_file`); báo cáo có mục "Threat coverage". Threat mà không file
    nào xác nhận hay giảm thiểu được ghi là `not_found_in_code` — một khoảng trống cần xem, không phải bằng chứng an toàn.

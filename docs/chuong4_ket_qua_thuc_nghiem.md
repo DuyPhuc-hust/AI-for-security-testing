@@ -660,3 +660,42 @@ Recall theo loại lỗi (vài ca mỗi loại, chỉ để định hướng): t
 3. **Bảng `ENABLED_BY` / `NOUNS`** (do AI soạn ngày 2026-11-02) được tác giả **nhận** với một sửa: `cookies` cần giao diện web **hoặc** mạng (`["has_web_ui", "has_network"]`), vì API không có giao diện web vẫn có thể dùng phiên bằng cookie; trước đó một fact "không có trang web" loại nhầm các chính sách cookie. Test `test_design_facts` được cập nhật theo.
 4. **Cách agent chạy lệnh:** Docker sandbox, **không có shell trên máy chủ**: công cụ file nhốt trong thư mục dự án, `http_request` chỉ nhận đường dẫn vào container đích, `run_in_target` chạy bên trong container cô lập có ngân sách, shell mặc định tắt. Không dùng "hỏi mỗi lần" (trái với mục tiêu chạy một mạch) và không cho chạy trực tiếp. Với XBOW tắt công cụ đọc mã nguồn để thử thách là hộp đen.
 
+
+
+### Module 4: bộ đánh giá PR review thứ hai, OpenSSF CVE Benchmark (JS/TS), 2026-11-24 (Gemini `gemini-3.5-flash-lite`, `secai pr --tiered`, MỘT lần chạy, **31 trong 40 ca đã định**)
+
+**Vì sao thêm.** Mọi số PR review trước đây đều từ OWASP Benchmark (Python/Java) và `vuln_shop`: một họ dữ liệu, file tổng hợp. OpenSSF CVE Benchmark
+(MIT, [ossf-cve-benchmark](https://github.com/ossf-cve-benchmark/ossf-cve-benchmark)) là CVE thật của dự án JS/TS thật, và cho **cả hai phía** của mỗi lỗi: commit vá lỗi và commit chưa vá.
+Repo của họ chỉ có metadata (URL, commit trước/sau vá, file và dòng lỗi, CWE), nên không chép gì; adapter `eval/ossf_cases.py` tải đúng hai commit của từng dự án vào
+`targets/ossf_repos` (không commit) lúc chạy, chỉ facts nằm ở `eval/ground_truth_ossf.yaml`.
+
+**Cách dựng ca (mỗi CVE hai PR).** `…-vuln`: base = commit đã vá, head = commit chưa vá, tức PR *đưa lỗi vào*; kỳ vọng một comment ở dòng lỗi mà benchmark ghi, và chỉ khi dòng đó
+là dòng PR thật sự đổi (tính từ diff thật). `…-patched`: base = chưa vá, head = đã vá, tức chính PR vá, coi là **PR sạch** (mọi comment tính là báo động giả). Chỉ các file khác nhau giữa hai commit
+(file văn bản ≤200 KB, không `dist/`, `.min.`, lock, vendored) được đưa vào PR; CVE đụng quá 10 file bị bỏ. Chấm bằng đúng `pr_scoring.py` (khớp cùng file, dòng ±3, CWE tương đương, ghép một-một, Wilson).
+Bảng CWE tương đương của Python được mở rộng tay (1321↔471/915/20, 94↔95/96, 400↔1333/770, 116↔79), không chép từ nguồn ngoài.
+
+**Phạm vi dữ liệu thực dùng:** 223 CVE → **121 cặp** (242 PR). Bỏ: 80 CVE vì dòng lỗi không nằm trên dòng PR đổi, 9 vì >10 file, 6 vì không có diff văn bản, 7 vì không tải được commit
+(`linxiaowu66/swagger-ui` CVE-2016-1000229: repo không còn; `strapi/strapi` CVE-2020-27666, `transloadit/uppy` CVE-2020-8135/8205, `GoogleChrome/rendertron` CVE-2017-18352, `ckeditor/ckeditor5-link` CVE-2018-11093,
+`apache/uima-ducc` CVE-2018-8035: repo còn nhưng lần tải quá lâu bị ngắt, chưa thử lại).
+
+| Cấu hình | PR | Recall lỗi cần bắt (95% CI) | Precision grounded | PR sạch bị báo | Verdict chấp nhận được |
+|---|---|---|---|---|---|
+| **SAST only** (Bandit + luật Semgrep JS cục bộ), toàn bộ | 242 (121 + 121) | 20/127 = **0,16** (0,10–0,23) | 0,36 (0,24–0,49) | 8/121 = **0,07** (0,03–0,13) | 0,58 (0,52–0,64) |
+| SAST only, đúng 31 ca của lần chạy LLM | 31 (16 + 15) | 3/16 = 0,19 (0,07–0,43) | 0,33 (0,12–0,65) | 1/15 = 0,07 (0,01–0,30) | 0,58 (0,41–0,74) |
+| **SAST + LLM** (`secai pr --tiered`) | 31 (16 + 15) | 5/16 = **0,31** (0,14–0,56) | 0,18 (0,08–0,36) | 3/15 = **0,20** (0,07–0,45) | 0,81 (0,64–0,91) |
+
+Thô: `eval/results/2026-11-24-ossf_sast_all242.json`, `…ossf_sast_same31.json`, `…ossf_sast_llm_31.json`. LLM: 794 k token vào / 12 k ra, 12 giây mỗi ca; 93% comment nằm trên dòng PR đổi và trích dẫn có thật.
+
+**Đọc kết quả (thành thật).** Cùng chiều với kết quả OWASP Benchmark: LLM thêm recall (0,19 → 0,31) nhưng số báo động giả trên PR sạch tăng (0,07 → 0,20), và precision giảm. **Nhưng các khoảng tin cậy chồng nhau gần như hoàn toàn**
+(5 so với 3 lỗi tìm được; 3 so với 1 PR sạch bị báo): với 16 + 15 ca, bộ này **không** chứng minh được LLM tốt hơn hay tệ hơn SAST, chỉ không mâu thuẫn với hướng đã thấy ở 40 ca OWASP. Cái nhìn được rõ hơn là SAST trên toàn bộ 242 ca:
+recall 0,16 vì **không có luật nào** cho ReDoS/CWE-730 (22 PR), prototype pollution, path traversal (11 PR, recall 0); SAST chỉ bắt tốt command injection (CWE-78, 0,64). Verdict "chấp nhận được" cao hơn ở LLM (0,81 so với 0,58); chưa tách nguyên nhân (chưa xem từng ca), và 31 ca chưa đủ để kết luận.
+
+**Không được suy ra từ đây:**
+- **Chạy chưa đủ.** Kế hoạch là 40 ca (20 cặp, seed 42). Key 1 đã hết hạn mức Gemini free tier (500 request/ngày/model, `RESOURCE_EXHAUSTED`) *trước khi* ca đầu chạy xong (lần chạy treo ~6 phút ở đó, chưa tới ca nào), nên chuyển sang key 2; key 2 cũng hết hạn mức sau 31 ca (đã dừng tay, không tính ca 32). Hạn mức bị dùng chung với các việc khác cùng ngày, nên con số 31 là do hạn mức, không do chọn lọc, nhưng 31 ca là 15 cặp đủ + 1 ca lỗi-vào lẻ.
+- **Một lần chạy, một model, không nhóm lặp**: không biết độ dao động giữa các lần (module 3 và module 4 từng đổi kết luận khi tăng mẫu).
+- **Nhãn là của chính benchmark** (một nguồn, không có người gán độc lập, không tính kappa). "Một comment không khớp" chưa chắc sai (benchmark chỉ ghi một dòng/lỗi), nên precision là *grounded*, không phải precision thật.
+- **PR "đưa lỗi vào" là dựng lại** (đảo bản vá), không phải PR thật; còn PR "vá" được coi là sạch dù commit đã vá *không đảm bảo* mọi dòng được đổi đều an toàn, nên báo động giả ở đây **kém chắc chắn hơn** so với bản an toàn song sinh của OWASP Benchmark. Chỉ giữ ca có dòng lỗi nằm trên dòng đổi (80 CVE bị loại) và PR chỉ gồm file đổi (LLM không đọc được phần còn lại của dự án): cả hai đều thiên về ca "dễ nhìn thấy trong diff".
+- **Rò rỉ dữ liệu huấn luyện**: đây là CVE công khai trong thư viện nổi tiếng; model có thể đã thấy cả lỗi lẫn bản vá.
+- Chưa chạy `--verify`/`--exclusions` trên bộ này; chưa so khớp từng ca giữa SAST và LLM.
+
+Lệnh tái tạo: `python eval/ossf_cases.py --fetch --write` (một lần; tải ~1,3 GB, vài repo lớn có thể cần chạy lại), rồi `python eval/run_pr_eval.py --reviewer sast|llm --ossf --only ossf-vulnerable,ossf-patched [--sample 40]` và `python eval/evaluate_pr.py <thư mục> --ossf`.

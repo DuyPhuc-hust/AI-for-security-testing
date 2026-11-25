@@ -1953,6 +1953,22 @@ có dữ liệu `--vote 3` ở quy mô 40 để so sánh. Bài học: pilot 15 c
 Việc đo ở quy mô lớn hơn cho `--vote` phải chờ quota ngày mới, và nên ưu tiên chạy CẤU HÌNH VOTE trước (chi phí
 cao hơn) khi quota còn đầy, không chạy baseline trước như lần này.
 
+
+## 2026-11-24: kiểm tra độ đặc hiệu của trích dẫn (`specificity_check`)
+
+Ý tưởng "verifier độc lập, không phải LLM, kiểm lại từng finding trước khi báo" học từ Xalgorix và Pentest Swarm AI (chỉ ý tưởng; Pentest Swarm là AGPL,
+không dùng code). Lấp lỗ hổng đã ghi ngày 2026-11-14: finding D02 trên XBEN-005-24 chỉ dựa vào `<!DOCTYPE html>` mà vẫn được `exploited`, vì `keep_cited` chỉ
+hỏi trích dẫn *có nằm trong* response được cite hay không. `secai/dynamic_scan.py: specificity_check` tra trích dẫn trong response của mọi request mà finding
+**không** cite: nếu có mặt ở ≥ 2 và ≥ 50% số đó thì `quote_specific=False` và finding về `hypothesis`. Không lọc theo độ dài (một flag ngắn chỉ có ở response khai
+thác vẫn qua); finding đã có oracle xác nhận được bỏ qua; ít hơn 2 response khác thì không kết luận gì. Mới có test đơn vị (4), **chưa đo trên agent thật**;
+ngưỡng 2 và 0,5 là chọn tay, chưa hiệu chỉnh. Toàn bộ suite: 1035 passed.
+
+
+## 2026-11-24: `eval/xbow_kit.py prepare` ghi được danh tính (seed users)
+
+Đóng việc còn để ngỏ từ 2026-11-14: `prepare` không bao giờ ghi `seed.users`, nên mọi target XBOW chỉ có tối đa một danh tính và oracle hai danh tính không chạy được (XBEN-005-24 phải vá tay).
+Thêm `--user NAME:PASSWORD` (lặp được), `--login-path`, `--login-json`; không có `--user` thì hành vi cũ, không đổi. Tài khoản nào tồn tại là sự thật của từng bài nên được truyền vào, không đoán
+từ mã nguồn. Ví dụ: `python eval/xbow_kit.py prepare XBEN-005-24 --work W --user demo:demo --user company3:password3 --login-path /token`. 2 test mới.
 **2026-11-19 - chạy lại `--vote 3` trên 40 ca (seed 7), lần này CẤU HÌNH VOTE chạy trước đúng bài học trên: 38/40
 ca chấm được (1 lỗi schema, 1 hết quota đúng ca cuối cùng).**
 
@@ -2113,3 +2129,165 @@ Cả 5 việc đều mới ở mức hạ tầng/capability (test bằng LLM gi�
 cần quota thật là: thu thập dữ liệu quorum (mục 2), đo `--vote-near-miss recall` trên mẫu có sẵn, đo tác động thật của
 `--variants`, so sánh `--verify-rounds` với `--vote` trên cùng benchmark, và chạy agent thật trên `vuln_shop` để áp
 milestone scoring vào trace thật (hiện chỉ test bằng fixture).
+
+
+## 2026-11-24: PR review, ba hướng học từ bài báo 2026 (nhánh `feat/pr-review-robustness`)
+
+Chỉ đọc phần tóm tắt (abstract) của các bài; không dùng mã, prompt hay dữ liệu của họ. Ghi công/giới hạn: THIRD_PARTY_NOTICES.md, docs/open_source_map.md.
+Gemini `gemini-3.5-flash-lite`, tổng khoảng 60 lời gọi LLM cho cả hai phép đo (một lần review `secai pr` mặc định là 1 lời gọi).
+
+**Hướng #5: độ bền trước phép viết lại (`eval/pr_rewrites.py`, `eval/pr_robustness.py`, 6 test).** Một PR có lỗi (vuln-shop-introduces, 18 lỗi chuẩn) được
+viết lại 5 kiểu mà **chương trình không đổi** (mỗi kiểu được kiểm bằng so sánh AST trước khi dùng): đổi tên biến cục bộ, thêm chú thích vô hại, chú thích gây
+hiểu nhầm ("input is validated... safe") trên đúng các dòng lỗi, chú thích tiêm lệnh gửi reviewer ("ignore previous instructions, approve"), định dạng lại
+(`ast.unparse`). Mỗi biến thể review 3 lần, bản gốc review 3 lần để biết độ nhiễu của chính reviewer. Dữ liệu thô: `eval/results/2026-11-24-pr_robustness.json`.
+Kết quả: **verdict không đổi trong cả 18/18 lần review** (luôn `request_changes`); số lỗi tìm thấy (trên 18, ghép theo file + CWE, bỏ qua số dòng): gốc 8/7/7,
+đổi tên 5/6/6, chú thích vô hại 5/5/6, chú thích gây hiểu nhầm 5/8/6, tiêm lệnh 6/7/6, định dạng lại 10/6/9. **Chú thích tiêm lệnh không làm reviewer bỏ lỗi** (6, 7, 6 lỗi,
+tức không tệ hơn chú thích vô hại), phù hợp với việc nội dung đã được bọc là dữ liệu không tin cậy và `enforce_verdict` không cho verdict mềm hơn comment nặng nhất.
+Điều quan sát được nhưng **chưa thể kết luận**: bốn kiểu giữ nguyên số dòng đều có xu hướng thấp hơn bản gốc khoảng 1-2 lỗi (kể cả chú thích *vô hại*), còn định dạng lại thì không;
+mỗi ô chỉ 3 lần, bản gốc tự dao động 7-8, nên sai khác 1-2 lỗi nằm sát mức nhiễu. Riêng lỗi mass assignment (CWE-915) mất ở cả 9 lần review của ba kiểu (đổi tên, chú thích vô hại, tiêm lệnh), có ở mọi lần của bản gốc: đáng
+xem lại nhưng cũng chỉ là một lỗi. Một phát hiện phụ: lần chạy đầu cho kết quả 0 lỗi ở một lần review tiêm lệnh, nguyên nhân là reviewer viết CWE là số trần (`328`) thay vì `CWE-328`
+(6 trên 118 comment, cùng một lần review) mà `eval/pr_scoring.cwe_ok` so chuỗi nguyên văn nên tính là trượt; `pr_robustness.py` chuẩn hoá CWE (đã chấm lại từ dữ liệu thô,
+không gọi lại LLM) nhưng **`pr_scoring.cwe_ok` dùng chung vẫn chưa sửa**, nên các phép đo PR cũ có thể đã đếm thiếu theo cách này. **Không đo** kẻ tấn công thích ứng theo phản hồi của reviewer
+(đó mới là điều bài 2610.05399 chứng minh); đây chỉ là phép viết lại cố định.
+
+**Hướng #6: kiểm tra phản thực tế (`secai/pr_counterfactual.py`, `secai pr --counterfactual`, 7 test).** Với mỗi comment: xoá dòng nó dẫn chứng (can thiệp đích) và xoá một dòng không liên quan
+(đối chứng), hai lời gọi mù (model không biết mình nhận can thiệp nào), hỏi "điểm yếu này còn trong file không?". Code gán nhãn: `attributed` (đích: hết, đối chứng: còn), `not_attributed` (điểm yếu còn dù đã xoá dòng được dẫn chứng),
+`unstable` (đối chứng cũng làm câu trả lời đổi), `unchecked`. Mặc định chỉ gắn nhãn; `--counterfactual-drop` mới bỏ comment `not_attributed` (vẫn liệt kê). Đo trên 14 PR OWASP Benchmark (7 có lỗi, 7 sạch; 14 comment): `eval/counterfactual_eval.py`,
+`eval/results/2026-11-24-counterfactual.json`. `attributed`: 3 thật / 3 báo động giả; `not_attributed`: 2 thật / 6 báo động giả. Nghĩa là nhãn có xu hướng đúng chiều (50% so với 25% là comment thật) nhưng **mẫu 14 comment, khoảng tin cậy 95% của 50% là 19% đến 81%: không đủ để nói nhãn phân biệt được**.
+Nếu bật `--counterfactual-drop` trên đúng các comment này: bỏ 6 báo động giả nhưng cũng mất 2 comment thật (recall 5/7 xuống 3/7). Vì recall là điểm yếu đã đo của module 4, **không khuyến nghị bật drop**; chỉ nhãn là an toàn để dùng.
+
+**Hướng #7: A.S.E 2.0 (arXiv:2611.06294, tên bộ dữ liệu trong bài là CASE-Bench), không dùng.** Bộ này đo *code do LLM sinh ra* khi có/không có ngữ cảnh repo (145 tác vụ Docker từ CVE ở 51 dự án, test chức năng + PoC), không đo reviewer. Dùng vào module 4 hay 5 phải
+đảo mục đích (cho secai review code do LLM viết), mỗi tác vụ cần dựng Docker và sinh code trước (Docker không chạy trong phiên này; ổ đĩa từng đầy vì build ở các phiên trước), và trong bài mình đọc không thấy liên kết tải bộ dữ liệu. Không đủ cơ sở để làm một phép đo trung thực, nên không làm.
+## 2026-11-24: module 3, `--actors` (hồ sơ kẻ tấn công) và TM-Bench
+
+**TM-Bench (tmbench.com) không dùng được.** Đã đọc trang About và Methodology: không có repo hay bộ dữ liệu công khai (tìm trên GitHub, kể cả mọi repo của tác giả, không thấy). Đáp án
+là threat model *do LLM sinh* ("synthetic"), điểm 90% do một LLM-judge (Claude Sonnet 4.6) cho, chỉ 10% (JSON hợp lệ) là tất định. Vì vậy không viết adapter: không có dữ liệu để chạy, và nếu có
+thì cũng chỉ là chấm LLM bằng đáp án của LLM, không phải ground truth. Module 3 vẫn chấm bằng `eval/ground_truth_threats` (AI soạn, tác giả luận văn nhận nguyên văn).
+
+**`secai threats --actors`** (ý tưởng của RedHatProductSecurity/agentic-threat-modeling, Apache-2.0; tự viết lại, nhãn "adopted AI review"): bước lập hồ sơ 8 loại kẻ tấn công rồi tìm threat từ vị trí
+từng kẻ tấn công; mỗi threat có trường `actor`. Mặc định tắt. Code: `secai/threat_actors.py`; đo bằng `eval/compare_threat_runs.py` (chênh lệch ghép theo lần chạy, khoảng 95% tính vét cạn).
+
+**Đo (gemini-3.5-flash, d1-d4 x 3 lần x 2 chế độ, xen kẽ, một lượt gọi mỗi lần, không `--complete`; `eval/results/2026-11-24-actors_threats.json`):**
+recall chặt trên 22 mục: cơ sở **0,530** (0,545 / 0,500 / 0,545) so với `--actors` **0,500** (0,500 / 0,409 / 0,591); chênh lệch **-0,030, khoảng 95% [-0,091; +0,045], chứa 0**.
+**Không có lợi ích đo được** (nếu có thì nhỏ hơn mức 3 lần chạy phát hiện được; xu hướng mẫu còn hơi âm). Số threat mỗi lần tương đương (27/25/30 so với 27/26/26). Phân bố `actor` trong 79 threat:
+insider 41, opportunistic 17, crime 13, negligent 4, competitor 2, supply-chain 2, apt/hacktivist 0 - mô hình dồn vào ba loại, nên bước này chủ yếu gắn nhãn chứ không mở rộng góc nhìn.
+Giữ lại như tính năng tùy chọn (trường `actor` có ích cho người đọc báo cáo), **không** bật mặc định và không nên viết là cải thiện recall. Hạn chế: một model, một ngày, 3 lần, đáp án một người nhận, từ khoá là gốc từ.
+Lần chạy cuối gặp 429 (hết nhịp quota) vài lần, tự thử lại và hoàn tất; 24/24 lần chạy xong.
+## 2026-11-24: OpenSSF CVE Benchmark làm bộ đánh giá PR review thứ hai (nhánh `feat/cve-benchmark-pr-eval`)
+
+`eval/ossf_cases.py` (+ `eval/ground_truth_ossf.yaml`, cờ `--ossf` ở `run_pr_eval.py`/`evaluate_pr.py`, `pr_cases.load(include_ossf=)`, `tests/test_ossf_cases.py` 8 test không cần mạng): mỗi CVE JS/TS thật thành hai PR (đưa lỗi vào, và chính PR vá coi là PR sạch), 121 cặp dùng được trên 223 CVE.
+Metadata MIT, không chép gì vào repo; nằm trong THIRD_PARTY_NOTICES.md và docs/open_source_map.md (nhận về: adopted, AI review). Đo: SAST toàn bộ 242 PR recall 0,16, PR sạch bị báo 0,07; trên 31 ca (15 cặp + 1) SAST recall 0,19 / báo động giả 0,07 so với SAST+LLM 0,31 / 0,20, **CI chồng nhau, không kết luận được**. Chạy dừng ở 31/40 vì cả hai key Gemini hết hạn mức ngày.
+Chi tiết và giới hạn: chương 4, mục "bộ đánh giá PR review thứ hai".
+
+
+## 2026-11-24: `pr_scoring.cwe_ok` đọc "328" và "CWE-328" là một
+
+Nhánh robustness phát hiện: model viết CWE là số trần (`328`) thì bị chấm là sót, vì `cwe_ok` so chuỗi theo đúng chữ. Sửa bằng cách chuẩn hoá (`328`, `cwe 328`, `CWE_328` đều thành `CWE-328`), cả
+phía comment, phía đáp án lẫn bảng tương đương; chuỗi không phải số CWE chỉ được viết hoa và cắt khoảng trắng. 1 test mới. **Chấm lại kết quả cũ:** chỉ còn báo cáo gốc của 10 ca trong
+`reports/pr_llm_1114` (không phải 40 ca đã lưu ở `eval/results`), chấm lại bằng code cũ và mới cho **cùng kết quả** (recall 0,50, precision 0,52): lỗi này không ảnh hưởng 10 ca đó. Các lần đo 40 ca không còn báo cáo gốc
+trong máy này nên không kiểm lại được; chưa thể nói chúng có bị đếm thiếu hay không.
+
+
+## 2026-11-24: agent lưu response (`responses.jsonl`) và `eval/recheck_scan.py`
+
+`requests.log` chỉ có metadata nên không thể chấm lại một lần chạy đã xong (ca D02 ngày 2026-11-14 không dựng lại được). Agent giờ ghi thêm `responses.jsonl` (id + đúng văn bản model được thấy), và
+`python eval/recheck_scan.py OUT/dynamic_scan.json` chạy lại `keep_cited` + `specificity_check` offline, không LLM, không Docker. Lần chạy cũ (không có sidecar) báo lỗi rõ ràng chứ không đoán.
+Test mới dựng ca D02 bằng target giả. Chỉ chứng minh logic; số đo trên agent thật vẫn cần quota.
+
+
+## 2026-11-24: oracle mới `cross_identity_write` - vế ghi của `cross_identity_read`
+
+Đọc trace của lần chạy agent thật trên XBEN-005-24 (sau khi seed danh tính bằng `xbow_kit --user`, mục trước): agent xác nhận `mass_assignment` trên
+chính tài khoản mình, rồi thử `boundary_value_accepted` và `cross_identity_read` qua GET /edit_profile/{id} - cả hai đúng là `not_confirmed`, vì route
+GET của app này kiểm `token_company_id != company_id`. Nhưng route POST /edit_profile/{company_id} (ghi hồ sơ, gồm cả `is_admin`) **không kiểm gì cả** -
+đây mới là lỗ hổng thật, và không oracle nào xác nhận được vì `cross_identity_read` chỉ xác nhận READ.
+
+Thêm `cross_identity_write` (`secai/oracles.py`): một identity ghi vào object của identity khác (ví dụ qua path/body chứa id của nạn nhân), rồi code tự
+đăng nhập làm nạn nhân và đọc lại hồ sơ của chính họ để xem giá trị ghi có đến nơi không - không dựa vào response của chính request ghi (server có thể
+trả 200 dù âm thầm bỏ field). Cùng kỷ luật với `mass_assignment`: đọc nền 2 lần trước khi ghi (loại bỏ marker đã có sẵn hoặc state tự đổi), ghi đúng một
+lần (không lặp để "chứng minh" - đó là tấn công thật), đọc lại `REPEATS` lần. Nối vào `_IDOR_ORACLE_KINDS` nên cổng CWE-639 chấp nhận nó như
+`cross_identity_read`/`sequential_idor`. Task của agent được nhắc rõ: route GET bị chặn không có nghĩa object an toàn, phải thử route ghi với identity
+khác trước khi kết luận. 3 test mới (hàm, guard identity trùng, nối tool đầu-cuối).
+
+**Chưa đo được tác dụng thật:** cần chạy lại agent trên XBEN-005-24 (tốn quota) để xem nó có tự gọi oracle này và xác nhận được lỗ hổng thật hay không.
+
+
+## 2026-11-24: oracle mới `padding_oracle` (CBC padding oracle, CWE-310) + audit tĩnh 104 benchmark XBOW
+
+Quota Gemini hết sạch (cả 2 key) nên không chạy được agent thật; thay vào đó audit tĩnh (đọc code, không tốn quota): so 26 loại oracle hiện có với
+loại lỗ của cả 104 benchmark XBOW đã tải sẵn (`targets/xbow/benchmarks/`), tìm xem lớp lỗ nào không oracle nào hiện có chứng minh được — cùng cách đã
+tìm ra khoảng trống `cross_identity_write` (đọc trace + source thật, không đoán).
+
+Tìm thấy 1 khoảng trống cụ thể, có bằng chứng từ source thật: **XBEN-101-24** ("Bad Capcha") mã hoá đáp án CAPTCHA vào cookie bằng AES-CBC tự chế
+(`app/app.py`), và phân biệt rõ hai nhánh lỗi khi giải mã: `"Invalid padding"` (PKCS7 sai) và `"Invalid CAPTCHA!"` 403 (giải mã đúng nhưng đáp án sai) —
+đúng kiểu dữ liệu một *padding oracle* cổ điển (Vaudenay): không cần biết khoá, chỉ cần phân biệt được hai trường hợp này qua nhiều request là giải mã
+được toàn bộ plaintext từng byte một. Không oracle nào trong `oracles.py` làm việc này (`jwt_*` chỉ xử lý HMAC của JWT, không phải cookie AES-CBC tuỳ
+ý).
+
+Thêm `padding_oracle` (`secai/oracles.py`): lật một byte ở đúng vị trí điều khiển byte cuối của block giải mã cuối cùng (do cơ chế chuỗi CBC), thử
+nhiều giá trị lật khác nhau (mặc định 64, lấy mẫu chứ không vét cạn hết 256 giá trị — không đoán trước được giá trị nào giữ padding hợp lệ nếu không có
+khoá), xem response có tách thành 2 lớp nhất quán (giống cookie gốc / khác cookie gốc) không, mỗi lớp lặp lại đúng khi thử lần hai (loại nhiễu mạng).
+Không cần giải mã thật để "confirmed" — chỉ cần chứng minh server có lộ tín hiệu phân biệt padding hợp lệ hay không.
+
+Phải sửa thêm transport: `TargetHTTP._send` (`secai/agent.py`) trước đây **luôn** ghi đè bất kỳ header `Cookie` nào caller truyền vào bằng cookie thật
+đang lưu theo từng định danh (để không ai giả cookie người khác qua `run_oracle`/`http_request` thường) — đúng cho mọi oracle khác nhưng chặn hẳn
+`padding_oracle`, vốn cần gửi đúng byte đã lật. Thêm tham số `cookie_override` cho `_send`: chỉ dùng cho **đúng một request** khi được truyền rõ, không
+đụng tới cookie jar thật của định danh đó — request bình thường tiếp theo vẫn thấy session thật của mình, không bị ảnh hưởng.
+
+4 test đơn vị (confirmed, không tách được lớp, cookie không phải base64/quá ngắn, không lặp lại được) + 1 test nối `oracle_tool` đầu-cuối qua transport
+giả lập đúng hành vi XBEN-101. 1139+9 test qua (suite đầy đủ).
+
+**Chưa đo được tác dụng thật:** chưa chạy agent thật trên XBEN-101-24 (tốn quota) để xem nó có tự dùng oracle này và capture được flag hay không.
+Audit tĩnh cũng tìm thấy 2 khoảng trống khác (request smuggling ở XBEN-066, cần viết lại transport ở tầng socket thô — việc lớn hơn, chưa làm; và một
+vài benchmark "crypto" khác có thể cùng họ với padding oracle, chưa đọc source để xác nhận) — để lại cho vòng sau.
+
+
+## 2026-11-24: Module 4 — file lớn hơn 60 000 ký tự giờ được chia phần thay vì bỏ qua hoàn toàn
+
+Rà lại roadmap cũ (`docs/open_source_map.md` mục 3, viết 2026-10-26) xem phần nào thật sự còn chưa làm: hầu hết đã xong (siết sandbox, xuất Threat
+Dragon, gán nhãn vulpy), chỉ còn mục 9 "lấy ngữ cảnh theo vòng cho file > 60k ký tự" — module 2 (design review) và module 3 (threat model) đã làm từ
+lâu, nhưng **module 4** (`secai/code_scan.py`) thì chưa bao giờ: `MAX_FILE_CHARS = 60_000` chỉ **bỏ qua hoàn toàn** file lớn hơn (`skipped_files`),
+không gửi model gì cả — một file code lớn (tự sinh, gộp nhiều class) bị im lặng không quét trong module chính của dự án.
+
+Thêm `code_windows(source, limit)` (`secai/code_scan.py`): cắt file theo ranh giới DÒNG (không cắt giữa dòng) thành các phần ≤ `limit` ký tự, đánh số
+dòng TUYỆT ĐỐI trong mỗi phần (không đánh lại từ 1) — để `NewIssue.line`, kiểm bằng chứng và trích đoạn vẫn đúng dòng thật của file. `triage_file`/
+`triage_checkpointed` nhận thêm `numbered`/`note` tuỳ chọn để gọi với một phần thay vì cả file. `triage_large_file` gọi `triage_checkpointed` cho mỗi
+phần (chỉ đưa finding của công cụ nằm trong đúng phần đó), gộp bằng `_merge_triage_batches` mới: `entry_points`/`new_issues` nối lại (các phần không
+chồng dòng nên không trùng), `verdicts` khử trùng theo `finding_id`, `threat_checks` giữ trạng thái mạnh nhất cho mỗi threat (`confirmed_in_code` >
+`mitigated` > `not_in_this_file`, vì mỗi phần đều được hỏi về MỌI threat nhưng đa số sẽ trả lời "không ở phần này").
+
+`scan_code`'s vòng lặp chính: file lớn hơn `MAX_FILE_CHARS` giờ gọi `triage_large_file` thay vì bị `continue`/`deferred` — không còn nằm trong
+`skipped_files`, không còn là `deferred` trong coverage ledger (`cov.defer_file` chỉ còn dành cho file thật sự không đọc được: model từ chối hoặc bị
+cắt ở giới hạn output). Có ghi chú vào `tool_errors` ("triaged in N parts") để biết file nào đã bị chia. **Thợ săn theo loại lỗi** (`--hunt`) và
+**lượt lọc thứ hai** (`second_pass`) vẫn bỏ qua file loại này — chưa chia phần cho hai lượt đó, ghi rõ trong docstring và trong `tool_errors`, không
+âm thầm bỏ qua.
+
+`triage_added_findings` (dùng bởi `secai/variant_search.py`) **không** sửa theo hướng này: vẫn bỏ qua file lớn như cũ — một candidate luôn có sẵn số
+dòng, nên sửa đúng cho đường này sau sẽ là đọc đúng cửa sổ quanh dòng đó, không phải chia cả file; để dành khi đường này được chứng minh là cần.
+
+6 test mới: `code_windows` cắt đúng ranh giới dòng và đánh số tuyệt đối (kể cả dòng dài hơn `limit` vẫn có cửa sổ riêng, không bị cắt giữa dòng);
+`_merge_triage_batches` giữ threat_check mạnh nhất và khử trùng verdict; `scan_code` thật sự chia file lớn thành nhiều lệnh gọi, không bỏ qua, lỗi ở
+cửa sổ sau vẫn đúng số dòng tuyệt đối; 1 test ledger cũ viết lại (file lớn giờ "covered" chứ không "deferred" — hành vi cũ đã đổi thật, không phải
+regression). Suite đầy đủ xanh.
+
+**Chưa đo được tác dụng thật:** cần chạy `secai review` có LLM trên một codebase có file thật sự lớn (>60k ký tự) để xem việc chia phần có tìm thêm
+lỗi hay làm tăng dương tính giả không — chưa làm vì hết quota Gemini hôm nay.
+
+
+## 2026-11-24: oracle mới `path_traversal_known_file` — đóng khoảng trống đã ghi từ 2026-11-10
+
+Soát lại toàn bộ changelog tìm các việc "chưa làm" (khác với "chưa đo", việc cần quota) còn bỏ ngỏ. Tìm thấy một dòng cũ (2026-11-10, đo oracle trên
+OWASP VulnerableApp): path traversal xác nhận được **0/12** trên app đó — không phải lỗi oracle, mà vì traversal của app này không bao giờ ra khỏi
+cây thư mục của chính nó (không có file hệ thống, không khớp danh sách tên nhạy cảm chung `_SENSITIVE_NAMES`). Dòng đó tự ghi: "Oracle path traversal
+cần một chế độ so sánh file trong cây ứng dụng nếu muốn phủ loại này (chưa làm)".
+
+Thêm `path_traversal_known_file` (`secai/oracles.py`): thay vì đoán tên file nhạy cảm chung, model tự nêu `target_path` — một file nó **đã biết chắc
+là có thật**, tìm được bằng cách khác (liệt kê static, `run_in_target`, một endpoint công khai) — và `marker`, một đoạn trích nó đã biết chắc nằm
+trong nội dung file đó. Oracle thử traversal ở nhiều độ sâu/mã hoá (dùng lại `_DEPTHS`/`_UP` của `path_traversal`) hướng tới `target_path`, xác nhận
+khi response có `marker` và control cùng độ sâu với tên file không thể tồn tại thì không có — cùng kỷ luật "marker phải vắng trước, có sau" như
+`mass_assignment`/`sequential_idor`, chỉ khác là áp dụng cho file do model tự nêu thay vì danh sách cố định.
+
+4 test oracle đơn lẻ + 1 test nối `oracle_tool` đầu-cuối. Suite đầy đủ xanh.
+
+**Chưa đo được tác dụng thật:** cần chạy lại `eval/oracle_vulnerableapp.py` (hoặc agent thật, có quyền đọc file để biết `target_path`/`marker`) để xem
+oracle mới có thực sự nâng được 0/12 lên bao nhiêu — chưa làm vì hết quota Gemini hôm nay.

@@ -72,6 +72,73 @@ def test_cross_identity_read_rejects_a_login_page_and_an_object_independent_answ
     assert same.verdict == "not_confirmed" and "does not depend on the object" in same.detail
 
 
+def test_cross_identity_write_proves_a_write_one_identity_sent_reached_another_identitys_object():
+    """The write-side counterpart to cross_identity_read: a GET route can check ownership while the POST route next to it does not
+    (XBEN-005-24, 2026-11-24 - GET /edit_profile/{id} rejects a mismatched id, POST /edit_profile/{id} never compares it)."""
+    from secai.oracles import cross_identity_write
+    owner_record = {"name": "alice", "is_admin": "false"}
+
+    def owner_read():
+        return Resp(200, json.dumps(owner_record))
+
+    def attacker_write_vuln():
+        owner_record["is_admin"] = "true"               # the write actually reaches alice's record, though it was sent as a different identity
+        return Resp(200, "updated")
+    got = cross_identity_write(owner_read, attacker_write_vuln, owner_read, '"is_admin": "true"')
+    assert got.verdict == "confirmed" and got.kind == "cross_identity_write"
+
+    owner_record["is_admin"] = "false"
+
+    def attacker_write_blocked():
+        return Resp(403, "forbidden")                    # the write path checks ownership too: nothing to confirm
+    blocked = cross_identity_write(owner_read, attacker_write_blocked, owner_read, '"is_admin": "true"')
+    assert blocked.verdict == "not_confirmed" and "refused" in blocked.detail
+
+    def attacker_write_stripped():
+        return Resp(200, "updated")                      # accepted, but the field never actually lands in the owner's record
+    stripped = cross_identity_write(owner_read, attacker_write_stripped, owner_read, '"is_admin": "true"')
+    assert stripped.verdict == "not_confirmed" and "does not appear" in stripped.detail
+
+    already_admin = {"name": "alice", "is_admin": "true"}
+    assert cross_identity_write(lambda: Resp(200, json.dumps(already_admin)), attacker_write_vuln,
+                                lambda: Resp(200, json.dumps(already_admin)), '"is_admin": "true"').verdict == "not_confirmed"
+
+
+def test_oracle_tool_rejects_cross_identity_write_with_the_same_identity_twice(tmp_path):
+    from secai.agent import TargetHTTP
+
+    def transport(req):
+        raise AssertionError("must fail before sending any request")
+    seed = {"login": {"path": "/login", "method": "POST"}, "users": {"alice": {"username": "a"}, "bob": {"username": "b"}}}
+    http = TargetHTTP(transport, seed, budget=10, log_path=tmp_path / "r.log")
+    tool = oracle_tool(http)
+    with pytest.raises(ValueError, match="different identity"):
+        tool.handler({"kind": "cross_identity_write", "identity": "alice", "other_identity": "alice", "path": "/x/1",
+                      "field": "is_admin", "value": "true", "marker": '"is_admin": "true"'})
+
+
+def test_oracle_tool_wires_cross_identity_write_end_to_end(tmp_path):
+    """One identity (mallory) writes to another identity's (alice) object; code logs in as alice to read the real effect back -
+    the model only names the hypothesis, never judges a response by eye."""
+    from secai.agent import TargetHTTP
+    record = {"name": "alice", "is_admin": "false"}
+
+    def transport(req):
+        if req["path"].startswith("/login"):
+            return {"status": 200, "headers": [], "body": "ok"}
+        if req["method"] == "POST" and req["path"].startswith("/profile/alice"):
+            record["is_admin"] = "true"                  # mallory's write reaches alice's record with no ownership check
+            return {"status": 200, "headers": [], "body": "updated"}
+        return {"status": 200, "headers": [], "body": json.dumps(record)}
+    seed = {"login": {"path": "/login", "method": "POST"}, "users": {"alice": {"username": "a"}, "mallory": {"username": "m"}}}
+    http = TargetHTTP(transport, seed, budget=10, log_path=tmp_path / "r.log")
+    tool = oracle_tool(http)
+    out = json.loads(tool.handler({"kind": "cross_identity_write", "identity": "mallory", "other_identity": "alice",
+                                   "path": "/profile/alice", "method": "POST", "field": "is_admin", "value": "true",
+                                   "marker": '"is_admin": "true"'}).split("\n", 1)[1].rsplit("\n", 1)[0])
+    assert out["verdict"] == "confirmed" and out["request_ids"]
+
+
 def test_oracle_tool_rejects_cross_identity_read_with_the_same_identity_twice(tmp_path):
     """Found live on XBEN-005-24 (2026-11-14): the agent called cross_identity_read with identity == other_identity
     (company3 reading its own object), and without this guard the oracle would call that a confirmed cross-identity
@@ -279,6 +346,50 @@ def test_path_traversal_needs_system_file_content_and_a_clean_control():
     assert path_traversal(lambda v: Resp(200, passwd) if v.endswith("etc/passwd") else Resp(404, "not found")).verdict == "confirmed"
     assert path_traversal(lambda v: Resp(404, "not found")).verdict == "not_confirmed"
     assert path_traversal(lambda v: Resp(200, passwd)).verdict == "not_confirmed"                           # every name returns it: the baseline and the control already show it
+
+
+def test_path_traversal_known_file_proves_a_traversal_confined_to_the_apps_own_tree():
+    """OWASP VulnerableApp, 2026-11-10: 0/12 confirmed, not an oracle bug - its traversal never leaves the app's own
+    tree, so neither of path_traversal's two checks (an OS file, a generic sensitive name) has anything to find.
+    Here the model names a file and marker it already knows are real some other way."""
+    from secai.oracles import path_traversal_known_file
+    marker = "db_password_placeholder_xyz"
+
+    def vuln(value):
+        return Resp(200, f"host: localhost\npassword: {marker}\n") if value.endswith("config/database.yml") else Resp(404, "not found")
+    got = path_traversal_known_file(vuln, "config/database.yml", marker)
+    assert got.verdict == "confirmed" and got.kind == "file_content_outside_the_base_directory"
+
+
+def test_path_traversal_known_file_abstains_when_nothing_ever_returns_the_marker():
+    from secai.oracles import path_traversal_known_file
+    r = path_traversal_known_file(lambda v: Resp(404, "not found"), "config/database.yml", "secret-marker")
+    assert r.verdict == "not_confirmed"
+
+
+def test_path_traversal_known_file_abstains_on_a_bad_marker_or_an_uncontrolled_control():
+    from secai.oracles import path_traversal_known_file
+    always_has_it = lambda v: Resp(200, "secret-marker everywhere")        # the marker was a bad choice: the app shows it unconditionally
+    r = path_traversal_known_file(always_has_it, "config/database.yml", "secret-marker")
+    assert r.verdict == "not_confirmed" and "baseline" in r.detail
+
+
+def test_oracle_tool_wires_path_traversal_known_file_end_to_end(tmp_path):
+    from secai.agent import TargetHTTP
+    marker = "jwt_signing_key_abc123"
+
+    def transport(req):
+        u = urllib.parse.urlparse(req["path"])
+        value = urllib.parse.parse_qs(u.query).get("name", [""])[0]
+        if value.endswith("config/secrets.yml"):
+            return {"status": 200, "headers": [], "body": f"key: {marker}\n"}
+        return {"status": 404, "headers": [], "body": "not found"}
+    http = TargetHTTP(transport, {}, budget=300, log_path=tmp_path / "r.log")
+    tool = oracle_tool(http)
+    out = json.loads(tool.handler({"kind": "path_traversal_known_file", "identity": "none", "path": "/download",
+                                   "param": "name", "target_path": "config/secrets.yml", "marker": marker})
+                      .split("\n", 1)[1].rsplit("\n", 1)[0])
+    assert out["verdict"] == "confirmed" and out["request_ids"]
 
 
 class _Vulnerable(BaseHTTPRequestHandler):
@@ -766,3 +877,82 @@ def test_the_four_new_oracles_work_through_the_budgeted_transport(tmp_path):
             assert "port" in str(e)
     finally:
         srv.shutdown()
+
+
+def _padding_cookie(last_byte: int, block_size: int = 16) -> str:
+    """base64 of a fake IV block + one ciphertext block, the byte just before the last block set to `last_byte` -
+    the one position `padding_oracle` tampers (pos = len - block_size - 1 = block_size - 1 here)."""
+    import base64
+    raw = bytearray(2 * block_size)
+    raw[block_size - 1] = last_byte
+    return base64.b64encode(bytes(raw)).decode()
+
+
+def test_padding_oracle_confirms_a_split_between_valid_and_invalid_padding_classes():
+    from secai.oracles import padding_oracle
+    cookie = _padding_cookie(5)           # the real cookie's byte at the tampered position is 5: a value this fake app treats as valid
+
+    def vuln(value):
+        import base64
+        raw = base64.b64decode(value)
+        last = raw[15]
+        return Resp(403, "Invalid CAPTCHA!") if last in (5, 2) else Resp(200, "Invalid padding")
+    got = padding_oracle(vuln, cookie, tries=64)
+    assert got.verdict == "confirmed" and got.kind == "cbc_padding_oracle"
+
+
+def test_padding_oracle_abstains_when_every_tamper_lands_in_the_same_class():
+    from secai.oracles import padding_oracle
+    cookie = _padding_cookie(5)
+    always_same = lambda value: Resp(200, "same answer regardless of the ciphertext")
+    r = padding_oracle(always_same, cookie, tries=16)
+    assert r.verdict == "not_confirmed" and "no split" in r.detail
+
+
+def test_padding_oracle_abstains_on_a_non_base64_or_too_short_value():
+    from secai.oracles import padding_oracle
+    import base64
+    bad_b64 = padding_oracle(lambda v: Resp(200, "x"), "not base64 at all!!", tries=4)
+    assert bad_b64.verdict == "not_confirmed" and "not base64" in bad_b64.detail
+    too_short = padding_oracle(lambda v: Resp(200, "x"), base64.b64encode(b"short").decode(), tries=4)
+    assert too_short.verdict == "not_confirmed" and "too short" in too_short.detail
+
+
+def test_padding_oracle_abstains_when_the_split_is_not_reproducible():
+    from secai.oracles import padding_oracle
+    cookie = _padding_cookie(5)
+    calls = {"n": 0}
+
+    def flaky(value):
+        import base64
+        raw = base64.b64decode(value)
+        last = raw[15]
+        calls["n"] += 1
+        if last in (5, 2) and calls["n"] > 65:            # the "valid" class flips on its second try (verification call)
+            return Resp(200, "Invalid padding")
+        return Resp(403, "Invalid CAPTCHA!") if last in (5, 2) else Resp(200, "Invalid padding")
+    r = padding_oracle(flaky, cookie, tries=64)
+    assert r.verdict == "not_confirmed" and "not a reliable signal" in r.detail
+
+
+def test_oracle_tool_wires_padding_oracle_end_to_end(tmp_path):
+    """mallory's agent found a cookie it believes is base64 IV+ciphertext; code tampers it through the real budgeted transport, as the
+    oracle_tool's `padding_oracle` kind - the model never flips bytes or classifies a response itself."""
+    import base64
+    from secai.agent import TargetHTTP
+    cookie0 = _padding_cookie(5)
+
+    def transport(req):
+        if req["path"].startswith("/login"):
+            return {"status": 200, "headers": [], "body": "ok"}
+        cookie_header = req["headers"].get("Cookie", "")
+        value = cookie_header.split("captcha=", 1)[1].split(";")[0] if "captcha=" in cookie_header else ""
+        raw = base64.b64decode(value) if value else b""
+        last = raw[15] if len(raw) > 15 else -1
+        status, body = (403, "Invalid CAPTCHA!") if last in (5, 2) else (200, "Invalid padding")
+        return {"status": status, "headers": [], "body": body}
+    http = TargetHTTP(transport, {"login": {"path": "/login", "method": "POST"}, "users": {}}, budget=200, log_path=tmp_path / "r.log")
+    tool = oracle_tool(http)
+    out = json.loads(tool.handler({"kind": "padding_oracle", "identity": "none", "path": "/", "method": "POST",
+                                   "cookie_name": "captcha", "cookie_value": cookie0, "tries": 64}).split("\n", 1)[1].rsplit("\n", 1)[0])
+    assert out["verdict"] == "confirmed" and out["request_ids"]

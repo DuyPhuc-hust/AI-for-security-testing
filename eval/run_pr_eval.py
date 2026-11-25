@@ -72,7 +72,7 @@ def llm_review(repo: Path, recipe: dict, out: Path, global_args: list[str], pr_a
     usage = {}
     m = re.search(r"\[llm\] (\d+) calls, (\d+) in / (\d+) out tokens", proc.stdout)
     if m:
-        usage = {"input_tokens": int(m.group(2)), "output_tokens": int(m.group(3))}
+        usage = {"input_tokens": int(m.group(2)), "output_tokens": int(m.group(3)), "calls": int(m.group(1))}
     if proc.returncode not in (0, 1) or not (out / "pr_review.json").exists():
         status = "refused" if re.search(r"declin|refus", proc.stderr, re.IGNORECASE) else "error"
         return {"status": status, "detail": (proc.stderr or proc.stdout).strip().splitlines()[-1:][0][:300]
@@ -80,7 +80,8 @@ def llm_review(repo: Path, recipe: dict, out: Path, global_args: list[str], pr_a
     data = json.loads((out / "pr_review.json").read_text(encoding="utf-8"))
     change = load_change(repo, "main", "pr")
     return {"comments": [{"file": c["file"], "line": c["line"], "cwe": c.get("cwe") or "", "severity": c["severity"],
-                          "evidence_verified": c.get("evidence_verified")} for c in data["comments"]],
+                          "evidence_verified": c.get("evidence_verified"), "counterfactual": c.get("counterfactual")}
+                         for c in data["comments"]],
             "verdict": data["verdict"], "fixed_finding_ids": data["fixed_finding_ids"],
             "remaining_finding_ids": data["remaining_finding_ids"],
             "added_lines": {f: sorted(ls) for f, ls in change.added_lines.items()}}, usage
@@ -94,6 +95,7 @@ def main() -> int:
     ap.add_argument("--benchmark-java", action="store_true",
                     help="include one PR per OWASP BenchmarkJava sample file (needs targets/, separate from --benchmark "
                     "so a Python-only run is unaffected)")
+    ap.add_argument("--ossf", action="store_true", help="include the OpenSSF CVE Benchmark PRs (eval/ossf_cases.py; needs `--fetch --write` once)")
     ap.add_argument("--only", help="comma-separated case kinds (introduces, fixes, benchmark-vulnerable, benchmark-safe)")
     ap.add_argument("--limit", type=int, help="run only the first N cases (after --only); the first ones are all "
                     "vulnerable PRs - prefer --sample for anything that measures false alarms")
@@ -105,7 +107,7 @@ def main() -> int:
     ap.add_argument("--pr-args", default="", help="options placed after `pr`, e.g. --tiered")
     args = ap.parse_args()
 
-    truth = pr_cases.load(args.benchmark, args.benchmark_java)
+    truth = pr_cases.load(args.benchmark, args.benchmark_java, args.ossf)
     recipes = [r for r in truth["cases"] if not args.only or r["kind"] in args.only.split(",")]
     if args.sample:
         recipes = pr_cases.sample(recipes, args.sample, args.seed)

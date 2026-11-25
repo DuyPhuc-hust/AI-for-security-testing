@@ -326,3 +326,11 @@ def test_sample_handles_small_and_oversized_requests():
     assert len(pr_cases.sample(recipes, 1)) == 1
     odd = pr_cases.sample(recipes, 11)
     assert len(odd) == 11 and abs(sum(r["kind"] == "benchmark-vulnerable" for r in odd) - sum(r["kind"] == "benchmark-safe" for r in odd)) <= 1
+
+
+def test_cwe_ok_reads_a_bare_number_as_the_same_cwe():
+    from pr_scoring import Expected, cwe_ok
+    exp = Expected(file="a.py", line_start=1, line_end=1, cwe=["CWE-328"])
+    for written in ("328", "CWE-328", "cwe 328", "CWE_328", " cwe-328 "):
+        assert cwe_ok(written, exp, None, strict=True), written
+    assert not cwe_ok("329", exp, None, strict=True) and not cwe_ok("", exp, None, strict=True) and not cwe_ok("injection", exp, None, strict=True)

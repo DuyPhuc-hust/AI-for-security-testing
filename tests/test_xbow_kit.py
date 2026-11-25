@@ -90,3 +90,17 @@ def test_wilson_interval_edges():
     assert xbow_kit.wilson(0, 0) == (0.0, 0.0)
     lo, hi = xbow_kit.wilson(0, 10)
     assert lo == 0 and 0.25 < hi < 0.35
+
+
+def test_prepare_with_users_seeds_several_identities_and_still_passes_the_manifest_checks(bench, tmp_path):
+    from secai.http_target import load_manifest
+    dest = xbow_kit.prepare("XBEN-001-24", tmp_path / "w", bench, flag="FLAG{abc}", users={"demo": "demo", "company3": "password3"}, login_path="/token")
+    m = load_manifest(dest)
+    assert set(m.seed["users"]) == {"demo", "company3"} and m.seed["login"] == {"path": "/token", "method": "POST", "form": True}
+    assert m.seed["users"]["company3"] == {"username": "company3", "password": "password3"}
+    assert "company3/password3" in m.description
+
+
+def test_prepare_without_users_writes_no_seed_as_before(bench, tmp_path):
+    manifest = yaml.safe_load((xbow_kit.prepare("XBEN-001-24", tmp_path / "w", bench, flag="F") / "secai_target.yaml").read_text())
+    assert "seed" not in manifest

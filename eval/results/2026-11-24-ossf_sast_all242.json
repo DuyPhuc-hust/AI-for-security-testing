@@ -1,0 +1,633 @@
+{
+ "cases": 242,
+ "scored_cases": 242,
+ "unscored": 0,
+ "status": {
+  "ok": 242
+ },
+ "missing_results": [],
+ "tolerance": 3,
+ "strict_cwe": false,
+ "overall": {
+  "tp": 20,
+  "fp": 36,
+  "fn": 107,
+  "precision": 0.35714285714285715,
+  "recall": 0.15748031496062992,
+  "f1": 0.2185792349726776,
+  "recall_ci": [
+   0.10431731296129931,
+   0.2307565473400116
+  ],
+  "precision_ci": [
+   0.2445639270270599,
+   0.4880635428266874
+  ]
+ },
+ "per_cwe": {
+  "CWE-116": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 8,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.3244156195108769
+   ],
+   "precision_ci": null
+  },
+  "CWE-20": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 3,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.5615060804490177
+   ],
+   "precision_ci": null
+  },
+  "CWE-22": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 11,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    2.7755575615628914e-17,
+    0.2588400172488141
+   ],
+   "precision_ci": null
+  },
+  "CWE-312": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 2,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.6576280471103807
+   ],
+   "precision_ci": null
+  },
+  "CWE-327": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 1,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.7934567085261071
+   ],
+   "precision_ci": null
+  },
+  "CWE-338": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 1,
+   "precision": null,
+   "recall": 0.5,
+   "f1": 0.6666666666666666,
+   "recall_ci": [
+    0.09452865480086614,
+    0.9054713451991339
+   ],
+   "precision_ci": null
+  },
+  "CWE-352": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 1,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.7934567085261071
+   ],
+   "precision_ci": null
+  },
+  "CWE-400": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 6,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.3903430336530645
+   ],
+   "precision_ci": null
+  },
+  "CWE-502": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 1,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.7934567085261071
+   ],
+   "precision_ci": null
+  },
+  "CWE-601": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 1,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.7934567085261071
+   ],
+   "precision_ci": null
+  },
+  "CWE-668": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 2,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.6576280471103807
+   ],
+   "precision_ci": null
+  },
+  "CWE-730": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 22,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    1.3877787807814457e-17,
+    0.14865952572596125
+   ],
+   "precision_ci": null
+  },
+  "CWE-74": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 1,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.7934567085261071
+   ],
+   "precision_ci": null
+  },
+  "CWE-770": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 2,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.6576280471103807
+   ],
+   "precision_ci": null
+  },
+  "CWE-78": {
+   "tp": 14,
+   "fp": 0,
+   "fn": 8,
+   "precision": null,
+   "recall": 0.6363636363636364,
+   "f1": 0.7777777777777778,
+   "recall_ci": [
+    0.4295134934371804,
+    0.802670272273921
+   ],
+   "precision_ci": null
+  },
+  "CWE-79": {
+   "tp": 4,
+   "fp": 0,
+   "fn": 29,
+   "precision": null,
+   "recall": 0.12121212121212122,
+   "f1": 0.21621621621621626,
+   "recall_ci": [
+    0.04816083267584231,
+    0.2732584325026516
+   ],
+   "precision_ci": null
+  },
+  "CWE-89": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 2,
+   "precision": null,
+   "recall": 0.0,
+   "f1": null,
+   "recall_ci": [
+    0.0,
+    0.6576280471103807
+   ],
+   "precision_ci": null
+  },
+  "CWE-94": {
+   "tp": 1,
+   "fp": 0,
+   "fn": 6,
+   "precision": null,
+   "recall": 0.14285714285714285,
+   "f1": 0.25,
+   "recall_ci": [
+    0.02567895594897479,
+    0.51313450331903
+   ],
+   "precision_ci": null
+  }
+ },
+ "decoy_hits": 0,
+ "clean_cases": 121,
+ "clean_cases_flagged": 8,
+ "clean_case_fp_rate": 0.06611570247933884,
+ "clean_case_fp_ci": [
+  0.03387931400325629,
+  0.12505488741678317
+ ],
+ "findings_on_clean_cases": 11,
+ "comments": 56,
+ "comments_on_changed_lines": 1.0,
+ "evidence_verified_rate": null,
+ "verdict_accuracy": 0.5826446280991735,
+ "verdict_cases": 242,
+ "verdict_ci": [
+  0.5196967417899031,
+  0.6430096512696929
+ ],
+ "fixed_tracking": {
+  "tp": 0,
+  "fp": 0,
+  "fn": 0,
+  "precision": null,
+  "recall": null,
+  "f1": null,
+  "recall_ci": null,
+  "precision_ci": null
+ },
+ "remaining_tracking": {
+  "tp": 0,
+  "fp": 0,
+  "fn": 0,
+  "precision": null,
+  "recall": null,
+  "f1": null,
+  "recall_ci": null,
+  "precision_ci": null
+ },
+ "tokens": {
+  "input": 0,
+  "output": 0
+ },
+ "latency_s_mean": 2.1382644628099174,
+ "unmatched_comments": [
+  {
+   "case": "ossf-CVE-2017-0931-patched",
+   "file": "src/html-janitor.js",
+   "line": 45,
+   "cwe": "CWE-79",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": true
+  },
+  {
+   "case": "ossf-CVE-2017-16031-vuln",
+   "file": "lib/manager.js",
+   "line": 706,
+   "cwe": "CWE-338",
+   "severity": "low",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2017-16031-vuln",
+   "file": "lib/manager.js",
+   "line": 707,
+   "cwe": "CWE-338",
+   "severity": "low",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2017-16087-vuln",
+   "file": "lib/index.ts",
+   "line": 64,
+   "cwe": "CWE-78",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2017-16087-vuln",
+   "file": "lib/index.ts",
+   "line": 86,
+   "cwe": "CWE-78",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2017-16087-vuln",
+   "file": "lib/index.ts",
+   "line": 102,
+   "cwe": "CWE-78",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2017-18635-vuln",
+   "file": "app/ui.js",
+   "line": 51,
+   "cwe": "CWE-79",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2017-18635-vuln",
+   "file": "app/ui.js",
+   "line": 419,
+   "cwe": "CWE-79",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2017-18635-vuln",
+   "file": "app/ui.js",
+   "line": 434,
+   "cwe": "CWE-79",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2017-5954-patched",
+   "file": "lib/deserialize.js",
+   "line": 34,
+   "cwe": "CWE-95",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": true
+  },
+  {
+   "case": "ossf-CVE-2018-13797-vuln",
+   "file": "lib/macosx.js",
+   "line": 4,
+   "cwe": "CWE-78",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2018-13797-vuln",
+   "file": "lib/unix.js",
+   "line": 4,
+   "cwe": "CWE-78",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2018-3746-vuln",
+   "file": "lib/pdfinfo.js",
+   "line": 36,
+   "cwe": "CWE-78",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2018-3757-vuln",
+   "file": "index.js",
+   "line": 44,
+   "cwe": "CWE-78",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2018-3757-vuln",
+   "file": "index.js",
+   "line": 125,
+   "cwe": "CWE-78",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2018-3757-vuln",
+   "file": "index.js",
+   "line": 170,
+   "cwe": "CWE-78",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2018-3772-vuln",
+   "file": "index.js",
+   "line": 8,
+   "cwe": "CWE-78",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2018-3772-vuln",
+   "file": "index.js",
+   "line": 10,
+   "cwe": "CWE-78",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2019-10765-patched",
+   "file": "main.js",
+   "line": 29,
+   "cwe": "CWE-798",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": true
+  },
+  {
+   "case": "ossf-CVE-2019-10765-vuln",
+   "file": "main.js",
+   "line": 27,
+   "cwe": "CWE-798",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2019-10771-patched",
+   "file": "gulpfile.js",
+   "line": 79,
+   "cwe": "CWE-95",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": true
+  },
+  {
+   "case": "ossf-CVE-2019-10771-vuln",
+   "file": "gulpfile.js",
+   "line": 79,
+   "cwe": "CWE-95",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2020-15123-patched",
+   "file": "lib/codecov.js",
+   "line": 504,
+   "cwe": "CWE-78",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": true
+  },
+  {
+   "case": "ossf-CVE-2020-15123-vuln",
+   "file": "lib/codecov.js",
+   "line": 417,
+   "cwe": "CWE-78",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2020-15123-vuln",
+   "file": "lib/codecov.js",
+   "line": 485,
+   "cwe": "CWE-78",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2020-4059-patched",
+   "file": "lib/git.js",
+   "line": 18,
+   "cwe": "CWE-78",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": true
+  },
+  {
+   "case": "ossf-CVE-2020-4059-patched",
+   "file": "lib/git.js",
+   "line": 55,
+   "cwe": "CWE-78",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": true
+  },
+  {
+   "case": "ossf-CVE-2020-4059-patched",
+   "file": "lib/git.js",
+   "line": 59,
+   "cwe": "CWE-78",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": true
+  },
+  {
+   "case": "ossf-CVE-2020-4059-vuln",
+   "file": "lib/git.js",
+   "line": 18,
+   "cwe": "CWE-78",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2020-4059-vuln",
+   "file": "lib/git.js",
+   "line": 45,
+   "cwe": "CWE-78",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2020-4066-vuln",
+   "file": "classifiers/svm/SvmLinear.js",
+   "line": 148,
+   "cwe": "CWE-78",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2020-7660-vuln",
+   "file": "index.js",
+   "line": 10,
+   "cwe": "CWE-338",
+   "severity": "low",
+   "decoy": false,
+   "on_clean_pr": false
+  },
+  {
+   "case": "ossf-CVE-2020-7676-patched",
+   "file": "src/jqLite.js",
+   "line": 249,
+   "cwe": "CWE-79",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": true
+  },
+  {
+   "case": "ossf-CVE-2020-7676-patched",
+   "file": "src/jqLite.js",
+   "line": 266,
+   "cwe": "CWE-79",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": true
+  },
+  {
+   "case": "ossf-CVE-2020-7750-patched",
+   "file": "src/svg-renderer.js",
+   "line": 384,
+   "cwe": "CWE-79",
+   "severity": "medium",
+   "decoy": false,
+   "on_clean_pr": true
+  },
+  {
+   "case": "ossf-CVE-2020-8149-vuln",
+   "file": "src/android/adb.ts",
+   "line": 28,
+   "cwe": "CWE-78",
+   "severity": "high",
+   "decoy": false,
+   "on_clean_pr": false
+  }
+ ],
+ "fingerprint": "e465082ebda2"
+}

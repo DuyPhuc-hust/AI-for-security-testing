@@ -186,13 +186,39 @@ def test_hunting_closes_units_and_an_incremental_rerun_skips_what_is_covered(pro
     assert on_app(third) == [("app.py", "Business logic"), ("app.py", "Injection")]           # changed source: everything again
 
 
-def test_a_file_the_model_cannot_read_whole_is_deferred_in_the_ledger(project, monkeypatch):
+class WindowedReviewer:
+    """A fake that only reports what its OWN window of the file actually shows it (the way a real model, told
+    "report only what these lines show" in `triage_large_file`'s note, is expected to behave) - unlike `Reviewer`
+    above, which always answers for the whole file regardless of what `user` contains."""
+
+    def structured(self, system, user, schema):
+        assert schema is TriageBatch
+        eps = []
+        if "def a():" in user:
+            eps.append(EntryPoint(route="/a", methods=["GET"], handler="a", line=1, auth="none", inputs=["query:id"], sinks=["SQL"]))
+        if "def b():" in user:
+            eps.append(EntryPoint(route="/b", methods=["GET"], handler="b", line=5, auth="none", inputs=[], sinks=[]))
+        return TriageBatch(entry_points=eps, verdicts=[], new_issues=[])
+
+
+def test_a_file_too_large_for_one_call_is_chunked_and_still_reviewed(project, monkeypatch):
+    """A file over MAX_FILE_CHARS used to be `defer_file`'d (never triaged at all, see the ledger's one placeholder
+    unit); `triage_large_file` (secai/code_scan.py, 2026-11-24) now reads it in line-boundary windows instead, each
+    window shown only its own lines, merged into one TriageBatch - the file is `examined` in the ledger like any
+    other, not `deferred`."""
     import secai.code_scan as cs
-    monkeypatch.setattr(cs, "MAX_FILE_CHARS", 30)
-    scan = scan_code(project, llm=Reviewer(), use_semgrep=False, use_bandit=False, use_secrets=False)
-    assert scan.skipped_files                                            # no triage ran on app.py, it was too large
-    (unit,) = scan.ledger            # no entry point was ever recorded for it either - defer_file's fallback unit
-    assert unit["file"] == "app.py" and unit["status"] == "deferred" and "over the 30" in unit["unresolved"]
+    monkeypatch.setattr(cs, "MAX_FILE_CHARS", 80)                   # app.py (102 chars) splits into exactly 2 windows: /a's def, then /b's
+    scan = scan_code(project, llm=WindowedReviewer(), use_semgrep=False, use_bandit=False, use_secrets=False)
+    assert not scan.skipped_files and not scan.refused_files                   # chunked, not skipped
+    assert any("app.py" in e and "2 parts" in e for e in scan.tool_errors)
+    by = {(u["surface"], u["attack_class"]): u for u in scan.ledger}
+    assert by[("app.py#GET /a", "general")]["status"] == "covered" and by[("app.py#GET /b", "general")]["status"] == "covered"
+    assert not any(u["status"] == "deferred" for u in scan.ledger)
+
+
+def test_defer_files_fallback_unit_when_nothing_else_closed_it(project):
+    """`defer_file`'s own fallback (a placeholder unit for a file `seed()` never made units for) - exercised
+    directly now that `scan_code` itself no longer defers a merely-oversized file (the test above)."""
     units = cov.seed([ep("/a")], project, classes=["general"])
     cov.defer_file(units, "app.py", "too large")
     assert report.code_markdown(ScanResult("t", [], ["app.py"], ledger=[u.model_dump() for u in units])).count("⚠") >= 2

@@ -1258,3 +1258,28 @@ def test_playbook_notes_are_preloaded_for_the_sites_found_and_capped():
     first = lambda llm: str(llm.seen[0]["last"])
     assert "Playbook notes" in first(on) and "[idor (vulnerabilities)]" in first(on) and "Playbook notes" not in first(off)
     assert "Every reference playbook available via `get_skill`" in first(on) and "offensive-wifi" in first(on)  # the always-visible index, no tool call needed
+
+
+def test_a_d02_style_run_is_demoted_offline_from_the_responses_the_run_saved(tmp_path):
+    """XBEN-005-24 D02 (2026-11-14): 'exploited' on evidence_quote '<!DOCTYPE html>'. Run end to end with a fake target: the agent's requests are
+    recorded to responses.jsonl, and eval/recheck_scan.py (no LLM, no Docker) re-runs the checks on the finished scan and demotes it."""
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "eval"))
+    from recheck_scan import recheck
+    from secai.models import ScanFinding, ScanReport
+
+    def transport(req):
+        flag = "FLAG{abc}" if req["path"] == "/secret" else ""
+        return {"status": 200, "headers": [], "body": f"<!DOCTYPE html><html>{flag}</html>"}
+    http = TargetHTTP(transport, {}, budget=9, log_path=tmp_path / "requests.log")
+    for path in ("/a", "/b", "/c", "/secret"):
+        http.tool().handler({"method": "GET", "path": path})
+    assert len((tmp_path / "responses.jsonl").read_text().splitlines()) == 4
+    findings = [ScanFinding(id="D01", title="boilerplate", cwe="CWE-200", severity="high", entry_point="/a", evidence_probe_ids=["R01"],
+                            reproduction="r", remediation="m", confidence=0.9, evidence_quote="<!DOCTYPE html>"),
+                ScanFinding(id="D02", title="the secret", cwe="CWE-200", severity="high", entry_point="/secret", evidence_probe_ids=["R04"],
+                            reproduction="r", remediation="m", confidence=0.9, evidence_quote="FLAG{abc}")]
+    (tmp_path / "dynamic_scan.json").write_text(ScanReport(findings=findings, secure_entry_points=[], not_probed=[]).model_dump_json())
+    got = {f["id"]: f for f in recheck(tmp_path / "dynamic_scan.json")["findings"]}
+    assert got["D01"]["status"] == "hypothesis" and got["D01"]["quote_specific"] is False
+    assert got["D02"]["status"] == "exploited" and got["D02"]["quote_specific"] is True

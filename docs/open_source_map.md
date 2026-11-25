@@ -9,15 +9,17 @@ Nguyên tắc: tự viết lại, chỉ ghi công ý tưởng; chỉ chép code/
 | Module | Dự án | Giấy phép | Kết luận | Lấy gì |
 |---|---|---|---|---|
 | 1. Requirements | OWASP ASVS 5.0 | CC BY-SA 4.0 | dữ liệu + ghi công | 345 yêu cầu (L1 70 · L2 183 · L3 92), thêm trường `level`. **Không có cột CWE** ở bản 5.0; CWE phải đi qua ASVS 4.0.3 và file chuyển đổi 4.0.3→5.0. Phần chép nguyên văn phải tách riêng file |
-| | OSPS Baseline (OpenSSF) | Apache-2.0 | ý tưởng | Schema: nhóm → control → yêu cầu có mức áp dụng và khuyến nghị; bản ánh xạ đang ở trạng thái draft |
+| | OSPS Baseline (OpenSSF) | Apache-2.0 | dữ liệu + ghi công | **Đã xong** (không còn draft): `policies/ossf_osps_baseline.yaml` (67 yêu cầu, preset cộng dồn `osps-l1/l2/l3`, tham chiếu chéo SSDF/OpenCRE/CSF/SLSA/CRA); 4 yêu cầu SA dùng trong `secai/design_completeness.py` |
 | | NIST OSCAL content | phạm vi công cộng | dữ liệu | SSDF dạng máy đọc; mô hình catalog → profile → resolved catalog tương ứng preset của secai |
 | | Compliance Trestle · OpenSSF Scorecard | Apache-2.0 | ý tưởng | Bộ kiểm tra catalog (id trùng, tham chiếu treo); ma trận truy vết COVERED/PARTIAL/GAP |
 | | Semgrep rules registry | Semgrep Rules License v1.0 (**không phải OSI**: dùng nội bộ, cấm phân phối lại) | không đóng gói | Chỉ gọi lúc chạy; người dùng tự tải |
-| 2. Design review | OWASP Threat Model Library | MIT | ý tưởng/dữ liệu | Schema trích xuất có cấu trúc (actors, data stores, flows, assumptions); mẫu mô hình để làm ví dụ |
+| 2. Design review | OWASP Threat Model Library | MIT | ý tưởng/dữ liệu | **Đã xong**: schema trích xuất có cấu trúc (actors/data stores/flows/assumptions) đã có thật trong `secai/models.py` (`Component`, `DataFlow`, `trust_boundaries`, `assumptions`), không còn chỉ là ý tưởng |
 | | OWASP CheatSheetSeries | CC BY-SA 4.0 | chỉ liên kết | Ánh xạ "nhóm lỗi → cheat sheet URL"; không chép văn bản |
 | | ACSE-Eval (code MIT, **dữ liệu giấy phép mâu thuẫn**: CC BY-SA vs CC BY-NC-SA) | | ý tưởng | Cách chấm threat sinh ra so với danh sách chuẩn; không đóng gói dữ liệu |
 | 3. Threat model | Threagile | MIT | ý tưởng | Quy tắc rủi ro có sẵn STRIDE + CWE |
 | | OWASP pytm | MIT | dữ liệu + ghi công | 114 mẫu threat (điều kiện, mức độ, tham chiếu CAPEC/CWE) làm danh mục kiểm tra độ đầy đủ |
+| | Red Hat agentic-threat-modeling | Apache-2.0 | ý tưởng (**adopted AI review**) | Lập hồ sơ kẻ tấn công (8 loại) trước khi liệt kê threat: `secai threats --actors`, tự viết lại, không chép; đo 2026-11-24: chưa có lợi ích có ý nghĩa |
+| | TM-Bench, STRIDE GPT | không có repo/dữ liệu công khai (TM-Bench); MIT (STRIDE GPT) | chỉ đọc | TM-Bench: đáp án là threat model do LLM sinh, chấm bằng LLM-judge; không dùng |
 | | OWASP Threat Dragon | Apache-2.0 | định dạng đích | JSON v2 để xuất kết quả mở được trong công cụ thật; bảng loại thành phần → nhóm STRIDE |
 | | Open Threat Model (OTM) | CC BY-SA 4.0 | chỉ tham chiếu | Không chép spec/ví dụ vào repo MIT |
 | 4. Code / PR review | Gitleaks | MIT | dữ liệu + ghi công | ~130 luật phát hiện secret (regex + entropy) để port sang Python |
@@ -25,6 +27,9 @@ Nguyên tắc: tự viết lại, chỉ ghi công ý tưởng; chỉ chép code/
 | | Opengrep | LGPL-2.1 | công cụ ngoài | Gọi như tiến trình ngoài, đọc luật Semgrep, xuất SARIF |
 | | IRIS, claude-code-security-review | MIT | đã áp dụng ý tưởng | Xem related_work.md |
 | | vulnhuntr, Kodus | AGPL-3.0 | chỉ ý tưởng | Không dùng code/prompt |
+| | CIVER (arXiv:2610.36010), Attributable Security Review / MalPR-Bench (arXiv:2608.25730) | bài báo; không đọc/không dùng mã nguồn | adopted AI review (chỉ ý tưởng) | Kiểm tra can thiệp: xoá dòng bị dẫn chứng, hỏi lại; lỗi thật phải biến mất ở can thiệp đích và vẫn còn ở can thiệp đối chứng (`secai/pr_counterfactual.py`, `secai pr --counterfactual`). Viết lại từ đầu, không tái hiện kết quả của hai bài |
+| | Adaptive Code Revision Attacks (arXiv:2610.05399) | bài báo | adopted AI review (chỉ ý tưởng) | Kẻ tấn công đổi thứ reviewer đọc, không đổi hành vi của code: các phép viết lại giữ nguyên chương trình (kiểm bằng AST) trong `eval/pr_rewrites.py`, `eval/pr_robustness.py`. Không dùng AFCRA/AFCRA-Bench; chỉ đo tính bền trước phép viết lại cố định, không có kẻ tấn công thích ứng theo phản hồi |
+| | A.S.E 2.0 / CASE-Bench (arXiv:2611.06294) | bài báo | không dùng | Đo code do LLM *sinh ra* (145 tác vụ Docker từ CVE), không phải reviewer; không tìm thấy liên kết bộ dữ liệu trong bài. Xem docs/changelog.md |
 | 5. Security tests | Schemathesis | MIT | thư viện/ý tưởng | Test theo đặc tả OpenAPI (không cần harness viết tay); mẫu kiểm tra BOLA/IDOR |
 | | RESTler | MIT | ý tưởng | Danh mục "checker" bảo mật REST (truy cập chéo, rò rỉ, use-after-free) làm mẫu test |
 | | nsjail | Apache-2.0 | ý tưởng | Danh sách giới hạn tài nguyên và seccomp để siết sandbox |
@@ -73,6 +78,7 @@ Chi tiết giấy phép và commit: [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTI
 - **Cloudflare security-audit-skill** (MIT) và **claude-code-security-review** (MIT): xem THIRD_PARTY_NOTICES.md.
 - **ReviewBench** (KyleSau, MIT) và bài của GitHub về chỉ số grounded/augmented (RQ2): lấy bộ so khớp tất định, ghép một-một, quy tắc "lỗi không phải
   không thấy gì", Wilson, cổng hồi quy → `eval/pr_scoring.py` (ported); dữ liệu và cách dựng PR là của secai. Không lấy giám khảo LLM (chưa hiệu chỉnh với nhãn người).
+- **OpenSSF CVE Benchmark** (MIT; **adopted, AI review**): bộ đánh giá PR review thứ hai, độc lập với OWASP Benchmark, gồm CVE JS/TS thật. Repo của họ chỉ có metadata (commit trước/sau vá, file và dòng lỗi, CWE) nên không chép gì: clone metadata và tải đúng hai commit của từng dự án vào `targets/` (không commit) lúc chạy; chỉ facts (id, commit, danh sách file, dòng kỳ vọng tính từ diff thật) nằm trong `eval/ground_truth_ossf.yaml`. Mỗi CVE thành hai PR: PR đưa lỗi vào (base = bản vá, head = bản lỗi) và chính PR vá (PR sạch). → `eval/ossf_cases.py`.
 - Đã đọc nhưng không lấy gì: `claudecode/evals/` của claude-code-security-review — chỉ là trình chạy audit trên PR GitHub thật (ghi thành công,
   thời gian, số finding), **không có đáp án chuẩn nên không chấm precision/recall**; mô tả trước đó của mình về nó là sai.
 - Chưa làm: xuất Threat Dragon JSON (mục 5), mẫu test RESTler / Schemathesis (7), đích vulpy / Juice Shop (8), lấy ngữ cảnh theo vòng (9).
@@ -112,4 +118,6 @@ hai lần sau khi sửa nhãn Bandit để các hàng của bảng cùng điều
 6. **Port luật Gitleaks** sang Python để phát hiện secret (S); đăng review PR qua GitHub API có dự phòng neo dòng (M).
 7. **Mẫu test từ RESTler**, đo độ hợp lệ test chặt hơn (chạy lặp phát hiện flaky, bản đột biến) (M); test theo OpenAPI bằng Schemathesis (M).
 8. **Đích thứ hai**: gán nhãn vulpy `bad/good` (~20 lỗi, 2–3 giờ); Juice Shop nếu mở rộng sang JS.
-9. Lấy ngữ cảnh theo vòng cho file > 60k ký tự (L).
+9. ~~Lấy ngữ cảnh theo vòng cho file > 60k ký tự (L).~~ Module 2/3 đã có từ lâu; **module 4 làm 2026-11-24**
+   (`code_windows`/`triage_large_file`, xem docs/changelog.md) — thợ săn theo loại lỗi và lượt lọc thứ hai vẫn
+   chưa chia phần, chỉ lượt triage chính.

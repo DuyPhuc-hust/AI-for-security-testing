@@ -372,7 +372,7 @@ def _prior_covered(prior: list[dict] | None, rel: str, cls: str, source: str) ->
 
 
 def triage_file(rel: str, source: str, findings: list[Finding], llm: StructuredLLM,
-                threats: ThreatModel | None = None) -> TriageBatch:
+                threats: ThreatModel | None = None, numbered: str | None = None, note: str = "") -> TriageBatch:
     tool_findings = [
         {"finding_id": f.id, "tool": f.source, "rule": f.rule_id, "line": f.line,
          "cwe": f.cwe, "message": f.message}
@@ -381,24 +381,29 @@ def triage_file(rel: str, source: str, findings: list[Finding], llm: StructuredL
     user = (
         hints_block(f.cwe for f in findings)
         + threats_block(threats)
+        + note
         + f"Tool findings for {rel}:\n{json.dumps(tool_findings, indent=2)}\n\n"
-        + wrap_artifact(rel, _numbered(source))
+        + wrap_artifact(rel, numbered if numbered is not None else _numbered(source))
     )
     return llm.structured(TRIAGE_SYSTEM + (THREAT_NOTE if threats and threats.threats else ""), user, TriageBatch)
 
 
 def triage_checkpointed(rel: str, source: str, findings: list[Finding], llm: StructuredLLM,
-                        threats: ThreatModel | None, checkpoint: Path | None) -> TriageBatch:
+                        threats: ThreatModel | None, checkpoint: Path | None,
+                        numbered: str | None = None, note: str = "") -> TriageBatch:
     """`triage_file` with a per-file result cache, so a long review that dies midway (quota, network) resumes where it
     stopped instead of paying for every file again. The key covers everything the answer depends on - the file, the
     findings and threats shown with it, the model and the prompt - so a stale entry can never be reused for a changed
-    input; a refusal or any error is not cached."""
+    input; a refusal or any error is not cached. `numbered`/`note` (from `triage_large_file`, for one window of a
+    file too large to read whole) go in the key in place of the full `source`, so each window of a large file gets
+    its own cache entry."""
     if checkpoint is None:
-        return triage_file(rel, source, findings, llm, threats)
+        return triage_file(rel, source, findings, llm, threats, numbered, note)
     # every field that actually reaches the prompt (tool_findings includes f.source; threats_block includes
     # stride/component/title/description, not just the id) has to be in the key, or a changed threat/finding
     # with the same id and line replays a stale answer instead of asking the model again
-    material = json.dumps([rel, source, [(f.id, f.line, f.cwe, f.rule_id, f.message, f.source) for f in findings],
+    material = json.dumps([rel, numbered if numbered is not None else source, note,
+                           [(f.id, f.line, f.cwe, f.rule_id, f.message, f.source) for f in findings],
                            [(t.id, t.stride, t.component, t.title, t.description[:300]) for t in threats.threats] if threats else [],
                            getattr(llm, "model", ""), TRIAGE_SYSTEM], ensure_ascii=False)
     path = checkpoint / f"{hashlib.sha256(material.encode()).hexdigest()[:32]}.json"
@@ -406,10 +411,78 @@ def triage_checkpointed(rel: str, source: str, findings: list[Finding], llm: Str
         return TriageBatch.model_validate_json(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         pass
-    batch = triage_file(rel, source, findings, llm, threats)
+    batch = triage_file(rel, source, findings, llm, threats, numbered, note)
     checkpoint.mkdir(parents=True, exist_ok=True)
     path.write_text(batch.model_dump_json(), encoding="utf-8")
     return batch
+
+
+def code_windows(source: str, limit: int | None = None) -> list[tuple[int, int, str]]:
+    """A file too large for one call to read whole, cut into consecutive (first_line, last_line, numbered_text)
+    windows at most `limit` characters each (default MAX_FILE_CHARS), split at LINE boundaries so every window's
+    numbering stays the real, absolute line number of the file - `NewIssue.line`, evidence verification and
+    snippets all key off that real line, never a number local to one window. A single line longer than `limit`
+    still gets its own window rather than being cut mid-line. The same idea `design_review.design_windows` and
+    the threat-model chunking already use for a long document; module 4 (code/PR review) had never had it - a
+    source file over `MAX_FILE_CHARS` was simply never reviewed at all (`scan_code`'s `skipped_files`)."""
+    limit = limit or MAX_FILE_CHARS
+    lines = split_lines(source)
+    windows: list[tuple[int, int, str]] = []
+    start = 0
+    while start < len(lines):
+        end, size = start, 0
+        while end < len(lines):
+            piece = len(lines[end]) + 8        # the "NNNN | " numbering prefix and a newline, roughly
+            if end > start and size + piece > limit:
+                break
+            size += piece
+            end += 1
+        windows.append((start + 1, end, "\n".join(f"{i:4d} | {lines[i - 1]}" for i in range(start + 1, end + 1))))
+        start = end
+    return windows
+
+
+def _merge_triage_batches(batches: list[TriageBatch]) -> TriageBatch:
+    """One TriageBatch from the per-window batches `triage_large_file` collected for one file. `entry_points` and
+    `new_issues` simply concatenate: each window is shown only its own line range, so lines (and so entry points
+    and issues) never collide between windows. `verdicts` concatenate too, deduplicated by finding_id (a tool
+    finding is only ever shown to the one window its line falls in, so this is just a safety net). `threat_checks`
+    keep the strongest status seen for each threat_id (`confirmed_in_code` > `mitigated` > `not_in_this_file`):
+    every window is asked about every threat given, and answers `not_in_this_file` for most of them, since the
+    relevant code usually sits in a different window."""
+    entry_points = [ep for b in batches for ep in b.entry_points]
+    new_issues = [i for b in batches for i in b.new_issues]
+    verdicts, seen = [], set()
+    for b in batches:
+        for v in b.verdicts:
+            if v.finding_id not in seen:
+                seen.add(v.finding_id)
+                verdicts.append(v)
+    best: dict[str, ThreatCheck] = {}
+    for b in batches:
+        for c in b.threat_checks:
+            if c.threat_id not in best or _THREAT_RANK[c.status] > _THREAT_RANK[best[c.threat_id].status]:
+                best[c.threat_id] = c
+    return TriageBatch(entry_points=entry_points, verdicts=verdicts, new_issues=new_issues, threat_checks=list(best.values()))
+
+
+def triage_large_file(rel: str, source: str, findings: list[Finding], llm: StructuredLLM, threats: ThreatModel | None,
+                      checkpoint: Path | None, windows: list[tuple[int, int, str]] | None = None) -> TriageBatch:
+    """`triage_checkpointed`, but for a file over `MAX_FILE_CHARS`: one call per `code_windows` window instead of
+    one call over the whole file (which the model cannot read whole), each shown only the tool findings whose line
+    falls inside it, merged with `_merge_triage_batches`. The specialist hunt passes and the second (filter) pass
+    still skip a file this large - only the main triage pass (verdicts, new issues, entry points, threat checks)
+    is chunked this way, in `scan_code`'s caller."""
+    windows = windows if windows is not None else code_windows(source)
+    total = len(split_lines(source))
+    batches = []
+    for n, (first, last, numbered) in enumerate(windows, 1):
+        in_window = [f for f in findings if first <= f.line <= last]
+        note = (f"NOTE: this is part {n} of {len(windows)} of a longer file ({total} lines total; this part is "
+                f"lines {first}-{last}). Report only what these lines show - another part is reviewed separately, "
+                "so a threat realised elsewhere in the file is not_in_this_file from here.\n\n") if len(windows) > 1 else ""
+        batches.append(triage_checkpointed(rel, source, in_window, llm, threats, checkpoint, numbered=numbered, note=note))
+    return _merge_triage_batches(batches)
 
 
 def filter_file(rel: str, source: str, candidates: list[Finding], llm: StructuredLLM) -> FilterBatch:
@@ -442,7 +515,11 @@ def triage_added_findings(root: Path, findings: list[Finding], llm: StructuredLL
     """Run the SAME per-file LLM triage pass scan_code's own pipeline uses (`triage_checkpointed` / `triage_file`,
     then `_apply_verdicts`) over `findings` that were not part of the original scan - currently only secai/variant_search.py's
     candidate findings, found after the fact from an already-confirmed finding. Mutates each finding's verdict in
-    place; returns one note per file where triage could not run (unreadable, too large, refused, or truncated)."""
+    place; returns one note per file where triage could not run (unreadable, too large, refused, or truncated).
+    Unlike `scan_code`'s own loop (2026-11-24), a file over MAX_FILE_CHARS here is still skipped outright, not
+    chunked through `triage_large_file`: a variant-search candidate always already has a known line, so a narrower
+    fix (read only the window around that line) would fit this caller better than the whole-file chunking
+    `triage_large_file` does - left for when this path is shown to matter, not attempted this round."""
     by_file: dict[str, list[Finding]] = defaultdict(list)
     for f in findings:
         by_file[f.file].append(f)
@@ -561,12 +638,13 @@ def scan_code(
     for path in files:
         rel = str(path.relative_to(root))
         source = path.read_text(encoding="utf-8", errors="replace")
-        if len(source) > MAX_FILE_CHARS:
-            result.skipped_files.append(f"{rel} ({len(source)} chars > {MAX_FILE_CHARS})")
-            deferred[rel] = f"file is {len(source)} characters, over the {MAX_FILE_CHARS} the model reads whole"
-            continue
+        large = len(source) > MAX_FILE_CHARS
+        windows = code_windows(source) if large else None
         try:
-            batch = triage_checkpointed(rel, source, by_file.get(rel, []), llm, threats, checkpoint)
+            if large:
+                batch = triage_large_file(rel, source, by_file.get(rel, []), llm, threats, checkpoint, windows)
+            else:
+                batch = triage_checkpointed(rel, source, by_file.get(rel, []), llm, threats, checkpoint)
         except LLMRefusal as e:
             result.refused_files.append(f"{rel}{f' ({e.category})' if e.category else ''}")
             deferred[rel] = "the model declined to analyse this file"
@@ -575,6 +653,9 @@ def scan_code(
             result.skipped_files.append(f"{rel} (the model's answer was cut off at its output limit)")
             deferred[rel] = "the model's answer was cut off at its output limit"
             continue
+        if large:
+            result.tool_errors.append(f"{rel}: {len(source)} chars > {MAX_FILE_CHARS}, triaged in {len(windows)} "
+                                      "parts (the specialist hunt passes and the second pass still skip this file)")
         result.entry_points += [ep.model_dump() | {"file": rel} for ep in batch.entry_points]
         threat_checks += [(rel, c) for c in batch.threat_checks]
         _apply_verdicts(batch, by_id, rel)
@@ -584,6 +665,8 @@ def scan_code(
             findings.append(_issue_to_finding(issue, f"L{new_count:03d}", "llm", root, rel, lines))
         passes.append((rel, "general", "triage", [f for f in findings if f.file == rel and f.verdict != "false_positive"]))
         for cls in hunt or []:        # specialist pass: one class of weakness at a time (secai/hunters.py)
+            if large:
+                continue              # not chunked yet (see the note above): skip rather than send the whole oversized file in one call
             if _prior_covered(prior_ledger, rel, cls, source):
                 continue              # covered on byte-identical source in the previous run: nothing new to find
             made = []
@@ -594,7 +677,7 @@ def scan_code(
                 findings.append(_issue_to_finding(issue, f"H{hunt_count:03d}", f"llm-hunt:{cls}", root, rel, lines))
                 made.append(findings[-1])
             passes.append((rel, cls, "hunt", made))
-        if second_pass:
+        if second_pass and not large:
             candidates = [f for f in findings if f.file == rel and f.verdict in ("true_positive", "uncertain")]
             if candidates:
                 try:
