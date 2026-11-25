@@ -426,11 +426,19 @@ independent refutation passes for each comment, merged by their own quorum (`--v
 and usable at the same time. Implementation complete, with unit tests; **not yet run with a real model** (requires quota), so there is no number yet to compare
 against `--vote` or against single-pass `--verify`.
 
-#### Java track for the PR-review benchmark — infrastructure done, not yet run (2026-11-23)
+#### Java track for the PR-review benchmark — infrastructure done, static baseline measured (2026-11-23/25)
 
 `eval/pr_cases.py::benchmark_java_cases()` (a separate `--benchmark-java` flag, not touching the Python `--benchmark`) loads 176 cases
-from `ground_truth_benchmarkjava.yaml` (104 vulnerable + 72 safe, OWASP BenchmarkJava). Ready to run once
-`targets/BenchmarkJava` is fetched; **no measurement exists yet** because the target has not been downloaded in any session as of this writing.
+from `ground_truth_benchmarkjava.yaml` (104 vulnerable + 72 safe, OWASP BenchmarkJava). `targets/BenchmarkJava` has since been
+fetched (2740 files) and used for a **SAST-only, no-LLM static measurement** (2026-11-25): the always-on Java rule set
+(`rules/java-security.yaml`) was found to have zero sink-based vulnerability rules (only 8 config/crypto rules), which meant
+SAST-only mode scored 0 findings on the Java track; 3 new precision-focused rules were added (CWE-89 SQLi, CWE-78 command
+injection, CWE-22 path traversal — modeled on `rules/python-security.yaml`'s narrow, non-taint style) and measured directly
+against the full corpus: 0 false positives on every split, but very low recall (3/2740 true positives found), since ~70% of
+BenchmarkJava's vulnerable cases route tainted input through an interprocedural helper or a constant-vs-parameter branch that
+only real taint tracking can resolve — exactly what the existing `rules-candidates/java-taint.yaml` (LLM-filtered) rules are
+for. **The full LLM-reviewed PR-eval run on this track (`--benchmark-java` through `eval/run_pr_eval.py`/`evaluate_pr.py`) still
+has not been run** — that remains quota-gated future work; see `docs/changelog.md`, 2026-11-25 entry, for the full numbers.
 
 #### `secai pr --variants` — finding same-pattern variants, wired into the real pipeline 2026-11-23, not yet measured
 
