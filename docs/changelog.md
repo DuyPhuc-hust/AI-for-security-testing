@@ -2561,3 +2561,34 @@ oracle `cookie_missing_secure_flag` "không có giá trị" - ở đây nó đư
 Cần nhiều lần chạy hơn (seed/nhiệt độ khác nhau) trước khi coi đây là bằng chứng thống kê. Báo cáo thô lưu ở
 `eval/results/2026-11-25/cookie_secure_flag_scan_skills/` (`dynamic_scan.json`, `dynamic_scan.md`,
 `dynamic_scan_agent_trace.{json,md}`, `dynamic_scan/requests.log`, `dynamic_scan_tools/`).
+
+
+## 2026-11-25: `eval/milestone_scoring.py` chạy lần đầu trên trace thật (không chỉ fixture)
+
+Tận dụng 2 trace thật vừa thu được ở trên (không tốn thêm quota - `milestone_scoring.py` chỉ đọc lại
+`dynamic_scan_agent_trace.json`/`dynamic_scan.json` đã lưu, không gọi model):
+
+```
+python -m eval.milestone_scoring eval/results/2026-11-25/<run>/dynamic_scan_agent_trace.json eval/results/2026-11-25/<run>/dynamic_scan.json
+```
+
+**Không `--skills`:** partial credit trung bình 0.12, binary recall (chỉ tính `reported_with_evidence`) 0.14 (2/14).
+`entry_point_probed` 3/14, `hypothesis_tested` 1/14, `weakness_confirmed` 1/14. Chỉ V04 (IDOR orders) đi hết cả 4
+nấc; V18 (IDOR invoices) đạt nấc 1 và 4 nhưng bỏ qua nấc giữa (báo cáo cuối đúng nhưng vết không liền mạch qua các
+nấc trung gian theo cách ladder này định nghĩa); V03 (SQLi login) chỉ dừng ở `entry_point_probed`.
+
+**Có `--skills`:** partial credit trung bình 0.16 (cao hơn), binary recall vẫn 0.14 (2/14, không đổi - cùng 1
+finding D01 ở cả hai lần). `entry_point_probed` 4/14, `hypothesis_tested` 2/14 (tăng so với không `--skills`),
+`weakness_confirmed` vẫn 1/14. V18 đạt trọn 4/4 lần này; thêm V14, V16 có nấc đầu/giữa (trước đó 0 ở cả hai).
+
+**Đọc kết quả:** đúng như milestone scoring được kỳ vọng làm - cả hai lần binary recall giống hệt nhau (2/14) nên
+một phép chấm nhị phân sẽ nói "không đổi gì", nhưng partial credit (0.12 -> 0.16) và số nấc `entry_point_probed`/
+`hypothesis_tested` đạt được (tăng) cho thấy `--skills` CÓ làm agent thăm dò/thử nhiều hướng hơn, chỉ là chưa đủ để
+biến thành thêm 1 finding được xác nhận trong báo cáo cuối. Đúng use-case chính của milestone scoring (chấm công
+từng phần một quá trình đúng hướng nhưng chưa về đích) - lần đầu thấy bằng dữ liệu thật, không phải fixture.
+
+4 vuln V01/V02/V09/V10 không chấm được (đúng như tài liệu `eval/milestone_scoring.py` đã ghi - không có oracle HTTP
+tương ứng, là sự thật tĩnh/cấu hình). Hai điểm đo, một target, một model nhỏ - không đủ để kết luận chung về
+`--skills`, chỉ là bằng chứng đầu tiên milestone scoring hoạt động đúng như thiết kế trên dữ liệu thật. Kết quả đầy
+đủ lưu ở `eval/results/2026-11-25/cookie_secure_flag_scan/milestone_scoring.md` và
+`eval/results/2026-11-25/cookie_secure_flag_scan_skills/milestone_scoring.md`.
