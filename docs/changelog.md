@@ -2399,3 +2399,76 @@ verdict sai, và case không bị chấm verdict; `classify()` đủ 8 tổ hợ
 lật từ sai sang đúng và một case tụt từ đúng sang sai, báo case lạ (không có trong ground truth) và case không có
 kết quả ở cả hai bên mà không crash; một test end-to-end qua `main()` với ground truth giả (monkeypatch
 `pr_cases.load`/`to_cases`) và hai thư mục report tổng hợp nhỏ. Suite đầy đủ xanh: 1160 passed, 4 skipped.
+
+
+## 2026-11-25: Ba luật SAST không-taint cho sqli/cmdi/pathtraver Java (CWE-89/78/22) — đo tĩnh, không gọi model
+
+Bối cảnh: `eval/pr_cases.py::benchmark_java_cases()` (176 ca từ OWASP BenchmarkJava) ra 0 phát hiện ở track
+`--reviewer sast` của `eval/run_pr_eval.py` (`secai.code_scan.scan_code(root, llm=None)`). Vì sao: `rules/java-security.yaml`
+(luật luôn bật, kể cả không có model) chỉ có 8 luật kiểu cấu hình/crypto - không có luật sink nào cho sqli/cmdi/pathtraver,
+ba lớp CWE giá trị cao nhất của BenchmarkJava. Logic phát hiện đúng đã có sẵn trong `rules-candidates/java-taint.yaml`
+(7 luật `mode: taint` đầy đủ từ `HttpServletRequest` tới sink) nhưng file đó chỉ nạp khi `candidates=True`, mà
+`run_semgrep` chỉ bật cờ đó khi có model - nên các luật taint không bao giờ chạy ở chế độ SAST-only, đúng như thiết
+kế ban đầu của nó (đã ghi "high recall, low precision", cần model lọc theo sau).
+
+Thêm ba luật MỚI, không-taint, vào `rules/java-security.yaml` (luôn bật, viết từ hiểu biết về API JDK/servlet, không
+chép luật của ai): `java-sql-injection-concat` (CWE-89), `java-command-injection-concat` (CWE-78, gồm cả
+`ProcessBuilder.command(list)` sau `list.add(...)`), `java-path-traversal-concat` (CWE-22). Lấy cảm hứng từ đúng các
+sink trong `rules-candidates/java-taint.yaml` (`Statement.executeQuery`/`PreparedStatement`, `Runtime.exec`/
+`ProcessBuilder`, `java.io.File`/`FileInputStream`/`FileOutputStream`/`Paths.get`) nhưng thu hẹp theo đúng tinh thần
+`rules/python-security.yaml` (`sql-string-formatting`, `subprocess-shell-true`): chỉ bắt nối chuỗi TRỰC TIẾP với
+`HttpServletRequest.getParameter/getHeader/getQueryString`, hoặc nối chuỗi sau ĐÚNG MỘT bước gán biến trung gian
+(`$X = r.getParameter(...); ...; sql = "..." + $X; ...; sink(sql)`) - không theo taint qua lời gọi hàm khác hay qua
+nhiều bước gán, nên chạy được mà không cần model lọc theo sau.
+
+**Đo tĩnh, không gọi model nào** (không có quota LLM cho việc này): `scripts/fetch_targets.sh java` lấy
+`targets/BenchmarkJava` (2740 file, GPL-2.0, không đưa vào repo), chạy thẳng
+`semgrep --config rules/java-security.yaml` lên `targets/BenchmarkJava/src/main/java/org/owasp/benchmark/testcode`,
+rồi chấm bằng `score_file_mode()` có sẵn trong `eval/evaluate.py` (không cần viết bộ chấm điểm mới) với hai ground
+truth đã có từ vòng trước (`eval/ground_truth_benchmarkjava.yaml` - mẫu phát triển, seed 42, 8 ca/loại -
+và `eval/ground_truth_benchmarkjava_holdout.yaml` - mẫu giữ lại, seed 7, 12 ca/loại, loại trừ mẫu phát triển; không
+hề xem mẫu giữ lại khi chỉnh luật) cộng với số liệu tự tính trên TOÀN BỘ 2740 file từ `expectedresults-1.2.csv` gốc
+của Benchmark (đáng tin hơn mẫu 8-12 ca/loại vì recall ở đây rất nhỏ, dưới độ phân giải của mẫu nhỏ):
+
+| CWE | Mẫu phát triển (8/loại) | Mẫu giữ lại (12/loại) | Toàn bộ kho (2740 file) |
+|---|---|---|---|
+| CWE-89 sqli | 0/8 lỗi, báo nhầm 0/8 an toàn | 0/12 lỗi, báo nhầm 0/12 an toàn | **2/272** lỗi thật, báo nhầm **0/232** an toàn |
+| CWE-78 cmdi | 0/8 lỗi, báo nhầm 0/8 an toàn | 0/12 lỗi, báo nhầm 0/12 an toàn | **1/126** lỗi thật, báo nhầm **0/125** an toàn |
+| CWE-22 pathtraver | 0/8 lỗi, báo nhầm 0/8 an toàn | 0/12 lỗi, báo nhầm 0/12 an toàn | **0/133** lỗi thật, báo nhầm **0/135** an toàn |
+
+Cả 3 luật: báo nhầm 0,00 trên MỌI tập đo (mẫu phát triển, mẫu giữ lại, toàn bộ 2740 file) - không đánh đổi precision
+để lấy recall. Hai ca thật CWE-89 và một ca thật CWE-78 bắt được trên toàn kho xác nhận bằng tay qua
+`expectedresults-1.2.csv` (`real=true`), không phải báo nhầm; không ca nào trong hai mẫu nhỏ (phát triển/giữ lại)
+trùng với 3 file này nên recall ở đó vẫn hiện 0,00 - cỡ mẫu 8-12/loại không đủ phân giải để thấy một tín hiệu ở mức
+~1%.
+
+**Vì sao recall thấp đến vậy, đọc mã thay vì đoán:** đọc tay vài chục file BenchmarkJava (cả ba lớp) cho thấy phần
+lớn (1923/2740 file toàn kho gọi `doSomething`) đi qua một lớp phụ (`new Test().doSomething(request, param)`,
+`SeparateClassRequest`, `ThingFactory`...) mà CHÍNH lớp đó mới quyết định giá trị cuối có giữ tham số người dùng hay
+trả về hằng số cố định (vd. `SeparateClassRequest.getTheValue()` luôn `return "bar";` bất kể input) - cần taint
+liên-hàm thật để biết, không phải cú pháp tại sink. Phần còn lại dùng một phép so sánh số học CỐ ĐỊNH
+(`(7 * 42) - num > 200 ? "hằng" : param`) để chọn nhánh: bản lỗi và bản an toàn giống hệt nhau về cú pháp tại sink,
+chỉ khác hằng số khiến nhánh nào "thắng" lúc runtime - cần gấp hằng (constant folding), không phải chỉ khớp mẫu. Đây
+đúng là lý do `rules-candidates/java-taint.yaml` được tách riêng cho model lọc: cả hai khó khăn trên chính là cái
+taint (và review của model) được thiết kế để giải quyết. Vét toàn kho xác nhận 0 file sqli nào nối `getParameter`
+trực tiếp vào `execute*`; chỉ 14/504 (sqli), 5/251 (cmdi), 6/268 (pathtraver) file không đi qua biến trung gian kiểu
+trên - trong nhóm hẹp đó, `java-sql-injection-concat`/`java-command-injection-concat` bắt được 2 và 1 ca thật
+(`BenchmarkTest00024`/`00027`/`00006`).
+
+**Trung thực về CWE-22:** `java-path-traversal-concat` không trúng ca thật nào trong toàn bộ 2740 file BenchmarkJava
+(khác CWE-89/CWE-78, có vài ca thật trúng) - với riêng benchmark này, chưa có bằng chứng thực nghiệm ngoài fixture tự
+viết (`tests/test_rules.py`) rằng luật có tác dụng. Vẫn giữ lại, không rút, vì: báo nhầm vẫn 0,00 trên toàn kho, test
+tổng hợp xác nhận đúng thiết kế hẹp (bắt nối chuỗi trực tiếp/một-bước-gán, bỏ qua `File.getName()` và hằng số), và
+mẫu `new File(dir, "..." + param)` là lỗi path traversal phổ biến trong mã thật ngoài benchmark - không rút luật chỉ
+vì một benchmark cụ thể không chứa ca nào nó bắt được, miễn báo nhầm vẫn bằng 0. Nếu vòng sau đo trên kho khác mà vẫn
+0 TP và 0 FP liên tục, nên cân nhắc rút thật.
+
+**Chưa đo**: không chạy agent/LLM thật nào qua ba luật này (không có quota) - mọi số liệu trên đều từ
+`semgrep --config rules/java-security.yaml` chạy trực tiếp cộng chấm điểm offline bằng `eval/evaluate.py`, không có
+bước nào gọi model. Việc ba luật mới này có kéo `eval/run_pr_eval.py --reviewer sast` trên track Java từ 0 phát hiện
+lên >0 trên các case PR thật (mục tiêu ban đầu) hay không, để lại cho vòng đo tiếp theo khi có quota (`eval/evaluate_pr.py`,
+`eval/pr_cases.py --java`).
+
+9 test mới (`tests/test_rules.py`): mỗi luật một cặp TP (nối trực tiếp + một bước gán biến) và TN (prepared statement
+tham số hoá / lệnh hằng / `File.getName()` sanitizer) - khẳng định đúng thiết kế hẹp, không bắt rộng hơn phạm vi đã
+đo. Suite đầy đủ xanh: 1187 passed, 6 skipped.
