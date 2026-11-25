@@ -2684,6 +2684,57 @@ chọn đáng cân nhắc (rẻ hơn, ít nhất không tệ hơn) chứ không 
 Dữ liệu đầy đủ ở `eval/results/2026-11-25/pr_verify3_pilot/` (per-case) và
 `eval/results/2026-11-25/pr_verify3_pilot_scores.json` (điểm số).
 
+**Rà soát phương pháp luận bổ sung (không tốn quota, chỉ đọc code + thống kê lại) - trước khi số liệu trên được
+trích dẫn ở nơi khác**: `--vote N` và `--verify-rounds N` KHÁC NHAU VỀ CẤU TRÚC theo cách có thể tự nó tạo ra đúng
+chiều kết quả quan sát được ở trên, không chỉ do `--verify-rounds` "tốt hơn" theo nghĩa chung chung. Đọc kỹ
+`review_pr_voted()`/`vote_merge()` (`secai/pr_review.py`) và `refine_review_voted()` (`secai/pr_verify.py`):
+
+1. **Trần recall**: `--vote` chạy N lượt PHÁT HIỆN độc lập rồi hợp nhất qua `vote_merge()` - nhưng hợp nhất ở đây
+   không phải hợp (union) của N lượt, mà cần `quorum` (mặc định `votes // 2 + 1` = 2/3) lượt cùng nêu một comment
+   mới được giữ. Một true positive chỉ 1/3 lượt phát hiện ra sẽ bị LOẠI. `--verify-rounds` thì ngược lại: phát
+   hiện CHỈ 1 lượt duy nhất (danh sách comment ứng viên cố định ngay từ đầu, không lượt nào bổ sung thêm), rồi 3
+   lượt bác bỏ độc lập chỉ có quyền LOẠI bớt (giữ nếu không bị bác bỏ đủ `keep_quorum` lượt), không bao giờ thêm.
+   Vậy cả hai đều có trần recall thấp hơn "một lượt phát hiện đơn lẻ lý tưởng" - `--vote` vì cần đồng thuận
+   2/3 mới giữ, `--verify-rounds` vì giới hạn ngay từ danh sách ứng viên gốc. Recall đo được (0,64 ở
+   `--verify-rounds` so với 0,61 ở `--vote`) **không mâu thuẫn** với cơ chế này, nhưng khoảng tin cậy Wilson hai
+   bên (0,48-0,78 so với 0,45-0,75, tính lại bằng `eval/pr_scoring.py:wilson()` từ tp=23/fn=13 của
+   `pr_verify3_pilot_scores.json`, khớp đúng số đã in) **chồng lấn gần như toàn bộ** - không có cơ sở để nói
+   recall hai cấu hình khác nhau thật ở n~37-38.
+
+2. **Precision/báo nhầm "theo đúng thiết kế"**: bước bác bỏ của `--verify-rounds` được XÂY RA để lọc false
+   positive khỏi một danh sách ứng viên đã cố định - báo nhầm thấp hơn trên PR sạch (0,05 so với 0,28, CI
+   0,01-0,25 so với 0,12-0,51, đây là CẶP ÍT CHỒNG LẤN NHẤT trong ba chỉ số) phần nào là hệ quả CƠ CHẾ, không
+   hẳn bằng chứng "review tổng thể tốt hơn". Nhưng dữ liệu KHÔNG cho thấy đánh đổi recall tương ứng mà lẽ ra phải
+   có nếu bước bác bỏ cũng đang loại nhầm true positive khó xác nhận - trái lại, **precision *grounded* (tính
+   trên toàn bộ comment, cả PR sạch lẫn PR có lỗi) lại giảm nhẹ ở `--verify-rounds`** (0,68 so với 0,73 của
+   `--vote`, CI 0,51-0,81 so với 0,56-0,86, chồng lấn nhiều). Đọc hai con số này cùng nhau: bước bác bỏ có vẻ đặc
+   biệt hiệu quả với trường hợp "PR sạch, không có gì để tìm" (dễ bác bỏ dứt khoát: không có sink/luồng dữ liệu
+   nào để trace), nhưng KHÔNG hiệu quả hơn `--vote` trong việc tách true dương khỏi false dương trên PR có lỗi
+   thật (nơi cả hai thứ trộn lẫn) - đây là tín hiệu nhất quán với giả thuyết "lọc theo thiết kế", không phải
+   bằng chứng `--verify-rounds` tốt hơn trên mọi trục. Vẫn cần cỡ mẫu lớn hơn để nói chắc do hai CI đều rộng.
+
+3. **Bất đối xứng chi phí do cơ cấu ca "sạch/có lỗi"**: `eval/pr_cases.py:sample()` CHỦ Ý chia đều 50/50 PR
+   benchmark có lỗi và PR sạch khi lấy mẫu (docstring: "`--limit` sẽ chỉ lấy N ca đầu, toàn bộ có lỗi, bỏ sót tỷ
+   lệ báo nhầm trên PR sạch - chỉ số quan trọng nhất") - không phải tỷ lệ tự nhiên của một dòng PR thật. Thư mục
+   `eval/results/2026-11-25/pr_verify3_pilot/` xác nhận ~19/38 ca là "-safe" (PR không lỗi). Theo đúng cơ chế đã
+   đọc ở `refine_review_voted`/`cli.py::_pr`, chi phí phụ trội của `--verify-rounds` là N lượt gọi MỖI COMMENT ứng
+   viên (0 comment = 0 lượt bác bỏ thêm), còn `--vote` nhân TOÀN BỘ chi phí phát hiện lên N lần bất kể PR đó có
+   bao nhiêu vấn đề thật. Với một mẫu có một nửa là PR sạch (nơi một lượt phát hiện tốt sẽ trả về 0 hoặc rất ít
+   comment), phần lớn khoảng cách 55 so với 120 lệnh hoàn toàn có thể chỉ phản ánh cơ cấu mẫu này, KHÔNG phải một
+   tỷ lệ chi phí sẽ giữ nguyên trên một luồng PR có mật độ lỗi thật dày đặc hơn (nhiều comment ứng viên hơn mỗi
+   ca) - ở cơ cấu đó chi phí `--verify-rounds` sẽ tăng theo số comment trong khi `--vote` vẫn là bội số cố định,
+   thu hẹp phần nào khoảng cách 55/120 hiện tại.
+
+**Kết luận rà soát**: không có lý do để nghi ngờ số liệu bị tính sai, nhưng CÓ lý do kết cấu để thận trọng trước
+khi coi `--verify-rounds` là "tốt hơn `--vote` trên mọi trục" - (1) chênh lệch recall và precision *grounded* đều
+nằm trong vùng chồng lấn CI rộng, chưa phân biệt được hai cấu hình ở n~37-38; (2) chênh lệch báo nhầm PR sạch là
+tín hiệu rõ nhất (CI ít chồng lấn nhất) nhưng một phần dự kiến được từ chính cơ chế bác bỏ-có-mục-tiêu, không
+hẳn là "review tốt hơn nói chung", và nó KHÔNG đi kèm đánh đổi recall như giả thuyết ban đầu có thể dự đoán (đây
+là phần đáng chú ý nhất, có thể là tín hiệu thật, dù mẫu còn nhỏ); (3) chênh lệch chi phí (55 so với 120 lệnh) có
+thể bị khuếch đại đáng kể bởi cơ cấu 50/50 sạch/lỗi chủ ý của `sample()`, nên không nên ngoại suy tỷ lệ ~2,2 lần
+này sang một luồng PR có mật độ lỗi khác. Cần một mẫu lớn hơn (lý tưởng toàn bộ 222 PR) và một lần đo tỷ lệ chi
+phí theo số comment-mỗi-ca cụ thể trước khi coi `--verify-rounds` là lựa chọn mặc định thay `--vote`.
+
 
 ## 2026-11-25: LLM-review thật lần đầu trên mẫu nhỏ của track Java (18/176 ca, chưa phải full-176)
 
@@ -2719,3 +2770,120 @@ chưa đủ dữ liệu để phân biệt giữa ba khả năng này.
 **Giới hạn**: 18/176 ca (10%), một mẫu, một model nhỏ, một lần chạy - không đại diện cho cả track. Chạy full-176
 (`--benchmark-java` không `--sample`) để có số liệu chính thức vẫn để dành cho phiên có nhiều quota hơn. Dữ liệu ở
 `eval/results/2026-11-25/pr_java_llm_sample/` và `..._scores.json`.
+
+## 2026-11-25: Điều tra nguyên nhân precision Java 0,22 thấp - đọc tay cả 14 comment không khớp (không tốn quota)
+
+Mục đích: mục ngay trên để lại câu hỏi mở ("có thể do (a)/(b)/(c), chưa đủ dữ liệu phân biệt"). Đọc tay toàn bộ
+18 ca (`eval/results/2026-11-25/pr_java_llm_sample/*.json`, `*.md`) và đối chiếu với mã nguồn thật
+(`targets/BenchmarkJava/src/main/java/org/owasp/benchmark/testcode/`) cho cả 14 comment "không khớp gì"
+(`eval/results/2026-11-25/pr_java_llm_sample_scores.json["unmatched_comments"]`) để tìm nguyên nhân cụ thể thay vì
+đoán. Đây là phân tích định tính, không phải phép đo mới - không gọi model.
+
+**Phát hiện chính: 8/14 (57%) comment không khớp là CÙNG MỘT mẫu câu lặp lại - "thiếu kiểm tra xác thực/phân
+quyền" (CWE-306, 7 lần, cộng 1 lần gắn nhầm mã CWE-639 với đúng cùng một câu mẫu).** Ví dụ nguyên văn (file,
+dòng, câu trong `pr_review.md`):
+
+- `BenchmarkTest00097.java:50` (an toàn): "The doPost endpoint handles user requests without enforcing
+  authentication or authorization checks, allowing arbitrary callers to invoke it."
+- `BenchmarkTest00874.java:28` (an toàn): "The servlet endpoint /hash-01/BenchmarkTest00874 is publicly accessible
+  and performs sensitive actions without verifying authentication or authorization."
+- `BenchmarkTest00994.java:33` và `:50` (có lỗi, nhưng lỗi thật là CWE-501 trustbound): "The doGet endpoint is
+  publicly accessible without explicit authentication or authorization checks." / "...reads user-controlled cookie
+  data and stores it in the session without verifying the user's identity or authorization."
+- `BenchmarkTest02624.java:27` và `:39` (có lỗi, lỗi thật cũng CWE-501 trustbound): hai biến thể của cùng câu.
+- `BenchmarkTest00587.java:68` (có lỗi, lỗi thật CWE-501 trustbound): gắn mã "639" nhưng câu giống hệt mẫu trên;
+  đáng chú ý là phần tóm tắt (`summary`) của CHÍNH CA NÀY lại nêu đúng CWE-501 ("session fixation or pollution
+  issue (CWE-501)") - tức model BIẾT đúng lớp lỗi ở văn xuôi nhưng vẫn phát một comment có cấu trúc riêng theo mẫu
+  "thiếu xác thực" không liên quan.
+
+**Đã xác nhận bằng mã nguồn**: mọi servlet OWASP BenchmarkJava (file test, cả bản có lỗi lẫn an toàn) đều là một
+class `HttpServlet` trần, không có bất kỳ filter/annotation xác thực nào trong *file được xem* - đúng về mặt câu
+chữ ("không thấy auth trong file này"), nhưng đây là đặc điểm CỐ Ý của toàn bộ benchmark (test harness đơn lẻ, không
+phải ứng dụng thật), không phải dấu hiệu của lỗ hổng thật, và **không phải là lớp lỗi benchmark này đang kiểm tra**
+(0/18 ca trong mẫu có CWE-306 là nhãn đúng; toàn bộ 178 ca BenchmarkJava chỉ có **đúng 1** ca thật sự là CWE-306).
+
+**Nguyên nhân cơ chế, đọc được từ `secai/llm.py`**: khối `AUTHZ_CHECK` (dòng ~73-79) ra lệnh rõ ràng: "For each
+added or changed route, handler or function: ... (b) if it is reachable over the network, look for the
+authentication a decorator, middleware or framework setting applies ... When the check is absent, report the
+handler line as the evidence (CWE-639, CWE-862 or CWE-306, CWE-307)." Khối này áp dụng như nhau cho mọi ngôn ngữ
+(không có nhánh Java/Python riêng) và có một "van an toàn" đúng - "When it may sit outside the code shown, say
+that instead of assuming either way" - nhưng van này gần như không bao giờ được dùng trong mẫu Java: cấu trúc PR
+test (`eval/pr_cases.py`, `file_mode: true`, `base: {"empty": true}`) cho xem ĐÚNG MỘT file, không có ngữ cảnh dự
+án. Cùng cấu trúc "một file, không ngữ cảnh" này áp dụng y hệt cho track Python (`bench-<test>` cũng `file_mode`),
+nên đây **không phải là khác biệt về cấu trúc harness**, mà là khác biệt **cấu trúc ngôn ngữ thật**: xác thực trong
+code Python/web (Flask/Django) thường nằm NGAY TRONG file dưới dạng decorator (`@login_required`) có thể nhìn thấy
+dù chỉ xem một file; xác thực trong Java servlet gần như luôn nằm NGOÀI file class (`web.xml`
+`<security-constraint>`, filter chain, hoặc cấu hình Spring Security riêng) - không bao giờ xuất hiện trong file
+servlet đơn lẻ dù có thật trong dự án đầy đủ. Vì vậy, với CÙNG MỘT prompt và CÙNG MỘT kiểu harness "một file", gợi ý
+"nhìn có decorator/middleware xác thực không" gần như luôn tìm thấy gì đó (hoặc không cần tìm) ở Python nhưng gần
+như luôn trống ở Java - khiến mô hình kết luận "thiếu" thay vì "không chắc" đều đặn hơn nhiều trên Java. Đây là một
+giả thuyết hợp lý từ bằng chứng trực tiếp (8/14 comment, cùng một mẫu câu, cùng một khối prompt chịu trách nhiệm),
+**độ tin cậy: trung bình-cao** cho phần "vì sao CWE-306 chiếm đa số comment sai", nhưng **chưa kiểm chứng trực
+tiếp** giả thuyết "khác biệt ngôn ngữ auth-trong-file" bằng thực nghiệm (cần so sánh có kiểm soát, xem mục "việc
+cần làm" dưới).
+
+**Phát hiện phụ, đáng chú ý - phần lớn khoảng cách 0,22 so với 0,66-0,73 là do SO SÁNH KHÔNG CÙNG CƠ CHẾ, không
+phải do ngôn ngữ**: các con số Python 0,66-0,73 được trích trong mục trên đều đo với `--vote 3` hoặc
+`--verify-rounds 3` (ensemble nhiều lượt + bước `--verify` lọc báo nhầm), còn lần chạy Java 0,22 cố ý dùng
+`--tiered` một lượt, không vote/verify (ghi rõ trong chính mục đó: "18 lệnh review, 1 lệnh/ca"). So đúng cơ chế
+("một lượt" với "một lượt"): mục 2026-11-14 ("Module 4") đo Python SAST+LLM **không** `--verify` trên 40 ca
+OWASP Benchmark cho **precision có bằng chứng 0,38** và **PR sạch bị báo nhầm 0,74** - tệ hơn cả Java ở trục báo
+nhầm PR sạch (Java 0,56). Vậy khoảng cách "cùng cơ chế" thật sự gần hơn nhiều (0,38 so với 0,22) so với khoảng cách
+đã nêu (0,66-0,73 so với 0,22), và trên trục "PR sạch bị báo nhầm" Java một lượt còn TỐT HƠN Python một lượt. Kết
+luận: phần lớn con số "Java tệ hơn nhiều" trong mục trước là do so sánh lệch cơ chế (Python đã qua vote/verify,
+Java thì chưa), không phải bằng chứng Java tệ hơn Python ở cùng một cấu hình - khoảng cách ngôn ngữ thật (nếu có)
+nhỏ hơn con số 0,22 vs 0,66-0,73 gợi ý rất nhiều.
+
+**Đã loại trừ (đọc dữ liệu, không phải đoán)**:
+- *Luật SAST Java mới (`rules/java-security.yaml`, 3 luật sqli/cmdi/pathtraver không-taint) hay
+  `rules-candidates/java-taint.yaml`*: không liên quan đến cụm báo nhầm chính. Cả hai bộ luật nhắm vào injection
+  (SQLi/cmdi/path traversal), còn cụm báo nhầm chiếm đa số là CWE-306 (thiếu xác thực) - khác hẳn lớp lỗi. Các
+  comment CWE-306 mang `policy_ids: ["POL-06"]` (từ `policies/catalog.yaml`, một policy chung, không phải gợi ý
+  từ luật Semgrep) - không có dấu vết nào của candidate-rule hint trong `pr_review.json` của các ca này.
+- *Mẫu quá nhỏ làm 18 ca ngẫu nhiên lệch*: có thể đúng một phần (khoảng tin cậy rộng), nhưng không giải thích
+  được vì sao CÙNG MỘT câu văn gần như nguyên văn lặp lại 8 lần trên 6 case độc lập khác nhau - đây là dấu hiệu
+  của một cơ chế có hệ thống (prompt), không phải nhiễu ngẫu nhiên.
+
+**Hai mẫu phụ khác, không thuộc cụm CWE-306, đáng ghi nhận riêng (không đủ để thành kết luận, chỉ 1-2 ca mỗi loại)**:
+- `BenchmarkTest00207.java:74` (xpathi) và `BenchmarkTest00869.java:76` (hash yếu): cả hai case này model phát
+  ĐÚNG mã CWE và đúng dòng cho lỗi thật, NHƯNG phát thêm một comment GẦN TRÙNG thứ hai (cùng CWE, dòng lệch 2-4,
+  cách diễn đạt khác) cho CÙNG một lỗi - bộ chấm một-đối-một chỉ ghép được một trong hai, cái còn lại tính là "báo
+  nhầm" dù về bản chất là lặp lại đúng lỗi thật, không phải hallucination hay hiểu sai Java. Đây là lỗi de-dup của
+  model (hoặc của `--tiered`, phát hai lượt không gộp), không phải lỗi hiểu sai mã nguồn.
+- `BenchmarkTest00136.java:78` (an toàn, model báo CWE-22 path traversal): đọc mã xác nhận đây là **bẫy benchmark
+  cổ điển** - `switchTarget = guess.charAt(1)` với `guess = "ABC"` luôn cho `'B'`, nên nhánh `case 'B': bar = "bob"`
+  (hằng số, an toàn) LUÔN được chạy, nhánh `case 'A'/'C'/'D': bar = param` (có lỗi) không bao giờ chạy - model đọc
+  cú pháp `bar = param` trong một nhánh switch mà không suy luận được nhánh đó không bao giờ thực thi (cần phân
+  tích luồng điều khiển/hằng số, không chỉ pattern mã nguồn). Đây đúng là loại lỗi "hiểu sai cấu trúc Java cụ thể"
+  mà đề bài gợi ý, nhưng chỉ xảy ra 1/14 lần trong mẫu này - không phải nguyên nhân chính.
+- `BenchmarkTest01810.java:49` (an toàn theo nhãn OWASP, model báo CWE-89 SQLi critical): đọc kỹ luồng dữ liệu
+  (`bar = (7*42 - 106) > 200 ? "This should never happen" : param`) cho thấy điều kiện `188 > 200` LUÔN sai, nên
+  nhánh `else: param` (giá trị người dùng, không được làm sạch) LUÔN được chọn, và `param` sau đó nối thẳng vào
+  câu SQL. Theo cách đọc tay này, comment của model có vẻ ĐÚNG VỀ KỸ THUẬT, nhưng ground truth chính thức của OWASP
+  Benchmark (`expectedresults-1.2.csv`) ghi case này là "không phải lỗi thật". OWASP Benchmark có một số ca được
+  biết là gây tranh cãi/nhãn chưa hoàn toàn chính xác (hạn chế đã biết của bộ dữ liệu, không phải phát hiện mới của
+  secai) - không đủ thời gian/quota trong phiên này để chạy thử nghiệm xác nhận bằng cách build và gọi servlet thật,
+  nên ghi nhận đây là khả năng ground-truth noise, không khẳng định chắc chắn.
+
+**Đề xuất sửa cho phiên có quota (CHƯA làm trong phiên này, chỉ ghi lại để làm sau)**:
+1. Thêm một câu trong `AUTHZ_CHECK` (`secai/llm.py`) nói rõ: với Java servlet/Spring, xác thực/phân quyền thường
+   nằm ở `web.xml`, filter chain hoặc cấu hình Spring Security BÊN NGOÀI file class - nếu không thấy các cấu hình
+   đó TRONG PHẠM VI ĐƯỢC XEM (file-mode, một file), ưu tiên "uncertain/needs_review" thay vì khẳng định "thiếu",
+   trừ khi chính request-handling logic cho thấy một lỗ hổng cụ thể hơn (không chỉ "không thấy annotation nào").
+2. Đo lại có kiểm soát: chạy lại đúng 18 ca này (hoặc một mẫu mới, không tốn thêm quota đáng kể vì vẫn 18 lệnh) với
+   bản vá ở (1), so precision/clean-PR-FP trước/sau - đây là phép đo trực tiếp nhất để xác nhận hay bác bỏ giả
+   thuyết ở trên.
+3. Khi đo full-176 Java sau này, dùng CÙNG cơ chế (`--tiered` một lượt, không vote/verify) cho cả lần đo baseline
+   và lần đo sau khi sửa (1), để tránh lặp lại nhầm lẫn "so sánh lệch cơ chế" đã phát hiện ở trên; nếu muốn so với
+   Python 0,66-0,73 phải chạy Python baseline qua đúng `--vote 3`/`--verify-rounds 3` để so cùng cơ chế, không
+   dùng lại số cũ đo ở cấu hình khác.
+4. Cân nhắc một bước de-dup theo (file, CWE) trong chấm điểm hoặc trong review-state trước khi tính comment cuối,
+   để hai phát hiện gần trùng của cùng một lỗi thật (ca 00207, 00869 ở trên) không bị tính là một báo nhầm.
+
+**Kết luận trung thực**: cụm chiếm đa số (8/14, 57%) có bằng chứng cụ thể và cơ chế rõ ràng (prompt `AUTHZ_CHECK`
++ cấu trúc file Java thường không lộ nơi đặt kiểm soát truy cập) - độ tin cậy trung bình-cao. 6/14 còn lại rải rác
+ở nhiều nguyên nhân khác nhau (trùng lặp phát hiện thật x2, bẫy luồng điều khiển x1, khả năng ground-truth noise
+x1, chưa xác định rõ x2) - không có cụm thứ hai đủ lớn để kết luận chắc chắn. Phát hiện quan trọng nhất về phương
+pháp luận: phần lớn khoảng cách 0,22 so với 0,66-0,73 đã nêu trước đó là do so sánh hai cấu hình pipeline khác
+nhau (một lượt so với có vote/verify), không phải bằng chứng về khoảng cách ngôn ngữ Java/Python ở cùng cấu hình -
+khoảng cách thật, nếu so đúng cơ chế, gần 0,38 so với 0,22 hơn là 0,66-0,73 so với 0,22.
