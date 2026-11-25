@@ -2640,3 +2640,46 @@ nội bộ không tính request riêng), dùng cả key1 (tới ca 31) và key2 
 Dữ liệu thô lưu ở `eval/results/2026-11-25/quorum_raw_pilot/` (per-case `pass_0/1/2.json`), điểm số ở
 `eval/results/2026-11-25/quorum_pilot_scores.json`. Một điểm đo, một mẫu 40 ca, một model nhỏ - không đủ để đổi
 quorum mặc định, chỉ là bằng chứng đầu tiên công cụ `quorum_experiment.py` chạy đúng trên dữ liệu thật.
+
+
+## 2026-11-25: `--verify-rounds 3` đo thật lần đầu, so trực tiếp với `--vote 3` trên cùng 40 ca
+
+Đóng khoảng trống còn ghi ở `docs/chuong4_ket_qua_thuc_nghiem.md` ("implementation complete, chưa chạy với model
+thật, chưa có số để so với `--vote`"). Chạy `--tiered --verify --verify-rounds 3 --exclusions default` (không
+`--vote`, Gemini 3.5-flash-lite) trên đúng 40 ca/seed 7 đã dùng cho `--vote 3` hôm nay (không chạy lại `--vote 3`,
+dùng luôn số đã có):
+
+```
+python eval/run_pr_eval.py --reviewer llm --benchmark --sample 40 --seed 7 \
+  --out eval/results/2026-11-25/pr_verify3_pilot \
+  --global-args "--provider openai --model gemini-3.5-flash-lite --base-url https://generativelanguage.googleapis.com/v1beta/openai/" \
+  --pr-args "--tiered --verify --verify-rounds 3 --exclusions default"
+```
+
+Key1 hết quota ở ca 34/40 (lỗi "limit 500 request/ngày" đã biết) - dừng ngay, chạy nốt 6 ca còn lại (toàn bộ safe)
+bằng key2 qua một script nhỏ tái dùng thẳng `run_pr_eval.llm_review()` (không sửa `run_pr_eval.py`, vì nó không có
+cơ chế resume theo ca - chạy lại nguyên lệnh sẽ ghi đè cả 40 ca). Đủ 40/40 ca (38 chấm được, 2 lỗi schema).
+
+| | `--vote 3` (hôm nay, n=37) | `--verify-rounds 3` (n=38) |
+|---|---|---|
+| Recall | 0,61 (0,45-0,75) | 0,64 (0,48-0,78) |
+| Precision *grounded* | 0,73 (0,56-0,86) | 0,68 (0,51-0,81) |
+| PR sạch bị báo nhầm | 0,28 (0,12-0,51) | **0,05 (0,01-0,25)** |
+| Verdict chấp nhận được | 0,73 | 0,84 |
+| Token vào / ra | 2 399 288 / 105 837 | **1 690 195 / 106 236** |
+| Số lệnh review | 120 (40 ca × 3 vote) | **55** |
+
+**Đọc kết quả**: `--verify-rounds 3` RẺ HƠN rõ rệt (55 lệnh so với 120, ~30% ít token vào hơn) - đúng dự đoán lý
+thuyết, vì chi phí phụ trội chỉ tính theo SỐ COMMENT cần bác bỏ chứ không phải chạy lại toàn bộ review N lần như
+`--vote`. Trên mẫu này nó còn RẺ HƠN mà một số chỉ số còn TỐT HƠN: báo nhầm PR sạch giảm mạnh (0,28 → 0,05, chỉ 1/19
+PR sạch bị báo thay vì 5/18), verdict chấp nhận được tăng (0,73 → 0,84), recall nhỉnh hơn (0,64 so với 0,61).
+Precision grounded giảm nhẹ (0,73 → 0,68) nhưng khoảng tin cậy hai bên chồng lấn nhau nhiều, không chắc là khác
+biệt thật.
+
+**Giới hạn quan trọng**: một mẫu 40 ca, một model nhỏ, một lần chạy mỗi cấu hình - đúng cỡ mẫu đã cảnh báo nhiều
+lần ở các mục 2026-11-19 là "chưa đủ để kết luận chắc chắn". Không nên vội kết luận `--verify-rounds` "tốt hơn
+--vote" nói chung chỉ từ 1 phép đo; nhưng đây là bằng chứng thật đầu tiên cho thấy `--verify-rounds` là một lựa
+chọn đáng cân nhắc (rẻ hơn, ít nhất không tệ hơn) chứ không chỉ là ý tưởng lý thuyết chưa kiểm chứng.
+
+Dữ liệu đầy đủ ở `eval/results/2026-11-25/pr_verify3_pilot/` (per-case) và
+`eval/results/2026-11-25/pr_verify3_pilot_scores.json` (điểm số).

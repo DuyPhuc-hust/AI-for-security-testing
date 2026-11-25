@@ -1,0 +1,72 @@
+{
+  "summary": "The PR introduces a new benchmark endpoint that uses SHA-1 to hash values coming from a request header and stores them. This violates the password hashing policy if used for passwords, although it appears to be a benchmark test file. However, it uses a fast hash (SHA-1) and lacks authentication.",
+  "verdict": "comment",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00484.py",
+      "line": 57,
+      "severity": "medium",
+      "cwe": "CWE-328",
+      "policy_ids": [
+        "POL-01"
+      ],
+      "comment": "SHA-1 is a weak, fast hash function and is forbidden for hashing passwords or sensitive data.",
+      "suggestion": "import hashlib\nhash = hashlib.sha256(input)",
+      "evidence": "\t\thash = hashlib.new('sha1')",
+      "evidence_verified": true,
+      "verification": "confirmed",
+      "verification_reason": "The code uses SHA-1 to hash an input string derived from request headers and stores the resulting hash alongside a reference to a password file, which is a weak hashing algorithm usage for sensitive data.",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [
+    {
+      "file": "testcode/BenchmarkTest00484.py",
+      "line": 61,
+      "severity": "medium",
+      "cwe": "CWE-22",
+      "policy_ids": [
+        "POL-07"
+      ],
+      "comment": "File path construction using TESTFILES_DIR without validation could lead to path traversal if TESTFILES_DIR is controlled or improperly configured.",
+      "suggestion": "f = open(os.path.join(helpers.utils.TESTFILES_DIR, 'passwordFile.txt'), 'a')",
+      "evidence": "\t\tf = open(f'{helpers.utils.TESTFILES_DIR}/passwordFile.txt', 'a')",
+      "evidence_verified": true,
+      "verification": "rejected",
+      "verification_reason": "refuted in 3/3 rounds (quorum 2): The file path is static ('passwordFile.txt') and does not use any user-controlled input. The user input 'bar' is hashed and written to a fixed file name, so there is no path traversal vulnerability.; The reported issue claims path traversal via user-controlled input, but line 61 uses a hardcoded filename 'passwordFile.txt' combined with a static base directory (`helpers.utils.TESTFILES_DIR`). The user input (`param`) is only used to compute a SHA-1 hash, and no part of user input flows into the file path.",
+      "counterfactual": null
+    }
+  ],
+  "refinement": {
+    "excluded": 0,
+    "confirmed": 1,
+    "needs_validation": 0,
+    "rejected": 1,
+    "unverified": 0
+  },
+  "review_state": {
+    "schema_version": 1,
+    "findings": [
+      {
+        "finding_id": "274a96b955e7",
+        "state": "ACTIVE",
+        "path": "testcode/BenchmarkTest00484.py",
+        "line": 57,
+        "severity": "medium",
+        "cwe": "CWE-328",
+        "title": "SHA-1 is a weak, fast hash function and is forbidden for hashing passwords or sensitive data.",
+        "evidence": "hash = hashlib.new('sha1')",
+        "reopened_count": 0,
+        "first_seen": "2026-11-25T08:56:25.520832Z",
+        "last_seen": "2026-11-25T08:56:25.520832Z"
+      }
+    ],
+    "last_run": {
+      "head_sha": "221d0c768aa33d319c0dd27228ae64a3c8428f80",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

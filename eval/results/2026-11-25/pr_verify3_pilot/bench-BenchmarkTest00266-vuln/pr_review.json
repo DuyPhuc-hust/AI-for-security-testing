@@ -1,0 +1,80 @@
+{
+  "summary": "The PR introduces a new Flask route handling LDAP queries with user input directly formatted into an LDAP filter string, leading to LDAP injection vulnerability.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00266.py",
+      "line": 53,
+      "severity": "high",
+      "cwe": "90",
+      "policy_ids": [],
+      "comment": "User input `bar` is directly formatted into the LDAP filter string without escaping or sanitization, which can lead to LDAP injection.",
+      "suggestion": "import ldap3\\nfilter = '(&(objectclass=person)(|(uid={0})(street=The streetz 4 Ms bar)))'.format(ldap3.utils.conv.escape_filter_chars(bar))",
+      "evidence": "        filter = f'(&(objectclass=person)(|(uid={bar})(street=The streetz 4 Ms bar)))'",
+      "evidence_verified": true,
+      "verification": "confirmed",
+      "verification_reason": "User input from request.form is assigned to bar and directly formatted into an LDAP filter string without escaping, leading to LDAP injection.",
+      "counterfactual": null
+    },
+    {
+      "file": "testcode/BenchmarkTest00266.py",
+      "line": 53,
+      "severity": "high",
+      "cwe": "CWE-90",
+      "policy_ids": [],
+      "comment": "User input `bar` is directly interpolated into the LDAP filter string without escaping, allowing for LDAP injection attacks.",
+      "suggestion": "from helpers.utils import escape_ldap\\n        filter = f'(&(objectclass=person)(|(uid={escape_ldap(bar)})(street=The streetz 4 Ms bar)))'",
+      "evidence": "        filter = f'(&(objectclass=person)(|(uid={bar})(street=The streetz 4 Ms bar)))'",
+      "evidence_verified": true,
+      "verification": "confirmed",
+      "verification_reason": "The user input param is retrieved from request.form and assigned to bar, then directly interpolated into the LDAP filter string on line 53 without any LDAP escaping, leading to LDAP injection.",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {
+    "excluded": 0,
+    "confirmed": 2,
+    "needs_validation": 0,
+    "rejected": 0,
+    "unverified": 0
+  },
+  "review_state": {
+    "schema_version": 1,
+    "findings": [
+      {
+        "finding_id": "3fce8b023686",
+        "state": "ACTIVE",
+        "path": "testcode/BenchmarkTest00266.py",
+        "line": 53,
+        "severity": "high",
+        "cwe": "90",
+        "title": "User input `bar` is directly formatted into the LDAP filter string without escaping or sanitization, which can lead to LDAP injection.",
+        "evidence": "filter = f'(&(objectclass=person)(|(uid={bar})(street=The streetz 4 Ms bar)))'",
+        "reopened_count": 0,
+        "first_seen": "2026-11-25T08:52:21.484575Z",
+        "last_seen": "2026-11-25T08:52:21.484575Z"
+      },
+      {
+        "finding_id": "9424d59438ff",
+        "state": "ACTIVE",
+        "path": "testcode/BenchmarkTest00266.py",
+        "line": 53,
+        "severity": "high",
+        "cwe": "CWE-90",
+        "title": "User input `bar` is directly interpolated into the LDAP filter string without escaping, allowing for LDAP injection attacks.",
+        "evidence": "filter = f'(&(objectclass=person)(|(uid={bar})(street=The streetz 4 Ms bar)))'",
+        "reopened_count": 0,
+        "first_seen": "2026-11-25T08:52:21.484575Z",
+        "last_seen": "2026-11-25T08:52:21.484575Z"
+      }
+    ],
+    "last_run": {
+      "head_sha": "259ac2b1350bb12acd23a0219301cbab3876b777",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

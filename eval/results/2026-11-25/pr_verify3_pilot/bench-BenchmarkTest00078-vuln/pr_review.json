@@ -1,0 +1,55 @@
+{
+  "summary": "The PR adds an OWASP Benchmark test case file containing an insecure deserialization implementation using Python's pickle module on user-controlled cookie input, violating safe deserialization policies.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00078.py",
+      "line": 53,
+      "severity": "critical",
+      "cwe": "CWE-502",
+      "policy_ids": [
+        "POL-05"
+      ],
+      "comment": "Untrusted user input from a cookie is deserialized using Python's pickle module, which allows arbitrary code execution.",
+      "suggestion": "import json; unpickled = json.loads(...)",
+      "evidence": "            unpickled = pickle.loads(base64.urlsafe_b64decode(bar))",
+      "evidence_verified": true,
+      "verification": "confirmed",
+      "verification_reason": "The code directly deserializes untrusted cookie input using pickle.loads() after base64 decoding and string slicing, leading to arbitrary code execution.",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {
+    "excluded": 0,
+    "confirmed": 1,
+    "needs_validation": 0,
+    "rejected": 0,
+    "unverified": 0
+  },
+  "review_state": {
+    "schema_version": 1,
+    "findings": [
+      {
+        "finding_id": "75c7ed948038",
+        "state": "ACTIVE",
+        "path": "testcode/BenchmarkTest00078.py",
+        "line": 53,
+        "severity": "critical",
+        "cwe": "CWE-502",
+        "title": "Untrusted user input from a cookie is deserialized using Python's pickle module, which allows arbitrary code execution.",
+        "evidence": "unpickled = pickle.loads(base64.urlsafe_b64decode(bar))",
+        "reopened_count": 0,
+        "first_seen": "2026-11-25T08:42:42.670134Z",
+        "last_seen": "2026-11-25T08:42:42.670134Z"
+      }
+    ],
+    "last_run": {
+      "head_sha": "82cc2a51e2dd56275403e1abe9a46c5f8389319d",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}
