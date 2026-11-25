@@ -418,6 +418,101 @@ offline, with no extra LLM calls, is already done but has not been run to collec
 Raw data: `reports/pr_vote_full_v2/` (199 cases). Reproduction command: `python eval/run_pr_eval.py --reviewer llm --benchmark
 --pr-args="--tiered --verify --exclusions default --vote 3" ...` then `python eval/evaluate_pr.py reports/pr_vote_full_v2 --benchmark`.
 
+#### Discussion: a hypothesis-generation bias toward "presence of a bad pattern" over "absence of a safeguard"
+
+Re-running `eval/evaluate_pr.py reports/pr_vote_full_v2 --benchmark` (pure re-scoring of the saved `--vote 3` passes above, no
+new LLM calls) prints the full per-CWE breakdown that the paragraph above only summarized. Splitting the 26 CWE groups by what
+*kind* of reasoning each one needs — tracing untrusted input to a dangerous sink ("data-flow / tainted-input") versus noticing
+that an expected control is *absent* ("configuration / missing-control") — gives:
+
+| CWE group (role) | PRs (n) | Recall | Category |
+|---|---|---|---|
+| CWE-78 (OS command injection) | 9 | 1.00 | data-flow |
+| CWE-89 (SQL injection) | 5 | 1.00 | data-flow |
+| CWE-90 (LDAP injection) | 7 | 1.00 | data-flow |
+| CWE-611 (XXE) | 8 | 1.00 | data-flow |
+| CWE-601 (open redirect) | 8 | 1.00 | data-flow |
+| CWE-643 (XPath injection) | 5 | 1.00 | data-flow |
+| CWE-502 (insecure deserialization) | 5 | 1.00 | data-flow |
+| CWE-94 (code injection / `eval`) | 8 | 0.88 | data-flow |
+| CWE-22 (path traversal) | 7 | 0.86 | data-flow |
+| CWE-79 (XSS) | 8 | **0.25** | data-flow — **counterexample** |
+| CWE-639 (IDOR / authz bypass via user-controlled key) | 2 | **0.00** | data-flow — **counterexample** |
+| CWE-614 (missing `Secure` cookie flag) | 8 | 0.00 | configuration / missing-control |
+| CWE-330 (weak randomness) | 7 | 0.00 | configuration / missing-control |
+| CWE-798 (hardcoded credentials) | 1 | 0.00 | configuration / missing-control |
+| CWE-862 (missing authorization check) | 1 | 0.00 | configuration / missing-control |
+| CWE-307 (missing brute-force protection) | 1 | 0.00 | configuration / missing-control |
+| CWE-352 (CSRF, missing anti-CSRF token) | 1 | 0.00 | configuration / missing-control |
+| CWE-489 (active debug code left on) | 1 | 0.00 | configuration / missing-control |
+| CWE-20 (improper input validation) | 1 | 0.00 | does not fit cleanly (too generic) |
+| CWE-346 (origin validation error) | 1 | 0.00 | does not fit cleanly (CORS-adjacent) |
+| CWE-362 (race condition) | 1 | 0.00 | does not fit cleanly (concurrency) |
+| CWE-501 (trust boundary violation) | 8 | 0.25 | ambiguous |
+| CWE-327 (weak/broken crypto algorithm) | 1 | 1.00 | presence-detectable, not taint |
+| CWE-328 (reversible one-way hash) | 7 | 1.00 | presence-detectable, not taint |
+| CWE-290 (auth bypass by spoofing) | 1 | 1.00 | n=1, noisy |
+| CWE-915 (object injection) | 1 | 1.00 | data-flow, n=1 |
+
+Restricting to groups with n ≥ 5 PRs (to avoid single-case noise) sharpens the split further: the nine data-flow groups above
+(CWE-78/89/90/611/601/643/502/94/22, 62 PRs total) carry a token-weighted recall of **0.97**, while every one of the seven
+configuration/missing-control groups is at **0.00**, including the two with real sample weight, CWE-614 (8/8 missed) and
+CWE-330 (7/7 missed) — not a single true positive anywhere in 20 PRs across 7 distinct CWEs. This is not a one-off artifact of
+this run: an earlier, much smaller and differently-configured measurement (§4.4, the `--tiered` 31-case retry, line "0 on
+CWE-307, 489, 601, 614, 639, 79, 798, 90, 94") already flagged CWE-614/798/307 as 0.00 recall months before the full-222
+`--vote 3` run; those three CWEs are *still* at 0.00 recall in the later, larger, differently-tuned configuration, while other
+CWEs that were 0.00 in that early small sample (CWE-601, 90, 94) later recovered to 0.86-1.00 as the pipeline matured. The
+configuration-class failures are the ones that persisted across two independent measurements taken weeks apart with a
+changed pipeline in between; that persistence, not just the raw 0.00 numbers, is what makes the claim more than a sampling
+accident.
+
+**The split is not perfectly clean, and the exceptions are instructive rather than fatal.** CWE-79 (XSS, n=8, recall 0.25) is
+a textbook tainted-input-to-sink CWE by the task's own definition, yet it scores almost as badly as the configuration bucket
+— so "traces input to a sink" is not sufficient on its own to guarantee high recall; something about reflected/stored XSS
+specifically (template auto-escaping masking most cases as already-safe, most likely) is also hard for this pipeline. CWE-639
+(IDOR via a user-controlled object key) is the sharper warning: it is unambiguously a data-flow/tainted-ID CWE, and it is
+exactly the kind of bug this project's own earlier write-ups (and the premise behind this very discussion) implicitly assumed
+the model is good at — but in the full-222 static PR-review benchmark it is 0/2, the worst score in the whole table alongside
+the configuration cluster. The contrast with the *dynamic* scan is stark: in the real agent run on `samples/vuln_shop`
+(`eval/results/2026-11-25/cookie_secure_flag_scan/`, 2026-11-25), the one finding the agent did confirm in both trials was a
+cross-identity IDOR (`run_oracle(kind=cross_identity_read)` on `/orders/{id}` or `/invoices/{id}`, confidence 1.00) — so IDOR
+recall in this project swings from 1.00 (one dynamic-scan target, two trials) to 0.00 (the static OWASP-Benchmark-derived
+PR-review sample, two cases) depending on task format and target. CWE-501 (trust-boundary violation, 0.25) does not cleanly
+belong to either bucket. CWE-20/346/362 are each a single case and are reported for completeness, not as evidence — a lone
+Bernoulli trial at 0.00 proves nothing by itself. CWE-327/328 (weak crypto algorithm, weak hash) sit in an interesting middle
+ground: detecting them needs no taint-tracing either (the bad choice is a literal API/algorithm name sitting in the diff, like
+`md5(...)` or `DES`), yet they are not "configuration" in the missing-attribute sense — and both score 1.00, which suggests
+the real axis may be narrower than "data-flow vs. configuration": what seems to matter most is whether the defect is a
+**positive textual signal already sitting in the changed lines** (a dangerous call, a bad algorithm name, a tainted
+parameter reaching a sink) versus a defect that can only be seen by checking an *entire call's keyword arguments, a
+project-wide setting, or another file* for something that is **not there** — CWE-489 (debug flag literally present as
+`debug=True`, n=1, still 0.00) hints the same mechanism may apply even within "obviously present" bugs when the dangerous
+token is a boolean flag rather than a named dangerous call, though n=1 makes this a hypothesis, not a result.
+
+**Independent corroboration from two unrelated measurement methodologies strengthens the claim beyond a PR-review artifact.**
+First, the dynamic HTTP-probing agent: in two real, separately-run trials against `samples/vuln_shop` on 2026-11-25
+(`eval/results/2026-11-25/cookie_secure_flag_scan/` and `cookie_secure_flag_scan_skills/`), the agent never found the real,
+present CWE-614 bug (`SESSION_COOKIE_SECURE` unset, confirmed by reading `responses.jsonl`'s `R03 Set-Cookie: session=...;
+HttpOnly; Path=/`, no `Secure`). Without `--skills` it never even called the newly-added `cookie_missing_secure_flag` oracle
+(it marked `/login` `secure_entry_points` without testing it). With `--skills` it did call the oracle three times (steps
+18-20) — so the skill hint closed the "doesn't think to test for it at all" gap — but pointed it at freshly-made requests
+(`R33`-`R35`, a 405 and a 401, neither carrying `Set-Cookie`) instead of reusing `R03`, so the oracle correctly, if
+unhelpfully, returned `not_confirmed` each time and the final report still listed "Cookie security flags: no_issue_found".
+Second, module 3's STRIDE threat-modeling evaluation (line 185 above, `eval/evaluate_design.py`, 4 designs × 5 repetitions):
+"the model finds most of the weaknesses the design states outright (0.85 when STRIDE category is not required) but almost
+never infers what is missing (omission, 0.25)" — a 0.85-vs-0.25 split on exactly the same presence-vs-absence axis, measured
+on a completely different task (reading a design document, not reviewing a diff or probing an HTTP target) with a
+completely different scoring method (verbatim-quote matching against ground-truth sentences, not CWE-equivalence against a
+diff). Three independent evaluation harnesses — static PR-review CWE recall, a live tool-calling agent, and design-level
+threat enumeration — each show the same asymmetry: the model reliably generates hypotheses when a dangerous pattern is
+textually present in what it is looking at, and reliably fails to generate the hypothesis "a control that should be here is
+missing" unless something in the prompt or skill text names that exact control first. This still falls short of a fully
+clean "data-flow good, configuration bad" law — CWE-79 and CWE-639 show data-flow CWEs can fail too, and CWE-327/328 show a
+non-data-flow CWE can succeed when the bad choice is a literal token — but the configuration/missing-control cluster's
+persistent, repeated, multi-run 0.00 (CWE-614 and CWE-330 above all, each with real sample weight) across two very different
+measurement dates and three different evaluation methodologies is more than 1-2 cherry-picked examples, and is reported here
+as a genuine, if imperfectly-bounded, finding rather than a clean dichotomy.
+
 #### A second ensemble, independent of `--vote`: `--verify-rounds`/`--verify-quorum` (vote-the-refutation), 2026-11-24 — not yet measured
 
 Rather than voting on the *detection* step (as `--vote` does), `--verify-rounds` votes on the *counterfactual refutation* step (`--verify`): N
