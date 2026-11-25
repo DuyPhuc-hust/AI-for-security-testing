@@ -230,6 +230,50 @@ def test_java_pattern_rules_flag_weak_algorithms_and_not_strong_ones(tmp_path):
 
 
 @needs_semgrep
+def test_java_sql_injection_concat_flags_direct_and_one_hop_only(tmp_path):
+    """java-sql-injection-concat (added after measuring on OWASP BenchmarkJava, see docs/changelog.md): a narrow,
+    non-taint sink rule so SQLi is caught without an LLM pass. It must fire on a direct concatenation and on one
+    variable hop, but not on a parameterised query or a query built from a constant - those are indistinguishable
+    from safe code without real dataflow, which is why the broader version stays in rules-candidates/java-taint.yaml."""
+    src = ("import javax.servlet.http.*;\nimport java.sql.*;\nclass A {\n"
+           "  void direct(HttpServletRequest r, Statement s) throws Exception {\n"
+           "    s.executeQuery(\"SELECT * FROM t WHERE id=\" + r.getParameter(\"id\"));\n  }\n"                 # 5
+           "  void onehop(HttpServletRequest r, Statement s) throws Exception {\n"
+           "    String id = r.getParameter(\"id\");\n    String sql = \"SELECT * FROM t WHERE id=\" + id;\n"
+           "    s.executeQuery(sql);\n  }\n"                                                                    # 10
+           "  void prepared(HttpServletRequest r, Connection c) throws Exception {\n"
+           "    PreparedStatement ps = c.prepareStatement(\"SELECT * FROM t WHERE id=?\");\n"
+           "    ps.setString(1, r.getParameter(\"id\"));\n  }\n"
+           "  void constant(Statement s) throws Exception {\n    s.executeQuery(\"SELECT * FROM t WHERE id=1\");\n  }\n}\n")
+    assert _semgrep_java(LOCAL_RULES, src, tmp_path) == [("java-sql-injection-concat", 5), ("java-sql-injection-concat", 8)]
+
+
+@needs_semgrep
+def test_java_command_injection_concat_flags_direct_and_one_hop_only(tmp_path):
+    src = ("import javax.servlet.http.*;\nclass A {\n"
+           "  void direct(HttpServletRequest r, Runtime rt) throws Exception {\n"
+           "    rt.exec(\"ping \" + r.getParameter(\"host\"));\n  }\n"                                          # 4
+           "  void onehop(HttpServletRequest r, Runtime rt) throws Exception {\n"
+           "    String host = r.getParameter(\"host\");\n    String cmd = \"ping \" + host;\n    rt.exec(cmd);\n  }\n"  # 8
+           "  void constant(Runtime rt) throws Exception {\n    rt.exec(\"ping -c 1 localhost\");\n  }\n}\n")
+    assert _semgrep_java(LOCAL_RULES, src, tmp_path) == [("java-command-injection-concat", 4), ("java-command-injection-concat", 7)]
+
+
+@needs_semgrep
+def test_java_path_traversal_concat_flags_direct_and_one_hop_only(tmp_path):
+    src = ("import javax.servlet.http.*;\nimport java.io.*;\nclass A {\n"
+           "  void direct(HttpServletRequest r) throws Exception {\n"
+           "    File f = new File(\"/var/data/\" + r.getParameter(\"name\"));\n  }\n"                           # 5
+           "  void onehop(HttpServletRequest r) throws Exception {\n"
+           "    String name = r.getParameter(\"name\");\n    String p = \"/var/data/\" + name;\n    File f = new File(p);\n  }\n"  # 9
+           "  void safe(HttpServletRequest r) throws Exception {\n"
+           "    File base = new File(\"/var/data/\");\n"
+           "    File f = new File(base, new File(r.getParameter(\"name\")).getName());\n  }\n"
+           "  void constant() throws Exception {\n    File f = new File(\"/var/data/fixed.txt\");\n  }\n}\n")
+    assert _semgrep_java(LOCAL_RULES, src, tmp_path) == [("java-path-traversal-concat", 5), ("java-path-traversal-concat", 8)]
+
+
+@needs_semgrep
 def test_java_taint_rules_need_request_data_to_reach_the_sink(tmp_path):
     src = ("import javax.servlet.http.*;\nclass A {\n"
            "  void bad(HttpServletRequest r, java.sql.Statement s) throws Exception {\n"
