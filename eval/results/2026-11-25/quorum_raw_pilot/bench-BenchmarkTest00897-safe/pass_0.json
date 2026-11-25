@@ -1,0 +1,42 @@
+{
+  "summary": "The PR introduces a new Flask route handling LDAP queries using user-supplied input without proper sanitization or encoding, leading to LDAP injection, and lacks authentication/authorization checks.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00897.py",
+      "line": 27,
+      "severity": "high",
+      "cwe": "306",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "The newly added endpoint lacks authentication and authorization checks.",
+      "suggestion": "# Add an authentication decorator or check before processing the request\n",
+      "evidence": "\t@app.route('/benchmark/ldapi-00/BenchmarkTest00897', methods=['POST'])",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "testcode/BenchmarkTest00897.py",
+      "line": 46,
+      "severity": "high",
+      "cwe": "90",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "User input `bar` is directly formatted into an LDAP filter without escaping or sanitization, leading to LDAP injection vulnerability.",
+      "suggestion": "import ldap3.utils.conv\nescape_bar = ldap3.utils.conv.escape_filter_chars(bar)\nfilter = f'(&(objectclass=person)(|(uid={escape_bar})(street=The streetz 4 Ms bar)))'",
+      "evidence": "filter = f'(&(objectclass=person)(|(uid={bar})(street=The streetz 4 Ms bar)))'",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

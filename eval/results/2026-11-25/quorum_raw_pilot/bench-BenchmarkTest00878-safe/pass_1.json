@@ -1,0 +1,9 @@
+{
+  "summary": "The PR introduces a new benchmark endpoint that hashes user-supplied input using SHA-384 without a salt and stores it in a file. While this is an OWASP benchmark test file, it does not violate POL-01 as it is not used for storing user passwords, and authentication/authorization requirements for benchmark/test endpoints are typically handled externally or considered test code. Approving the change.",
+  "verdict": "approve",
+  "comments": [],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

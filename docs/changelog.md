@@ -2592,3 +2592,51 @@ tương ứng, là sự thật tĩnh/cấu hình). Hai điểm đo, một target
 `--skills`, chỉ là bằng chứng đầu tiên milestone scoring hoạt động đúng như thiết kế trên dữ liệu thật. Kết quả đầy
 đủ lưu ở `eval/results/2026-11-25/cookie_secure_flag_scan/milestone_scoring.md` và
 `eval/results/2026-11-25/cookie_secure_flag_scan_skills/milestone_scoring.md`.
+
+
+## 2026-11-25: `eval/quorum_experiment.py` chạy lần đầu trên dữ liệu thật (quorum đa số vs đồng thuận tuyệt đối)
+
+Thu thập per-pass thật lần đầu cho `--vote-raw-passes-dir`, trên đúng tập pilot 40 ca/seed 7 đã dùng ở phép đo
+`--vote 3` ngày 2026-11-19 (cùng cấu hình `--tiered --verify --exclusions default --vote 3`, Gemini
+3.5-flash-lite), để `eval/quorum_experiment.py` (viết xong từ trước, chưa từng có dữ liệu thật) có gì để chấm.
+
+**Gap công cụ phát hiện khi làm**: `eval/run_pr_eval.py` truyền `--pr-args` y nguyên cho mọi ca, nên nếu dùng
+`--vote-raw-passes-dir` qua cờ đó thì mọi ca sẽ ghi đè lên đúng 1 thư mục - không tách được theo ca. Viết một
+driver một-lần (import thẳng `run_pr_eval.llm_review()`, không sửa file đó) gọi riêng từng ca với
+`--vote-raw-passes-dir reports/quorum_raw_pilot/<case_id>`, có thể resume (bỏ qua ca đã có đủ 3 pass). Không
+commit driver này (không phải eval infra chính thức, chỉ là script dùng một lần - giống quy ước
+`resume_vote_full.py` ở phiên trước).
+
+**Kết quả thu thập**: 38/40 ca có đủ 3 pass thô (2 ca lỗi schema ở bước merge cuối không ghi được pass - 1 ca
+thiếu cả 3 pass vì lỗi sớm, 1 ca lỗi merge nhưng vẫn ghi đủ 3 pass thô nên được tính). Dùng key2 sau khi key1 hết
+quota ở ca 31/40 (đúng kiểu lỗi đã biết "limit 500 request/ngày", dừng ngay không chạy tiếp để tránh phí lệnh gọi
+vô ích, chuyển key2 resume tiếp từ ca đã dừng).
+
+Chạy `python eval/quorum_experiment.py reports/quorum_raw_pilot --benchmark`:
+
+| | quorum đa số (mặc định hiện tại) | quorum đồng thuận tuyệt đối |
+|---|---|---|
+| Số ca chấm được | 38 | 38 |
+| Precision *grounded* | 0,55 | 0,64 |
+| Recall | 0,61 | 0,50 |
+| F1 | 0,58 | 0,56 |
+| PR sạch bị báo nhầm | 0,58 | 0,42 |
+| Tổng số comment | 40 | 28 |
+
+**Đọc kết quả**: đúng hướng lý thuyết - quorum đồng thuận tuyệt đối lọc được nhiều comment hơn (40 → 28), giảm
+báo nhầm trên PR sạch (0,58 → 0,42) nhưng đổi lại mất recall (0,61 → 0,50); F1 gần như ngang nhau (0,58 vs 0,56)
+nên không có quorum nào thắng rõ rệt trên mẫu này - đổi precision lấy recall, không phải cải thiện tổng thể.
+
+**Lưu ý phương pháp quan trọng, không được bỏ qua khi so với bảng 2026-11-19**: `quorum_experiment.py` tính lại
+`vote_merge()` trực tiếp từ 3 pass thô, tức là chấm TRƯỚC bước `--verify`/`--exclusions` (bước lọc false-positive
+chạy SAU `vote_merge()` trong `review_pr_voted()`). Vì vậy số liệu ở đây (PR sạch bị báo 0,58 ở quorum đa số) KHÔNG
+so sánh trực tiếp được với con số 0,32 đã ghi ngày 2026-11-19 (đã qua `--verify`) - hai số đo hai giai đoạn khác
+nhau của cùng pipeline. Chỉ phép so sánh ĐA SỐ vs ĐỒNG THUẬN trong bảng trên (cùng giai đoạn, cùng dữ liệu) là hợp
+lệ; không dùng bảng này để nói lại về hiệu quả tổng của `--vote` so với baseline.
+
+**Chi phí**: 2 399 288 token vào / 105 837 token ra, 40 ca × 3 pass = 120 lời gọi review (cộng thêm vài lần merge
+nội bộ không tính request riêng), dùng cả key1 (tới ca 31) và key2 (ca 31-40).
+
+Dữ liệu thô lưu ở `eval/results/2026-11-25/quorum_raw_pilot/` (per-case `pass_0/1/2.json`), điểm số ở
+`eval/results/2026-11-25/quorum_pilot_scores.json`. Một điểm đo, một mẫu 40 ca, một model nhỏ - không đủ để đổi
+quorum mặc định, chỉ là bằng chứng đầu tiên công cụ `quorum_experiment.py` chạy đúng trên dữ liệu thật.

@@ -1,0 +1,26 @@
+{
+  "summary": "The PR introduces a new Flask route handling an insecure deserialization vulnerability by using pickle on untrusted cookie data.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00078.py",
+      "line": 53,
+      "severity": "critical",
+      "cwe": "CWE-502",
+      "policy_ids": [
+        "POL-05"
+      ],
+      "comment": "Deserializing untrusted data with pickle allows arbitrary code execution.",
+      "suggestion": "import json\\n\t\tunpickled = json.loads(base64.urlsafe_b64decode(bar).decode('utf-8'))",
+      "evidence": "\t\t\tunpickled = pickle.loads(base64.urlsafe_b64decode(bar))",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

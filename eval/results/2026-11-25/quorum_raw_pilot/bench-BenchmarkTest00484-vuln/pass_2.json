@@ -1,0 +1,42 @@
+{
+  "summary": "The PR introduces a new route that hashes input using SHA-1 and stores the result in a password file. This violates requirements regarding adaptive password hashing algorithms.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00484.py",
+      "line": 27,
+      "severity": "high",
+      "cwe": "CWE-306",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "The newly added route /benchmark/hash-00/BenchmarkTest00484 does not enforce any authentication or authorization checks, allowing unauthenticated network access.",
+      "suggestion": "# Add authentication decorators or middleware to require auth before handling requests\n@app.route('/benchmark/hash-00/BenchmarkTest00484', methods=['POST'])\n@auth_required\ndef BenchmarkTest00484_post():",
+      "evidence": "\t@app.route('/benchmark/hash-00/BenchmarkTest00484', methods=['POST'])",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "testcode/BenchmarkTest00484.py",
+      "line": 57,
+      "severity": "high",
+      "cwe": "CWE-328",
+      "policy_ids": [
+        "POL-01"
+      ],
+      "comment": "User passwords or sensitive inputs must not be hashed with fast hashes such as SHA-1. Use an adaptive hashing algorithm like bcrypt, scrypt, or Argon2.",
+      "suggestion": "import hashlib\n# Use an adaptive hashing library such as bcrypt or Argon2 instead of hashlib.new('sha1')",
+      "evidence": "\t\thash = hashlib.new('sha1')",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

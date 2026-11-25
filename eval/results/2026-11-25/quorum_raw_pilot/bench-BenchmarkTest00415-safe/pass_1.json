@@ -1,0 +1,9 @@
+{
+  "summary": "The PR adds a test route that sets a cookie using untrusted request parameters. No security requirements are violated since the secure and httponly flags are properly set, and sensitive/confidential data is not involved.",
+  "verdict": "approve",
+  "comments": [],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

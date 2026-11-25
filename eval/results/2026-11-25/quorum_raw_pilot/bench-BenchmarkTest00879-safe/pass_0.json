@@ -1,0 +1,42 @@
+{
+  "summary": "The PR introduces a new Flask route that accepts input via query parameters, hashes it using SHA-384, and stores the resulting hash in a password file, violating POL-01 and POL-06.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00879.py",
+      "line": 56,
+      "severity": "high",
+      "cwe": "CWE-916",
+      "policy_ids": [
+        "POL-01"
+      ],
+      "comment": "Passwords or sensitive values must not be hashed with fast cryptographic hashes like SHA-384. Use an adaptive hashing algorithm.",
+      "suggestion": "import bcrypt\nhash_value = bcrypt.hashpw(input, bcrypt.gensalt())",
+      "evidence": "\t\thash = hashlib.sha384()",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "testcode/BenchmarkTest00879.py",
+      "line": 23,
+      "severity": "medium",
+      "cwe": "CWE-306",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "Endpoint handles sensitive operations without requiring authentication or authorization checks.",
+      "suggestion": "@app.route('/benchmark/hash-01/BenchmarkTest00879', methods=['GET'])\n    @login_required\n    def BenchmarkTest00879_get():",
+      "evidence": "\t@app.route('/benchmark/hash-01/BenchmarkTest00879', methods=['GET'])",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

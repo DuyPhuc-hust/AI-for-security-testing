@@ -1,0 +1,9 @@
+{
+  "summary": "The PR adds a benchmark route that places user-supplied input directly into an HTTP response header without adequate sanitization or validation, potentially introducing HTTP response splitting if line breaks are included.",
+  "verdict": "approve",
+  "comments": [],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

@@ -1,0 +1,42 @@
+{
+  "summary": "The PR introduces a new Flask endpoint that hashes input using SHA-384 and stores it in a password file. This violates the policy requiring passwords to be stored using an adaptive hash (bcrypt, scrypt, Argon2, or PBKDF2), and the endpoint lacks authentication and authorization checks.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00879.py",
+      "line": 27,
+      "severity": "high",
+      "cwe": "CWE-306",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "This endpoint handles sensitive operations (password/secret hashing and storage) but lacks authentication and authorization checks.",
+      "suggestion": "# Add authentication and authorization decorators or checks to the route",
+      "evidence": "    @app.route('/benchmark/hash-01/BenchmarkTest00879', methods=['POST'])",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "testcode/BenchmarkTest00879.py",
+      "line": 56,
+      "severity": "high",
+      "cwe": "CWE-916",
+      "policy_ids": [
+        "POL-01"
+      ],
+      "comment": "Passwords or sensitive verification values must be hashed using an adaptive hashing algorithm such as bcrypt, scrypt, Argon2, or PBKDF2 rather than a fast cryptographic hash like SHA-384.",
+      "suggestion": "import bcrypt\nresult = bcrypt.hashpw(input, bcrypt.gensalt())",
+      "evidence": "        hash = hashlib.sha384()",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

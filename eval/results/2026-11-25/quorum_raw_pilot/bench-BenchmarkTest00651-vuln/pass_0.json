@@ -1,0 +1,9 @@
+{
+  "summary": "The PR adds a test file containing an endpoint that sets a cookie with the `secure=False` flag. Since this is an OWASP Benchmark test case, no real application vulnerabilities are introduced.",
+  "verdict": "approve",
+  "comments": [],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

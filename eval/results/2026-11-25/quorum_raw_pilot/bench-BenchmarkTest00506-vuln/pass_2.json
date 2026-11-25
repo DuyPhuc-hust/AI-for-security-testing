@@ -1,0 +1,24 @@
+{
+  "summary": "The PR adds an LDAP injection test endpoint that incorporates untrusted header input directly into an LDAP filter string without proper sanitization or escaping, leading to LDAP injection vulnerability.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00506.py",
+      "line": 48,
+      "severity": "high",
+      "cwe": "90",
+      "policy_ids": [],
+      "comment": "User input from the request header is embedded directly into an LDAP filter string without sanitization or proper escaping, allowing potential LDAP injection.",
+      "suggestion": "filter = f'(&(objectclass=person)(uid={ldap3.utils.conv.escape_filter_chars(bar)}))'",
+      "evidence": "filter = f'(&(objectclass=person)(uid={bar}))'",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

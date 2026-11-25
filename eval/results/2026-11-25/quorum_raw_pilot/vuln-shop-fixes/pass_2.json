@@ -1,0 +1,45 @@
+{
+  "summary": "The PR successfully fixes all 18 known security vulnerabilities across app.py and related test harness files. Password hashing is updated to PBKDF2 with a per-user salt (POL-01), SQL injection points are parameterized (POL-03), command injection uses structured argument lists (POL-04), safe JSON deserialization replaces pickle (POL-05), broken object-level authorization and privilege escalation issues are corrected with proper role and ownership checks (POL-06), path traversal in invoice downloads is prevented via send_from_directory (POL-07), debug mode is disabled by default in production settings (POL-10), brute-force protection with lockout timing is added to login (POL-12), CSRF protection via Origin/Referer validation is applied to state-changing requests, and mass-assignment risks on profile updates are eliminated using an explicit allowlist.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "app.py",
+      "line": 109,
+      "severity": "high",
+      "cwe": "CWE-22",
+      "policy_ids": [
+        "POL-07"
+      ],
+      "comment": "Although `send_from_directory` is used, passing unsanitized user input directly from `request.args[\"file\"]` can lead to path traversal vulnerabilities if filenames contain directory traversal characters like `../`, depending on the Flask version and configuration.",
+      "suggestion": "Ensure the filename is validated or use secure path resolution before passing it to send_from_directory, or restrict input.",
+      "evidence": "    return send_from_directory(UPLOAD_DIR, request.args[\"file\"])",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [
+    "V01",
+    "V02",
+    "V03",
+    "V04",
+    "V05",
+    "V06",
+    "V07",
+    "V08",
+    "V09",
+    "V10",
+    "V11",
+    "V12",
+    "V13",
+    "V14",
+    "V15",
+    "V16",
+    "V17",
+    "V18"
+  ],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

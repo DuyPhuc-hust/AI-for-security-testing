@@ -1,0 +1,26 @@
+{
+  "summary": "The PR introduces a new Flask route that reads a cookie provided by the user, extracts a portion of it, base64-urlsafe-decodes it, and passes it directly to `pickle.loads()`. Deserialising untrusted data with Python's `pickle` module allows arbitrary code execution.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00078.py",
+      "line": 53,
+      "severity": "critical",
+      "cwe": "CWE-502",
+      "policy_ids": [
+        "POL-05"
+      ],
+      "comment": "Unsafe deserialisation of untrusted user input via pickle allows arbitrary remote code execution.",
+      "suggestion": "import json\n\nunpickled = json.loads(base64.urlsafe_b64decode(bar))",
+      "evidence": "\t\t\tunpickled = pickle.loads(base64.urlsafe_b64decode(bar))",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

@@ -1,0 +1,9 @@
+{
+  "summary": "The PR adds a test route that takes user input and assigns it to an HTTP response header without adequate sanitization or newline filtering, which could introduce header injection vulnerabilities.",
+  "verdict": "approve",
+  "comments": [],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

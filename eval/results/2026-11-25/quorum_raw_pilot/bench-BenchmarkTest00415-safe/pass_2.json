@@ -1,0 +1,9 @@
+{
+  "summary": "The PR adds a test file containing Flask endpoints that take request input and store it into a cookie. No security issues were identified in the changes.",
+  "verdict": "approve",
+  "comments": [],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

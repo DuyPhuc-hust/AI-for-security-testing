@@ -1,0 +1,9 @@
+{
+  "summary": "The PR adds a test file containing routes that use yaml.safe_load, which is safe against arbitrary code execution (unlike yaml.load). No security vulnerabilities were introduced.",
+  "verdict": "approve",
+  "comments": [],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

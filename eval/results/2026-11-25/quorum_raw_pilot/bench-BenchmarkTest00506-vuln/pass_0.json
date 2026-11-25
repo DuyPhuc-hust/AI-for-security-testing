@@ -1,0 +1,56 @@
+{
+  "summary": "The pull request adds an LDAP injection test endpoint that takes unvalidated header input and concatenates it directly into an LDAP filter string, leading to LDAP injection vulnerability.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00506.py",
+      "line": 48,
+      "severity": "high",
+      "cwe": "CWE-90",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "User input from the request header is embedded directly into the LDAP filter string without proper sanitisation or escaping, allowing LDAP injection.",
+      "suggestion": "from ldap3.utils.conv import escape_filter_chars\nfilter = f'(&(objectclass=person)(uid={escape_filter_chars(bar)}))'",
+      "evidence": "\t\tfilter = f'(&(objectclass=person)(uid={bar}))'",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "testcode/BenchmarkTest00506.py",
+      "line": 48,
+      "severity": "high",
+      "cwe": "90",
+      "policy_ids": [],
+      "comment": "User input from request headers is concatenated directly into an LDAP filter string without escaping, which can lead to LDAP injection.",
+      "suggestion": "from ldap3.utils.conv import escape_filter_chars\\nfilter = f'(&(objectclass=person)(uid={escape_filter_chars(bar)}))'",
+      "evidence": "        filter = f'(&(objectclass=person)(uid={bar}))'",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "testcode/BenchmarkTest00506.py",
+      "line": 27,
+      "severity": "medium",
+      "cwe": "CWE-306",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "The newly added endpoint performs an LDAP query using request input without enforcing any authentication or authorization checks.",
+      "suggestion": "Add authentication and authorization decorators or checks to the route handlers.",
+      "evidence": "\t@app.route('/benchmark/ldapi-00/BenchmarkTest00506', methods=['POST'])",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

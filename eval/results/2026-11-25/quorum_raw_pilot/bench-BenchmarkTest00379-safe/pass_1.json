@@ -1,0 +1,9 @@
+{
+  "summary": "The PR adds a benchmark test route handling XPath queries using parameterised queries via lxml, with no security issues introduced.",
+  "verdict": "approve",
+  "comments": [],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}
