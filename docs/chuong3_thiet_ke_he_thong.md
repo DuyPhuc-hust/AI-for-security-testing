@@ -203,6 +203,13 @@ danh mục vào prompt dưới dạng "hãy cân nhắc, nhưng chỉ báo nếu
 design flaw/11 threat do người viết, không qua AI): design flaw recall 0.80, threat recall 0.82 trên 6/6 hạng
 mục STRIDE có mặt trong ground truth (chi tiết: README "Kết quả hiện có").
 
+**`--actors` (hồ sơ kẻ tấn công, tùy chọn, tắt mặc định, `secai/threat_actors.py`)**: ý tưởng từ
+RedHatProductSecurity/agentic-threat-modeling (Apache-2.0, nhãn "adopted AI review") — một bước lập hồ sơ 8 loại kẻ
+tấn công trước khi tìm threat, rồi tìm threat từ vị trí từng kẻ tấn công; mỗi `Threat` được gắn thêm trường `actor`.
+**Đã đo** (d1-d4 × 3 lần × 2 chế độ, 2026-11-24): recall chặt không đổi có ý nghĩa so với không bật (chênh −0,030,
+khoảng tin cậy 95% chứa 0 — chi tiết chương 4, mục 4.3.y) và phân bố `actor` dồn vào vài loại quen thuộc, nên tính
+năng này hiện chủ yếu gắn nhãn cho người đọc báo cáo, giữ làm tùy chọn chứ không bật mặc định.
+
 ## 3.4. Module 4a — Code review (`secai/code_scan.py`, `secai/policy.py`, `secai/evidence.py` và các module bổ sung)
 
 Đường xử lý trên mỗi file nguồn (`iter_source_files`, bỏ qua `.git/.venv/node_modules/...`, file >60.000 ký tự bị
@@ -261,6 +268,10 @@ báo "skipped" và ghi vào ledger là *deferred*, không cắt bớt). Các bư
    không bị săn lại.
 8. **Chấm chính sách** (`check_policies()`): các chính sách `"code" in applies_to` dựa trên toàn bộ source và gợi ý
    tĩnh theo CWE từ các finding đã có.
+9. **Tìm biến thể cùng khuôn mẫu** *(tùy chọn, `--variants`, `secai/variant_search.py`)*: với mỗi finding đã xác
+   nhận `true_positive`, tìm thêm các vị trí khác trong cùng codebase khớp **cùng khuôn mẫu** theo loại CWE, triage
+   qua đúng luồng verify sẵn có (không phải một lớp model riêng), khử trùng với finding đã có. Mã viết từ trước,
+   nối vào pipeline thật 2026-11-23. **Chưa đo tác dụng thật.**
 
 **Kết quả thật.** Trên `vuln_shop` (10 lỗi cố ý + 3 decoy; đo ở các phiên trước): SAST-only P 0.64/R 0.70/F1
 0.67/Youden 0.03 (gần đoán mò, báo nhầm 2/3 decoy); SAST+LLM (Gemini 3.8-flash) P 1.00/R 0.90/F1 0.95/**Youden
@@ -309,6 +320,23 @@ trỏ vào dòng không đổi bị loại, chặn việc model "bịa" vị tr�
   bị bỏ) trên một commit khác commit trước; marker hỏng hoặc trùng lặp bị coi là không đáng tin chứ không phải
   "không có trạng thái". Workflow `.github/workflows/secai-pr-review.yml` cập nhật đúng comment cũ bằng `gh api`.
   *Chưa chạy thật trên GitHub*, chỉ kiểm cú pháp YAML và chạy đầu-cuối qua CLI trên repo git tạm.
+- **`--vote N` (vote đa số qua N lượt review độc lập, mặc định tắt)**: chạy toàn bộ pipeline review (kể cả
+  `--tiered`/`--verify` nếu bật cùng lúc) N lần độc lập cho cùng PR, `vote_merge()` hợp nhất bằng quorum đa số
+  (`votes // 2 + 1`; tham số `quorum` tách biệt `votes` đã có sẵn trong code nhưng **chưa lộ ra CLI** để so quorum
+  đa số với quorum tuyệt đối). Ý tưởng "nhiều lượt phát hiện độc lập rồi vote" từ Cursor Bugbot (chỉ lấy ý tưởng,
+  không phải mã hay kiến trúc của họ). Ghi log từng lượt riêng *(tùy chọn, `--vote-raw-passes-dir`)* để
+  `eval/quorum_experiment.py` tái hợp nhất offline (majority so với unanimous) mà không tốn thêm lượt gọi LLM nào —
+  hạ tầng xong, **chưa thu dữ liệu**. **Đã đo ở quy mô đầy đủ 222 PR** (chương 4, mục "`--vote 3` ở quy mô đầy đủ"):
+  cải thiện cả recall, precision và tỉ lệ báo nhầm trên PR sạch cùng lúc, đổi lại ~2,3 lần chi phí token.
+- **`--verify-rounds`/`--verify-quorum` (ensemble thứ hai, độc lập hoàn toàn với `--vote`)**: thay vì vote trên bước
+  *phát hiện*, vote trên bước *phản chứng* (`--verify`) — N lượt phản chứng độc lập cho mỗi comment, hợp nhất bằng
+  quorum riêng. Ý tưởng "Refute-or-Promote" (arXiv:2604.19049, chưa xác minh độc lập ngoài phần tóm tắt). Viết
+  2026-11-24, **chưa đo**.
+- **`--counterfactual` (`secai/pr_counterfactual.py`)**: với mỗi comment, xoá dòng bằng chứng của nó (can thiệp
+  đích) và xoá một dòng không liên quan (đối chứng), hỏi lại model (mù, không biết đang nhận can thiệp nào) "điểm
+  yếu này còn không". Gán nhãn `attributed`/`not_attributed`/`unstable`/`unchecked`; `--counterfactual-drop` *(tùy
+  chọn)* bỏ comment `not_attributed` khỏi báo cáo (mặc định chỉ gắn nhãn, không bỏ gì). Đo pilot 14 comment: nhãn
+  nghiêng đúng chiều nhưng mẫu quá nhỏ để khẳng định phân biệt được (chương 4, mục "kiểm phản thực").
 
 ## 3.6. Module 5a — Security test generation (`secai/security_test.py`)
 

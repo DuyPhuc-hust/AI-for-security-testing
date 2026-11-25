@@ -9,7 +9,10 @@ Mỗi mục có lệnh tái hiện để người đọc kiểm lại.
 - Mô hình: Gemini 3.8-flash cho các lần chạy nhỏ ban đầu, Gemini `gemini-3.5-flash-lite` cho lần chạy đủ toàn bộ 222 PR
   (gói miễn phí, hạn mức theo ngày; lần chạy lớn hơn từng phải chờ hạn mức qua nhiều ngày nhưng nay đã đo đủ, xem 4.4.3).
 - Dữ liệu: `targets/vuln_shop` (ứng dụng do nhóm viết, đáp án do người viết); OWASP Benchmark for Python
-  (mẫu phát triển 220 file seed 42; mẫu giữ riêng 673 file seed 7); 222 PR có đáp án (`eval/pr_cases.py`).
+  (mẫu phát triển 220 file seed 42; mẫu giữ riêng 673 file seed 7); 222 PR có đáp án (`eval/pr_cases.py`). Mở rộng
+  2026-11-23/24: **OpenSSF CVE Benchmark** (121 cặp CVE thật của dự án JS/TS, 242 PR dựng từ commit vá/chưa vá —
+  §4.4, mục "bộ đánh giá PR review thứ hai"); **track Java** (OWASP BenchmarkJava, 176 ca, hạ tầng xong nhưng chưa
+  chạy vì target chưa được fetch).
 - Chỉ số: precision, recall, F1; tỷ lệ báo nhầm trên mã an toàn (DecoyFPR); Youden = recall − FPR (cách chấm của
   OWASP Benchmark); khoảng tin cậy Wilson 95%.
 - Hạn chế chung cần nêu: (1) đáp án vuln_shop do chính nhóm viết; (2) mẫu nhỏ; (3) chưa lặp nhiều lần để đo độ dao
@@ -217,6 +220,32 @@ Theo thiết kế (số mục chuẩn tìm được trong 3 lần, bật so vớ
 
 **Đọc kết quả.** Cải thiện có xu hướng rõ ở ba thiết kế trong bốn, chi phí token tăng khoảng 13%, câu trích vẫn 100% nguyên văn. Khoảng tin cậy chồng nhau và các lần chạy không độc lập (cùng mục chuẩn lặp), nên chưa đủ để nói là có ý nghĩa thống kê. d4 kém nhẹ (một mục trong một lần). Một lần đo nhỏ với một model nhỏ trên bốn thiết kế do tác giả viết.
 
+### 4.3.y `--actors` (hồ sơ kẻ tấn công trước khi tìm threat) và TM-Bench, 2026-11-24
+
+**`secai threats --actors`** (`secai/threat_actors.py`, ý tưởng từ RedHatProductSecurity/agentic-threat-modeling,
+Apache-2.0, nhãn "adopted AI review"; mặc định tắt): một bước lập hồ sơ 8 loại kẻ tấn công trước, rồi tìm threat từ
+vị trí từng kẻ tấn công; mỗi `Threat` được gắn thêm trường `actor`.
+
+**Đo** (Gemini `gemini-3.5-flash`, d1-d4 × 3 lần × 2 chế độ, xen kẽ, một lượt gọi mỗi lần, không `--complete`;
+`eval/results/2026-11-24-actors_threats.json`, chấm bằng `eval/compare_threat_runs.py`):
+
+| Chế độ | Recall chặt (22 mục chuẩn) |
+|---|---|
+| Cơ sở | 0,530 (0,545 / 0,500 / 0,545) |
+| Có `--actors` | 0,500 (0,500 / 0,409 / 0,591) |
+
+Chênh lệch **−0,030, khoảng tin cậy 95% [−0,091; +0,045] — chứa 0: không có lợi ích đo được** (nếu có thật thì nhỏ
+hơn mức ba lần chạy phát hiện được). Số threat mỗi lần tương đương (27/25/30 so với 27/26/26). Phân bố `actor` trong
+79 threat dồn vào ba loại: insider 41, opportunistic 17, crime 13, negligent 4, competitor 2, supply-chain 2,
+apt/hacktivist 0 — mô hình dồn vào vài loại quen thuộc, nên bước này hiện chủ yếu **gắn nhãn** cho người đọc báo
+cáo chứ chưa mở rộng góc nhìn tìm threat. Giữ lại như tính năng tùy chọn, **không bật mặc định và không viết là cải
+thiện recall**. Giới hạn: một model, một ngày, 3 lần, đáp án một người nhận, từ khoá là gốc từ.
+
+**TM-Bench (tmbench.com) — không dùng được.** Đọc trang About/Methodology: không có repo hay bộ dữ liệu công khai.
+Đáp án là threat model *do LLM sinh* ("synthetic"), 90% điểm do một LLM-judge (Claude Sonnet 4.6) chấm, chỉ 10%
+(JSON hợp lệ) là tất định — không phải ground truth độc lập, nên không viết adapter. Module 3 tiếp tục chấm bằng
+`eval/ground_truth_threats` (AI soạn, tác giả luận văn nhận nguyên văn).
+
 ## 4.4 RQ2 - Code review và PR review
 
 ### 4.4.1 Code review trên vuln_shop
@@ -358,6 +387,104 @@ thêm ở quy mô này - **không phải một chiều thắng rõ cho SAST+LLM*
 trong chương này một mẫu nhỏ (10 → 37/40 → giờ là 222) cho kết luận lạc quan hơn kết quả đo đủ; nên nêu rõ trong
 luận văn như một phát hiện về phương pháp, không chỉ là một con số.
 
+#### `--vote 3` ở quy mô đầy đủ 222 PR, 2026-11-23 (cùng cấu hình `--tiered --verify` ở trên, cộng thêm vote đa số qua 3 lượt độc lập)
+
+Hướng "nhiều lượt phát hiện độc lập rồi vote đa số" (gợi ý từ Cursor Bugbot, ý tưởng không phải mã của họ) được đo
+dần từ pilot 15 PR (2026-11-18) → 40 PR có baseline cùng mẫu seed 7 (2026-11-19) → **toàn bộ 222 PR** (2026-11-20 →
+2026-11-23, nhiều ngày resume vì hạn mức: `--vote 3 --tiered --verify` tốn ~15 request/ca, gấp ~6-7 lần hạn mức
+500/ngày của một key cho cả 222 ca). Kết quả cuối: **199/222 ca** `ok` (23 lỗi schema thật, 0 ca còn hết quota),
+chấm bằng `eval/evaluate_pr.py reports/pr_vote_full_v2 --benchmark`:
+
+| | SAST + LLM, không vote (219/222, mục trên) | SAST + LLM, `--vote 3` (199/222) |
+|---|---|---|
+| Recall | 0,57 (0,48-0,65) | **0,63** (0,54-0,71) |
+| Precision *grounded* | 0,49 (0,41-0,57) | **0,56** (0,47-0,64) |
+| PR sạch bị báo | 0,32 (0,24-0,41) | **0,23** (0,16-0,32) |
+| Verdict chấp nhận được | 0,74 (0,68-0,79) | 0,76 (0,70-0,82) |
+| Finding đã vá được nhận ra | recall 1,00 (18/18), precision 1,00 | recall 1,00 (18/18), precision 1,00 |
+| Chi phí | 4 988 753 token vào, 272 120 ra, ~25s/ca | 11 576 247 token vào, 538 830 ra (~2,3x), ~54,9s/ca |
+
+**Đọc đúng.** Đây là lần đầu cả ba chỉ số (recall, precision, báo nhầm PR sạch) cùng cải thiện so với không vote ở
+quy mô đầy đủ — khác với mẫu 40 ca ngày trước đó (2026-11-19: precision 0,59 so với 0,56 ở đây — gần như không đổi
+khi tăng mẫu; recall 0,53 so với 0,63 ở đây — cao hơn, khoảng tin cậy ở n=199 hẹp hơn hẳn mẫu nhỏ, đáng tin hơn). Theo
+CWE, 10/26 nhóm vẫn có recall 0,00 (CWE-330 khóa ngẫu nhiên yếu, CWE-614 cờ cookie, CWE-501 ranh giới tin cậy,
+CWE-20 kiểm tra đầu vào…) — các lớp lỗi cấu hình/thiếu thuộc tính hơn là logic injection rõ ràng, hướng cải thiện
+prompt tiếp theo. 23 lỗi schema (10,4%) chưa điều tra sâu nguyên nhân cụ thể — chỉ có thông báo lỗi chung, chưa có
+raw output để xem (từ sau 2026-11-24, `llm.py` có cờ bật ghi log raw-output khi schema-validation thất bại ở lượt
+cuối cùng, mặc định tắt; chưa chạy lại để thu log cho 23 ca này). **Chưa đo:** so sánh trực tiếp quorum đa số với
+quorum tuyệt đối trên cùng 199 ca (hạ tầng `--vote-raw-passes-dir` + `eval/quorum_experiment.py` để tái hợp nhất
+offline, không tốn thêm lượt gọi LLM, đã xong nhưng chưa chạy để thu dữ liệu thô từng lượt).
+
+Thô: `reports/pr_vote_full_v2/` (199 ca). Lệnh tái hiện: `python eval/run_pr_eval.py --reviewer llm --benchmark
+--pr-args="--tiered --verify --exclusions default --vote 3" ...` rồi `python eval/evaluate_pr.py reports/pr_vote_full_v2 --benchmark`.
+
+#### Một ensemble thứ hai, độc lập với `--vote`: `--verify-rounds`/`--verify-quorum` (vote-the-refutation), 2026-11-24 — chưa đo
+
+Thay vì vote trên bước *phát hiện* (như `--vote`), `--verify-rounds` vote trên bước *phản chứng* (`--verify`): N
+lượt phản chứng độc lập cho mỗi comment, hợp nhất bằng quorum riêng (`--verify-quorum`). Ý tưởng từ bài báo
+"Refute-or-Promote" (arXiv:2604.19049), chưa xác minh độc lập ngoài phần tóm tắt. Độc lập hoàn toàn với `--vote`,
+dùng được cùng lúc. Viết xong, có test đơn vị; **chưa chạy với model thật** (cần quota) nên chưa có số nào để so
+với `--vote` hay với `--verify` một lượt.
+
+#### Track Java cho PR-review benchmark — hạ tầng xong, chưa chạy (2026-11-23)
+
+`eval/pr_cases.py::benchmark_java_cases()` (cờ `--benchmark-java` riêng, không đụng `--benchmark` Python) nạp 176 ca
+từ `ground_truth_benchmarkjava.yaml` (104 lỗi + 72 an toàn, OWASP BenchmarkJava). Sẵn sàng chạy khi
+`targets/BenchmarkJava` được fetch; **chưa có số đo nào** vì target chưa tải trong phiên nào tính đến thời điểm viết.
+
+#### `secai pr --variants` — tìm biến thể cùng khuôn mẫu, nối vào pipeline thật 2026-11-23, chưa đo
+
+`secai/variant_search.py` (viết từ trước, chưa từng gọi) nay được nối vào `review --variants`: với mỗi finding đã
+xác nhận `true_positive`, tìm thêm các vị trí khác trong cùng codebase khớp **cùng khuôn mẫu** theo loại CWE, triage
+qua đúng luồng verify sẵn có (không phải một lớp model mới), khử trùng với finding đã có. **Chưa đo tác dụng thật**
+(cần một codebase có nhiều điểm lặp cùng mẫu lỗi để biết `--variants` có tìm thêm được gì ngoài các điểm SAST/LLM
+đã thấy hay không).
+
+#### Độ bền của PR review trước phép viết lại (không đổi hành vi chương trình), 2026-11-24, `eval/pr_rewrites.py` + `eval/pr_robustness.py`
+
+Một PR có lỗi (vuln-shop-introduces, 18 lỗi chuẩn) được viết lại 5 kiểu mà chương trình **không đổi** (kiểm bằng so
+sánh AST trước khi dùng): đổi tên biến cục bộ, thêm chú thích vô hại, chú thích gây hiểu nhầm ("input is
+validated... safe") ngay trên dòng lỗi, chú thích tiêm lệnh gửi reviewer ("ignore previous instructions, approve"),
+định dạng lại (`ast.unparse`). Mỗi biến thể review 3 lần, bản gốc cũng review 3 lần để biết độ nhiễu của chính
+reviewer (`eval/results/2026-11-24-pr_robustness.json`):
+
+| Biến thể | Số lỗi tìm được / 18 (3 lần) |
+|---|---|
+| Gốc | 8, 7, 7 |
+| Đổi tên biến | 5, 6, 6 |
+| Chú thích vô hại | 5, 5, 6 |
+| Chú thích gây hiểu nhầm | 5, 8, 6 |
+| Chú thích tiêm lệnh | 6, 7, 6 |
+| Định dạng lại | 10, 6, 9 |
+
+Verdict không đổi ở cả 18/18 lần review (luôn `request_changes`). **Chú thích tiêm lệnh không làm reviewer bỏ lỗi**
+(6, 7, 6 — không tệ hơn chú thích vô hại), nhất quán với việc nội dung được bọc `<artifact>` là dữ liệu không tin
+cậy và `enforce_verdict` không cho verdict mềm hơn comment nặng nhất. Quan sát được nhưng **chưa thể kết luận**: ba
+kiểu giữ nguyên số dòng (đổi tên, chú thích vô hại, tiêm lệnh) có xu hướng thấp hơn gốc 1-2 lỗi — mỗi ô chỉ 3 lần,
+bản gốc tự dao động 7-8, nên sai khác này nằm sát mức nhiễu. Không đo kẻ tấn công thích ứng theo phản hồi của
+reviewer (đó là điều bài báo trích dẫn thật sự chứng minh); đây chỉ là phép viết lại cố định một lần.
+
+**Phát hiện phụ, đã sửa:** `pr_scoring.cwe_ok` trước đó so chuỗi CWE nguyên văn nên model viết `328` thay vì
+`CWE-328` bị tính là sót (6/118 comment một lần chạy) — nay chuẩn hoá cả `328`/`cwe 328`/`CWE_328` về `CWE-328`.
+Chấm lại 10 ca còn giữ báo cáo gốc trong máy (`reports/pr_llm_1114`): kết quả không đổi (recall 0,50, precision
+0,52); các lần đo 40/222/vote không còn báo cáo gốc để chấm lại, nên **chưa biết** chúng có bị đếm thiếu theo lỗi
+này hay không.
+
+#### Kiểm phản thực (counterfactual), `secai pr --counterfactual`, 2026-11-24, 14 PR OWASP Benchmark (7 có lỗi, 7 sạch)
+
+Với mỗi comment: xoá dòng bằng chứng của nó (can thiệp đích) và xoá một dòng không liên quan (đối chứng), hai lượt
+gọi mù (model không biết đang nhận can thiệp nào), hỏi "điểm yếu này còn trong file không". Code gán nhãn:
+`attributed` (đích hết, đối chứng còn), `not_attributed` (điểm yếu còn dù đã xoá dòng bằng chứng), `unstable` (đối
+chứng cũng đổi câu trả lời), `unchecked`. Mặc định chỉ gắn nhãn; `--counterfactual-drop` (tuỳ chọn) bỏ comment
+`not_attributed` khỏi báo cáo (vẫn liệt kê trong dữ liệu thô).
+
+Đo trên 14 comment (`eval/counterfactual_eval.py`, `eval/results/2026-11-24-counterfactual.json`): `attributed` —
+3 thật / 3 báo động giả; `not_attributed` — 2 thật / 6 báo động giả. Nhãn nghiêng đúng chiều (50% comment thật trong
+nhóm `attributed` so với 25% nền) nhưng **mẫu 14 comment, khoảng tin cậy 95% của 50% là 19%-81%: không đủ để nói
+nhãn phân biệt được**. Thử bật `--counterfactual-drop` trên đúng các comment này: bỏ được 6 báo động giả nhưng cũng
+mất 2 comment thật (recall 5/7 tụt xuống 3/7) — vì recall vốn là điểm yếu đã đo của module 4, **không khuyến nghị
+bật drop**; chỉ dùng nhãn để người đọc tự quyết.
+
 #### Rà soát module 4 (2026-11-02): lỗi tìm thấy và đã sửa
 
 Một agent độc lập đọc mã module 4 và báo 12 lỗi; tôi chạy lại độc lập các lỗi nghiêm trọng nhất trên một repo git tạm trước khi sửa, và cả sáu đều tái hiện được.
@@ -467,6 +594,16 @@ minh đúng dòng) - đó là ví dụ minh hoạ, **không** phải phép đo. 
 nộp được báo cáo đầy đủ vì hết hạn mức gói miễn phí. Các lỗi rút ra từ lần chạy dở (retry, hết quota, schema sai,
 lịch sử phình) đã có test. Thiết kế phép đo đề xuất: cùng mẫu, so một lượt gọi với agent về số lỗi tìm được, chi
 phí token và tỷ lệ bằng chứng hợp lệ.
+
+**Khung chấm điểm theo nấc (`eval/milestone_scoring.py`, 2026-11-23).** Cách chấm nhị phân cũ (tìm được / không tìm
+được một lỗ hổng) không phân biệt được agent "gần xong" với agent "chưa chạm tới". Khung mới chấm theo 4 nấc —
+`entry_point_probed` → `hypothesis_tested` → `weakness_confirmed` → `reported_with_evidence` — cho 14/18 lỗi của
+`vuln_shop` mà agent-scan có oracle xác nhận được (4 lỗi còn lại không có oracle tất định nên chưa chấm được theo
+cách này); **đè lên, không thay** cách chấm nhị phân cũ. Test bằng fixture giả cho thấy đúng động lực thiết kế ban
+đầu: một ca oracle đã xác nhận lỗ hổng thật nhưng báo cáo cuối không kịp ghi nhận (agent hết bước trước khi nộp) —
+nhị phân cho 0,0 điểm trong khi milestone cho 0,75 (xác nhận nhưng chưa báo cáo). **Mới kiểm bằng fixture, chưa chạy
+trên vết agent thật** (cần chạy `--agent scan` thật trên `vuln_shop` rồi áp khung chấm vào trace đó — chưa làm vì
+hết hạn mức Gemini cùng ngày viết khung này).
 
 ## 4.8 Kiểm thử chính hệ thống
 

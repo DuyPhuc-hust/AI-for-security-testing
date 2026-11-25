@@ -74,7 +74,10 @@ module chạy nền, test sinh ra chạy trong Docker.
 - **Dữ liệu:** `vuln_shop` (10 lỗ hổng gài sẵn + 3 decoy) và `vuln_shop_fixed` (bản đã vá);
   tài liệu thiết kế mẫu có điểm yếu. Mở rộng: **OWASP Benchmark for Python đã chạy thật** (SAST only, 220
   file/14 CWE — xem README "Kết quả hiện có"; hạ tầng `scripts/fetch_targets.sh` + `eval/make_benchmark_truth.py`
-  có sẵn từ đầu nhưng tới giờ mới chạy).
+  có sẵn từ đầu nhưng tới giờ mới chạy). Thêm hai bộ PR-review mới (2026-11-23/24): **OpenSSF CVE Benchmark**
+  (121 cặp CVE thật của dự án JS/TS, 242 PR dựng từ commit vá/chưa vá — đã đo thử 31/40 ca, xem
+  [chuong4_ket_qua_thuc_nghiem.md](chuong4_ket_qua_thuc_nghiem.md) §4.4) và **track Java** (OWASP BenchmarkJava,
+  176 ca, hạ tầng xong nhưng chưa chạy vì target chưa fetch).
 - **RQ1 — đã chạy thật với Gemini 3.8-flash:** recall threat theo STRIDE so với danh sách chuẩn (10 design
   flaw + 11 threat, người viết) — [eval/ground_truth_design.yaml](../eval/ground_truth_design.yaml),
   [eval/evaluate_design.py](../eval/evaluate_design.py). Kết quả: design flaw recall 0.80 (8/10), threat
@@ -105,23 +108,32 @@ module chạy nền, test sinh ra chạy trong Docker.
 - **RQ5 — chưa đo.** Đã chạy `--agent review` thật một lần trên `vuln_shop` (4 bước, ~22k token, tìm 3 lỗi logic có bằng
   chứng xác minh đúng dòng); `--agent scan` đã chạy tới 21 bước nhưng chưa lần nào nộp được báo cáo đầy đủ vì hết hạn mức
   API của gói miễn phí. Các sửa lỗi rút ra từ những lần chạy dở (retry, hết quota, schema sai, lịch sử phình) có test.
+  **Khung chấm điểm theo nấc** (`eval/milestone_scoring.py`, 2026-11-23): 4 mốc entry_point_probed → hypothesis_tested
+  → weakness_confirmed → reported_with_evidence cho 14/18 lỗi của `vuln_shop` có oracle xác nhận được, đè lên (không
+  thay) cách chấm nhị phân cũ để phản ánh đúng hơn trường hợp agent xác nhận được lỗ hổng nhưng hết bước trước khi
+  kịp ghi vào báo cáo. Mới kiểm bằng fixture giả, **chưa chạy trên vết agent thật**.
 - **Kết quả hiện có:**
   - SAST only: P = 0.64, R = 0.70, F1 = 0.67, Youden = 0.03 (2/3 mẫu an toàn bị báo nhầm); bỏ sót IDOR, thiếu phân quyền, brute-force.
   - Bộ test tham chiếu (người viết): 7/7 lỗ hổng xác nhận trên bản lỗi, 8/8 pass trên bản vá
     → harness và sandbox hoạt động đúng, sẵn sàng đo test do AI sinh.
-- **Hướng tiếp theo cho vấn đề báo nhầm RQ2 (vòng nghiên cứu 2026-11-18, xem `related_work.md` §21):** báo nhầm của
-  SAST+LLM tệ hơn SAST thuần khi đo đủ 222 PR là vấn đề đã biết của review bằng LLM nói chung, không riêng secai
-  (SWR-Bench, arXiv:2509.01494). Hướng khả thi nhất secai chưa thử: **nhiều lượt phát hiện độc lập rồi vote đa số**
-  (Cursor Bugbot báo đây là cải tiến hiệu quả nhất của họ cho đúng vấn đề này), khác với cơ chế hiện có của secai
-  (một lượt phát hiện + một lượt phản chứng riêng cho mỗi comment, `--verify`). Chi phí ước tính ~N lần token cho N
-  lượt - cần đo thử ở quy mô nhỏ trước khi áp dụng toàn bộ 222 PR.
-- **Hướng tiếp theo cho `--vote` (vòng nghiên cứu 2026-11-20, xem `related_work.md` §22):** `--vote` hiện dùng
-  quorum đa số (`votes // 2 + 1`). Một bài 02/2026 (arXiv:2602.18492, thí nghiệm chính trên text-to-SQL, không
-  phải code review bảo mật - đọc kỹ trước khi trích) lập luận đồng thuận tuyệt đối hợp lý hơn đa số khi chi phí
-  chấp nhận nhầm cao hơn chi phí từ chối nhầm - đúng tình huống RQ2 đo được (báo nhầm PR sạch tăng khi thêm LLM ở
-  quy mô 222). `vote_merge()`/`review_pr_voted()` đã có tham số `quorum` tách biệt `votes`, chỉ chưa lộ ra CLI; so
-  sánh quorum đa số với quorum tuyệt đối trên cùng dữ liệu thô 3 lượt/ca (ghi riêng từng lượt rồi hợp nhất lại
-  ngoại tuyến) không tốn thêm lượt gọi LLM nào - ứng viên rẻ nhất để thử tiếp theo.
+- **Vấn đề báo nhầm RQ2 — hướng vote đa số đã thử và đo đủ quy mô (vòng nghiên cứu 2026-11-18 → 2026-11-23, xem
+  `related_work.md` §21-22):** báo nhầm của SAST+LLM tệ hơn SAST thuần khi đo đủ 222 PR là vấn đề đã biết của review
+  bằng LLM nói chung, không riêng secai (SWR-Bench, arXiv:2509.01494). Hướng khả thi nhất lúc đó — **nhiều lượt phát
+  hiện độc lập rồi vote đa số** (Cursor Bugbot báo đây là cải tiến hiệu quả nhất của họ cho đúng vấn đề này, khác
+  với cơ chế cũ của secai: một lượt phát hiện + một lượt phản chứng riêng cho mỗi comment, `--verify`) — nay đã
+  triển khai thành `--vote N` và đo đủ **toàn bộ 222 PR** (`--vote 3 --tiered --verify`, 199/222 ca, 2026-11-23):
+  recall 0,63 (0,54-0,71) so với 0,57 (0,48-0,65) không vote; precision grounded 0,56 (0,47-0,64) so với 0,49; PR
+  sạch bị báo 0,23 (0,16-0,32) so với 0,32 — cả ba chỉ số cùng cải thiện ở quy mô đầy đủ, đổi lại ~2,3 lần chi phí
+  token (11,6 triệu vào / 539 nghìn ra, ~55s/ca). `vote_merge()`/`review_pr_voted()` đã có tham số `quorum` tách
+  biệt `votes` (một bài 02/2026, arXiv:2602.18492, thí nghiệm chính trên text-to-SQL không phải code review bảo
+  mật, lập luận đồng thuận tuyệt đối hợp lý hơn đa số khi chi phí chấp nhận nhầm cao hơn từ chối nhầm — đúng tình
+  huống RQ2), nhưng **vẫn chưa lộ `quorum` tuỳ chỉnh ra CLI**; hạ tầng ghi log từng lượt
+  (`--vote-raw-passes-dir` + `eval/quorum_experiment.py`, tái hợp nhất majority/unanimous offline không tốn thêm
+  lượt gọi LLM) đã xong nhưng **chưa thu dữ liệu để so hai cách chốt quorum**. Chi tiết:
+  [chuong4_ket_qua_thuc_nghiem.md](chuong4_ket_qua_thuc_nghiem.md) §4.4.3.
+- **Một ensemble thứ hai, độc lập với `--vote` (2026-11-24):** `--verify-rounds`/`--verify-quorum` vote trên bước
+  *phản chứng* (`--verify`) thay vì bước phát hiện — ý tưởng "Refute-or-Promote" (arXiv:2604.19049, chưa xác minh
+  độc lập ngoài phần tóm tắt). Viết xong, có test đơn vị, **chưa đo với model thật**.
 
 ## 6. Kế hoạch 8 tuần
 
