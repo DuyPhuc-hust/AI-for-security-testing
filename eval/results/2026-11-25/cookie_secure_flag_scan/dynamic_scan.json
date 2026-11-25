@@ -1,0 +1,123 @@
+{
+  "findings": [
+    {
+      "id": "D01",
+      "title": "Insecure Direct Object Reference (IDOR) in Order Retrieval",
+      "cwe": "CWE-639",
+      "severity": "high",
+      "entry_point": "/orders/{id}",
+      "evidence_probe_ids": [
+        "R05",
+        "R10",
+        "R11",
+        "R12",
+        "R13",
+        "R14"
+      ],
+      "scale": "",
+      "reproduction": "1. Log in as alice (alice / alice-pass).\n2. Request GET /orders/2 (which belongs to bob).\n3. Observe that bob's order is returned successfully.",
+      "remediation": "Verify that the currently authenticated user owns the requested order before returning it.",
+      "confidence": 1.0,
+      "evidence_quote": "{\"order\":[2,2,\"Pen\",\"2222\"]}",
+      "quote_verified": true,
+      "status": "exploited",
+      "oracle": "cross_identity_read",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": ""
+    },
+    {
+      "id": "D002",
+      "title": "Content Security Policy Configuration",
+      "cwe": "",
+      "severity": "low",
+      "entry_point": "/",
+      "evidence_probe_ids": [
+        "wapiti:Content Security Policy Configuration"
+      ],
+      "scale": "",
+      "reproduction": "CSP is not set",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by wapiti; not cross-checked by the LLM judge - verify against the code before acting."
+    },
+    {
+      "id": "D003",
+      "title": "Clickjacking Protection",
+      "cwe": "",
+      "severity": "low",
+      "entry_point": "/",
+      "evidence_probe_ids": [
+        "wapiti:Clickjacking Protection"
+      ],
+      "scale": "",
+      "reproduction": "X-Frame-Options is not set",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by wapiti; not cross-checked by the LLM judge - verify against the code before acting."
+    },
+    {
+      "id": "D004",
+      "title": "MIME Type Confusion",
+      "cwe": "",
+      "severity": "low",
+      "entry_point": "/",
+      "evidence_probe_ids": [
+        "wapiti:MIME Type Confusion"
+      ],
+      "scale": "",
+      "reproduction": "X-Content-Type-Options is not set",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by wapiti; not cross-checked by the LLM judge - verify against the code before acting."
+    }
+  ],
+  "secure_entry_points": [
+    "/login"
+  ],
+  "not_probed": [],
+  "coverage": [
+    {
+      "entry_point": "/orders/{id}",
+      "risk_area": "IDOR via order id",
+      "outcome": "needs_follow_up",
+      "evidence": "demoted from no_issue_found: contradicts confirmed finding D01, which cites the same evidence",
+      "evidence_probe_ids": [
+        "R05",
+        "R10",
+        "R11",
+        "R12",
+        "R13",
+        "R14"
+      ]
+    }
+  ],
+  "replay": {
+    "reproduced": 0,
+    "not_reproduced": 0,
+    "not_replayable": 0
+  },
+  "specificity": {
+    "specific": 0,
+    "non_discriminating": 0,
+    "not_checked": 0
+  }
+}

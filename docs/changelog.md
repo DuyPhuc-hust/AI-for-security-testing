@@ -2472,3 +2472,42 @@ lên >0 trên các case PR thật (mục tiêu ban đầu) hay không, để l�
 9 test mới (`tests/test_rules.py`): mỗi luật một cặp TP (nối trực tiếp + một bước gán biến) và TN (prepared statement
 tham số hoá / lệnh hằng / `File.getName()` sanitizer) - khẳng định đúng thiết kế hẹp, không bắt rộng hơn phạm vi đã
 đo. Suite đầy đủ xanh: 1187 passed, 6 skipped.
+
+## 2026-11-25: Đo thật lần đầu oracle mới `cookie_missing_secure_flag` (CWE-614) - không tìm thấy
+
+Oracle `cookie_missing_secure_flag` (`secai/oracles.py`) được thêm phiên trước, trước đó mới chỉ test với `Resp` giả
+(unit test), **chưa từng chạy với target thật + model thật**. Đo một lần duy nhất để lấp chỗ đó.
+
+**Mục tiêu có thật:** đọc `samples/vuln_shop/app.py` xác nhận `app.secret_key` được set nhưng không có dòng nào đặt
+`SESSION_COOKIE_SECURE = True` - mặc định Flask là `False`, nên cookie phiên đặt lúc `/login` (route dùng
+`flask.session`) thật sự thiếu cờ `Secure`. Đây là lỗi CWE-614 có thật trong target, nhưng **không nằm trong danh
+sách lỗi chuẩn V01-V18 của `vuln_shop`** - phát hiện phụ (bonus), không phải ca chấm điểm theo ground truth.
+
+**Lệnh chạy:** probe trước 2 key Gemini (cả hai còn hạn mức), dùng key 1 suốt phiên, không cần đổi key.
+```
+secai --agent --provider openai --model gemini-3.5-flash-lite \
+  --base-url https://generativelanguage.googleapis.com/v1beta/openai/ \
+  --out eval/results/2026-11-25/cookie_secure_flag_scan \
+  scan samples/vuln_shop --sandbox docker --max-requests 60
+```
+Target tự dựng/tháo bởi chính `secai scan --sandbox docker` (mạng Docker `--internal`, không cần script dựng tay);
+dọn sạch, không container/network nào còn sót sau khi lệnh thoát.
+
+**Kết quả: agent KHÔNG tìm thấy lỗi cookie thiếu `Secure`, và cũng chưa từng gọi oracle mới này.** Trace
+(`eval/results/2026-11-25/cookie_secure_flag_scan/dynamic_scan_agent_trace.md`) cho thấy agent dừng ở bước 15/30 (tự
+`submitted`, không phải hết ngân sách), toàn bộ các lần gọi `run_oracle` đều với `kind: cross_identity_read` (để xác
+nhận IDOR ở `/orders/{id}` - D01, CWE-639, confidence 1.00, đây là finding duy nhất được xác nhận). `/login` bị liệt
+vào `secure_entry_points` (coi là đã kiểm và sạch) dù agent chưa từng kiểm tra cờ cookie của nó - tức model nhỏ không
+tự nghĩ tới việc dò session-cookie flag dù có hint `get_skill`/`get_playbook` (không bật `--skills` lần này). Bộ công
+cụ ngoài (wapiti/nuclei) chạy tự động cũng không gắn cờ Secure cookie (chỉ thấy 3 phát hiện khác: CSP, X-Frame-Options,
+X-Content-Type-Options, đều `hypothesis` chưa kiểm). Vậy: oracle có thật, nối dây đúng vào `run_oracle` (đã xác nhận
+đọc code `secai/agents.py`), nhưng **chưa có bằng chứng nó giúp ích** vì chưa có lần nào agent chọn gọi nó - cần thêm
+lần đo (có thể với `--skills`/`--specialize`, hoặc entry point rõ ràng hơn để trỏ agent tới cookie phiên) trước khi
+kết luận gì về giá trị thật của oracle này.
+
+**Chi phí:** 16 lời gọi model, 249 451 token vào / 844 token ra (gemini-3.5-flash-lite, một lần chạy).
+
+**Giới hạn:** một lần chạy, một model nhỏ, một target - đây là MỘT điểm đo, không phải số liệu có ý nghĩa thống kê;
+không tổng quát hoá rằng oracle "không có giá trị" hay "agent không bao giờ tìm được" loại lỗi này. Báo cáo thô lưu ở
+`eval/results/2026-11-25/cookie_secure_flag_scan/` (`dynamic_scan.json`, `dynamic_scan.md`,
+`dynamic_scan_agent_trace.{json,md}`, `dynamic_scan/requests.log`).
