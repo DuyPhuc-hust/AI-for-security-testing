@@ -907,6 +907,62 @@ def cross_identity_write(before: Callable[[], Resp], attacker_write: Callable[[]
                         "altered a record another identity owns")
 
 
+# A comma inside a Set-Cookie value splits two cookies ONLY when several raw Set-Cookie response headers were joined into one string by
+# the transport (RFC 2616/6265 both call this legal, and many simple `.get()`-style header accessors do it) - but an `Expires=Wed, 21-Oct-2026
+# 07:28:00 GMT` attribute also contains a comma, and must not be mistaken for a cookie boundary. The two are told apart by what follows the
+# comma: a real cookie boundary is immediately followed by a token (RFC 6265's cookie-name charset) and then `=`, with nothing else between -
+# an Expires date's comma is followed by a space and a day number that is never itself followed by `=`.
+_COOKIE_BOUNDARY = re.compile(r",(?=\s*[A-Za-z0-9!#$%&'*+\-.^_`|~]+=)")
+
+
+def _cookie_entries(set_cookie_header: str) -> list[str]:
+    """One or more `name=value; attr; attr...` entries out of a (possibly multi-cookie, comma-joined) Set-Cookie header value."""
+    return [c.strip() for c in _COOKIE_BOUNDARY.split(set_cookie_header) if c.strip()]
+
+
+def _find_cookie_entry(set_cookie_header: str, name: str) -> str | None:
+    for entry in _cookie_entries(set_cookie_header):
+        if entry.split("=", 1)[0].strip().lower() == name.lower():
+            return entry
+    return None
+
+
+def _cookie_attr_present(entry: str, attr: str) -> bool:
+    """Whether `entry` carries `attr` as a standalone, flag-form attribute (`; Secure`, any case) - never a substring match, so a cookie
+    whose VALUE happens to contain the word (`session=secure_abc123`) or a same-named but unrelated attribute-value pair is not mistaken
+    for the flag: the entry is split on `;` first, the leading `name=value` pair is skipped, and each remaining segment is compared whole,
+    trimmed, case-insensitively, to `attr`."""
+    return any(seg.strip().lower() == attr.lower() for seg in entry.split(";")[1:])
+
+
+def cookie_missing_secure_flag(send: Callable[[], Resp], cookie_name: str, repeats: int = REPEATS) -> OracleResult:
+    """`send()` performs the SAME request a hypothesis says sets `cookie_name` (a login, a request that starts a session) and returns the
+    response - called `repeats` times, never varying anything about the request, since this is not a payload-and-differential confirmation
+    like the rest of this module: it is a direct, static read of one attribute RFC 6265 defines for exactly this purpose. Confirmed when the
+    cookie's Set-Cookie entry is present but carries no `Secure` attribute, every time: a cookie issued without it may be sent back by the
+    browser over a plain HTTP connection too, however it was first set, so anyone positioned on the network between the browser and the
+    server can read or replace it (CWE-614) - true of the cookie as issued, whatever scheme this oracle's own request happened to use to
+    observe it, same as `reflection` proves a value is unescaped without itself proving a browser executes it. Says nothing about `HttpOnly`
+    (a different weakness, CWE-1004) or `SameSite` - only `Secure`, so one `kind` is never evidence for two different CWEs. Handles a
+    transport that joins several Set-Cookie response headers into one comma-separated string (legal, and common): the right cookie's own
+    entry is located by name first, and the flag is read from that entry alone, so a DIFFERENT cookie on the same response carrying
+    `Secure` cannot make this one look safe. Not_confirmed, not proof of safety, when the cookie never appears in the response at all (the
+    hypothesis may be naming the wrong request) or when whether `Secure` is present changes between calls (not a stable signal)."""
+    seen: list[str] = []
+    for _ in range(repeats):
+        resp = send()
+        entry = _find_cookie_entry(resp.headers.get("set-cookie", ""), cookie_name)
+        if entry is None:
+            return OracleResult("not_confirmed", "cookie_missing_secure_flag",
+                                f"{cookie_name!r} does not appear in this response's Set-Cookie header at all")
+        if _cookie_attr_present(entry, "secure"):
+            return OracleResult("not_confirmed", "cookie_missing_secure_flag",
+                                f"{cookie_name!r}'s Set-Cookie entry already carries the Secure attribute: {entry!r}")
+        seen.append(entry)
+    return OracleResult("confirmed", "cookie_missing_secure_flag",
+                        f"{cookie_name!r} was set without the Secure attribute, {repeats}/{repeats} times: {seen[-1]!r}")
+
+
 def stored_xss(store: Callable[[str], Resp], read: Callable[[], Resp], repeats: int = REPEATS) -> OracleResult:
     """`store(payload)` writes a value somewhere the target later renders back (a comment, a profile field, a message) and returns the write's own
     response; `read()` re-reads the page that would render it (a GET of the comment list, the profile view...). A fresh canary tag each repeat, of
@@ -1029,7 +1085,8 @@ def padding_oracle(send: Callable[[str], Resp], cookie: str, block_size: int = 1
 KINDS = ("reflection", "sql_boolean", "cross_identity_read", "cross_identity_write", "missing_role_check", "csrf_missing", "race_condition", "boundary_value_accepted",
          "insecure_deserialization", "template_injection", "open_redirect", "path_traversal", "command_injection", "xxe", "xpath_injection", "ssrf",
          "jwt_signature_not_verified", "jwt_weak_key_forgery", "graphql_introspection", "graphql_mutation_over_get", "trusted_header_bypass",
-         "host_header_poisoning", "mass_assignment", "stored_xss", "sequential_idor", "padding_oracle", "path_traversal_known_file")
+         "host_header_poisoning", "mass_assignment", "stored_xss", "sequential_idor", "padding_oracle", "path_traversal_known_file",
+         "cookie_missing_secure_flag")
 
 
 def oracle_tool(http):
@@ -1209,6 +1266,13 @@ def oracle_tool(http):
             tries = max(8, min(int(args.get("tries") or 64), 128))
             body, as_form = args.get("body") or {}, bool(args.get("form"))
             res = padding_oracle(lambda v: call(who, method, path, body, ids, as_form=as_form, cookie={cookie_name: v}), cookie_value, block_size, tries)
+        elif kind == "cookie_missing_secure_flag":
+            cookie_name = str(args.get("cookie_name", ""))
+            if not cookie_name:
+                raise ValueError("cookie_missing_secure_flag needs cookie_name (the cookie a hypothesis says this request sets without "
+                                  "the Secure attribute - read it off a previous response's Set-Cookie header)")
+            body, as_form = args.get("body") or {}, bool(args.get("form"))
+            res = cookie_missing_secure_flag(lambda: call(who, method, path, body, ids, as_form=as_form), cookie_name)
         elif kind == "sequential_idor":
             id_list = args.get("ids")
             if not isinstance(id_list, list) or len(id_list) < 2 or "{id}" not in path:
@@ -1285,6 +1349,11 @@ def oracle_tool(http):
                 "answers-like-the-original class and an answers-differently class, each reproducible on a second try - this proves the plaintext can "
                 "be recovered one byte at a time without the key (CWE-310), nothing else; needs path, cookie_name, cookie_value; block_size default 16, "
                 "tries default 64 (bounded sampling, not a full search - may still miss a real oracle and answer not_confirmed). Costs up to ~70 requests). "
+                "cookie_missing_secure_flag (path/method is a request - a login, anything that starts a session - that a hypothesis says sets "
+                "cookie_name without the Secure attribute; not a payload-and-differential check like the rest, a direct static read of the Set-Cookie "
+                "header RFC 6265 already defines this attribute for: confirmed only if the cookie's own Set-Cookie entry is present but never carries "
+                "Secure, every time the request is repeated; says nothing about HttpOnly or SameSite, only Secure, so it is never cited for a different "
+                "CWE (CWE-614); needs path, cookie_name). "
                 "A confirmed result makes a finding that cites its request_ids `exploited`; not_confirmed is not proof of safety. Costs 4 to 25 requests.",
                 _schema(kind={"type": "string", "enum": list(KINDS)}, path={"type": "string"}, param={"type": "string", "optional": True},
                         method={"type": "string", "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"], "optional": True}, base_value={"type": "string", "optional": True},
