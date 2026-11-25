@@ -1,339 +1,361 @@
 # secai — AI Security Agent
 
-Agent hỗ trợ bảo mật xuyên suốt vòng đời phát triển, theo mô hình của AWS Security Agent
-(requirements → design review → threat model → code review → xác nhận lỗ hổng), dùng Claude.
+An agent that supports security across the whole development lifecycle, following the AWS Security Agent model
+(requirements → design review → threat model → code review → vulnerability confirmation), using Claude.
 
-| # | Module | Lệnh | AI làm gì |
+| # | Module | Command | What the AI does |
 |---|---|---|---|
-| 1 | **Security requirements** | `secai requirements [--draft chuan.md]` | Kiểm tra bộ chính sách của tổ chức; nhờ AI soạn chính sách từ văn bản chuẩn bảo mật |
-| 2 | **Design review** | `secai design design.md` | Tìm lỗi thiết kế trước khi viết code, đối chiếu từng chính sách. Đầu vào: một tệp hoặc thư mục (tối đa 5 tệp .md/.txt/.docx/sơ đồ Mermaid-PlantUML, giới hạn như AWS); tài liệu dài chỉ gửi các đoạn liên quan (BM25) cho từng policy, còn bước tìm lỗi thiết kế đọc tài liệu theo từng phần ≤60 000 ký tự rồi gộp; trích dẫn vẫn kiểm trên toàn văn. Mặc định `secai design` dùng preset `design-review` (48 policy có tiêu chí). Nội dung ẩn (chú thích HTML, phần tử ẩn bằng CSS, chữ ẩn của Word, ký tự vô hình) bị bỏ trước khi model đọc và được ghi vào phần tóm tắt; mỗi lỗi thiết kế có bằng chứng được kiểm trong tài liệu (lỗi trích sai bị đánh dấu ⚠) |
-| 3 | **Threat model** | `secai threats design.md` | Mô hình hóa mối đe dọa theo STRIDE; `--complete`: thêm một lượt cho thành phần/luồng chưa có threat và cho từng ô STRIDE áp dụng mà còn trống (bảng Microsoft SDL 2006; tối đa 40 ô; model thêm threat hoặc ghi lý do theo từng hạng mục); thiết kế dài hơn 60 000 ký tự được mô hình hóa theo từng phần rồi gộp (thành phần, luồng, threat trùng chỉ giữ một) (thêm threat hoặc nêu lý do không áp dụng, phần còn lại được liệt kê, không giấu) — **chưa đo giá trị** |
-| 4 | **Code review** | `secai review src/` · `secai pr repo --base main --head fix` | Đọc code (SAST + LLM), hoặc review riêng một PR/diff, comment theo dòng, theo dõi lỗi đã được vá |
-| 5a | **Confirmation tests** | `secai test src/ --fixed fixed_src/ [--mode http]` | Sinh test khai thác từng lỗi *đã biết* (từ module 4); **chế độ `inprocess`** (mặc định) dùng Flask test client qua `secai_harness.py`; **chế độ `http`** khởi động app trong container riêng, mạng Docker `--internal` (không có đường ra internet), rồi test gửi HTTP thật qua client có giới hạn số request và ghi log (cần `secai_target.yaml`); chạy lại trên bản vá để kiểm tra test hợp lệ |
-| 5b | **Dynamic scan** | `secai scan src/ --agent` (khuyến nghị) · `secai scan src/ --review code_review.json` (baseline) | **Đường chính là `--agent`** (agent tự dò attack surface, tự đào sâu, tự xác nhận — xem "Agent mode" dưới; chạy được cả khi không có `--review`); chế độ không `--agent` là **baseline xác định, dễ đo**, giữ lại để so sánh chứ không phải để thay thế. Cả hai cùng mục tiêu: dò và **báo cáo lỗ hổng trên toàn bộ attack surface**, không chỉ lỗi đã biết: AI lập danh sách probe (dữ liệu HTTP thuần, không phải code) có giới hạn số lượng cứng (mặc định 120 probe tổng/5 mỗi entry point/800 request — nâng lên đáng kể so với bản đầu để đào sâu gần bằng một agent pentest chuyên biệt, nhưng vẫn là số hữu hạn, không phải không giới hạn); secai tự gửi các request đó trong mạng Docker cô lập; AI đọc response thật rồi phán đoán lỗ hổng, kèm bằng chứng, cách tái hiện, cách khắc phục. **`--rounds 3`** (mặc định, tối đa `8`): một vòng lặp đào sâu thật sự — mỗi vòng sau vòng 1 **chỉ nhắm vào entry point đã khả nghi** (không mở rộng sang entry point đã sạch), trong phần ngân sách request/probe còn lại, và tự dừng sớm ngay khi không còn gì để thử dù `--rounds` cho phép nhiều hơn — đây là đòn bẩy chính để tăng độ sâu phát hiện mà vẫn giữ giới hạn cứng. Ngoài probe một bước, có thêm **Scenario nhiều bước** (`send`/`extract`/`assert`/`repeat`, tối đa 16 bước hiệu lực/lặp 15 lần) cho trường hợp một request không đủ — ví dụ cần giá trị từ response trước (ID vừa tạo, token CSRF) để dùng ở request sau, hay cần một chuỗi lặp có giới hạn (dò brute-force). Vẫn chỉ là dữ liệu: AI không viết code, `secai/_scenario_runner.py` là trình thông dịch cố định của chính secai, diễn giải 4 thao tác này và tự gửi request. Tùy chọn **`--specialize`** (tắt mặc định) chia lượt lập kế hoạch probe đầu tiên thành **12** lượt gọi LLM chuyên biệt theo nhóm lỗ hổng/kỹ thuật — access control, auth/session, injection, **request tampering** (mass assignment/parameter pollution/JWT alg=none), **business logic & race condition** (tái dùng coupon, bỏ qua bước, race qua `repeat`), **SSRF** (chỉ trong mạng sandbox cô lập), **security misconfiguration** (header bảo mật thiếu, debug banner, config lộ), **CSRF/clickjacking**, **open redirect**, **insecure deserialization/XXE**, **information disclosure**, prompt injection — thay vì một lượt tổng quát, rồi gộp lại và áp đúng một lần giới hạn (`policies/scan_categories.yaml`, thêm/sửa nhóm không cần đụng code) — vẫn chỉ là nhiều lượt gọi LLM với prompt hẹp hơn chứa kiến thức kỹ thuật pentest (OWASP Testing Guide), không có agent tự quyết định bước kế tiếp hay thực thi gì mới. Báo cáo còn có **coverage ledger**: với mỗi (entry point, loại rủi ro) thực sự đã xét, AI phải ghi rõ outcome (`no_issue_found`/`ruled_out`/`not_applicable`/`needs_follow_up`) kèm bằng chứng — nêu rõ *đã kiểm tra gì, loại trừ bằng cơ chế nào*, không chỉ liệt kê "an toàn" chung chung. Đây là phát hiện và báo cáo, không phải khai thác (xem phần "Phạm vi" dưới) |
+| 1 | **Security requirements** | `secai requirements [--draft chuan.md]` | Checks the organization's policy set; asks the AI to draft policies from a security standard document |
+| 2 | **Design review** | `secai design design.md` | Finds design flaws before code is written, checked against each policy. Input: a file or directory (up to 5 .md/.txt/.docx files/Mermaid-PlantUML diagrams, same limit as AWS); long documents only send the relevant passages (BM25) for each policy, while the design-flaw-finding step reads the document in chunks of ≤60,000 characters and then merges them; citations are still checked against the full text. By default `secai design` uses the `design-review` preset (48 policies with criteria). Hidden content (HTML comments, CSS-hidden elements, Word hidden text, invisible characters) is stripped before the model reads it and is recorded in the summary; every design flaw has evidence checked against the document (a mis-quoted citation is flagged ⚠) |
+| 3 | **Threat model** | `secai threats design.md` | Models threats using STRIDE; `--complete`: adds a pass for components/flows without a threat yet and for every applicable-but-empty STRIDE cell (Microsoft SDL 2006 table; up to 40 cells; the model either adds a threat or records a reason per category); designs longer than 60,000 characters are modeled chunk by chunk and then merged (duplicate components/flows/threats are kept once) (add a threat or state why it's not applicable, the remainder is listed, nothing hidden) — **value not yet measured** |
+| 4 | **Code review** | `secai review src/` · `secai pr repo --base main --head fix` | Reads code (SAST + LLM), or reviews a specific PR/diff, comments line by line, tracks already-patched issues |
+| 5a | **Confirmation tests** | `secai test src/ --fixed fixed_src/ [--mode http]` | Generates exploit tests for each *already-known* issue (from module 4); **`inprocess` mode** (default) uses the Flask test client via `secai_harness.py`; **`http` mode** boots the app in a separate container, on a Docker `--internal` network (no route to the internet), then tests send real HTTP through a client with a request-count limit and logging (requires `secai_target.yaml`); re-runs against the patched version to check the test is valid |
+| 5b | **Dynamic scan** | `secai scan src/ --agent` (recommended) · `secai scan src/ --review code_review.json` (baseline) | **The main path is `--agent`** (the agent probes the attack surface itself, digs deeper itself, confirms itself — see "Agent mode" below; it also runs without `--review`); the non-`--agent` mode is a **deterministic, easy-to-measure baseline**, kept for comparison rather than as a replacement. Both share the same goal: finding and **reporting vulnerabilities across the whole attack surface**, not just known bugs: the AI builds a list of probes (plain HTTP data, not code) with a hard numeric cap (default 120 probes total/5 per entry point/800 requests — substantially raised from the first version to dig nearly as deep as a dedicated pentest agent, but still a finite number, not unbounded); secai itself sends those requests inside an isolated Docker network; the AI reads the real responses and then judges vulnerabilities, with evidence, reproduction steps, and a fix. **`--rounds 3`** (default, max `8`): a genuine deepening loop — each round after round 1 **only targets entry points already flagged as suspicious** (it doesn't expand to entry points that came back clean), within the remaining request/probe budget, and stops early on its own as soon as there is nothing left to try even if `--rounds` allows more — this is the main lever for increasing detection depth while keeping a hard cap. Beyond single-step probes, there is also a **multi-step Scenario** (`send`/`extract`/`assert`/`repeat`, up to 16 effective steps/15 repeats) for cases where one request isn't enough — e.g. needing a value from a previous response (a just-created ID, a CSRF token) for use in a later request, or needing a bounded repeated sequence (brute-force probing). Still just data: the AI does not write code, `secai/_scenario_runner.py` is secai's own fixed interpreter, which interprets these 4 operations and sends the requests itself. The optional **`--specialize`** (off by default) splits the first probe-planning pass into **12** specialized LLM calls by vulnerability/technique group — access control, auth/session, injection, **request tampering** (mass assignment/parameter pollution/JWT alg=none), **business logic & race conditions** (coupon reuse, step skipping, races via `repeat`), **SSRF** (only within the isolated sandbox network), **security misconfiguration** (missing security headers, debug banners, exposed config), **CSRF/clickjacking**, **open redirect**, **insecure deserialization/XXE**, **information disclosure**, prompt injection — instead of one generic pass, then merges the results and applies the limit exactly once (`policies/scan_categories.yaml`, groups can be added/edited without touching code) — still just more LLM calls with narrower prompts containing pentest technique knowledge (OWASP Testing Guide), no agent deciding the next step or executing anything new on its own. The report also has a **coverage ledger**: for every (entry point, risk type) that was actually examined, the AI must record the outcome explicitly (`no_issue_found`/`ruled_out`/`not_applicable`/`needs_follow_up`) with evidence — stating clearly *what was checked and by what mechanism it was ruled out*, not just a generic "safe" label. This is detection and reporting, not exploitation (see the "Scope" section below) |
 
-Test ở module 5a khẳng định *hành vi an toàn*: **test fail = lỗ hổng tồn tại**; sau khi vá test pass và
-trở thành regression test. Module 5b là một pipeline khác: không sinh code, chỉ sinh và gửi dữ liệu HTTP,
-rồi diễn giải kết quả thật thành báo cáo. Chính sách ở module 1 là đầu vào chung cho module 2 và 4.
+Tests in module 5a assert *safe behavior*: **test fails = vulnerability exists**; after a fix the test passes and
+becomes a regression test. Module 5b is a different pipeline: it generates no code, only generates and sends HTTP
+data, then interprets the real results into a report. The policy set from module 1 is a shared input for modules 2 and 4.
 
-### Đo chất lượng PR review (RQ2): `eval/pr_cases.py`, `run_pr_eval.py`, `evaluate_pr.py`
+### Measuring PR review quality (RQ2): `eval/pr_cases.py`, `run_pr_eval.py`, `evaluate_pr.py`
 
-Bộ chấm cho module 4b: một PR có đáp án chuẩn, reviewer nào cũng chạy qua được, chấm tất định không cần LLM. Thiết kế học từ
-ReviewBench (MIT; ported, xem THIRD_PARTY_NOTICES.md) và bài của GitHub về chỉ số *grounded*.
+A scoring set for module 4b: a PR with a known-correct answer, runnable by any reviewer, scored deterministically with no LLM needed. The design draws from
+ReviewBench (MIT; ported, see THIRD_PARTY_NOTICES.md) and GitHub's article on *grounded* metrics.
 
 ```bash
-python eval/pr_cases.py --write                                   # (tái) sinh ground_truth_pr.yaml: 2 PR của vuln_shop
-python eval/run_pr_eval.py --reviewer sast --benchmark --out reports/pr_sast        # baseline KHÔNG cần LLM (222 PR, ~25 phút)
+python eval/pr_cases.py --write                                   # (re)generate ground_truth_pr.yaml: 2 PRs from vuln_shop
+python eval/run_pr_eval.py --reviewer sast --benchmark --out reports/pr_sast        # baseline that needs NO LLM (222 PRs, ~25 min)
 python eval/run_pr_eval.py --reviewer llm --benchmark --sample 40 --out reports/pr_llm \
-    --global-args "--provider openai --base-url ... --model ..." --pr-args "--tiered"   # secai pr thật, mỗi ca một lần
-python eval/evaluate_pr.py reports/pr_llm --benchmark --baseline reports/pr_sast/evaluation_pr.json   # chấm + cổng hồi quy
+    --global-args "--provider openai --base-url ... --model ..." --pr-args "--tiered"   # real secai pr, one run per case
+python eval/evaluate_pr.py reports/pr_llm --benchmark --baseline reports/pr_sast/evaluation_pr.json   # scoring + regression gate
 ```
 
-Các ca: **`vuln-shop-introduces`** (base = bản đã vá, head = `vuln_shop`: PR đưa 10 lỗi vào, mỗi lỗi nằm đúng trên dòng PR
-thay đổi — tính từ diff thật), **`vuln-shop-fixes`** (ngược lại: reviewer được báo 10 finding đã biết và phải nói PR đã vá
-chúng, đồng thời không báo lỗi mới), và **220 PR của OWASP Benchmark** (mỗi file là một PR "thêm file": bản có lỗi cần bị bắt,
-bản an toàn tương ứng là **PR sạch**, mọi comment trên đó chắc chắn sai). Code Benchmark (GPL) không được chép: PR được dựng lúc chạy từ `targets/`.
+Cases: **`vuln-shop-introduces`** (base = already-patched version, head = `vuln_shop`: a PR introducing 10 bugs, each
+exactly on the PR's changed lines — computed from the real diff), **`vuln-shop-fixes`** (the reverse: the reviewer is told about
+10 known findings and must state that the PR fixed them, while not reporting new bugs), and **220 PRs from OWASP Benchmark**
+(each file is a "file-add" PR: the vulnerable version must be caught, the corresponding safe version is a **clean PR**,
+so any comment on it is definitely wrong). Benchmark code (GPL) is never copied: PRs are built at run time from `targets/`.
 
-Cách tính: so khớp *cùng file + dòng trong dung sai 3 + CWE tương đương*, ghép một-một nên comment thứ hai về cùng lỗi là
-trùng và tính là sai; lần chạy bị lỗi hoặc bị từ chối **không** bị tính là "reviewer không thấy gì"; chỉ số có mẫu số 0 là `n/a`;
-khoảng tin cậy Wilson. Một comment không khớp đáp án *chưa chắc sai* (đáp án có thể thiếu), nên *precision* là *grounded* (không
-khớp = sai) đặt cạnh hai loại chắc chắn sai: trúng dòng decoy an toàn và comment trên PR sạch. Thêm các chỉ số riêng của secai:
-comment có nằm trên dòng PR đổi không, đoạn code trích dẫn có thật không, finding đã vá có được nhận ra không, verdict có chấp nhận được không.
-Tự kiểm tra bộ chấm: reviewer "hoàn hảo" (bịa ra đúng đáp án) phải đạt P=R=1 và reviewer im lặng phải có recall 0 (đều có test).
+Scoring method: match by *same file + line within a tolerance of 3 + equivalent CWE*, one-to-one matching so a second comment
+about the same bug is a duplicate and counts as wrong; a run that errors or is rejected is **not** counted as "reviewer found
+nothing"; a metric with denominator 0 is `n/a`; confidence intervals use the Wilson method. A comment that doesn't match the
+answer key isn't necessarily wrong (the answer key may be incomplete), so *precision* is *grounded* (no match = wrong), placed
+alongside two definitely-wrong categories: hitting a safe decoy line and commenting on a clean PR. Additional secai-specific
+metrics: whether the comment lands on a changed PR line, whether the cited code snippet is real, whether an already-patched
+finding is recognized, whether the verdict is acceptable.
+Self-check of the scoring set: a "perfect" reviewer (fabricating the exact answer) must achieve P=R=1 and a silent reviewer
+must have recall 0 (both have tests).
 
-**Đã đo, full 222 PR, 2026-11-17/18 (`--tiered --verify --exclusions default`, Gemini `gemini-3.5-flash-lite`):**
+**Measured, full 222 PRs, 2026-11-17/18 (`--tiered --verify --exclusions default`, Gemini `gemini-3.5-flash-lite`):**
 
-| | SAST không LLM (222/222 ca) | SAST + LLM (219/222 ca - 3 ca lỗi schema vĩnh viễn, xem `docs/changelog.md`) |
+| | SAST without LLM (222/222 cases) | SAST + LLM (219/222 cases - 3 cases permanently fail schema, see `docs/changelog.md`) |
 |---|---|---|
-| Lỗi cần bắt tìm được | 68/127, **recall 0,54** (0,45-0,62) | 72/126, **recall 0,57** (0,48-0,65) |
-| Precision *grounded* | 0,53 (0,45-0,62) | 0,49 (0,41-0,57) |
-| PR sạch bị báo | **0,21** (0,15-0,30), 24/112 | **0,32** (0,24-0,41), 35/110 |
-| Verdict chấp nhận được | 0,75 (0,69-0,80) | 0,74 (0,68-0,79) |
-| Finding đã vá được nhận ra | recall 0,83 (15/18), precision 1,00 | recall 1,00 (18/18), precision 1,00 |
-| Chi phí | - | 4 988 753 token vào, 272 120 ra, ~25s/ca |
+| Bugs to catch found | 68/127, **recall 0.54** (0.45-0.62) | 72/126, **recall 0.57** (0.48-0.65) |
+| *Grounded* precision | 0.53 (0.45-0.62) | 0.49 (0.41-0.57) |
+| Clean PRs flagged | **0.21** (0.15-0.30), 24/112 | **0.32** (0.24-0.41), 35/110 |
+| Acceptable verdict | 0.75 (0.69-0.80) | 0.74 (0.68-0.79) |
+| Patched finding recognized | recall 0.83 (15/18), precision 1.00 | recall 1.00 (18/18), precision 1.00 |
+| Cost | - | 4,988,753 tokens in, 272,120 out, ~25s/case |
 
-**Đọc đúng:** ở quy mô lớn hơn hẳn mẫu 40 ca đo hôm 2026-11-14 (trong đó `--verify` từng đưa báo nhầm xuống 0,06-0,18),
-con số đầy đủ này cho báo nhầm **cao hơn hẳn** (0,32 so với 0,21 của SAST đơn thuần) - đúng bài học phương pháp dự án
-đã tự rút ra nhiều lần: mẫu nhỏ hơn dễ lạc quan hơn thực tế. `--verify` vẫn giữ được phần tăng recall thật (0,54→0,57)
-nhưng không giữ được mức báo nhầm thấp mẫu 40 ca từng gợi ý, và precision *grounded* còn **thấp hơn** SAST đơn thuần
-(0,49 so với 0,53) - ở quy mô này LLM thêm được vài lỗi thật nhưng đổi lại nhiều báo nhầm hơn, không phải một chiều thắng rõ.
+**Correct reading:** at a scale far larger than the 40-case sample measured on 2026-11-14 (where `--verify` once brought
+false-positive rate down to 0.06-0.18), this full-scale number shows a **noticeably higher** false-positive rate (0.32 vs.
+0.21 for SAST alone) - exactly the methodological lesson this project has learned repeatedly: smaller samples tend to look
+more optimistic than reality. `--verify` still preserves a real recall gain (0.54→0.57) but does not preserve the low
+false-positive rate the 40-case sample once suggested, and *grounded* precision is actually **lower** than SAST alone
+(0.49 vs. 0.53) - at this scale the LLM catches a few more real bugs but trades off more false positives, not a clear-cut win.
 
-Giới hạn cần đọc cùng số liệu: (1) 220 PR Benchmark là *mẫu phát triển* mà luật SAST (luật cookie CWE-614) được viết khi đã nhìn thấy, nên số của baseline
-SAST có phần lạc quan; reviewer LLM thì không được chỉnh theo mẫu này. (2) Mỗi PR Benchmark chỉ có **một file**, nên không đo được
-cách reviewer xử lý PR nhiều file hay lớn; hai PR `vuln_shop` là nơi duy nhất đo nhận diện finding đã vá và verdict trên thay đổi nhiều dòng,
-nên phần đó chỉ dựa trên **hai PR**. (3) Không có giám khảo LLM: một comment hợp lệ ngoài đáp án vẫn bị tính là không khớp.
+Limitations to read alongside these numbers: (1) The 220 Benchmark PRs are a *development sample* that the SAST rules
+(the CWE-614 cookie rule) were written while already having seen, so the baseline SAST numbers are somewhat optimistic;
+the LLM reviewer was not tuned on this sample. (2) Each Benchmark PR has only **one file**, so it doesn't measure how a
+reviewer handles multi-file or large PRs; the two `vuln_shop` PRs are the only place that measures recognizing patched
+findings and verdicts on multi-line changes, so that part rests on just **two PRs**. (3) There is no LLM judge: a valid
+comment outside the answer key is still counted as not matching.
 
-### Chất lượng review (module 1–4): các cải tiến và nguồn
+### Review quality (modules 1-4): improvements and sources
 
-Vòng nghiên cứu thứ ba (Cloudflare, OpenAI Codex Security, Anthropic — xem [docs/related_work.md](docs/related_work.md) §11)
-đưa vào các thành phần sau. Phần lấy nguyên từ dự án khác nằm trong [`third_party/`](third_party/) kèm giấy phép, ghi công
-ở [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Mọi mục đều có test offline (LLM giả lập); nhiều mục đã đo thêm
-trên model thật từ đó tới nay — số liệu cụ thể từng lần đo nằm ở [docs/changelog.md](docs/changelog.md).
+The third round of research (Cloudflare, OpenAI Codex Security, Anthropic — see [docs/related_work.md](docs/related_work.md) §11)
+brought in the following components. Parts taken directly from other projects are in [`third_party/`](third_party/) with
+license and attribution in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Every item has an offline test (simulated LLM);
+many items have also been measured further on real models since then — the specific numbers from each measurement are in
+[docs/changelog.md](docs/changelog.md).
 
-| Module | Tính năng | Cờ | Nguồn |
+| Module | Feature | Flag | Source |
 |---|---|---|---|
-| 1 | 345 yêu cầu **OWASP ASVS 5.0.0** (CWE đi qua bảng ánh xạ chính thức), preset theo mức `asvs-l1/l2/l3`; bộ kiểm tra catalog chặt hơn (trùng id/tiêu đề, câu không kiểm được, CWE sai dạng, tag) | `--requirements policies/asvs_5.0.yaml --preset asvs-l1` | OWASP ASVS (CC BY-SA 4.0) |
-| 2 | Luật "cái gì được tính là lỗi" theo miền (web/auth, client, AI/LLM, cô lập dữ liệu, cloud) cho đúng phần thiết kế nhắc tới | `design --guides` | Cloudflare security-audit-skill (MIT) |
-| 1 | Độ phủ **19 lỗi thiết kế bảo mật** (Tuma và cs., arXiv 1906.01961): lỗi nào có chính sách kiểm trực tiếp, lỗi nào chỉ chạm tới, lỗi nào chưa có (ánh xạ do nhóm tự lập, chưa người duyệt); xuất **OSCAL** (catalog + profile theo preset; đã kiểm với schema NIST 1.1.2, 0 lỗi, và compliance-trestle nhập được cả hai tệp) | `--preset design-review requirements --flaw-coverage` / `requirements --oscal` | `policies/design_flaws.yaml` |
-| 3 | **Báo cáo khoảng trống catalog**: threat mức cao trong 113 mẫu pytm mà mô hình sinh ra chưa phủ (xác định, không LLM); tùy chọn đưa danh mục vào prompt | `threats --catalog` (báo cáo luôn có) | OWASP pytm (MIT) |
-| 3 | **Kiểm tra độ đầy đủ và hợp lệ bằng code** (không LLM, không nhãn): bảng STRIDE theo loại phần tử (Microsoft SDL 2006: luồng dữ liệu và kho dữ liệu T/I/D, tiến trình đủ sáu, thực thể ngoài S/R) báo ô nào chưa có threat; 5 luật cấu trúc viết lại theo ý Threagile (luồng không mã hóa, truy cập thẳng kho dữ liệu qua ranh giới, DoS và thiếu xác thực từ nguồn không tin cậy, kho chứa dữ liệu nhạy cảm); id CWE/CAPEC/MITRE ATLAS/ASVS 5.0 trong `references` được tra trong danh sách chính thức (id bịa ra bị đánh dấu); bằng chứng của mỗi threat phải là câu nguyên văn trong thiết kế (⚠ nếu không tìm thấy); nội dung ẩn bị bỏ trước khi model đọc | `threats` (luôn có; mục "Checks by code" trong báo cáo) | Microsoft SDL 2006 (bảng sự thật, trích dẫn); Threagile (MIT, ý tưởng và id luật); MITRE CWE/CAPEC (điều khoản MITRE) và ATLAS (Apache-2.0): bảng id |
-| 3 | **Xuất Threat Dragon**: mô hình đe dọa ghi thêm thành `threat_model.tdmodel.json` (thành phần, luồng dữ liệu, threat gắn đúng thành phần; kiểm tra với schema v2 chính thức của Threat Dragon, không LLM) | `threats` (luôn có) | OWASP Threat Dragon (Apache-2.0) |
-| 4b | **Second look cho review PR**: một lượt gọi riêng cho từng comment thử bác bỏ nó (trace nguồn→đích phải khớp mã thật), loại nhiễu đã biết; không phán được thì "chưa kiểm chứng", không đủ để chặn PR. Đo 37 PR (Gemini flash-lite, 1 lần): báo nhầm trên PR sạch 0,65 → 0,41, recall giữ 0,76; chưa đủ để khẳng định | `pr --verify --exclusions` | claude-code-security-review (MIT), PR-Agent (MIT) |
-| 5b | **Playbook Strix cho dò quét động**: với mỗi loại lỗi, planner nhận *cách kiểm thử* và judge nhận *thế nào là bằng chứng đủ* + *cần loại trừ gì* (29 skill của Strix, đọc nguyên văn làm tham khảo; probe vẫn chỉ là dữ liệu, trần request/sandbox không đổi). Thêm ~700 token mỗi lượt lập kế hoạch, ~1.500 token cho judge. **Chưa đo giá trị** (cần API key). Với `--agent`: công cụ `get_playbook(category)`, chỉ tốn token khi agent gọi | `scan --skills` (+ `--specialize`, `--agent`), ô chọn trên web | usestrix/strix (Apache-2.0) |
-| 4a | **222 luật secret của Gitleaks** (keywords, entropy, allowlist), secret luôn được che | mặc định bật, `--no-secrets` | Gitleaks (MIT) |
-| 4a | **Thợ săn theo loại lỗi** (injection, access control, file, crypto, business logic, feature abuse, chained), mỗi loại một lượt/file | `review --hunt [classes]` | Cloudflare (MIT) |
-| 4a | **Verifier đối nghịch**: mỗi finding một lượt riêng cố bác bỏ → `confirmed` / `needs_validation` / `rejected` | `review --verify` | Cloudflare (thiết kế) |
-| 4a | **Loại trừ nhiễu xác định** (DoS, rate limit, leak, ReDoS, log spoofing, file test/doc; `strict` thêm open redirect, SSRF) | `--exclusions off\|default\|strict` | Anthropic claude-code-security-review (MIT, viết lại) |
-| 4a | **Luật SAST mới cho CWE bắt 0%**: luật cookie `secure` (CWE-614, TPR 1,0 / FPR 0 trên OWASP Benchmark, luôn bật), 8 luật taint Flask (CWE-22/79/94/601/611/643/90/501) ở `rules-candidates/`: recall ~0,45 → ~0,7 nhưng báo nhầm tăng tương ứng, nên chỉ bật khi có LLM lọc hoặc `--candidate-rules on`; nhãn Bandit `eval`/`exec` sửa từ CWE-78 thành CWE-94. Số đo đầy đủ ở [docs/open_source_map.md](docs/open_source_map.md) §2c | `--candidate-rules on\|off` | tự viết (các nguồn luật có giấy phép không cho chép) |
-| 4a | **Coverage ledger**: mỗi (entry point × loại lỗi) là một đơn vị, gieo sẵn `planned` không cần LLM, chỉ đóng thành `covered`/`candidate` khi có lượt đọc thật; báo cáo hiện **ma trận đã xét / chưa xét**; chạy lại tăng dần bỏ qua phần đã phủ trên file không đổi | tự động; `review --prior-ledger code_review.json` | Cloudflare (MIT, chuyển mã) |
-| 4a | **Threat-driven review**: mỗi threat của module 3 được đối chiếu với code, báo cáo "Threat coverage" | `review --threat-model threat_model.json` | OpenAI Codex Security (ý tưởng) |
-| 4b | **Phân tầng rủi ro** + reviewer chuyên biệt; PR lớn được **chia lô theo file** thay vì bị từ chối | `pr --tiered` | Cloudflare (phân tầng + reviewer chuyên biệt); chia lô theo file là thiết kế riêng |
-| 4b | **Trạng thái finding qua các lần push**: comment PR được cập nhật tại chỗ, báo mới / còn mở / đã giải quyết (dấu vân tay = file + CWE + dòng code trích) | `pr --previous review.md`; workflow tự dùng | PR-Agent (MIT, dẫn xuất) |
-| 4b | **Vote đa số qua N lượt review độc lập**: giữ comment chỉ khi đa số lượt đồng ý (cùng file/CWE, lệch dòng ≤3); `--verify`/`--exclusions` chỉ chạy một lần trên phần còn sống sót, không chạy N lần. Hướng trực tiếp giải quyết việc báo nhầm RQ2 tệ hơn SAST ở quy mô đầy đủ (xem mục trên). Đo cùng mẫu 40 PR, cùng seed, baseline so với `--vote 3` (xem `docs/changelog.md`): precision *grounded* 0,47→0,59, PR sạch bị báo nhầm 0,58→0,32, recall không giảm mà còn nhích lên 0,49→0,53, chi phí token ~3,2 lần - **tín hiệu nhất quán hơn pilot 15-ca, nhưng khoảng tin cậy vẫn chồng lấn một phần**, cần đo ở quy mô 222 ca (toàn bộ benchmark) để kết luận chắc chắn | `pr --vote N` | Cursor Bugbot (ý tưởng từ blog kỹ thuật, không phải mã nguồn) |
-| 4a | **`confirmed` phải có trace nguồn→sink hợp lệ**: verifier khai `confirmed` mà trace sai đường dẫn / dòng / code trích thì bị hạ xuống `needs_validation` | tự động trong `--verify` | Cloudflare `validate-findings.cjs` (MIT, chuyển mã) |
-| 5→4 | Kết quả module 5 gắn ngược vào từng finding (đã tái hiện / không tái hiện / test không đáng tin) | tự động trong `test` | Codex Security (ý tưởng) |
+| 1 | 345 **OWASP ASVS 5.0.0** requirements (CWEs mapped through the official mapping table), presets by level `asvs-l1/l2/l3`; stricter catalog checker (duplicate id/title, unverifiable statements, malformed CWE, tags) | `--requirements policies/asvs_5.0.yaml --preset asvs-l1` | OWASP ASVS (CC BY-SA 4.0) |
+| 2 | Rules for "what counts as a bug" by domain (web/auth, client, AI/LLM, data isolation, cloud) matched to the relevant part of the design being discussed | `design --guides` | Cloudflare security-audit-skill (MIT) |
+| 1 | Coverage of **19 security design flaws** (Tuma et al., arXiv 1906.01961): which flaws have a policy directly checking them, which are only touched on, which have none yet (mapping self-assembled by the team, not yet human-reviewed); exports **OSCAL** (catalog + profile per preset; validated against NIST schema 1.1.2, 0 errors, and compliance-trestle can import both files) | `--preset design-review requirements --flaw-coverage` / `requirements --oscal` | `policies/design_flaws.yaml` |
+| 3 | **Catalog gap report**: high-level threats across 113 pytm samples that the model-generated output doesn't yet cover (deterministic, no LLM); option to feed the catalog into the prompt | `threats --catalog` (report is always included) | OWASP pytm (MIT) |
+| 3 | **Deterministic, label-free completeness and validity checks** (no LLM): STRIDE table by element type (Microsoft SDL 2006: data flows and data stores get T/I/D, processes get all six, external entities get S/R) reporting which cells have no threat; 5 structural rules rewritten from Threagile's ideas (unencrypted flow, direct access to a data store across a trust boundary, DoS and missing authentication from untrusted sources, data stores holding sensitive data); CWE/CAPEC/MITRE ATLAS/ASVS 5.0 ids in `references` are looked up against the official lists (made-up ids are flagged); every threat's evidence must be a verbatim sentence in the design (⚠ if not found); hidden content is stripped before the model reads it | `threats` (always on; the "Checks by code" section in the report) | Microsoft SDL 2006 (ground-truth table, cited); Threagile (MIT, ideas and rule ids); MITRE CWE/CAPEC (MITRE terms) and ATLAS (Apache-2.0): id tables |
+| 3 | **Threat Dragon export**: the threat model is additionally written out as `threat_model.tdmodel.json` (components, data flows, threats attached to the right component; validated against the official Threat Dragon v2 schema, no LLM) | `threats` (always on) | OWASP Threat Dragon (Apache-2.0) |
+| 4b | **Second look for PR review**: a separate pass per comment tries to refute it (source→sink trace must match the real code), filtering out known noise; when it can't judge, it's marked "unverified", not enough to block a PR. Measured on 37 PRs (Gemini flash-lite, 1 run): false positives on clean PRs 0.65 → 0.41, recall holds at 0.76; not yet conclusive | `pr --verify --exclusions` | claude-code-security-review (MIT), PR-Agent (MIT) |
+| 5b | **Strix playbook for dynamic scanning**: for each bug class, the planner receives *how to test for it* and the judge receives *what counts as sufficient evidence* + *what must be ruled out* (29 Strix skills, read verbatim as reference material; probes remain just data, the raw request/sandbox mechanics unchanged). Adds ~700 tokens per planning pass, ~1,500 tokens for the judge. **Value not yet measured** (needs an API key). With `--agent`: a `get_playbook(category)` tool, only costing tokens when the agent calls it | `scan --skills` (+ `--specialize`, `--agent`), checkbox on the web UI | usestrix/strix (Apache-2.0) |
+| 4a | **222 Gitleaks secret rules** (keywords, entropy, allowlist), secrets are always masked | on by default, `--no-secrets` | Gitleaks (MIT) |
+| 4a | **Bug-class hunters** (injection, access control, file, crypto, business logic, feature abuse, chained), one pass per class per file | `review --hunt [classes]` | Cloudflare (MIT) |
+| 4a | **Adversarial verifier**: one separate pass per finding trying to refute it → `confirmed` / `needs_validation` / `rejected` | `review --verify` | Cloudflare (design) |
+| 4a | **Deterministic noise exclusion** (DoS, rate limiting, leaks, ReDoS, log spoofing, test/doc files; `strict` adds open redirect, SSRF) | `--exclusions off\|default\|strict` | Anthropic claude-code-security-review (MIT, rewritten) |
+| 4a | **New SAST rules for CWEs with 0% recall**: a cookie `secure` rule (CWE-614, TPR 1.0 / FPR 0 on OWASP Benchmark, always on), 8 Flask taint rules (CWE-22/79/94/601/611/643/90/501) in `rules-candidates/`: recall ~0.45 → ~0.7 but false positives rise correspondingly, so only enabled with an LLM filter or `--candidate-rules on`; Bandit's `eval`/`exec` label changed from CWE-78 to CWE-94. Full numbers at [docs/open_source_map.md](docs/open_source_map.md) §2c | `--candidate-rules on\|off` | written in-house (source rules' licenses don't permit copying) |
+| 4a | **Coverage ledger**: each (entry point × bug type) is a unit, pre-seeded as `planned` without needing an LLM, only closed to `covered`/`candidate` once an actual read pass occurs; the report shows a **reviewed/not-reviewed matrix**; incremental re-runs skip parts already covered on unchanged files | automatic; `review --prior-ledger code_review.json` | Cloudflare (MIT, ported) |
+| 4a | **Threat-driven review**: each threat from module 3 is cross-checked against the code, reported as "Threat coverage" | `review --threat-model threat_model.json` | OpenAI Codex Security (idea) |
+| 4b | **Risk tiering** + specialized reviewers; large PRs are **batched by file** instead of being rejected | `pr --tiered` | Cloudflare (tiering + specialized reviewers); file-batching is an in-house design |
+| 4b | **Finding status across pushes**: PR comments are updated in place, reported as new / still open / resolved (fingerprint = file + CWE + cited code line) | `pr --previous review.md`; workflow uses it automatically | PR-Agent (MIT, derived) |
+| 4b | **Majority vote across N independent review passes**: a comment is kept only if a majority of passes agree (same file/CWE, line offset ≤3); `--verify`/`--exclusions` run once on the surviving set, not N times. Directly targets the full-scale RQ2 finding that false positives are worse than SAST (see above). Measured on the same 40-PR sample, same seed, baseline vs. `--vote 3` (see `docs/changelog.md`): *grounded* precision 0.47→0.59, false positives on clean PRs 0.58→0.32, recall doesn't drop and actually ticks up 0.49→0.53, token cost ~3.2x - **a more consistent signal than the 15-case pilot, but confidence intervals still partially overlap**, needing the full 222-case scale to conclude with confidence | `pr --vote N` | Cursor Bugbot (idea from a technical blog post, not source code) |
+| 4a | **`confirmed` must have a valid source→sink trace**: if the verifier claims `confirmed` but the trace has the wrong path / line / cited code, it's downgraded to `needs_validation` | automatic within `--verify` | Cloudflare `validate-findings.cjs` (MIT, ported) |
+| 5→4 | Module 5 results are attached back to each finding (reproduced / not reproduced / test not trustworthy) | automatic in `test` | Codex Security (idea) |
 
-Prompt của mọi reviewer có chung bộ quy tắc "đừng báo cái gì" (`NOISE_RULES`), và `wrap_artifact` vô hiệu hóa thẻ
-`</artifact>` giả trong nội dung được review.
+Every reviewer's prompt shares a common ruleset for "what not to report" (`NOISE_RULES`), and `wrap_artifact` disables
+fake `</artifact>` tags inside content under review.
 
 ### Agent mode (`--agent`)
 
-Mọi module (trừ `requirements --draft`) có thêm chế độ agent: `secai --agent design design.md`,
-`secai --agent review src/`, `secai --agent test src/ --mode http`, `secai scan src/ --agent` (không cần `--review`)
-(web app: ô "Agent mode" trên mỗi thẻ module). Mô hình tự quyết định bước kế tiếp qua vòng lặp công cụ
-([secai/agent.py](secai/agent.py)) thay vì một lượt gọi duy nhất, rồi kết thúc bằng `submit_result` với
-đúng schema Pydantic của module — báo cáo, SARIF, giao diện web giữ nguyên, kèm thêm `*_agent_trace.md/json`
-ghi từng bước agent đã làm.
+Every module (except `requirements --draft`) has an additional agent mode: `secai --agent design design.md`,
+`secai --agent review src/`, `secai --agent test src/ --mode http`, `secai scan src/ --agent` (no `--review` needed)
+(web app: an "Agent mode" checkbox on each module's card). The model decides the next step itself through a tool loop
+([secai/agent.py](secai/agent.py)) instead of a single call, then finishes by calling `submit_result` with
+the module's exact Pydantic schema — report, SARIF, and web UI stay the same, with an added `*_agent_trace.md/json`
+recording each step the agent took.
 
-**Với module 5 (`scan`), `--agent` là đường được khuyến nghị** — đây là chế độ mạnh nhất: agent **tự dò
-attack surface** (chạy được **không cần `--review`/module 4**), tự đào sâu theo response thật, tự cầm tool
-(`http_request`, `run_scanner`, `run_in_target` với `--shell`) và tự xác nhận bằng request thật. Chế độ mặc
-định (không `--agent`) được giữ lại làm **baseline xác định, lặp lại được** — để đo "agent bắt thêm được bao
-nhiêu so với pipeline chỉ-dữ-liệu", không phải một lựa chọn kém hơn bị bỏ đi. Nói ngắn: *agent để tìm sâu,
-LLM-mode để đo*.
+**For module 5 (`scan`), `--agent` is the recommended path** — this is the strongest mode: the agent **probes the
+attack surface itself** (works **without `--review`/module 4**), digs deeper based on real responses, drives its
+own tools (`http_request`, `run_scanner`, `run_in_target` with `--shell`) and confirms with real requests itself.
+The default mode (without `--agent`) is kept as a **deterministic, reproducible baseline** — for measuring "how much
+extra the agent catches compared to the data-only pipeline", not as an inferior choice being discarded. In short:
+*agent to dig deep, LLM-mode to measure*.
 
-| Module | Agent làm gì ([secai/agents.py](secai/agents.py)) |
+| Module | What the agent does ([secai/agents.py](secai/agents.py)) |
 |---|---|
-| recommend / design / threats | đọc tài liệu theo từng đoạn, tra chính sách (`list_policies`/`get_policy`), tìm kiếm trong tài liệu |
-| review | chạy SAST trước, rồi tự `list_files`/`read_file`/`grep`, lần theo dữ liệu qua nhiều file, triage từng finding và tìm lỗi SAST bỏ sót; bằng chứng vẫn được kiểm tra xác định (`verify_evidence`) |
-| pr | `get_diff`, đọc file ở bản base/head, `git grep`; comment vẫn phải trúng dòng thay đổi |
-| test | viết test (có thể thử endpoint thật trong sandbox để biết dạng response), secai kiểm AST + chạy trong container, rồi agent **sửa test lỗi/bị từ chối/không tái hiện** tối đa 2 vòng |
-| scan | tự chọn request kế tiếp dựa trên response trước (`http_request`), đào sâu entry point khả nghi, nối giá trị giữa các request; mỗi request có id `R01…`, finding trích id không có thật sẽ bị loại. Mặc định còn có **`run_scanner`** (agent tự gọi nuclei/nikto/sqlmap/wapiti nhắm target trong hộp để mở rộng độ phủ, rồi **phải xác nhận lại bằng `http_request`** mới được tính — finding chỉ dựa vào output tool thô sẽ bị loại như một id bịa). Thêm **`--shell`** (tắt mặc định): tool `run_in_target` chạy lệnh shell tùy ý **bên trong container target** để soi app từ bên trong. Tất cả đều khóa trong đúng cái hộp cô lập đó |
+| recommend / design / threats | reads the document chunk by chunk, looks up policies (`list_policies`/`get_policy`), searches within the document |
+| review | runs SAST first, then itself does `list_files`/`read_file`/`grep`, traces data across multiple files, triages each finding and looks for bugs SAST missed; evidence is still checked deterministically (`verify_evidence`) |
+| pr | `get_diff`, reads files at the base/head commit, `git grep`; comments must still land on a changed line |
+| test | writes tests (can try real endpoints in the sandbox to learn the response shape), secai checks via AST + runs in a container, then the agent **fixes failing/rejected/non-reproducing tests** for up to 2 rounds |
+| scan | chooses the next request itself based on the previous response (`http_request`), digs deeper into suspicious entry points, chains values between requests; each request has an id `R01…`, a finding citing a nonexistent id is discarded. By default there is also **`run_scanner`** (the agent itself calls nuclei/nikto/sqlmap/wapiti against the target in the box to extend coverage, then **must re-confirm using `http_request`** for it to count — a finding based only on raw tool output is discarded like a fabricated id). Plus **`--shell`** (off by default): the `run_in_target` tool runs arbitrary shell commands **inside the target container** to inspect the app from within. All of it is locked inside that same isolated box |
 
-Ràng buộc cứng giữ nguyên dù mô hình tự lái: công cụ là whitelist; file tool bị giới hạn trong thư mục dự án;
-`http_request` chỉ nhận **path** (không thể đổi host), chạy bằng `docker exec` bên trong container target trên
-mạng `--internal`, có ngân sách request cứng (`--max-requests`) và log đầy đủ; vòng lặp bị chặn bởi
-`--max-steps` (mặc định 30), `--max-agent-tokens` (600k) và `--agent-timeout` (1800s) — khi chạm trần, agent chỉ
-còn được gọi `submit_result`; kết quả công cụ luôn bọc trong `<artifact>` (chống prompt injection). Agent không
-chạy code tự do trên máy chủ: test do agent viết vẫn đi qua danh sách import cho phép (AST) và sandbox Docker.
+Hard constraints remain regardless of the model's own driving: tools are whitelisted; file tools are restricted to
+the project directory; `http_request` only accepts a **path** (can't change the host), runs via `docker exec` inside
+the target container on the `--internal` network, has a hard request budget (`--max-requests`) and full logging; the
+loop is bounded by `--max-steps` (default 30), `--max-agent-tokens` (600k) and `--agent-timeout` (1800s) — once the
+cap is hit, the agent can only call `submit_result`; tool results are always wrapped in `<artifact>` (prompt-injection
+defense). The agent doesn't run arbitrary code on the host: tests written by the agent still go through the allowed
+import list (AST) and the Docker sandbox.
 
-**`scan --agent --shell`** (tắt mặc định) là đòn bẩy "dùng mọi tool" mà vẫn giữ ranh giới: `run_in_target`
-cho agent chạy **lệnh shell bất kỳ**, nhưng qua `docker exec` **vào đúng container target** — cái container đã
-ở mạng `--internal` (không internet, không publish cổng ra host), `--cap-drop ALL`, `--read-only` (chỉ `/tmp`
-ghi được), `no-new-privileges`. Vì thế lệnh có thể soi/khai thác target *từ bên trong* nhưng **không chạm được
-máy chạy secai, không ra internet, không sang container khác**; có ngân sách lệnh cứng (mặc định 40) và timeout
-mỗi lệnh. Đây là chỗ secai *cố ý không* nối một tool exec chạy trên host: ranh giới duy nhất còn giữ là "code
-do AI lái không chạy trên máy người dùng", và `--shell` không phá nó — chỉ mở rộng quyền *bên trong* sandbox.
+**`scan --agent --shell`** (off by default) is the "use every tool" lever that still keeps a boundary: `run_in_target`
+lets the agent run **any shell command**, but via `docker exec` **into exactly the target container** — a container
+already on the `--internal` network (no internet, no port published to the host), `--cap-drop ALL`, `--read-only`
+(only `/tmp` is writable), `no-new-privileges`. So the commands can inspect/exploit the target *from the inside* but
+**cannot touch the machine running secai, cannot reach the internet, cannot cross into another container**; there is
+a hard command budget (default 40) and a per-command timeout. This is a spot where secai *deliberately does not* wire
+up a host-running exec tool: the one boundary still kept is "AI-driven code does not run on the user's machine", and
+`--shell` doesn't break it — it only expands permissions *inside* the sandbox.
 
-### Phạm vi của module 5 (quan trọng)
+### Scope of module 5 (important)
 
-Module 5 lấy cảm hứng từ hạng mục "penetration testing" của AWS Security Agent/Continuum, nhưng **cố ý thu hẹp
-hơn nhiều**, vì đây là đồ án về công cụ phòng thủ:
-- **Có làm:** dò quét toàn bộ attack surface đã biết (không chỉ lỗi đã gắn cờ), báo cáo có bằng chứng thật,
-  giới hạn số request cứng, ghi log đầy đủ, chạy trong mạng Docker không có đường ra internet, chỉ nhắm vào
-  ứng dụng của chính người dùng.
-- **Không làm:** không nhắm vào URL/hệ thống của người khác — mọi thứ chỉ chạy trên target mà **chính secai
-  dựng và chạy trong hộp `--internal`** (không internet, không publish cổng ra host), không bao giờ nhận một
-  URL ngoài. Trong lõi dò quét mặc định (module 5b, không `--agent`), AI cũng không chạy code tự sinh: nó chỉ
-  đề xuất *dữ liệu* request, secai tự gửi, AI đọc kết quả thật để kết luận.
-- **Bộ công cụ DAST ngoài (mặc định bật):** mỗi lần `secai scan` còn **tự động chạy toàn bộ** nuclei, nikto,
-  sqlmap, wapiti nhắm vào đúng target trong hộp đó, gộp kết quả vào cùng báo cáo
+Module 5 takes inspiration from the "penetration testing" category of AWS Security Agent/Continuum, but is
+**deliberately narrower**, since this is a defensive-tooling thesis project:
+- **Does:** scans the whole known attack surface (not only flagged bugs), reports with real evidence,
+  hard request caps, full logging, runs in a Docker network with no internet route, only targets the
+  user's own application.
+- **Does not:** does not target other people's URLs/systems — everything only runs against a target that
+  **secai itself builds and runs inside an `--internal` box** (no internet, no port published to the host),
+  it never accepts an external URL. In the default scan core (module 5b, no `--agent`), the AI also doesn't run
+  self-generated code: it only proposes request *data*, secai sends it, the AI reads the real result to draw conclusions.
+- **External DAST toolset (on by default):** every `secai scan` run also **automatically runs** the full
+  nuclei, nikto, sqlmap, and wapiti suite against the same target in that box, merging results into the same report
   ([secai/external_scanners.py](secai/external_scanners.py), [docker/scanner.Dockerfile](docker/scanner.Dockerfile));
-  tắt bằng `--no-external-tools`. Vì target là bản **dùng-một-lần, cô lập**, kể cả tool có hành vi mạnh tay
-  (sqlmap dump, nuclei template xâm nhập) cũng chỉ tác động trong hộp rồi bị huỷ. Đây là mở rộng có chủ đích so
-  với bản đầu (vốn *không* gọi tool ngoài); lằn ranh duy nhất vẫn giữ: chỉ nhắm target do secai dựng, không
-  nhận URL ngoài. Giấy phép các tool (nhiều cái GPL): xem [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-- Chi tiết lý do và đối chiếu với AWS Security Agent/Continuum, Strix và các dự án tương tự:
+  turned off with `--no-external-tools`. Because the target is a **single-use, isolated** instance, even tools with
+  aggressive behavior (sqlmap dump, intrusive nuclei templates) only act inside the box before it's destroyed. This
+  is a deliberate expansion compared to the first version (which did *not* call external tools); the same boundary
+  still holds: only targets built by secai, never an external URL. Tool licenses (several GPL): see
+  [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- Detailed reasoning and comparison with AWS Security Agent/Continuum, Strix, and similar projects:
   [docs/related_work.md](docs/related_work.md).
-- **Agent mode (`--agent`)**: tắt mặc định. Với `scan`/`test`, agent tự chọn request kế tiếp và tự sửa test — nghĩa là các cam kết "AI chỉ đề xuất dữ liệu" ở trên chỉ còn đúng cho chế độ mặc định; chế độ agent thay bằng các ràng buộc cứng ở mục "Agent mode" (whitelist công cụ, chỉ path, sandbox `--internal`, ngân sách request/step/token). **`scan --agent --shell`** còn cho agent chạy lệnh shell tùy ý *bên trong* container target — mạnh hơn nữa nhưng vẫn khóa trong đúng sandbox đó (không chạm host, không internet); vẫn **không** có tool exec nào chạy trên máy người dùng.
-- `JUDGE_SYSTEM`/`ScanFinding.counterevidence` của module 5b (kỷ luật phản-chứng-cứ trước khi báo cáo finding,
-  hiệu chỉnh mức độ nghiêm trọng theo bằng chứng đã chứng minh được) là ý tưởng mượn từ việc đọc kỹ discipline
-  phán đoán của Strix (`skills/analysis/*.md`), viết lại bằng lời riêng — không phải năng lực thực thi mới.
+- **Agent mode (`--agent`)**: off by default. With `scan`/`test`, the agent chooses the next request itself and fixes tests itself — meaning the "AI only proposes data" commitments above only hold for the default mode; agent mode replaces them with the hard constraints in the "Agent mode" section (tool whitelist, path-only, `--internal` sandbox, request/step/token budgets). **`scan --agent --shell`** additionally lets the agent run arbitrary shell commands *inside* the target container — more powerful still but locked in that same sandbox (no host access, no internet); there is still **no** exec tool running on the user's machine.
+- `JUDGE_SYSTEM`/`ScanFinding.counterevidence` in module 5b (the counter-evidence discipline before reporting a
+  finding, calibrating severity against what has actually been proven) is an idea borrowed from a close reading of
+  Strix's judgment discipline (`skills/analysis/*.md`), rewritten in our own words — not a new execution capability.
 
 ```
 secai/
-  web.py, store.py, service.py, uploads.py, static/   web app (FastAPI + giao diện thuần), SQLite, chạy module nền
-  library.py        thư viện chính sách: catalog, preset, bộ lọc
-  requirements.py   module 1 (soạn / sinh / đề xuất chính sách)   policy.py   chấm chính sách trên code
-  design_review.py  module 2 + 3          pr_review.py   module 4b (diff, comment theo dòng)
-  code_scan.py      module 4a             security_test.py   module 5 (sinh test, kiểm tra AST, sandbox)
-  llm.py            gọi Claude API (structured output, fallback, chống prompt injection)
+  web.py, store.py, service.py, uploads.py, static/   web app (FastAPI + plain-HTML UI), SQLite, runs modules in the background
+  library.py        policy library: catalog, presets, filters
+  requirements.py   module 1 (compose / generate / suggest policies)   policy.py   scores policies against code
+  design_review.py  modules 2 + 3          pr_review.py   module 4b (diff, line-by-line comments)
+  code_scan.py      module 4a             security_test.py   module 5 (test generation, AST check, sandbox)
+  llm.py            calls the Claude API (structured output, fallback, prompt-injection defense)
   report.py, cli.py
-policies/catalog.yaml       60 mẫu chính sách (16 category, tag OWASP) · policies/presets.yaml: 9 preset
-.github/workflows/secai-pr-review.yml   review mọi PR bằng GitHub Actions
-rules/ · docker/            luật Semgrep cục bộ · image sandbox
-samples/vuln_shop/          app Flask có 10 lỗi gài sẵn — CHỈ để kiểm thử (+ secai_harness.py)
-samples/vuln_shop_fixed/    cùng app đã vá hết lỗi
-samples/design/             tài liệu thiết kế mẫu có điểm yếu
-eval/                       ground truth, test tham chiếu do người viết, script đánh giá
-tests/                      ~1000 test (LLM giả lập, không tốn API)
-docs/de_cuong.md            đề cương báo cáo + kế hoạch
+policies/catalog.yaml       60 policy templates (16 categories, OWASP tags) · policies/presets.yaml: 9 presets
+.github/workflows/secai-pr-review.yml   reviews every PR via GitHub Actions
+rules/ · docker/            local Semgrep rules · sandbox image
+samples/vuln_shop/          a Flask app with 10 deliberately planted bugs — testing ONLY (+ secai_harness.py)
+samples/vuln_shop_fixed/    the same app with all bugs patched
+samples/design/             sample design document with weaknesses
+eval/                       ground truth, human-written reference tests, evaluation scripts
+tests/                      ~1000 tests (simulated LLM, no API cost)
+docs/de_cuong.md            thesis outline + plan
 ```
 
 ## Web app
 
 ```bash
-.venv/bin/python -m secai serve            # http://127.0.0.1:8000  (dữ liệu trong ./data)
+.venv/bin/python -m secai serve            # http://127.0.0.1:8000  (data in ./data)
 ```
 
-Luồng dùng: **1 Policies → 2 Inputs → 3 Run modules → 4 Results**.
-Tab **Settings** chọn nhà cung cấp LLM (xem dưới).
+Usage flow: **1 Policies → 2 Inputs → 3 Run modules → 4 Results**.
+The **Settings** tab selects the LLM provider (see below).
 
-1. **Policies** — thư viện 60 mẫu. Khi kiểm thử mới *chọn*: bằng preset (web-app, api, auth-and-sessions,
-   data-protection, file-handling, owasp-top10, ai-features, **design-review**, full), tick tay theo bộ lọc
-   (category / severity / code-design / tag / tìm kiếm), hoặc **AI recommend** (AI đọc thiết kế + code của
-   dự án rồi chọn mẫu phù hợp, kèm lý do). **Cách chọn chính là preset** (một gói requirement, giống cách AWS Security Agent bật
-   gói); *recommend* là tính năng phụ, **chưa đo độ chính xác** (chưa có đáp án chuẩn của người). Preset `design-review` = mọi
-   policy áp dụng cho thiết kế (đều có tiêu chí đạt/không đạt): `secai design d.md --preset design-review`. Có thể **Generate with AI** để sinh thêm hàng chục mẫu từ một chủ đề
-   hoặc đoạn chuẩn bảo mật: mẫu AI sinh là *draft*, phải duyệt (Approve) mới chọn được. Lưu lựa chọn thành *policy set*.
-2. **Inputs** — tài liệu thiết kế (file hoặc dán), zip mã nguồn, zip bản vá/PR (tùy chọn).
+1. **Policies** — a library of 60 templates. When starting a new test, *select* either by preset (web-app, api, auth-and-sessions,
+   data-protection, file-handling, owasp-top10, ai-features, **design-review**, full), by manually ticking filters
+   (category / severity / code-design / tag / search), or via **AI recommend** (the AI reads the project's design + code
+   then picks suitable templates, with reasons). **The main way to select is by preset** (a requirement bundle, similar
+   to how AWS Security Agent enables bundles); *recommend* is a secondary feature, **accuracy not yet measured** (no
+   human-verified ground truth yet). Preset `design-review` = every policy applicable to a design (all with pass/fail
+   criteria): `secai design d.md --preset design-review`. You can also **Generate with AI** to generate dozens more
+   templates from a topic or a security standard excerpt: AI-generated templates are *drafts* and must be approved
+   before they can be selected. Save a selection as a *policy set*.
+2. **Inputs** — the design document (file or pasted text), source code zip, patch/PR zip (optional).
 3. **Run modules** — recommend, design review, threat model, code review, PR review, security tests.
-   Chạy nền, mỗi lần chạy lưu **snapshot chính sách đã chọn** nên kết quả không đổi khi thư viện thay đổi.
-4. **Results** — báo cáo hiển thị trực tiếp, tải về MD / JSON / SARIF.
+   Runs in the background, each run saves a **snapshot of the selected policies** so results don't change if the
+   library changes later.
+4. **Results** — the report is shown directly, downloadable as MD / JSON / SARIF.
 
-### Nhà cung cấp LLM và API key
+### LLM providers and API keys
 
-Hỗ trợ **Anthropic (Claude)** và **OpenAI-compatible** (OpenAI, Ollama, vLLM...), dùng SDK chính thức của từng bên
-(không dùng thư viện gom nhiều nhà cung cấp, vì đó là mục tiêu tấn công chuỗi cung ứng lớn hơn).
+Supports **Anthropic (Claude)** and **OpenAI-compatible** providers (OpenAI, Ollama, vLLM...), using each provider's
+official SDK (no multi-provider aggregator library is used, since that would be a larger supply-chain attack target).
 
-- Trên web: tab **Settings** (provider, model, base URL, effort, API key, nút Test connection). CLI: `--provider`,
-  `--model`, `--base-url`; ví dụ Ollama: `--provider openai --model llama3.1 --base-url http://localhost:11434/v1`.
-- Key lấy từ biến môi trường (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) hoặc nhập ở Settings. Key nhập ở Settings
-  **chỉ ở bộ nhớ server**, chỉ ghi, không bao giờ trả lại trình duyệt, không ghi đĩa; tắt app là quên.
-- Đổi provider/endpoint thì key bị hủy trừ khi nhập key mới cùng lúc; key môi trường không bao giờ gửi tới endpoint
-  tùy chỉnh (chặn request giả mạo chuyển hướng key sang máy chủ khác). Base URL: http chỉ cho localhost/mạng riêng,
-  chặn dải link-local/metadata. Lỗi hiển thị cho người dùng đều được lọc key.
-- **Gemini:** dùng endpoint tương thích OpenAI của Google, nên chọn provider *OpenAI-compatible*, base URL
-  `https://generativelanguage.googleapis.com/v1beta/openai` (có nút sẵn), model là mã model Gemini trong
-  [danh sách model của Google](https://ai.google.dev/gemini-api/docs/models), và dán Gemini API key vào Settings
-  (trên web, key biến môi trường không được gửi tới endpoint tùy chỉnh). CLI:
+- On the web UI: the **Settings** tab (provider, model, base URL, effort, API key, a Test connection button). CLI:
+  `--provider`, `--model`, `--base-url`; e.g. Ollama: `--provider openai --model llama3.1 --base-url http://localhost:11434/v1`.
+- Keys come from environment variables (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) or are entered in Settings. A key entered
+  in Settings is **held only in server memory**, write-only, never returned to the browser, never written to disk;
+  stopping the app forgets it.
+- Switching provider/endpoint invalidates the key unless a new key is entered at the same time; environment-variable
+  keys are never sent to a custom endpoint (blocking a forged request from redirecting the key to another server).
+  Base URL: http is allowed only for localhost/private networks, link-local/metadata ranges are blocked. Errors shown
+  to the user are all filtered for keys.
+- **Gemini:** uses Google's OpenAI-compatible endpoint, so select the *OpenAI-compatible* provider, base URL
+  `https://generativelanguage.googleapis.com/v1beta/openai` (a ready-made button exists), model is a Gemini model id
+  from [Google's model list](https://ai.google.dev/gemini-api/docs/models), and paste the Gemini API key into
+  Settings (on the web UI, environment-variable keys are not sent to a custom endpoint). CLI:
   `OPENAI_API_KEY=<gemini key> python -m secai --provider openai --model <id> --base-url https://generativelanguage.googleapis.com/v1beta/openai review src/`.
-  Tài liệu Google ghi hỗ trợ này còn ở mức beta; nút **Test connection** thử một schema lồng nhau giống schema thật để phát hiện sớm.
-- Mỗi lần chạy lưu provider + model (không lưu key) để so sánh mô hình bằng `eval/evaluate.py`.
+  Google's documentation notes this support is still beta; the **Test connection** button tries a nested schema similar
+  to the real one to catch problems early.
+- Each run saves the provider + model (not the key) so models can be compared with `eval/evaluate.py`.
 
-### Đánh giá trên dữ liệu bên ngoài
+### Evaluation on external data
 
-Ngoài `vuln_shop`, có chế độ chấm theo file với **OWASP Benchmark for Python** (1230 test, mỗi lỗi có bản an toàn tương ứng).
-Code Benchmark là GPL-3.0 nên **không** nằm trong repo: `scripts/fetch_targets.sh` tải về ở commit đã ghim.
-Baseline SAST trên mẫu 109 lỗi + 111 file an toàn: recall ≈ 0.32, báo nhầm ≈ 0.15 (Youden ≈ 0.17). Chi tiết, lệnh tái hiện và
-bản đồ dự án mã nguồn mở theo module: [docs/open_source_map.md](docs/open_source_map.md).
+Besides `vuln_shop`, there is a file-level scoring mode using **OWASP Benchmark for Python** (1230 tests, each bug paired
+with a corresponding safe version). The Benchmark code is GPL-3.0 so it is **not** in the repo:
+`scripts/fetch_targets.sh` downloads it at a pinned commit.
+SAST-only baseline on a 109-bug + 111-safe-file sample: recall ≈ 0.32, false-positive rate ≈ 0.15 (Youden ≈ 0.17). Details,
+reproduction commands, and a map of open-source projects used per module: [docs/open_source_map.md](docs/open_source_map.md).
 
-### Giảm báo nhầm và kiểm chứng kết quả AI
+### Reducing false positives and verifying AI results
 
-Rút ra từ các dự án tương tự (xem [docs/related_work.md](docs/related_work.md); không sao chép code):
-- **Kiểm tra bằng chứng xác định:** với lỗi do AI tự tìm và comment PR, AI phải trích nguyên văn dòng code; công cụ kiểm tra
-  dòng đó có thật trong file, tự sửa số dòng lệch, và đánh dấu "quoted code not found" nếu AI bịa. Không tốn token.
-- **Lượt lọc thứ hai** (`--second-pass` hoặc ô chọn trên web): một lần gọi riêng, tư duy hoài nghi, trả về giữ/bỏ + độ tin cậy
-  + lý do. Phán quyết lượt đầu được giữ nguyên nên so sánh được có/không có lượt lọc.
-- **Gợi ý theo CWE** ([policies/cwe_hints.yaml](policies/cwe_hints.yaml)) được chèn vào prompt cho đúng các CWE có mặt.
-- **Threat model có cấu trúc:** luồng dữ liệu, ranh giới tin cậy, điểm rủi ro 1–9, sơ đồ DFD (Mermaid, sinh bằng code từ dữ liệu
-  có cấu trúc) và ma trận bao phủ STRIDE chỉ ra thành phần chưa có threat nào.
-- **Đánh giá:** thêm FPR trên mẫu code an toàn, chỉ số Youden (recall − FPR, cách chấm của OWASP Benchmark), bảng từng lỗi theo từng
-  chế độ, độ chính xác neo dòng, và trung bình ± độ lệch chuẩn khi đưa nhiều lần chạy:
+Drawn from similar projects (see [docs/related_work.md](docs/related_work.md); no code copied):
+- **Deterministic evidence check:** for bugs found by the AI and PR comments, the AI must quote the code line verbatim;
+  a tool checks the line is actually in the file, auto-corrects line-number drift, and flags "quoted code not found" if
+  the AI fabricated it. Costs no tokens.
+- **Second filter pass** (`--second-pass` or a checkbox on the web UI): a separate call, skeptical reasoning, returns
+  keep/drop + confidence + reason. The first pass's verdict is kept unchanged so results with/without the filter pass
+  can be compared.
+- **CWE-based hints** ([policies/cwe_hints.yaml](policies/cwe_hints.yaml)) are inserted into the prompt for exactly the
+  CWEs present.
+- **Structured threat model:** data flows, trust boundaries, risk scores 1-9, a DFD diagram (Mermaid, generated by code
+  from structured data), and a STRIDE coverage matrix pointing out components with no threat at all.
+- **Evaluation:** adds FPR on safe code samples, the Youden index (recall − FPR, OWASP Benchmark's scoring method), a
+  per-bug table by mode, line-anchor accuracy, and mean ± standard deviation across multiple runs:
   `python eval/evaluate.py reports/run1/code_review.json reports/run2/code_review.json`.
 
-Kiểm thử theo chính sách: module Security tests chỉ sinh test cho những finding của code review có CWE
-thuộc các chính sách đã chọn.
+Policy-driven testing: the Security tests module only generates tests for code-review findings whose CWE belongs to
+the selected policies.
 
-Bảo mật của chính web app: chỉ nghe `127.0.0.1` và **không có đăng nhập** (không mở ra mạng); từ chối Host lạ
-và mọi request ghi thiếu header `X-SecAI` (chống DNS rebinding / CSRF từ trang khác); upload zip bị chặn
-path traversal, symlink, zip bomb, `.git`; giao diện escape toàn bộ nội dung báo cáo trước khi hiển thị;
-security tests luôn chạy trong Docker, web không cho tắt sandbox.
+Security of the web app itself: listens only on `127.0.0.1` and **has no login** (not exposed to the network); rejects
+unknown Host headers and any write request missing the `X-SecAI` header (defense against DNS rebinding / CSRF from
+another page); zip uploads are blocked against path traversal, symlinks, zip bombs, `.git`; the UI escapes all report
+content before display; security tests always run in Docker, the web UI can't disable the sandbox.
 
-## Cài đặt
+## Installation
 
-Cần **Python 3.11 trở lên** (codebase dùng cú pháp generic kiểu `list[str]`/`X | Y` mà Pydantic 2.x phải
-evaluate lúc chạy — trên Python 3.8/3.9 việc này lỗi ngay ở `import secai.models` với thông báo khó hiểu
-`TypeError: 'type' object is not subscriptable`, không liên quan gì tới code; kiểm tra `python3 --version`
-trước khi tạo venv nếu `python3` mặc định trên máy là bản cũ, ví dụ do pyenv).
+Requires **Python 3.11 or newer** (the codebase uses generic syntax like `list[str]`/`X | Y` which Pydantic 2.x must
+evaluate at runtime — on Python 3.8/3.9 this fails immediately at `import secai.models` with the confusing message
+`TypeError: 'type' object is not subscriptable`, unrelated to the actual code; check `python3 --version` before creating
+the venv if the machine's default `python3` is an older version, e.g. via pyenv).
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 export ANTHROPIC_API_KEY=sk-ant-...      # console.anthropic.com
 ```
-Image Docker cho module 5 tự build ở lần chạy `test` đầu tiên.
+The Docker image for module 5 is built automatically on the first `test` run.
 
-## Chạy
+## Running
 
 ```bash
 S=".venv/bin/python -m secai"
-$S requirements                                    # module 1: kiểm tra bộ chính sách (preset baseline)
-$S --preset full requirements                      #   hoặc chọn preset khác (xem policies/presets.yaml)
-$S --preset design-review requirements --flaw-coverage   #   preset đã chọn kiểm được bao nhiêu trong 19 lỗi thiết kế
-$S --preset design-review requirements --oscal           #   xuất OSCAL catalog + profile
-$S requirements --draft docs/chuan_bao_mat.md      # soạn chính sách từ văn bản -> reports/drafted_requirements.yaml
+$S requirements                                    # module 1: check the policy set (baseline preset)
+$S --preset full requirements                      #   or choose another preset (see policies/presets.yaml)
+$S --preset design-review requirements --flaw-coverage   #   how many of the 19 design flaws the selected preset covers
+$S --preset design-review requirements --oscal           #   export OSCAL catalog + profile
+$S requirements --draft docs/chuan_bao_mat.md      # draft policies from a text document -> reports/drafted_requirements.yaml
 $S design  samples/design/shop_design.md           # module 2
 $S threats samples/design/shop_design.md           # module 3
 $S review  samples/vuln_shop                       # module 4a
-$S pr /duong/dan/repo --base main --head fix-branch --known reports/code_review.json   # module 4b
+$S pr /path/to/repo --base main --head fix-branch --known reports/code_review.json   # module 4b
 $S test    samples/vuln_shop --threat-model reports/threat_model.json \
            --fixed samples/vuln_shop_fixed         # module 5
 $S all     samples/vuln_shop --design samples/design/shop_design.md --fixed samples/vuln_shop_fixed
 
-$S --out reports/baseline review samples/vuln_shop --no-llm      # baseline chỉ SAST
+$S --out reports/baseline review samples/vuln_shop --no-llm      # SAST-only baseline
 .venv/bin/python eval/evaluate.py reports/code_review.json --tests reports/security_tests.json
 .venv/bin/python -m pytest -q
 ```
 
-Tùy chọn chung: `--model` (mặc định `claude-opus-5-5`), `--effort low|medium|high|xhigh|max`,
-`--requirements <file.yaml>`, `--preset <id>`. Module 4b có `--fail-on-request-changes` cho CI.
+General options: `--model` (default `claude-opus-5-5`), `--effort low|medium|high|xhigh|max`,
+`--requirements <file.yaml>`, `--preset <id>`. Module 4b has `--fail-on-request-changes` for CI.
 
-Để kiểm thử ứng dụng khác ở module 5:
-- **Chế độ `inprocess`** (mặc định): đặt `secai_harness.py` vào thư mục ứng dụng (chuỗi `DESCRIPTION` và hàm
-  `setup(tmp_path) -> (client, env)`); xem [samples/vuln_shop/secai_harness.py](samples/vuln_shop/secai_harness.py).
-- **Chế độ `http`** (`--mode http`, có trên cả CLI và web): đặt `secai_target.yaml` vào thư mục ứng dụng
-  (`start`, `port`, `health_path`, `description`, `seed`) và một `requirements.txt`; app được build thành image
-  riêng và khởi động trong container trên mạng Docker `--internal` (không có đường ra internet), test gửi HTTP
-  thật tới app qua client bị giới hạn số request (`--max-requests`, mặc định 200) và ghi log toàn bộ request vào
-  báo cáo. Xem [samples/vuln_shop/secai_target.yaml](samples/vuln_shop/secai_target.yaml) và
-  [secai_target_start.py](samples/vuln_shop/secai_target_start.py) (seed DB rồi chạy app). Test vẫn chỉ sinh từ
-  lỗi mà module 4 đã tìm ra — đây là xác nhận lỗi đã biết qua HTTP thật, không phải agent tự dò tấn công mới.
+To test a different application in module 5:
+- **`inprocess` mode** (default): put `secai_harness.py` in the application's directory (a `DESCRIPTION` string and a
+  `setup(tmp_path) -> (client, env)` function); see [samples/vuln_shop/secai_harness.py](samples/vuln_shop/secai_harness.py).
+- **`http` mode** (`--mode http`, available on both CLI and web): put `secai_target.yaml` in the application's directory
+  (`start`, `port`, `health_path`, `description`, `seed`) and a `requirements.txt`; the app is built into its own
+  image and started in a container on a Docker `--internal` network (no route to the internet), tests send real HTTP
+  to the app through a client limited by request count (`--max-requests`, default 200) and log every request into the
+  report. See [samples/vuln_shop/secai_target.yaml](samples/vuln_shop/secai_target.yaml) and
+  [secai_target_start.py](samples/vuln_shop/secai_target_start.py) (seeds the DB then runs the app). Tests are still only
+  generated from bugs module 4 already found - this is confirming known bugs over real HTTP, not an agent probing for
+  new attack techniques on its own.
 
-## Kết quả hiện có
+## Current results
 
-Số liệu chi tiết từng thực nghiệm (SAST only vs SAST+LLM, dynamic scan, security test generation, RQ1-RQ5...) đã
-chuyển hết sang [docs/tong_ket_ket_qua.md](docs/tong_ket_ket_qua.md) (bảng tóm tắt theo module) và
-[docs/chuong4_ket_qua_thuc_nghiem.md](docs/chuong4_ket_qua_thuc_nghiem.md) (đầy đủ, có cách đo và giới hạn).
+Detailed per-experiment numbers (SAST only vs SAST+LLM, dynamic scan, security test generation, RQ1-RQ5...) have
+moved to [docs/tong_ket_ket_qua.md](docs/tong_ket_ket_qua.md) (per-module summary table) and
+[docs/chuong4_ket_qua_thuc_nghiem.md](docs/chuong4_ket_qua_thuc_nghiem.md) (full detail, with methodology and limitations).
 
-## An toàn
+## Safety
 
-- Module 5 chỉ chạy trên ứng dụng của chính người dùng, chạy thật bằng Docker: test do AI sinh luôn bị kiểm tra AST
-  (allow-list import, cấm xóa file/exec) trước khi chạy, và test chỉ sinh từ lỗi module 4 đã tìm ra, không phải agent
-  tự do dò tìm kỹ thuật tấn công mới.
-  - Chế độ `inprocess`: không mạng, không mount thư mục máy (code copy vào container), user không phải root, giới hạn RAM/CPU/process.
-  - Lớp kiểm tra AST chỉ là **lớp sàng lọc, không phải ranh giới bảo mật**; ranh giới thật là container (không `docker.sock`, mạng nội bộ, bỏ hết capability, giới hạn tài nguyên). `--sandbox none` chạy code AI viết trực tiếp trên máy và phải có `--allow-host-exec`.
-  - Chế độ `http`: app chạy trong container riêng trên mạng Docker `--internal` (không có đường ra internet, không
-    publish port ra máy host); container chạy test (không phải root) chỉ reach được đúng container đó. Toàn bộ traffic đi qua một
-    client Python bị giới hạn cứng số request (`--max-requests`) và ghi log từng request (method, URL, status,
-    thời gian) vào báo cáo; import `requests`/`socket`/`urllib.request` trong code AI sinh bị cấm nên không thể
-    lách qua client để tự mở kết nối khác.
-- `samples/vuln_shop` cố ý chứa lỗ hổng — không triển khai.
-- Code, tài liệu, mô tả PR là dữ liệu không tin cậy: bọc trong `<artifact>`, prompt cấm làm theo chỉ dẫn bên trong.
-- **Khi mô hình từ chối** (bộ phân loại an toàn): API tự chạy lại trên mô hình dự phòng; nếu vẫn bị từ chối thì chỉ
-  phần bị ảnh hưởng bị bỏ qua và ghi vào báo cáo (file không được phân tích ở code review, finding không sinh được test
-  ở security tests), phần còn lại vẫn chạy tiếp. Mọi lời gọi đều kèm bối cảnh trung thực: công cụ phòng thủ, test chỉ chạy
-  trên ứng dụng của chính người dùng trong sandbox không mạng, payload vô hại.
-- Web app: xem mục Web app ở trên.
-- Mã nguồn được gửi tới Claude API — chỉ quét mã bạn có quyền chia sẻ.
+- Module 5 only runs against the user's own application, with real Docker execution: AI-generated tests are always
+  checked via AST (import allow-list, forbidding file deletion/exec) before running, and tests are only generated
+  from bugs module 4 already found, not an agent freely probing for new attack techniques.
+  - `inprocess` mode: no network, no mounting of host directories (code is copied into the container), non-root user, RAM/CPU/process limits.
+  - The AST check layer is only a **screening layer, not a security boundary**; the real boundary is the container (no `docker.sock`, internal network, all capabilities dropped, resource limits). `--sandbox none` runs AI-written code directly on the host and requires `--allow-host-exec`.
+  - `http` mode: the app runs in a separate container on a Docker `--internal` network (no route to the internet, no
+    port published to the host machine); the container running the tests (non-root) can only reach that one container.
+    All traffic goes through a Python client with a hard request-count limit (`--max-requests`) that logs every request
+    (method, URL, status, timing) into the report; `requests`/`socket`/`urllib.request` imports in AI-generated code
+    are forbidden so it can't bypass the client to open its own connections.
+- `samples/vuln_shop` deliberately contains vulnerabilities — do not deploy it.
+- Code, documents, and PR descriptions are untrusted data: wrapped in `<artifact>`, the prompt forbids following instructions found inside them.
+- **When the model refuses** (a safety classifier): the API automatically retries on a fallback model; if still refused,
+  only the affected part is skipped and recorded in the report (the file isn't analyzed in code review, the finding
+  doesn't get a generated test in security tests), the rest continues running. Every call includes honest context:
+  this is a defensive tool, tests only run against the user's own application in a network-isolated sandbox, payloads are harmless.
+- Web app: see the Web app section above.
+- Source code is sent to the Claude API — only scan code you have the right to share.
 
 
-## Lịch sử phát triển và số liệu chi tiết
+## Development history and detailed data
 
-README này chỉ còn cách dùng và ghi chú hiện hành. Toàn bộ lịch sử chi tiết theo ngày — từng lần đo, từng lỗi
-tìm được và cách sửa, từng quyết định thiết kế — nằm ở:
+This README now only covers usage and current notes. The full day-by-day history — every measurement, every bug
+found and how it was fixed, every design decision — lives at:
 
-- [docs/changelog.md](docs/changelog.md) — nhật ký đầy đủ (bản README cũ trước 2026-11-17).
-- [docs/chuong4_ket_qua_thuc_nghiem.md](docs/chuong4_ket_qua_thuc_nghiem.md) — chương kết quả thực nghiệm của báo cáo.
-- [docs/tong_ket_ket_qua.md](docs/tong_ket_ket_qua.md) — tổng hợp theo module.
-- [docs/related_work.md](docs/related_work.md) — đối chiếu công trình liên quan, nguồn của từng quyết định thiết kế.
-- [docs/de_cuong.md](docs/de_cuong.md) — đề cương, câu hỏi nghiên cứu, kế hoạch.
+- [docs/changelog.md](docs/changelog.md) — the full log (the old README before 2026-11-17).
+- [docs/chuong4_ket_qua_thuc_nghiem.md](docs/chuong4_ket_qua_thuc_nghiem.md) — the experimental results chapter of the thesis.
+- [docs/tong_ket_ket_qua.md](docs/tong_ket_ket_qua.md) — results summarized by module.
+- [docs/related_work.md](docs/related_work.md) — related-work comparison, source of each design decision.
+- [docs/de_cuong.md](docs/de_cuong.md) — outline, research questions, plan.
