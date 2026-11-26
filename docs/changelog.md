@@ -3008,6 +3008,30 @@ Validate: `semgrep --validate` trên cả 2 file rule - hợp lệ, 28 rule. Tes
 `scan_polyglot()` trên fixture `rsa.GenerateKey(nil, 1024)` - vẫn bắt được `polyglot.go-weak-rsa` bình
 thường. Toàn bộ test suite: 1191 passed, 3 skipped - xanh.
 
+## 2026-11-26: Điều tra CVEfixes để mở rộng benchmark PR-review - license OK nhưng CHẤT LƯỢNG NHÃN KHÔNG ĐỦ TIN CẬY, không triển khai
+
+Từ vòng research trước, CVEfixes (bộ dữ liệu commit fix CVE thật, đa ngôn ngữ) được coi là hướng khả thi nhất
+để mở rộng benchmark PR-review ra ngoài dữ liệu tổng hợp OWASP BenchmarkJava. Kiểm tra kỹ trước khi làm:
+
+**License: DÙNG ĐƯỢC** - code/script của CVEfixes (`github.com/secureIT-project/CVEfixes`) là MIT; bộ dữ liệu
+(SQLite DB trên Zenodo) là CC BY 4.0. Cách dùng an toàn license (giống cách đã làm với OWASP BenchmarkJava):
+chỉ lấy metadata (repo, commit hash, CWE, file) từ DB của CVEfixes, rồi tự fetch commit thật từ repo GỐC của
+từng dự án lúc chạy - không vendor DB của CVEfixes hay code của bất kỳ dự án nào khác vào đây.
+
+**Chất lượng nhãn: KHÔNG ĐỦ TIN CẬY - quyết định KHÔNG triển khai pipeline tự động.** Chính paper của CVEfixes
+thừa nhận: commit fix có thể chứa thay đổi không liên quan (tangled), fix có thể chưa trọn vẹn (commit sau mới
+xong), và không có bước kiểm định nhãn thủ công hay báo cáo tỷ lệ sai nào. Một nghiên cứu độc lập (replication
+của VulRepair, dùng chung Big-Vul + CVEfixes) đo được *56% nhãn sai* trên mẫu 10 CWE phổ biến nhất, và phát
+hiện CVEfixes/Big-Vul trùng lặp/mâu thuẫn nhãn nặng (rút gọi trùng lặp làm tỷ lệ "dự đoán đúng hoàn toàn" rơi
+từ ~40% xuống 8,91%) - cùng lỗi gốc (heuristic "gán nhãn lỗi cho MỌI dòng bị đụng trong commit fix", không
+kiểm định tay) mà Big-Vul/DiverseVul đã bị loại trước đó trong phiên này.
+
+Ghi lại thiết kế (không triển khai) ở `eval/cve_cases_design.md`: nếu muốn dùng, CVEfixes chỉ nên là công cụ
+LỌC ỨNG VIÊN (query DB một lần, lọc commit fix nhỏ/không merge, đa ngôn ngữ), sau đó BẮT BUỘC người kiểm định
+tay từng ca trước khi đưa vào `ground_truth_cve.yaml` (giống cách `ground_truth.yaml`/`ground_truth_benchmarkjava.yaml`
+hiện tại được kiểm tay, không copy nguyên từ nguồn gốc) - việc này cần ngân sách thời gian kiểm định tay riêng,
+chưa có trong phiên này nên dừng ở thiết kế.
+
 
 ## 2026-11-25: Thử so sánh model (`gemini-3.8-flash`) thất bại - hạn mức riêng 20 request/ngày, không phải 500
 
