@@ -274,6 +274,34 @@ def test_java_path_traversal_concat_flags_direct_and_one_hop_only(tmp_path):
 
 
 @needs_semgrep
+def test_java_sql_and_command_injection_concat_already_ignore_the_idiomatic_safe_forms(tmp_path):
+    """Investigated this round whether java-sql-injection-concat/java-command-injection-concat need a pattern-not
+    exclusion for PreparedStatement placeholders / ProcessBuilder argument arrays (the real idiomatic Java fixes,
+    analogous to shlex.quote in Python). Both rules already get this right by construction, with no change needed:
+    they only match when the SQL or command text itself is built by string concatenation, so a PreparedStatement
+    with a '?' placeholder (value bound separately via setString) and a ProcessBuilder command list built from
+    SEPARATE array elements (never concatenated into one string) are not matched - confirmed here as a regression
+    test. Note a PreparedStatement whose own query TEXT is concatenated is still correctly flagged: the class name
+    alone is not a sanitizer, so no blanket 'uses PreparedStatement' exclusion was added - that would have hidden
+    a real vulnerability."""
+    src = ("import javax.servlet.http.*;\nimport java.sql.*;\nimport java.util.*;\nclass A {\n"
+           "  void safeSql(Connection c, HttpServletRequest r) throws Exception {\n"
+           "    PreparedStatement ps = c.prepareStatement(\"SELECT * FROM users WHERE name = ?\");\n"
+           "    ps.setString(1, r.getParameter(\"name\"));\n    ps.executeQuery();\n  }\n"
+           "  void unsafePrepared(Connection c, HttpServletRequest r) throws Exception {\n"
+           "    PreparedStatement ps = c.prepareStatement(\"SELECT * FROM users WHERE name = '\" + r.getParameter(\"name\") + \"'\");\n"
+           "    ps.executeQuery();\n  }\n"
+           "  void safeCmd(HttpServletRequest r) throws Exception {\n"
+           "    List<String> cmd = new ArrayList<>();\n    cmd.add(\"grep\");\n"
+           "    cmd.add(r.getParameter(\"pattern\"));\n    cmd.add(\"/var/log/app.log\");\n"
+           "    ProcessBuilder pb = new ProcessBuilder(cmd);\n    pb.start();\n  }\n}\n")
+    got = _semgrep_java(LOCAL_RULES, src, tmp_path)
+    assert ("java-sql-injection-concat", 11) in got
+    assert not any(check == "java-sql-injection-concat" and ln in (6, 7, 8) for check, ln in got)
+    assert not any(check == "java-command-injection-concat" for check, ln in got)
+
+
+@needs_semgrep
 def test_java_taint_rules_need_request_data_to_reach_the_sink(tmp_path):
     src = ("import javax.servlet.http.*;\nclass A {\n"
            "  void bad(HttpServletRequest r, java.sql.Statement s) throws Exception {\n"
@@ -408,3 +436,27 @@ def test_subprocess_shell_true_does_not_flag_shlex_quote_wrapped_arguments(tmp_p
            "def c(name): subprocess.call(\"echo \" + shlex.quote(name), shell=True)\n"            # 5 safe: quoted
            "def d(name): subprocess.run(\"echo \" + shlex.quote(name), shell=True)\n")            # 6 safe: quoted
     assert _semgrep(LOCAL_RULES, src, tmp_path) == [("subprocess-shell-true", 3), ("subprocess-shell-true", 4)]
+
+
+@needs_semgrep
+def test_js_command_injection_ignores_execfile_spawn_arrays_and_shell_quote(tmp_path):
+    """js-command-injection targets exec/execSync (which run the string through a shell); execFile/spawn with an
+    argument ARRAY never invoke a shell, so they were never matched by this rule at all - confirmed here rather
+    than widened, since that is the real idiomatic Node fix and is already a one-hop-recognisable distinction by
+    construction. The one addition this round is a pattern-not-regex for the npm shell-quote package's quote(),
+    textually adjacent in the same call, same technique as python-security.yaml's shlex.quote exclusion - Node has
+    no stdlib equivalent of shlex, so unlike Python this is a narrower, package-specific idiom, not stdlib-wide."""
+    (tmp_path / "app.js").write_text(
+        "const { exec, execSync, execFile, spawn } = require('child_process');\n"
+        "const { quote } = require('shell-quote');\n"
+        "function a(req) { exec('ls ' + req.query.dir); }\n"                              # 3 insecure
+        "function b(req) { execSync(`grep ${req.body.pattern} /var/log/app.log`); }\n"    # 4 insecure
+        "function c(req) { execFile('ls', ['-la', req.query.dir]); }\n"                   # 5 safe: array, no shell
+        "function d(req) { spawn('grep', [req.body.pattern, '/var/log/app.log']); }\n"     # 6 safe: array, no shell
+        "function e(req) { exec('ls ' + quote([req.query.dir])); }\n")                     # 7 safe: quoted
+    proc = subprocess.run(["semgrep", "scan", "--config", str(LOCAL_RULES), "--no-git-ignore", "--json", "--quiet",
+                           "--metrics=off", str(tmp_path)], capture_output=True, text=True)
+    got = {(r["check_id"].split(".")[-1], r["start"]["line"]) for r in json.loads(proc.stdout)["results"]}
+    assert {("js-command-injection", 3), ("js-command-injection", 4)} <= got
+    assert not any(ln in (5, 6, 7) for _, ln in got)
+
