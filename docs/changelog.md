@@ -2961,3 +2961,16 @@ có hạn mức riêng chỉ 20/ngày trên key free - không đủ chạy dù c
 nào, không có gì để so sánh. Xoá thư mục output rỗng (toàn lỗi). Để lại cho phiên sau: thử model khác có hạn mức
 đủ lớn (hoặc chạy mẫu nhỏ hơn 20 ca cho vừa hạn mức `gemini-3.8-flash`), hoặc kiếm thêm key/provider khác hẳn để
 có so sánh chéo thật sự (OpenAI/Claude/DeepSeek) thay vì chỉ các model Gemini.
+
+## 2026-11-26: Đóng lại đề xuất sửa `AUTHZ_CHECK` cho Java - hoá ra đã được vá chung (generic) từ trước
+
+Rà lại đề xuất sửa #1 ở mục 2026-11-25 (thêm câu "uncertain khi auth nằm ngoài file" riêng cho Java vào
+`AUTHZ_CHECK`, `secai/llm.py`). Đọc lại `AUTHZ_CHECK` hiện tại thì câu đó **đã có sẵn, viết chung cho mọi
+ngôn ngữ** (không nhắc riêng Java/Spring): *"When it may sit outside the code shown, say that instead of
+assuming either way."* - vá từ một commit trước (`17241e8`, ngày 02/11), không phải vá riêng cho phát hiện
+hôm 2026-11-25. Vậy đề xuất #1 coi như **đã đóng/không cần làm thêm**, không phải việc còn tồn đọng. Đề xuất
+#2 (đo lại có kiểm soát trước/sau vá) do đó cũng không còn ý nghĩa như cũ (không có "trước/sau" để so) -
+nếu muốn đo tiếp, nên đo xem câu uncertain này có THỰC SỰ được model tuân theo trong 18 ca Java mẫu hay
+không (có thể model đã thấy câu này nhưng vẫn chọn báo "missing" thay vì "uncertain" - cần đọc lại review
+JSON của 18 ca để xác nhận). Đề xuất #3 và #4 (đồng bộ cơ chế đo, de-dup theo file+CWE) vẫn còn nguyên giá
+trị, chưa làm.
