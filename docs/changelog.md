@@ -2979,6 +2979,35 @@ attempts") - đã xoá file lỗi này và file lỗi quota để lần resume s
 nhầm. Trạng thái hiện tại: `sast-floor` + `baseline-tiered` + `+verify` đã xong trọn vẹn 15/15; `+verify-
 rounds3` còn 13/15; `+vote3`, `+exclusions-off`, `+exclusions-strict`, `+counterfactual-drop` chưa bắt đầu.
 
+## 2026-11-26: Thêm 2 rule Go lấy ý tưởng từ gosec + 1 bộ lọc sanitizer lấy ý tưởng từ Semgrep - không copy code gốc
+
+Theo yêu cầu "research rồi học từ dự án mã nguồn mở làm tốt" nhưng **không copy-paste code có license** (đã
+giải thích với người dùng: trích dẫn trong báo cáo không thay thế nghĩa vụ license phần mềm - copyleft như
+GPL/AGPL vẫn áp dụng dù có ghi nguồn). Cách làm: chỉ học Ý TƯỞNG (loại CWE/pattern cần bắt), viết lại hoàn
+toàn bằng code riêng theo đúng style một-hop/non-taint đã có của `rules/*.yaml`, ghi nguồn cảm hứng vào
+`THIRD_PARTY_NOTICES.md`.
+
+Thêm vào `rules/go-security.yaml`:
+- `go-zip-slip` (CWE-22, lấy ý tưởng từ **gosec G305**): bắt `filepath.Join($DEST, f.Name)` trong vòng lặp
+  `zr.File` khi không strip qua `filepath.Base(f.Name)` - zip slip kinh điển.
+- `go-decompression-bomb` (CWE-409, lấy ý tưởng từ **gosec G110**): bắt `io.Copy($W, $GZ)` ngay sau
+  `gzip.NewReader(...)` một-hop, khi không bọc qua `io.LimitReader`.
+- Từ chối thêm **G104** (lỗi bị bỏ qua - không phân biệt được "cố tình bỏ qua" với "đã kiểm tra chỗ khác"
+  bằng regex một-hop) và **G101** (hardcode credential - Go không có một pattern idiomatic duy nhất, đã có
+  `polyglot.py`'s `hardcoded-cred` own-pattern ở độ tin cậy thấp hơn).
+
+Sửa `rules/python-security.yaml`: rule `subprocess-shell-true` (CWE-78) thêm `pattern-not-regex` loại trừ
+khi đối số đã được bọc qua `shlex.quote(...)` - lấy ý tưởng từ khái niệm thiết kế taint/sanitizer công khai
+của Semgrep (không copy rule YAML cụ thể nào). Đã thử áp dụng ý tưởng tương tự cho Go (`exec.Command` sau
+khi validate qua `regexp`) nhưng từ chối vì validate call hiếm khi nằm sát exec call trong code Go thật -
+không khả thi với một-hop.
+
+Validate: `semgrep --validate` trên cả 2 file rule - hợp lệ, 28 rule. Test fixture tay cho từng rule mới
+(bad/safe đều đúng kỳ vọng), thêm 3 test vào `tests/test_rules.py`. Xác nhận lại rõ ràng rủi ro regression
+đã gặp trước đây (rule mới làm Go bị coi là "deep" rồi bỏ qua own-pattern check): gọi trực tiếp
+`scan_polyglot()` trên fixture `rsa.GenerateKey(nil, 1024)` - vẫn bắt được `polyglot.go-weak-rsa` bình
+thường. Toàn bộ test suite: 1191 passed, 3 skipped - xanh.
+
 
 ## 2026-11-25: Thử so sánh model (`gemini-3.8-flash`) thất bại - hạn mức riêng 20 request/ngày, không phải 500
 
