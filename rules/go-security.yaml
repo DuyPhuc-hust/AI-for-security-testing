@@ -21,6 +21,15 @@
 # a variable named like a secret" rule would be far noisier than python-security.yaml's hardcoded-flask-secret;
 # text/template vs html/template XSS (CWE-79) - which one is "wrong" depends entirely on whether the rendered
 # output is HTML, which is not visible from the import or the call site alone.
+#
+# Rejected again this round (gosec G-code survey, 2026-11-26, idea only - no gosec source copied): G104 unhandled
+# error on a security-relevant call - a one-hop regex cannot tell "err is ignored" from "err is used two lines
+# later" or "err is checked by a helper", so the rule would either fire on every `_, _ = f.Close()` (most of them
+# fine) or need the exact interprocedural tracking this file's rules deliberately avoid; G101 hardcoded
+# credentials - still no single idiomatic "the app secret" call in Go the way Python has app.secret_key, so no
+# narrow Semgrep pattern was added here, but a broader name-based lead already exists as the "hardcoded-cred"
+# own-pattern check in secai/polyglot.py (CWE-798, Go-specific: a credential-like variable name assigned a
+# string literal of 6+ chars), which is the right place for a lower-confidence name-based lead like this one.
 rules:
   - id: go-weak-hash
     languages: [go]
@@ -108,3 +117,57 @@ rules:
       - pattern: exec.Command("bash", "-c", "..." + $X)
       - pattern: exec.Command("/bin/sh", "-c", "..." + $X)
       - pattern: exec.Command("/bin/bash", "-c", "..." + $X)
+
+  # New this round, idea from gosec's public G-code list (securego/gosec, Apache-2.0) - G305 "zip slip": an
+  # archive entry's Name field is attacker-controlled (it comes from inside the archive, not from the archive's
+  # own path), so joining it straight into a destination path with filepath.Join lets a crafted entry name such
+  # as "../../etc/passwd" write outside the intended directory. This is one-hop and risky by construction, same
+  # bar as the rules above: it does not need to prove the archive itself came from an untrusted source. The
+  # idiomatic fix (filepath.Base(f.Name), which strips any directory component) is recognised as a sanitizer and
+  # excluded, the same sanitizer-recognition idea used for shlex.quote(...) in rules/python-security.yaml's
+  # subprocess-shell-true.
+  - id: go-zip-slip
+    languages: [go]
+    severity: ERROR
+    message: >-
+      Zip archive entry's Name is joined into a destination path without stripping directory components -
+      a crafted archive entry (e.g. "../../etc/passwd") can write outside the destination directory (zip
+      slip). Use filepath.Base(f.Name) (or validate the joined path stays under dest) before writing.
+    metadata: {cwe: ["CWE-22"]}
+    patterns:
+      - pattern: |
+          for $_, $F := range $ZR.File {
+              ...
+              filepath.Join($DEST, $F.Name)
+              ...
+          }
+      - pattern-not: |
+          for $_, $F := range $ZR.File {
+              ...
+              filepath.Join($DEST, filepath.Base($F.Name))
+              ...
+          }
+
+  # New this round, idea from gosec's public G-code list - G110 "potential DoS via decompression bomb": a
+  # gzip.Reader produced by gzip.NewReader is copied with io.Copy and no size limit, so a small compressed
+  # payload can expand without bound and exhaust memory or disk. One-hop: the reader returned by gzip.NewReader
+  # is tracked to the very next io.Copy call that reads it, the same one-variable-assignment hop already used by
+  # rules/python-security.yaml's xpath-built-from-string ($Q assigned, then used at $F.XPath($Q)). Wrapping the
+  # reader in io.LimitReader before the copy is recognised as the fix and excluded.
+  - id: go-decompression-bomb
+    languages: [go]
+    severity: WARNING
+    message: >-
+      io.Copy reads straight from a gzip.NewReader with no size limit - a small compressed input can expand
+      to exhaust memory or disk (decompression bomb). Wrap the reader with io.LimitReader (or use io.CopyN)
+      before copying it.
+    metadata: {cwe: ["CWE-409"]}
+    patterns:
+      - pattern: |
+          $GZ, $ERR := gzip.NewReader(...)
+          ...
+          io.Copy($W, $GZ)
+      - pattern-not: |
+          $GZ, $ERR := gzip.NewReader(...)
+          ...
+          io.Copy($W, io.LimitReader($GZ, ...))
