@@ -2951,6 +2951,25 @@ pháp luận: phần lớn khoảng cách 0,22 so với 0,66-0,73 đã nêu trư
 nhau (một lượt so với có vote/verify), không phải bằng chứng về khoảng cách ngôn ngữ Java/Python ở cùng cấu hình -
 khoảng cách thật, nếu so đúng cơ chế, gần 0,38 so với 0,22 hơn là 0,66-0,73 so với 0,22.
 
+## 2026-11-26: Build xong harness `eval/ablation_study.py` (RQ4), thử chạy pilot thật thì hết quota ngay case 2
+
+Xây xong `eval/ablation_study.py` + `tests/test_ablation_study.py` (8 biến thể: sast-floor không tốn LLM,
+baseline-tiered, +verify, +verify-rounds3, +vote3, +exclusions off/strict, +counterfactual-drop; tái dùng
+`pr_cases`/`run_pr_eval`/`evaluate_pr` có sẵn, không viết lại logic chấm điểm). Validate bằng mock trước
+(không tốn quota) - xem chi tiết trong docstring của file.
+
+Thử chạy thật với key mới (`gemini-3.5-flash-lite`, mẫu 15 ca/seed 42): biến thể `sast-floor` chạy xong trọn
+vẹn 15/15 (không tốn LLM, kết quả giữ lại ở `eval/results/2026-11-26/ablation_pilot/sast-floor/`). Biến thể
+`baseline-tiered` mới làm được 1/15 ca (`vuln-shop-introduces`: 9 comment, verdict request_changes) thì lỗi
+`429 Provider quota exhausted (limit 500 requests/day)` - nghĩa là key này đã dùng gần hết 500 request trong
+ngày TRƯỚC KHI chạy ablation (không phải do ablation tự tiêu hết - mới gọi được vài request). Dừng ngay theo
+quy ước đã có (không để nó chạy tiếp rồi lỗi hàng loạt). Đã xoá 2 file `.json` trạng thái `error` dở dang
+(`vuln-shop-fixes`, `bench-BenchmarkTest00074-vuln`) ở `baseline-tiered/` vì cơ chế `--resume` của script chỉ
+kiểm tra file có tồn tại hay không (không phân biệt `ok`/`error`) - để file lỗi lại sẽ bị bỏ qua nhầm ở lần
+chạy sau thay vì được thử lại. Thông báo lỗi cho biết quota reset sau khoảng 5h17 tính từ lúc lỗi (~15:00
+cùng ngày). Để lại cho lần chạy tiếp: chạy lại đúng lệnh cũ (script tự resume, bỏ qua `sast-floor` đã xong),
+khi có quota mới.
+
 
 ## 2026-11-25: Thử so sánh model (`gemini-3.8-flash`) thất bại - hạn mức riêng 20 request/ngày, không phải 500
 
