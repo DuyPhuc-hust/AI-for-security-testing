@@ -3032,6 +3032,25 @@ tay từng ca trước khi đưa vào `ground_truth_cve.yaml` (giống cách `gr
 hiện tại được kiểm tay, không copy nguyên từ nguồn gốc) - việc này cần ngân sách thời gian kiểm định tay riêng,
 chưa có trong phiên này nên dừng ở thiết kế.
 
+## 2026-11-26: Mở rộng ý tưởng sanitizer-exclusion sang JS/Java - 1 bên sửa được, 1 bên xác nhận đã đúng từ đầu
+
+Theo ý tưởng của rule `subprocess-shell-true` Python (loại trừ khi đối số qua `shlex.quote`), kiểm tra xem
+JS/Java có sanitizer idiomatic một-hop tương đương không.
+
+**JavaScript**: `js-command-injection` (CWE-78) vốn đã chỉ bắt `exec`/`execSync` - KHÔNG bắt `execFile`/`spawn`
+với mảng tham số (cách sửa idiomatic thật của Node, không qua shell) nên không cần sửa phần đó. Tìm thấy 1 false
+positive thật: dùng `quote()` của gói `shell-quote` để escape vẫn bị báo nhầm - đã thêm `pattern-not-regex` loại
+trừ, xác nhận cả 2 chiều (ca đã quote không còn bị báo; ca `exec`/`execSync` nối chuỗi trực tiếp vẫn bị báo đúng).
+
+**Java**: kiểm tra `java-sql-injection-concat`/`java-command-injection-concat` - cả hai đã KHÔNG báo nhầm với
+`PreparedStatement` (bind qua `setString`) hay `ProcessBuilder` dùng mảng tham số tách riêng (đã đúng từ đầu, vì
+rule chỉ bắt khi chính câu SQL/lệnh được nối chuỗi) - **không sửa gì**, và cố tình KHÔNG thêm loại trừ theo kiểu
+"thấy PreparedStatement là an toàn" vì sẽ gây bỏ sót ca PreparedStatement mà câu SQL bên trong vẫn bị nối chuỗi
+(vẫn có lỗi thật).
+
+Validate: `semgrep --validate` 34 rule hợp lệ; fixture tay 7 ca (JS/Java an toàn/không an toàn) đúng kỳ vọng;
+thêm 2 test vào `tests/test_rules.py`. Toàn bộ test suite: 1193 passed, 3 skipped - xanh.
+
 
 ## 2026-11-25: Thử so sánh model (`gemini-3.8-flash`) thất bại - hạn mức riêng 20 request/ngày, không phải 500
 
