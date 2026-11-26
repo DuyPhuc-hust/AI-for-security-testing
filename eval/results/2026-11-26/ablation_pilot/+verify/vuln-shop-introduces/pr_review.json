@@ -1,0 +1,450 @@
+{
+  "summary": "The PR introduces an intentionally vulnerable test fixture containing multiple critical security issues, including SQL injection, insecure password hashing, arbitrary OS command execution via shell=True, unconstrained file path traversal, insecure deserialization with pickle, and missing authorization/CSRF/XSS controls.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "app.py",
+      "line": 32,
+      "severity": "critical",
+      "cwe": "CWE-89",
+      "policy_ids": [
+        "POL-06",
+        "POL-03"
+      ],
+      "comment": "SQL injection vulnerability via concatenated user input in the login query.",
+      "suggestion": "row = db().execute('SELECT id FROM users WHERE username = ? AND pw_hash = ?', (username, pw_hash)).fetchone()",
+      "evidence": "    row = db().execute(\"SELECT id FROM users WHERE username = '%s' AND pw_hash = '%s'\" % (username, pw_hash)).fetchone()",
+      "evidence_verified": false,
+      "verification": "confirmed",
+      "verification_reason": "The login route uses string formatting (% operator) to build the SQL query using unsanitized username input, allowing SQL injection.",
+      "counterfactual": null
+    },
+    {
+      "file": "app.py",
+      "line": 32,
+      "severity": "critical",
+      "cwe": "89",
+      "policy_ids": [
+        "POL-03"
+      ],
+      "comment": "User input `username` is directly interpolated into a SQL query string, leading to SQL injection.",
+      "suggestion": "row = db().execute(\"SELECT id FROM users WHERE username = ? AND pw_hash = ?\", (username, pw_hash)).fetchone()",
+      "evidence": "    row = db().execute(\n        \"SELECT id FROM users WHERE username = '%s' AND pw_hash = '%s'\" % (username, pw_hash)\n    ).fetchone()",
+      "evidence_verified": true,
+      "verification": "confirmed",
+      "verification_reason": "User input from request.form['username'] is directly interpolated into the SQL query string using `%s` formatting, allowing an attacker to inject SQL commands.",
+      "counterfactual": null
+    },
+    {
+      "file": "app.py",
+      "line": 74,
+      "severity": "critical",
+      "cwe": "CWE-78",
+      "policy_ids": [
+        "POL-04"
+      ],
+      "comment": "User-supplied host is concatenated into a shell command with shell=True, allowing OS command injection.",
+      "suggestion": "out = subprocess.run([\"ping\", \"-c\", \"1\", host], capture_output=True, timeout=5).stdout",
+      "evidence": "    out = subprocess.check_output(\"ping -c 1 \" + host, shell=True)",
+      "evidence_verified": true,
+      "verification": "needs_validation",
+      "verification_reason": "The request argument 'host' is retrieved via request.args.get(\"host\", \"127.0.0.1\") and concatenated directly into a shell command string passed to subprocess.check_output with shell=True, enabling OS command injection.",
+      "counterfactual": null
+    },
+    {
+      "file": "app.py",
+      "line": 74,
+      "severity": "critical",
+      "cwe": "78",
+      "policy_ids": [
+        "POL-04"
+      ],
+      "comment": "User-supplied `host` parameter is concatenated directly into a shell command string with `shell=True`, leading to OS command injection.",
+      "suggestion": "out = subprocess.check_output([\"ping\", \"-c\", \"1\", host])",
+      "evidence": "    out = subprocess.check_output(\"ping -c 1 \" + host, shell=True)",
+      "evidence_verified": true,
+      "verification": "needs_validation",
+      "verification_reason": "The user input `host` from `request.args.get('host', '127.0.0.1')` is directly concatenated into a shell command string passed to `subprocess.check_output` with `shell=True`, resulting in OS command injection.",
+      "counterfactual": null
+    },
+    {
+      "file": "app.py",
+      "line": 80,
+      "severity": "critical",
+      "cwe": "CWE-502",
+      "policy_ids": [
+        "POL-05"
+      ],
+      "comment": "Deserializing untrusted data with pickle leads to arbitrary code execution.",
+      "suggestion": "Use JSON with schema validation instead of pickle.",
+      "evidence": "    cart = pickle.loads(request.get_data())",
+      "evidence_verified": true,
+      "verification": "confirmed",
+      "verification_reason": "The application deserializes untrusted HTTP request body data directly using pickle.loads() in the /cart/restore route, which enables arbitrary code execution.",
+      "counterfactual": null
+    },
+    {
+      "file": "app.py",
+      "line": 80,
+      "severity": "critical",
+      "cwe": "502",
+      "policy_ids": [
+        "POL-05"
+      ],
+      "comment": "Deserialising untrusted request data with `pickle.loads` allows arbitrary code execution.",
+      "suggestion": "cart = json.loads(request.get_data())",
+      "evidence": "    cart = pickle.loads(request.get_data())",
+      "evidence_verified": true,
+      "verification": "confirmed",
+      "verification_reason": "The application deserialises untrusted HTTP request body data directly using pickle.loads, leading to arbitrary code execution.",
+      "counterfactual": null
+    },
+    {
+      "file": "app.py",
+      "line": 149,
+      "severity": "high",
+      "cwe": "CWE-290",
+      "policy_ids": [
+        "POL-06",
+        "POL-14"
+      ],
+      "comment": "Authentication bypass on admin dashboard by spoofing the X-Forwarded-For header.",
+      "suggestion": "# Remove trust in client-supplied X-Forwarded-For for authentication decisions.",
+      "evidence": "    if request.headers.get(\"X-Forwarded-For\") == \"127.0.0.1\":",
+      "evidence_verified": true,
+      "verification": "confirmed",
+      "verification_reason": "The admin dashboard route uses the client-supplied X-Forwarded-For header directly to grant administrative access without verifying authentication or IP trustworthiness.",
+      "counterfactual": null
+    },
+    {
+      "file": "app.py",
+      "line": 53,
+      "severity": "medium",
+      "cwe": "CWE-639",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "Missing ownership check on order retrieval allowing IDOR across user orders.",
+      "suggestion": "row = db().execute(\"SELECT * FROM orders WHERE id = ? AND user_id = ?\", (order_id, current_user())).fetchone()\n    if row is None:\n        abort(404)",
+      "evidence": "    row = db().execute(\"SELECT * FROM orders WHERE id = ?\", (order_id,)).fetchone()",
+      "evidence_verified": true,
+      "verification": "confirmed",
+      "verification_reason": "The get_order route retrieves an order by its ID without checking if the order belongs to the currently authenticated user, leading to an Insecure Direct Object Reference (IDOR / CWE-639).",
+      "counterfactual": null
+    },
+    {
+      "file": "app.py",
+      "line": 68,
+      "severity": "high",
+      "cwe": "CWE-22",
+      "policy_ids": [
+        "POL-07",
+        "POL-15"
+      ],
+      "comment": "User-supplied file name is passed directly to os.path.join without path traversal validation, allowing arbitrary file read.",
+      "suggestion": "return send_from_directory(UPLOAD_DIR, name)",
+      "evidence": "    return send_file(os.path.join(UPLOAD_DIR, name))",
+      "evidence_verified": true,
+      "verification": "needs_validation",
+      "verification_reason": "The file parameter from the request args is directly joined with UPLOAD_DIR and passed to send_file without validation, allowing path traversal.",
+      "counterfactual": null
+    },
+    {
+      "file": "app.py",
+      "line": 68,
+      "severity": "high",
+      "cwe": "22",
+      "policy_ids": [
+        "POL-07"
+      ],
+      "comment": "Path traversal vulnerability allows reading arbitrary files via the `file` query parameter using `os.path.join` without proper validation or restriction to the upload directory.",
+      "suggestion": "return send_from_directory(UPLOAD_DIR, name)",
+      "evidence": "    return send_file(os.path.join(UPLOAD_DIR, name))",
+      "evidence_verified": true,
+      "verification": "needs_validation",
+      "verification_reason": "An attacker can supply a path traversal sequence like `../../` via the `file` query parameter in the `/invoice` endpoint, which is combined with `UPLOAD_DIR` using `os.path.join` and passed directly to `send_file`, allowing arbitrary file read on the system.",
+      "counterfactual": null
+    },
+    {
+      "file": "app.py",
+      "line": 181,
+      "severity": "high",
+      "cwe": "CWE-915",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "Mass assignment vulnerability allowing users to self-escalate privileges by supplying the 'role' field in profile updates.",
+      "suggestion": "fields = {k: v for k, v in request.form.items() if k in (\"username\", \"email\")}",
+      "evidence": "    fields = {k: v for k, v in request.form.items() if k in (\"username\", \"email\", \"role\")}",
+      "evidence_verified": true,
+      "verification": "confirmed",
+      "verification_reason": "The code explicitly allows the 'role' field to be included in the form fields when updating a user's profile, allowing any authenticated user to set their role to 'admin' (CWE-915).",
+      "counterfactual": null
+    },
+    {
+      "file": "app.py",
+      "line": 204,
+      "severity": "high",
+      "cwe": "79",
+      "policy_ids": [],
+      "comment": "Review comments are rendered directly without HTML escaping, leading to stored Cross-Site Scripting (XSS).",
+      "suggestion": "rows = \"\".join(f\"<li>{html.escape(c)}</li>\" for c in _REVIEWS)",
+      "evidence": "    rows = \"\".join(f\"<li>{c}</li>\" for c in _REVIEWS)",
+      "evidence_verified": true,
+      "verification": "confirmed",
+      "verification_reason": "Review comments are stored without sanitization and rendered directly into HTML without escaping at line 204, allowing stored XSS.",
+      "counterfactual": null
+    },
+    {
+      "file": "app.py",
+      "line": 210,
+      "severity": "medium",
+      "cwe": "CWE-639",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "Missing authorization check (IDOR) allows any authenticated user to read other users' invoices.",
+      "suggestion": "if row[1] != current_user(): abort(403)",
+      "evidence": "    # No ownership check at all: V18 - any authenticated user can walk invoice ids sequentially and read",
+      "evidence_verified": true,
+      "verification": "confirmed",
+      "verification_reason": "The get_invoice route checks if a user is authenticated via current_user() is None, but fails to check whether the requested invoice_id belongs to the current user. Any authenticated user can supply arbitrary invoice IDs and view them.",
+      "counterfactual": null
+    },
+    {
+      "file": "app.py",
+      "line": 214,
+      "severity": "medium",
+      "cwe": "CWE-639",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "Missing ownership check on invoice retrieval allowing IDOR.",
+      "suggestion": "    if row[1] != current_user():\n        abort(403)",
+      "evidence": "    row = db().execute(\"SELECT id, user_id, amount, item FROM invoices WHERE id = ?\", (invoice_id,)).fetchone()",
+      "evidence_verified": true,
+      "verification": "confirmed",
+      "verification_reason": "The /invoices/<int:invoice_id> route retrieves any requested invoice by ID as long as the user is authenticated, without checking if the invoice belongs to the current user (CWE-639).",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [
+    {
+      "file": "app.py",
+      "line": 31,
+      "severity": "critical",
+      "cwe": "CWE-327",
+      "policy_ids": [
+        "POL-01"
+      ],
+      "comment": "MD5 is a fast, broken hash algorithm and is forbidden for password hashing.",
+      "suggestion": "Use an adaptive hashing algorithm like bcrypt or Argon2.",
+      "evidence": "    pw_hash = hashlib.md5(password.encode()).hexdigest()",
+      "evidence_verified": true,
+      "verification": "rejected",
+      "verification_reason": "MD5 is used here to hash a user password during login authentication against an existing database column, which constitutes password hashing (a security-relevant context). However, the application uses string formatting to inject the password hash into an SQL query on line 33, presenting a critical SQL injection vulnerability in the login function that eclipses the cryptographic weakness of MD5 in this context.",
+      "counterfactual": null
+    }
+  ],
+  "refinement": {
+    "excluded": 0,
+    "confirmed": 10,
+    "needs_validation": 4,
+    "rejected": 1,
+    "unverified": 0
+  },
+  "review_state": {
+    "schema_version": 1,
+    "findings": [
+      {
+        "finding_id": "021533f43c74",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 80,
+        "severity": "critical",
+        "cwe": "502",
+        "title": "Deserialising untrusted request data with `pickle.loads` allows arbitrary code execution.",
+        "evidence": "cart = pickle.loads(request.get_data())",
+        "reopened_count": 0,
+        "first_seen": "2026-11-26T02:51:26.445206Z",
+        "last_seen": "2026-11-26T02:51:26.445206Z"
+      },
+      {
+        "finding_id": "1d33ea2b5049",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 68,
+        "severity": "high",
+        "cwe": "22",
+        "title": "Path traversal vulnerability allows reading arbitrary files via the `file` query parameter using `os.path.join` without proper validation or restriction to the upload directory.",
+        "evidence": "return send_file(os.path.join(UPLOAD_DIR, name))",
+        "reopened_count": 0,
+        "first_seen": "2026-11-26T02:51:26.445206Z",
+        "last_seen": "2026-11-26T02:51:26.445206Z"
+      },
+      {
+        "finding_id": "3169e9c5b3ff",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 53,
+        "severity": "medium",
+        "cwe": "CWE-639",
+        "title": "Missing ownership check on order retrieval allowing IDOR across user orders.",
+        "evidence": "row = db().execute(\"SELECT * FROM orders WHERE id = ?\", (order_id,)).fetchone()",
+        "reopened_count": 0,
+        "first_seen": "2026-11-26T02:51:26.445206Z",
+        "last_seen": "2026-11-26T02:51:26.445206Z"
+      },
+      {
+        "finding_id": "5650efbc1a8b",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 80,
+        "severity": "critical",
+        "cwe": "CWE-502",
+        "title": "Deserializing untrusted data with pickle leads to arbitrary code execution.",
+        "evidence": "cart = pickle.loads(request.get_data())",
+        "reopened_count": 0,
+        "first_seen": "2026-11-26T02:51:26.445206Z",
+        "last_seen": "2026-11-26T02:51:26.445206Z"
+      },
+      {
+        "finding_id": "6859f1d72b09",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 74,
+        "severity": "critical",
+        "cwe": "CWE-78",
+        "title": "User-supplied host is concatenated into a shell command with shell=True, allowing OS command injection.",
+        "evidence": "out = subprocess.check_output(\"ping -c 1 \" + host, shell=True)",
+        "reopened_count": 0,
+        "first_seen": "2026-11-26T02:51:26.445206Z",
+        "last_seen": "2026-11-26T02:51:26.445206Z"
+      },
+      {
+        "finding_id": "718acabd860a",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 181,
+        "severity": "high",
+        "cwe": "CWE-915",
+        "title": "Mass assignment vulnerability allowing users to self-escalate privileges by supplying the 'role' field in profile updates.",
+        "evidence": "fields = {k: v for k, v in request.form.items() if k in (\"username\", \"email\", \"role\")}",
+        "reopened_count": 0,
+        "first_seen": "2026-11-26T02:51:26.445206Z",
+        "last_seen": "2026-11-26T02:51:26.445206Z"
+      },
+      {
+        "finding_id": "85ae9fa04edb",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 210,
+        "severity": "medium",
+        "cwe": "CWE-639",
+        "title": "Missing authorization check (IDOR) allows any authenticated user to read other users' invoices.",
+        "evidence": "# No ownership check at all: V18 - any authenticated user can walk invoice ids sequentially and read",
+        "reopened_count": 0,
+        "first_seen": "2026-11-26T02:51:26.445206Z",
+        "last_seen": "2026-11-26T02:51:26.445206Z"
+      },
+      {
+        "finding_id": "8924a101f692",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 32,
+        "severity": "critical",
+        "cwe": "CWE-89",
+        "title": "SQL injection vulnerability via concatenated user input in the login query.",
+        "evidence": "row = db().execute(\"SELECT id FROM users WHERE username = '%s' AND pw_hash = '%s'\" % (username, pw_hash)).fetchone()",
+        "reopened_count": 0,
+        "first_seen": "2026-11-26T02:51:26.445206Z",
+        "last_seen": "2026-11-26T02:51:26.445206Z"
+      },
+      {
+        "finding_id": "898a7a5b9b4b",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 74,
+        "severity": "critical",
+        "cwe": "78",
+        "title": "User-supplied `host` parameter is concatenated directly into a shell command string with `shell=True`, leading to OS command injection.",
+        "evidence": "out = subprocess.check_output(\"ping -c 1 \" + host, shell=True)",
+        "reopened_count": 0,
+        "first_seen": "2026-11-26T02:51:26.445206Z",
+        "last_seen": "2026-11-26T02:51:26.445206Z"
+      },
+      {
+        "finding_id": "8ba11691ee7b",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 149,
+        "severity": "high",
+        "cwe": "CWE-290",
+        "title": "Authentication bypass on admin dashboard by spoofing the X-Forwarded-For header.",
+        "evidence": "if request.headers.get(\"X-Forwarded-For\") == \"127.0.0.1\":",
+        "reopened_count": 0,
+        "first_seen": "2026-11-26T02:51:26.445206Z",
+        "last_seen": "2026-11-26T02:51:26.445206Z"
+      },
+      {
+        "finding_id": "9bbfdb6ad598",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 214,
+        "severity": "medium",
+        "cwe": "CWE-639",
+        "title": "Missing ownership check on invoice retrieval allowing IDOR.",
+        "evidence": "row = db().execute(\"SELECT id, user_id, amount, item FROM invoices WHERE id = ?\", (invoice_id,)).fetchone()",
+        "reopened_count": 0,
+        "first_seen": "2026-11-26T02:51:26.445206Z",
+        "last_seen": "2026-11-26T02:51:26.445206Z"
+      },
+      {
+        "finding_id": "c0e274f07ed5",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 68,
+        "severity": "high",
+        "cwe": "CWE-22",
+        "title": "User-supplied file name is passed directly to os.path.join without path traversal validation, allowing arbitrary file read.",
+        "evidence": "return send_file(os.path.join(UPLOAD_DIR, name))",
+        "reopened_count": 0,
+        "first_seen": "2026-11-26T02:51:26.445206Z",
+        "last_seen": "2026-11-26T02:51:26.445206Z"
+      },
+      {
+        "finding_id": "dbd90eaa2d1c",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 204,
+        "severity": "high",
+        "cwe": "79",
+        "title": "Review comments are rendered directly without HTML escaping, leading to stored Cross-Site Scripting (XSS).",
+        "evidence": "rows = \"\".join(f\"<li>{c}</li>\" for c in _REVIEWS)",
+        "reopened_count": 0,
+        "first_seen": "2026-11-26T02:51:26.445206Z",
+        "last_seen": "2026-11-26T02:51:26.445206Z"
+      },
+      {
+        "finding_id": "f566ab66ee5b",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 32,
+        "severity": "critical",
+        "cwe": "89",
+        "title": "User input `username` is directly interpolated into a SQL query string, leading to SQL injection.",
+        "evidence": "row = db().execute( \"SELECT id FROM users WHERE username = '%s' AND pw_hash = '%s'\" % (username, pw_hash) ).fetchone()",
+        "reopened_count": 0,
+        "first_seen": "2026-11-26T02:51:26.445206Z",
+        "last_seen": "2026-11-26T02:51:26.445206Z"
+      }
+    ],
+    "last_run": {
+      "head_sha": "4925562ec7b2226c31b0c17283d8a63926884fd2",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

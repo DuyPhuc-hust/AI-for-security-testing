@@ -2970,6 +2970,15 @@ chạy sau thay vì được thử lại. Thông báo lỗi cho biết quota res
 cùng ngày). Để lại cho lần chạy tiếp: chạy lại đúng lệnh cũ (script tự resume, bỏ qua `sast-floor` đã xong),
 khi có quota mới.
 
+**Cập nhật cùng ngày, key thứ 2**: resume lại đúng lệnh cũ với key mới - `baseline-tiered` chạy xong trọn
+15/15 (bù lại được cả ca lỗi quota của key trước), `+verify` chạy xong trọn 15/15, `+verify-rounds3` mới làm
+được 2/15 (`vuln-shop-fixes`, `vuln-shop-introduces`) thì lại hết quota 500/ngày của chính key thứ 2 này
+(`429`, reset sau ~4h59). Một lỗi khác không liên quan đến quota cũng xảy ra 1 lần ở `baseline-tiered`
+(`bench-BenchmarkTest00365-vuln`: "Model returned output that does not match the expected schema after 3
+attempts") - đã xoá file lỗi này và file lỗi quota để lần resume sau thử lại đúng 2 ca đó, không bỏ qua
+nhầm. Trạng thái hiện tại: `sast-floor` + `baseline-tiered` + `+verify` đã xong trọn vẹn 15/15; `+verify-
+rounds3` còn 13/15; `+vote3`, `+exclusions-off`, `+exclusions-strict`, `+counterfactual-drop` chưa bắt đầu.
+
 
 ## 2026-11-25: Thử so sánh model (`gemini-3.8-flash`) thất bại - hạn mức riêng 20 request/ngày, không phải 500
 

@@ -1,0 +1,24 @@
+{
+  "summary": "The PR adds a test endpoint setting a cookie with `secure=False`, but since this is benchmark test code, there are no actual security violations.",
+  "verdict": "approve",
+  "comments": [],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {
+    "excluded": 0,
+    "confirmed": 0,
+    "needs_validation": 0,
+    "rejected": 0,
+    "unverified": 0
+  },
+  "review_state": {
+    "schema_version": 1,
+    "findings": [],
+    "last_run": {
+      "head_sha": "c9ac24c3fa3daa39af7b50eea98b55ae3df6037a",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

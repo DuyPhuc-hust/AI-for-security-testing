@@ -1,0 +1,70 @@
+{
+  "summary": "The PR adds a test file containing an LDAP injection vulnerability where user input is unsafely concatenated into an LDAP query filter without proper escaping or sanitisation.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00823.py",
+      "line": 45,
+      "severity": "high",
+      "cwe": "CWE-90",
+      "policy_ids": [],
+      "comment": "User input `bar` is directly formatted into an LDAP filter string without escaping special characters like parentheses or wildcards, leading to LDAP injection.",
+      "suggestion": "from ldap3.utils.conv import escape_filter_chars\\nfilter = f'(&(objectclass=person)(|(uid={escape_filter_chars(bar)})(street=The streetz 4 Ms bar)))'",
+      "evidence": "\t\tfilter = f'(&(objectclass=person)(|(uid={bar})(street=The streetz 4 Ms bar)))'",
+      "evidence_verified": true,
+      "verification": "confirmed",
+      "verification_reason": "User input from request.args flows into bar and is directly formatted into an LDAP filter without escaping, leading to LDAP injection.",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [
+    {
+      "file": "testcode/BenchmarkTest00823.py",
+      "line": 23,
+      "severity": "high",
+      "cwe": "CWE-306",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "The newly added route /benchmark/ldapi-00/BenchmarkTest00823 lacks authentication and authorisation controls, allowing any unauthenticated user to query and view directory entries.",
+      "suggestion": "# Add authentication and authorization checks or decorators\n@app.route('/benchmark/ldapi-00/BenchmarkTest00823', methods=['GET'])\n@login_required\ndef BenchmarkTest00823_get():",
+      "evidence": "\t@app.route('/benchmark/ldapi-00/BenchmarkTest00823', methods=['GET'])",
+      "evidence_verified": true,
+      "verification": "rejected",
+      "verification_reason": "This file is part of the OWASP Benchmark project, which intentionally includes test cases with and without security controls to measure static/dynamic analysis tool accuracy. A missing authentication decorator in an OWASP Benchmark test case is expected behavior and not a vulnerability.",
+      "counterfactual": null
+    }
+  ],
+  "refinement": {
+    "excluded": 0,
+    "confirmed": 1,
+    "needs_validation": 0,
+    "rejected": 1,
+    "unverified": 0
+  },
+  "review_state": {
+    "schema_version": 1,
+    "findings": [
+      {
+        "finding_id": "dbf03b333e68",
+        "state": "ACTIVE",
+        "path": "testcode/BenchmarkTest00823.py",
+        "line": 45,
+        "severity": "high",
+        "cwe": "CWE-90",
+        "title": "User input `bar` is directly formatted into an LDAP filter string without escaping special characters like parentheses or wildcards, leading to LDAP injection.",
+        "evidence": "filter = f'(&(objectclass=person)(|(uid={bar})(street=The streetz 4 Ms bar)))'",
+        "reopened_count": 0,
+        "first_seen": "2026-11-26T02:54:42.432628Z",
+        "last_seen": "2026-11-26T02:54:42.432628Z"
+      }
+    ],
+    "last_run": {
+      "head_sha": "f2d3deb0f79b31d7e7f80241b73577cc80304217",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}
