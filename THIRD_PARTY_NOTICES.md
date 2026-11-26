@@ -389,6 +389,28 @@ pytest): see `tests/test_rules.py::test_go_zip_slip_flags_unstripped_name_not_fi
 `::test_go_decompression_bomb_flags_unbounded_copy_not_limit_reader` and
 `::test_subprocess_shell_true_does_not_flag_shlex_quote_wrapped_arguments`.
 
+### Same sanitizer-exclusion idea checked against JavaScript and Java, one added, one investigated and rejected (2026-11-26)
+
+Following on from `subprocess-shell-true`'s `shlex.quote` exclusion above, `js-command-injection` in
+`rules/javascript-security.yaml` (CWE-78) gained one small `pattern-not-regex` for the npm `shell-quote` package's
+`quote(...)`, textually adjacent in the same `exec`/`execSync` call - again Semgrep's own public *sanitizer*
+design concept, not any copied rule text or package source. Node has no stdlib equivalent of Python's `shlex`, so
+this is a narrower, package-specific idiom rather than a stdlib-wide one. The more impactful, more tractable
+distinction - using `execFile`/`spawn` with an argument array instead of `exec`/`execSync` with a shell string -
+needed no rule change at all: it was already there by construction, since the rule only ever matches
+`exec`/`execSync`, confirmed with a fixture (`tests/test_rules.py::test_js_command_injection_ignores_execfile_spawn_arrays_and_shell_quote`).
+
+For Java, `PreparedStatement` with a `?` placeholder (the real idiomatic SQL-injection fix) and a `ProcessBuilder`
+command list built from separate array elements (the real idiomatic command-injection fix) were checked against
+`java-sql-injection-concat` and `java-command-injection-concat` in `rules/java-security.yaml` and found to already
+not be false positives, because both rules only match when the query or command *text itself* is built by string
+concatenation - no rule change was needed, and no external idea is credited here since this is how the rules
+already worked from first principles, not something borrowed from outside. A blanket "PreparedStatement is safe"
+exclusion was deliberately NOT added: a `PreparedStatement` whose own SQL text is concatenated is still genuinely
+vulnerable (the class name is not a sanitizer), and the existing rule already catches that case correctly -
+adding such an exclusion would have introduced a false negative. See
+`tests/test_rules.py::test_java_sql_and_command_injection_concat_already_ignore_the_idiomatic_safe_forms`.
+
 ## Ideas from three 2026 PR-review papers (adopted AI review; no code, text or data copied)
 
 `secai/pr_counterfactual.py` takes the idea of an *intervention check* from CIVER (arXiv:2610.36010: a genuine defect responds to a targeted

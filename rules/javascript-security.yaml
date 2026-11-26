@@ -92,6 +92,13 @@ rules:
       - metavariable-regex:
           metavariable: $X
           regex: (?s)^(?!\s*["'`][^"'`$+]*["'`]\s*$).*
+      # pattern-not-regex added 2026-11-26, same idea as python-security.yaml's subprocess-shell-true: the real,
+      # widely-idiomatic one-hop fix in Node is switching to execFile/spawn with an ARGUMENT ARRAY (never matched
+      # by this rule at all, since it only looks at exec/execSync - verified empirically, see THIRD_PARTY_NOTICES.md).
+      # Node has no stdlib shell-escaping function the way Python has shlex.quote, but the npm package shell-quote's
+      # quote() exists for exactly that purpose and is textually adjacent (same call expression) when used, so a
+      # regex over the matched call's own text finds it without real dataflow, same technique as shlex.quote above.
+      - pattern-not-regex: '\bquote\('
 
   - id: js-open-redirect
     languages: [javascript, typescript]
