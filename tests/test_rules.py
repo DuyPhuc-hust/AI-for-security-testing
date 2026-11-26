@@ -354,3 +354,57 @@ def test_go_command_injection_shell_flags_dynamic_shell_string_not_argv_or_const
            "func constantShell() ([]byte, error) {\n"
            "  cmd := exec.Command(\"sh\", \"-c\", \"ping -c 1 localhost\")\n  return cmd.Output()\n}\n")            # 17 safe: literal command
     assert _semgrep_go(LOCAL_RULES, src, tmp_path) == [("go-command-injection-shell", 7), ("go-command-injection-shell", 11)]
+
+
+@needs_semgrep
+def test_go_zip_slip_flags_unstripped_name_not_filepath_base(tmp_path):
+    """go-zip-slip (idea from gosec's public G305, CWE-22): a zip entry's Name is attacker-controlled data from
+    inside the archive, so joining it straight into a destination path is risky by construction. filepath.Base
+    (the idiomatic fix - it strips any directory component) is recognised as a sanitizer and excluded, same as
+    this file's new go-decompression-bomb rule recognises io.LimitReader below."""
+    src = ("package main\nimport (\n  \"archive/zip\"\n  \"os\"\n  \"path/filepath\"\n)\n"
+           "func bad(zr *zip.Reader, dest string) {\n"
+           "  for _, f := range zr.File {\n"                                           # 8 insecure (match starts at the for loop)
+           "    p := filepath.Join(dest, f.Name)\n"
+           "    out, _ := os.Create(p)\n    _ = out\n  }\n}\n"
+           "func safe(zr *zip.Reader, dest string) {\n"
+           "  for _, f := range zr.File {\n"                                           # 15 safe: stripped with filepath.Base
+           "    p := filepath.Join(dest, filepath.Base(f.Name))\n"
+           "    out, _ := os.Create(p)\n    _ = out\n  }\n}\n"
+           "type user struct{ Name string }\n"
+           "func unrelated(u user, base string) string {\n"
+           "  return filepath.Join(base, u.Name)\n}\n")                                # 21 safe: not inside a zip.File range loop
+    assert _semgrep_go(LOCAL_RULES, src, tmp_path) == [("go-zip-slip", 8)]
+
+
+@needs_semgrep
+def test_go_decompression_bomb_flags_unbounded_copy_not_limit_reader(tmp_path):
+    """go-decompression-bomb (idea from gosec's public G110, CWE-409): io.Copy reading straight from a
+    gzip.NewReader with no size limit lets a small compressed input expand without bound. One-hop: the reader
+    variable is tracked from gzip.NewReader to the next io.Copy call only, same one-assignment-hop limit as
+    python-security.yaml's xpath-built-from-string. io.LimitReader around the reader is recognised as the fix."""
+    src = ("package main\nimport (\n  \"compress/gzip\"\n  \"io\"\n  \"os\"\n)\n"
+           "func bad(r io.Reader) {\n"
+           "  gz, err := gzip.NewReader(r)\n  if err != nil { return }\n"              # 8 insecure (match starts at gzip.NewReader)
+           "  out, _ := os.Create(\"/tmp/x\")\n"
+           "  io.Copy(out, gz)\n}\n"
+           "func safe(r io.Reader) {\n"
+           "  gz, err := gzip.NewReader(r)\n  if err != nil { return }\n"              # 14 safe: bounded with io.LimitReader
+           "  out, _ := os.Create(\"/tmp/x\")\n"
+           "  io.Copy(out, io.LimitReader(gz, 10<<20))\n}\n"
+           "func unrelated(w io.Writer, r io.Reader) {\n  io.Copy(w, r)\n}\n")          # 19 safe: no gzip.NewReader in sight
+    assert _semgrep_go(LOCAL_RULES, src, tmp_path) == [("go-decompression-bomb", 8)]
+
+
+@needs_semgrep
+def test_subprocess_shell_true_does_not_flag_shlex_quote_wrapped_arguments(tmp_path):
+    """subprocess-shell-true's pattern-not-regex added this round: the idea (not the code) is Semgrep's own public
+    taint-tracking design concept of a sanitizer. shlex.quote(...) wrapping an interpolated piece of a shell=True
+    command is the standard, one-hop-detectable fix, so a call containing it is excluded even though the rule
+    still fires on every other shell=True call regardless of where the unquoted value comes from."""
+    src = ("import shlex\nimport subprocess\n"
+           "def a(name): subprocess.call(\"echo \" + name, shell=True)\n"                        # 3 insecure
+           "def b(name): subprocess.run(f\"echo {name}\", shell=True)\n"                          # 4 insecure
+           "def c(name): subprocess.call(\"echo \" + shlex.quote(name), shell=True)\n"            # 5 safe: quoted
+           "def d(name): subprocess.run(\"echo \" + shlex.quote(name), shell=True)\n")            # 6 safe: quoted
+    assert _semgrep(LOCAL_RULES, src, tmp_path) == [("subprocess-shell-true", 3), ("subprocess-shell-true", 4)]

@@ -12,12 +12,23 @@ rules:
       - pattern: $DB.execute(f"...", ...)
       - pattern: $DB.execute("...".format(...), ...)
 
+  # pattern-not-regex added 2026-11-26: the idea (not the code) is Semgrep's own public taint-tracking design
+  # concept of a "sanitizer" - a function whose output is safe to use even though its input was not. shlex.quote
+  # is the one widely-idiomatic, one-hop-detectable sanitizer for this sink: wrapping an interpolated piece of a
+  # shell=True command string in shlex.quote(...) before it reaches subprocess is the standard fix, and the
+  # wrapped call is textually present in the same line/call as the shell=True argument, so a regex over the
+  # matched call's own text (same technique already used by tar-extractall-without-filter's pattern-not-regex
+  # below) finds it without needing real dataflow. This does not prove every argument is quoted (shlex.quote
+  # could wrap only one of several interpolated values) - it is a precision trade the same way sql-string-
+  # formatting above never proves its %s argument is attacker data.
   - id: subprocess-shell-true
     languages: [python]
     severity: ERROR
     message: subprocess call with shell=True - possible command injection.
     metadata: {cwe: ["CWE-78"]}
-    pattern: subprocess.$F(..., shell=True, ...)
+    patterns:
+      - pattern: subprocess.$F(..., shell=True, ...)
+      - pattern-not-regex: 'shlex\.quote\('
 
   - id: pickle-loads
     languages: [python]
