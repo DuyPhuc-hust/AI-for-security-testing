@@ -384,3 +384,14 @@ tìm được và cách sửa, từng quyết định thiết kế — nằm ở
 - [docs/tong_ket_ket_qua.md](docs/tong_ket_ket_qua.md) — tổng hợp theo module.
 - [docs/related_work.md](docs/related_work.md) — đối chiếu công trình liên quan, nguồn của từng quyết định thiết kế.
 - [docs/de_cuong.md](docs/de_cuong.md) — đề cương, câu hỏi nghiên cứu, kế hoạch.
+
+## Giấy phép
+
+Copyright (C) 2026 DuyPhuc-hust. Mã nguồn secai (thư mục `secai/`, `eval/`, và các phần tự viết khác trong repo
+này) phát hành dưới **GNU Affero General Public License v3.0 (AGPL-3.0-or-later)** — xem [LICENSE](LICENSE).
+Lý do chọn AGPL-3.0 (2026-11-29): để được phép đưa logic/thuật toán cụ thể từ các dự án tham khảo cùng AGPL-3.0
+(ARTEX — xem [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)) vào thẳng secai, thay vì chỉ viết lại ý tưởng.
+Trước ngày này repo chưa có giấy phép chính thức nào (toàn quyền tác giả theo mặc định).
+
+Các thành phần bên thứ ba vendored trong `third_party/` giữ nguyên giấy phép gốc của chúng (MIT, Apache-2.0,
+BSD...); xem [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) để biết chi tiết từng nguồn.

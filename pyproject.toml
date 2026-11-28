@@ -7,6 +7,7 @@ name = "secai"
 version = "0.1.0"
 description = "AI security agent across the software lifecycle: requirements, design review, threat model, code and PR review, confirmation tests, dynamic scan"
 readme = "README.md"
+license = { text = "AGPL-3.0-or-later" }
 requires-python = ">=3.10"
 dependencies = [
     "anthropic>=1.17",

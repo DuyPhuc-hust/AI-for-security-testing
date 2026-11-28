@@ -94,8 +94,17 @@ Earlier rounds of reading (stride-gpt, iris, vulnhuntr, ...) are recorded in
 
 ## secai's own licence
 
-This repository does not yet contain a `LICENSE` file for secai's own code; add one before publishing. The MIT/Apache
-notices above only require that the licence texts in `third_party/` travel with the copied files, which they do.
+**2026-11-29: secai's own code is now AGPL-3.0-or-later** (see [LICENSE](LICENSE), Copyright (C) 2026 DuyPhuc-hust).
+Before this date the repository had no licence file at all (default all-rights-reserved). The owner chose AGPL-3.0
+deliberately, after being told plainly what it means (network-use copyleft: anyone who uses secai as a hosted
+service must be given the complete corresponding source; no plan to commercialise it as closed-source, so this
+costs nothing in practice) - specifically so that logic from AGPL-3.0 sources already researched here (ARTEX,
+BaaRai/ARTEX - see the ARTEX entries elsewhere in this file and docs/related_work.md §24-26) can be ported
+directly into secai's own Python code going forward, not merely credited as an idea. Everything adopted from
+ARTEX BEFORE this date was idea-only, rewritten from scratch (see those entries); anything ported afterward may
+carry real logic across, and is noted as such at the point it happens. The MIT/Apache/BSD notices above only
+require that the licence texts in `third_party/` travel with the copied files, which they do - those vendored
+files keep their own original licences regardless of secai's own.
 
 ### Module 3 research round (2026-10-31): sources read, licence from each cloned file, nothing else vendored
 
