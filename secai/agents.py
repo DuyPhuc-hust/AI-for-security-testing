@@ -17,8 +17,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from .agent import (DEFAULT_MAX_STEPS, DEFAULT_MAX_TOKENS, DEFAULT_TIMEOUT, AgentLoop, AgentRun, Tool, TargetHTTP,
-                    _schema, docker_transport, file_tools, policy_tools, shell_tool)
+from .agent import (DEFAULT_MAX_STEPS, DEFAULT_MAX_TOKENS, DEFAULT_TIMEOUT, AgentLoop, AgentRun, Budget, BudgetExhausted,
+                    Tool, TargetHTTP, _schema, docker_transport, file_tools, policy_tools, shell_tool)
 from .code_scan import (INFRA_FILES, iter_source_files, THREAT_NOTE, TRIAGE_SYSTEM, ScanResult, _norm_cwe, _snippet, dedupe, scan_code,
                         summarize_threat_checks, threats_block)
 from .criteria_judge import judge_policy
@@ -28,9 +28,9 @@ from .design_review import DESIGN_SYSTEM, THREAT_SYSTEM, distrust_unchecked, fin
 from .dynamic_scan import DEFAULT_MAX_REQUESTS, JUDGE_SYSTEM
 from .evidence import split_lines, verify_evidence
 from .http_target import load_manifest, new_run_id, running_target
-from .llm import wrap_artifact
-from .models import (SEVERITY_ORDER, ThreatCheck, DesignReview, EntryPoint, Finding, GeneratedSuite, NewIssue, NotTestable,
-                     Policy, PolicyResult, PolicySelection, PRReview, ScanReport, SecurityTestResult,
+from .llm import LLMError, wrap_artifact
+from .models import (SEVERITY_ORDER, ThreatCheck, CoverageEntry, DesignReview, EntryPoint, Finding, GeneratedSuite, NewIssue, NotTestable,
+                     Policy, PolicyResult, PolicySelection, PRReview, ScanFinding, ScanReport, SecurityTestResult,
                      ThreatModel, TriageVerdict)
 from .pr_review import SYSTEM as PR_SYSTEM
 from .diff_view import deleted_files, numbered_hunks
@@ -709,20 +709,10 @@ def agent_tests(target: Path, findings: list[Finding], llm, out_dir: Path, threa
 # 5b. dynamic scan
 # --------------------------------------------------------------------------
 
-AGENT_SCAN_SYSTEM = f"""You are a security tester running a DYNAMIC SCAN of a web application in the user's own
-isolated sandbox (no internet, no real users, no real data), as an agent: you decide which request to send next
-from what the previous responses showed. You only have the `http_request` tool (path-only, budgeted, logged) and
-read-only file tools for the source.
-
-Method: take each entry point from the attack-surface map (prioritise auth "none"/"unknown" and any that take
-ids), form a hypothesis (IDOR, missing authentication, injection signal, mass assignment, business-logic or
-rate-limit weakness, security misconfiguration, ...), test it with the smallest request that can confirm or
-refute it, and follow up where a response is suspicious - e.g. quantify how many other identities' records are
-exposed, or chain a value from one response into the next request. Stop deepening an entry point once it is
-confirmed or cleared. Harmless proof values only: never delete, corrupt or exfiltrate data, never send a volume
-of requests that could amount to a denial of service, and never guess real credentials.
-
-THIS IS A DYNAMIC SCAN: a finding is judged from a REAL response, not from reading the source. Reading the code
+# Shared by AGENT_SCAN_SYSTEM (one continuous loop, the whole attack surface) and WORKER_SYSTEM_PLANNED (one
+# intent at a time, --agent --planner): the proof discipline itself does not change with how work is scoped,
+# so it is written once and interpolated into both, never duplicated and left to drift between them.
+PROOF_DISCIPLINE = """THIS IS A DYNAMIC SCAN: a finding is judged from a REAL response, not from reading the source. Reading the code
 tells you WHERE to look and WHAT to send; it is never by itself the evidence you report. Before you submit a
 finding, you must have actually sent the request that would prove it, and either (a) `run_oracle` confirmed it
 (no quote needed), or (b) you can quote an exact passage from a real response that only appears because the
@@ -756,10 +746,43 @@ entry point (e.g. the admin panel the escalation never reached) to show the vuln
 instead of stopping at "the check passed here". If it works there, set that finding's `chained_from` to the
 confirming oracle call's request ids - this is what turns two disconnected findings into one proven attack chain.
 Do not invent an artifact or a chain that did not really happen: leave `chained_from` empty unless a confirmed
-oracle's own artifact is what you actually sent or switched to.
+oracle's own artifact is what you actually sent or switched to."""
+
+
+AGENT_SCAN_SYSTEM = f"""You are a security tester running a DYNAMIC SCAN of a web application in the user's own
+isolated sandbox (no internet, no real users, no real data), as an agent: you decide which request to send next
+from what the previous responses showed. You only have the `http_request` tool (path-only, budgeted, logged) and
+read-only file tools for the source.
+
+Method: take each entry point from the attack-surface map (prioritise auth "none"/"unknown" and any that take
+ids), form a hypothesis (IDOR, missing authentication, injection signal, mass assignment, business-logic or
+rate-limit weakness, security misconfiguration, ...), test it with the smallest request that can confirm or
+refute it, and follow up where a response is suspicious - e.g. quantify how many other identities' records are
+exposed, or chain a value from one response into the next request. Stop deepening an entry point once it is
+confirmed or cleared. Harmless proof values only: never delete, corrupt or exfiltrate data, never send a volume
+of requests that could amount to a denial of service, and never guess real credentials.
+
+{PROOF_DISCIPLINE}
 
 When done, submit the report. In it, `evidence_probe_ids` are the request ids (R01, R02...) returned by
 http_request - cite only ids you really received. A "probe" below means one of your requests.
+
+{JUDGE_SYSTEM}"""
+
+
+WORKER_SYSTEM_PLANNED = f"""You are a WORKER in a dynamic security scan, executing exactly ONE intent a planner
+assigned you - you decide which request to send next from what the previous responses showed, but you test ONLY
+the hypothesis you were given, at its one entry point; a different intent (this round or a later one) covers
+everything else. You have `http_request` (path-only, budgeted, logged), `run_oracle`, and read-only file tools
+for the source.
+
+{PROOF_DISCIPLINE}
+
+When done, submit 0 or 1 finding for this one intent. If there is NO finding, also record a coverage row for
+the risk area you were given (outcome no_issue_found/ruled_out/not_applicable/needs_follow_up, with
+evidence_probe_ids/reason per the coverage-ledger discipline) - an absent finding must never be read as
+unlooked-at. `evidence_probe_ids` are the request ids (R01, R02...) `http_request` returned - cite only ids you
+really received.
 
 {JUDGE_SYSTEM}"""
 
@@ -993,3 +1016,175 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
         from .retester import retest_against_fixed
         report.retest = retest_against_fixed(report, specs, fixed_target, work_dir / "retest", max_requests, (run_id or "scan") + "-fixed")
     return report, run
+
+
+# --------------------------------------------------------------------------
+# Planner/worker split (`secai scan --agent --planner`) - opt-in; `agent_scan` above (one continuous loop) stays
+# the default, already-measured path. Idea: ARTEX's dual-role engine (a planner reads the graph and dispatches
+# intents; a worker claims one, executes it with real tools, writes back, stops; most wake-ups dispatch zero -
+# nothing new to try means done) and its durable todolist (retained per task across wake-ups, the next step
+# dispatched only once its prerequisites are satisfied by facts). Not ARTEX's code or its multi-goroutine,
+# Postgres-backed engine - this is one process, one shared TargetHTTP, planner and workers called in sequence,
+# a todolist that is a plain list carried in Python, no concurrency (nothing here needs it: the whole scan is
+# already under one hard request budget, so parallel workers would only race for the same budget, not add
+# real throughput). See THIRD_PARTY_NOTICES.md and docs/related_work.md.
+# --------------------------------------------------------------------------
+
+class Intent(BaseModel):
+    id: str = Field(description="I01, I02, ... - unique across the whole scan, never reused")
+    entry_point: str
+    risk_area: str = Field(description="what to test for, e.g. 'IDOR via order id', 'SQL injection in category'")
+    hypothesis: str = Field(description="the ONE thing a worker should test here and why - specific enough that "
+                            "a worker needs no further planning, just execution")
+
+
+class PlannerOutput(BaseModel):
+    intents: list[Intent] = Field(default_factory=list, description="new steps to dispatch THIS round, at most "
+                                  "a handful - empty, with done=true, once nothing further in the facts/coverage/"
+                                  "todolist so far suggests a direction worth a worker's budget")
+    done: bool = Field(default=False, description="true when no further intent is worth dispatching")
+    rationale: str = Field(default="", description="why these intents, or why done - not shown to the worker, "
+                           "for the report/audit trail only")
+
+
+class WorkerResult(BaseModel):
+    findings: list[ScanFinding] = Field(default_factory=list, description="0 or 1 in practice: this worker tests ONE intent")
+    coverage: list[CoverageEntry] = Field(default_factory=list, description="required when there is no finding, so an "
+                                          "absent finding is never read as unlooked-at (same coverage-ledger discipline every "
+                                          "scan mode uses) - omit or leave empty when a finding above already covers this intent")
+
+
+PLANNER_SYSTEM = """You are the PLANNER of a dynamic security scan - you decide WHAT to test next; you never send a
+request yourself, you have no tools. Each round you are shown the attack-surface map, every fact a worker has
+already written back (findings and coverage rows), and the running todolist (intents already dispatched, each
+marked done once a worker resolved it). Emit 1 to 4 NEW intents this round - never repeat an intent already in
+the todolist, never one a coverage row already closed with a real outcome - or emit none, with done=true, once
+nothing left suggests a direction worth a worker's budget. Prioritise entry points with auth none/unknown and
+ones that take ids; follow up on anything a fact flagged as suspicious (e.g. an error message, a hint a previous
+worker left). An intent is ONE bounded, testable hypothesis at ONE entry point, not a vague direction - a worker
+will test exactly what you write and nothing broader."""
+
+
+def _planner_state(entry_points: list[dict], findings: list[ScanFinding], coverage: list[CoverageEntry],
+                   todolist: list[dict]) -> str:
+    return json.dumps({
+        "attack_surface": entry_points,
+        "findings_so_far": [f.model_dump(include={"id", "title", "cwe", "entry_point", "status"}) for f in findings],
+        "coverage_so_far": [c.model_dump() for c in coverage],
+        "todolist": todolist,
+    }, default=str, separators=(",", ":"))
+
+
+def _worker_task(intent: Intent, budget: int) -> str:
+    return (f"# Intent {intent.id}\nEntry point: {intent.entry_point}\nRisk area: {intent.risk_area}\n"
+           f"Hypothesis to test - test exactly this, nothing broader: {intent.hypothesis}\n\n"
+           f"Request budget for this one intent: {budget} (shared with the rest of the scan; it may run out "
+           "before you finish - submit the best result the evidence so far supports if it does). Submit "
+           "findings (0 or 1) and coverage (always at least 1 row, even when you find nothing) when done.")
+
+
+def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Path, max_requests: int = DEFAULT_MAX_REQUESTS,
+                       run_id: str | None = None, allow_shell: bool = False, allow_tools: bool = True,
+                       skills: bool = False, fixed_target: Path | None = None, max_planner_rounds: int = 6,
+                       max_intents_per_round: int = 4, worker_max_steps: int = 12,
+                       **limits) -> tuple[ScanReport, list[AgentRun]]:
+    """`secai scan --agent --planner`: the planner/worker split above, instead of `agent_scan`'s one continuous
+    loop. `max_planner_rounds` bounds how many times the planner is asked (each round it may propose up to
+    `max_intents_per_round` new intents); the scan also stops the instant the shared request budget
+    (`max_requests`, the SAME TargetHTTP every worker shares) or the shared step/token/time budget runs out,
+    whichever comes first. `worker_max_steps` bounds one worker's OWN turn count; the actual spend across every
+    worker is still capped by the one shared `Budget` built from `limits` here, the same mechanism `secai all
+    --agent` already uses to share one pool across modules (secai/agent.py's `Budget`/`BudgetExhausted`) -
+    nothing new. Returns `report.todolist`: every intent ever dispatched, in order, with its final status -
+    the durable, inspectable plan ARTEX's own engine keeps, rebuilt here as a plain list this orchestration
+    maintains directly, not something the planner is trusted to restate correctly every round."""
+    run_id = run_id or new_run_id("agent-planned")
+    from .external_scanners import scanner_tool
+    manifest = load_manifest(target)
+    work_dir = Path(work_dir)
+    work_dir.mkdir(parents=True, exist_ok=True)
+    (work_dir / "requests.log").unlink(missing_ok=True)
+    shared_budget = Budget(limits.get("max_steps", DEFAULT_MAX_STEPS), limits.get("max_tokens", DEFAULT_MAX_TOKENS),
+                          limits.get("timeout", DEFAULT_TIMEOUT), parent=limits.get("budget"))
+    todolist: list[dict] = []
+    findings: list[ScanFinding] = []
+    coverage: list[CoverageEntry] = []
+    runs: list[AgentRun] = []
+    stopped_early = ""
+    with running_target(target, manifest, run_id) as (net, port):
+        http = TargetHTTP(docker_transport(f"secai-target-{run_id}", port), manifest.seed, max_requests, work_dir / "requests.log")
+        http.port = port
+        from .oracles import oracle_tool
+        tools = [*file_tools(target), http.tool(), oracle_tool(http)]
+        if allow_shell:
+            tools.append(shell_tool(f"secai-target-{run_id}"))
+        if allow_tools:
+            tools.append(scanner_tool(net, port, work_dir / "scanner_out"))
+        if skills:
+            tools.append(_playbook_tool())
+            tools.append(_skill_tool())
+        for _round in range(1, max_planner_rounds + 1):
+            if http.count >= max_requests or shared_budget.exhausted():
+                stopped_early = "budget"
+                break
+            spent0 = llm.usage["input_tokens"] + llm.usage["output_tokens"]
+            try:
+                plan = llm.structured(PLANNER_SYSTEM, _planner_state(entry_points, findings, coverage, todolist), PlannerOutput)
+            finally:
+                shared_budget.charge(steps=1, tokens=llm.usage["input_tokens"] + llm.usage["output_tokens"] - spent0)
+            new_intents = plan.intents[:max_intents_per_round]
+            if plan.done or not new_intents:
+                break
+            for intent in new_intents:
+                todolist.append({"id": intent.id, "entry_point": intent.entry_point, "risk_area": intent.risk_area,
+                                 "hypothesis": intent.hypothesis, "status": "pending"})
+            for intent in new_intents:
+                if http.count >= max_requests or shared_budget.exhausted():
+                    stopped_early = "budget"
+                    break
+                sub_limits = {"max_steps": worker_max_steps, "max_tokens": limits.get("max_tokens", DEFAULT_MAX_TOKENS),
+                             "timeout": limits.get("timeout", DEFAULT_TIMEOUT), "budget": shared_budget}
+                try:
+                    run = _loop(llm, tools, sub_limits).run(
+                        WORKER_SYSTEM_PLANNED, _worker_task(intent, max_requests - http.count), WorkerResult,
+                        gate=lambda result, _run: scan_gate(ScanReport(findings=result.findings, secure_entry_points=[]), http))
+                except LLMError as e:
+                    # BudgetExhausted (a subclass) means the shared pool is gone; anything else means this ONE
+                    # worker got stuck (e.g. never submitted after its own step/repeated-call ceiling) - either
+                    # way, stop dispatching further intents rather than losing every earlier worker's findings
+                    # to an uncaught crash. The stuck intent itself stays "pending" in the todolist, honestly.
+                    stopped_early = "budget" if isinstance(e, BudgetExhausted) else "worker_error"
+                    break
+                runs.append(run)
+                findings += run.result.findings
+                coverage += run.result.coverage
+                for t in todolist:
+                    if t["id"] == intent.id:
+                        t["status"] = "done"
+            if stopped_early:
+                break
+        from .dynamic_scan import (enforce_entry_point_coverage, keep_cited, keep_coverage_cited, keep_coverage_consistent,
+                                    keep_secure_entry_points_consistent, replay_check, specificity_check)
+        report = ScanReport(findings=findings, secure_entry_points=[], coverage=coverage, not_probed=(
+            [f"planner stopped early ({stopped_early}) - entry points past this point were never planned for"] if stopped_early else []))
+        keep_cited(report, http.texts)
+        keep_coverage_cited(report, http.texts)
+        confirmed = {rid: r.kind for r in http.oracle_results if r.verdict == "confirmed" for rid in r.requests}
+        for f in report.findings:
+            kinds = [confirmed[i] for i in f.evidence_probe_ids if i in confirmed]
+            f.oracle = kinds[0] if kinds else ""
+            if kinds:
+                f.status = "exploited"
+        report.replay = replay_check(report, http.replay)
+        report.specificity = specificity_check(report, http.texts)
+        keep_coverage_consistent(report)
+        keep_secure_entry_points_consistent(report)
+        enforce_entry_point_coverage(report, entry_points)
+        from .exploration_graph import build_from_scan
+        report.graph = build_from_scan(report, http, entry_points).to_dict()
+        report.todolist = todolist
+        specs = dict(http.specs)
+    if fixed_target is not None:
+        from .retester import retest_against_fixed
+        report.retest = retest_against_fixed(report, specs, fixed_target, work_dir / "retest", max_requests, (run_id or "scan") + "-fixed")
+    return report, runs

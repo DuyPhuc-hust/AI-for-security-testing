@@ -396,5 +396,13 @@ read or copied; this is a self-extension of secai's own existing oracle, revisit
 docs/related_work.md §25 after the user asked for the fuller architecture, by gating it behind an opt-in flag and its own request budget
 instead of running it by default.
 
+`secai/agents.py`'s `agent_scan_planned` (`secai scan --agent --planner`, opt-in) takes ARTEX's planner/worker split and durable todolist
+(a planner dispatches intents; a worker claims one, executes it, writes back; the todolist is retained across rounds) at the idea level -
+not ARTEX's multi-goroutine, Postgres-backed engine. This is one process, one shared `TargetHTTP`, planner and workers called in sequence,
+and a todolist that is a plain Python list the orchestration itself maintains (never the planner's own restated account of it). Reuses
+secai's own `Budget`/`BudgetExhausted` (already built for `secai all --agent`) to share one spend pool across every worker, and the same
+`run_oracle`/`http_request` tools and proof discipline (`PROOF_DISCIPLINE`, factored out of `AGENT_SCAN_SYSTEM` so it is written once and
+shared, not duplicated) the existing single-loop `--agent` mode already uses.
+
 See docs/changelog.md (2026-11-28, all entries) and docs/related_work.md §24-25 (including what was deliberately NOT ported, with reasons)
 and README.md "Phạm vi của module 5" for the full account of this round of adoption.

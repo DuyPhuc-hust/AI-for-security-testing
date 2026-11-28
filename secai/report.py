@@ -593,6 +593,13 @@ def scan_markdown(report, tests_dir: Path) -> str:
                "| Entry point | Risk area | Outcome | Evidence |", "|---|---|---|---|"]
         out += [f"| `{c.entry_point}` | {_cell(c.risk_area)} | {c.outcome} | {_cell(c.evidence) or '-'} |"
                 for c in report.coverage]
+    if report.todolist:
+        out += ["", "## Todolist (planner mode)",
+               "Every intent the planner ever dispatched, in order, with its resolution - the durable plan "
+               "across rounds (ARTEX idea, see THIRD_PARTY_NOTICES.md).", "",
+               "| ID | Entry point | Risk area | Hypothesis | Status |", "|---|---|---|---|---|"]
+        out += [f"| {t['id']} | `{t['entry_point']}` | {_cell(t['risk_area'])} | {_cell(t['hypothesis'])} | {t['status']} |"
+                for t in report.todolist]
     if report.retest:
         out += ["", "## Retested against the fixed build",
                "Each confirmed finding's own cited requests, replayed in order against a FRESH, separate "

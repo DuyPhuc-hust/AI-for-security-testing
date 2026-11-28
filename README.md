@@ -184,8 +184,14 @@ hơn nhiều**, vì đây là đồ án về công cụ phòng thủ:
   ([secai/retester.py](secai/retester.py), `secai scan --agent --fixed FIXED_DIR`): sau scan, gửi lại đúng
   chuỗi request mỗi finding đã trích dẫn (không chỉ request cuối) vào một hộp cô lập HOÀN TOÀN MỚI của bản đã
   vá, kiểm `evidence_quote` còn xuất hiện không → `still_reproducible`/`fixed`; finding chỉ được oracle xác
-  nhận mà không có quote thì `cannot_confirm` kèm lý do, không đoán. Những gì cố tình KHÔNG lấy từ ARTEX, và vì
-  sao: xem [docs/related_work.md](docs/related_work.md) §25.
+  nhận mà không có quote thì `cannot_confirm` kèm lý do, không đoán. **Planner/worker tách vai + todolist bền**
+  (`secai scan --agent --planner`, opt-in — đường `--agent` một vòng lặp liên tục vẫn mặc định và vẫn là đường
+  khuyến nghị): một **planner** (không có tool, chỉ đọc attack-surface map + fact/finding/coverage đã có +
+  todolist) quyết định intent nào thử tiếp theo mỗi round; mỗi intent được một **worker** (vòng lặp tool riêng,
+  cùng `run_oracle`/`http_request`) thực thi độc lập. Todolist (`report.todolist`) do code giữ, không phải
+  planner tự khai lại. Dùng chung đúng cơ chế `Budget`/`BudgetExhausted` đã có cho `secai all --agent`; một
+  worker bị kẹt không còn làm sập cả scan (bắt `LLMError`, dừng dispatch, giữ kết quả các worker trước). Những
+  gì cố tình KHÔNG lấy từ ARTEX, và vì sao: xem [docs/related_work.md](docs/related_work.md) §25.
 
 ```
 secai/

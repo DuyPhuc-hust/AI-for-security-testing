@@ -659,6 +659,30 @@ quan tới bản vá đó → `still_reproducible`; finding không quote → `ca
 nhận → không đụng tới. 1 test Docker thật (`tests/test_retester.py`). **Chưa đo bằng agent thật** (test hiện
 tại tự tay dựng request, chưa chạy `secai scan --agent --fixed` nguyên vẹn qua CLI với model thật).
 
+**Planner/worker tách vai + todolist bền cũng đã làm** (`secai scan --agent --planner`, opt-in - đường `--agent`
+một vòng lặp liên tục mặc định, đã đo có tiến bộ thật ở vòng ba, giữ nguyên không đổi) - phần kiến trúc gần
+nhất với ý "tấn công nhiều bước" người dùng muốn từ đầu cuộc trò chuyện này. Khác ARTEX ở quy mô: một process,
+một `TargetHTTP` dùng chung, planner và worker gọi tuần tự (không phải nhiều goroutine song song nhiều task),
+todolist là một list Python do CODE giữ (không phải planner tự khai lại đúng mỗi round, tránh lệch giữa lời
+planner nói và việc thật đã làm). Planner là một lời gọi `structured()` trực tiếp, không tool - mỗi round đọc
+attack-surface map + mọi fact/finding/coverage đã có + todolist đang chạy, trả 0-4 intent mới hoặc `done=true`;
+mỗi intent giao cho một worker (vòng lặp tool có giới hạn riêng, dùng lại NGUYÊN `run_oracle`/`http_request`
+và cả kỷ luật chứng minh của `AGENT_SCAN_SYSTEM` - tách thành hằng `PROOF_DISCIPLINE` dùng chung, không chép
+lại để hai prompt không trôi lệch). Ngân sách dùng chung đúng cơ chế đã có cho `secai all --agent`
+(`Budget`/`BudgetExhausted`, không phải cơ chế mới).
+
+**Phát hiện khi viết test, sửa luôn:** một worker bị kẹt (hết step/lặp gọi giống hệt quá số cho phép mà vẫn
+không submit) tự ném `AgentError` (một `LLMError`) - trước khi sửa, lỗi này sẽ làm SẬP TOÀN BỘ scan, mất sạch
+kết quả mọi worker trước đó đã làm xong. Giờ bắt `LLMError` quanh mỗi worker, dừng dispatch tiếp thay vì sập,
+intent đang kẹt ở lại `pending` trong todolist (trung thực, không giấu).
+
+5 test Docker thật (`tests/test_agent_scan_planned.py`), LLM kịch bản cho cả lời gọi planner lẫn hội thoại
+worker, chạy thật qua `samples/vuln_shop`: dispatch 1 intent → gộp đúng finding → dừng khi planner báo done;
+worker không tìm gì vẫn ghi coverage sạch (không đọc là "chưa xem"); hết ngân sách request giữa round → không
+dispatch round sau, không sập, ghi "stopped early" trong report; + 1 test render markdown không cần Docker.
+**Chưa đo bằng model thật** - câu hỏi planner/worker có thực sự tìm sâu/nhiều hơn một vòng lặp liên tục hay
+không vẫn bỏ ngỏ, đây là câu hỏi nghiên cứu thật, không phải chi tiết kỹ thuật còn thiếu.
+
 **Vẫn cố tình KHÔNG làm, có lý do, không phải quên:**
 - **Noise governor / low-and-slow pacing**: mục đích của ARTEX là né WAF/rate-limit của HỆ THỐNG NGƯỜI KHÁC
   trong một bài test thật. Target của secai luôn là app do chính secai dựng trong hộp cô lập, không có WAF nào

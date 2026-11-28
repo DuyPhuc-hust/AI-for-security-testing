@@ -377,6 +377,9 @@ class ScanReport(BaseModel):
     retest: dict = Field(default_factory=dict, description="Set by the tool when --fixed was given: counts of findings that are "
                          "still_reproducible / fixed / cannot_confirm / not_retested (a hypothesis, never attempted) against the fixed "
                          "build (secai/retester.py) - empty when no --fixed build was supplied")
+    todolist: list[dict] = Field(default_factory=list, description="Set by the tool, planner mode only (`secai scan --agent --planner`): "
+                                 "every intent ever dispatched, in order, each {id, entry_point, risk_area, hypothesis, status} - the "
+                                 "durable plan across planner rounds. Empty in the single-loop --agent mode and the non-agent baseline")
 
 
 # --------------------------------------------------------------------------

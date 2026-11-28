@@ -337,14 +337,25 @@ def _scan(args, llm):
     if args.agent:
         if args.sandbox != "docker":
             raise SystemExit("error: --agent scan needs --sandbox docker (the target runs in the isolated network)")
-        scan_report, run = agents.agent_scan(args.target, llm, entry_points, work_dir,
-                                             max_requests=args.max_requests, allow_shell=args.shell,
-                                             allow_tools=not args.no_external_tools, skills=args.skills or not args.no_skills,
-                                             fixed_target=args.fixed, **_limits(args))
-        _save_trace(args, "dynamic_scan", run)
+        if args.planner:
+            scan_report, runs = agents.agent_scan_planned(args.target, llm, entry_points, work_dir,
+                                                           max_requests=args.max_requests, allow_shell=args.shell,
+                                                           allow_tools=not args.no_external_tools, skills=args.skills or not args.no_skills,
+                                                           fixed_target=args.fixed, max_planner_rounds=args.planner_rounds,
+                                                           max_intents_per_round=args.intents_per_round,
+                                                           worker_max_steps=args.worker_max_steps, **_limits(args))
+            _save_trace(args, "dynamic_scan", *runs)
+        else:
+            scan_report, run = agents.agent_scan(args.target, llm, entry_points, work_dir,
+                                                 max_requests=args.max_requests, allow_shell=args.shell,
+                                                 allow_tools=not args.no_external_tools, skills=args.skills or not args.no_skills,
+                                                 fixed_target=args.fixed, **_limits(args))
+            _save_trace(args, "dynamic_scan", run)
     else:
         if args.fixed:
             raise SystemExit("error: --fixed needs --agent (module 5b's retester is agent-mode only for now)")
+        if args.planner:
+            raise SystemExit("error: --planner needs --agent")
         scan_report, _runs = dynamic_scan(args.target, llm, entry_points, work_dir, sandbox=args.sandbox,
                                           max_requests=args.max_requests, max_probes=args.max_probes,
                                           max_per_entry=args.max_probes_per_entry, rounds=args.rounds,
@@ -580,6 +591,19 @@ def main(argv: list[str] | None = None) -> int:
                     "request sequence is replayed, in order, against a FRESH sandboxed instance of FIXED_DIR, "
                     "setting fixed_status (still_reproducible/fixed/cannot_confirm - the last when there is no "
                     "evidence_quote to recheck, or a request could not be replayed). Needs --sandbox docker")
+    sc.add_argument("--planner", action="store_true", help="--agent only: ARTEX-inspired planner/worker split "
+                    "instead of one continuous loop - a planner (no tools) decides what to test next each "
+                    "round, a worker (bounded tool loop) executes ONE intent and reports back; report.todolist "
+                    "is every intent ever dispatched, in order, with its resolution. Opt-in: the default "
+                    "--agent single-loop mode is unchanged and is still the measured, recommended path")
+    sc.add_argument("--planner-rounds", type=int, default=6, metavar="N", help="with --planner: ceiling on how "
+                    "many times the planner may be asked (each round may add up to --intents-per-round new "
+                    "ones); the scan also stops the instant the shared request/step/token/time budget runs out")
+    sc.add_argument("--intents-per-round", type=int, default=4, metavar="N", help="with --planner: ceiling on "
+                    "new intents the planner may dispatch in one round")
+    sc.add_argument("--worker-max-steps", type=int, default=12, metavar="N", help="with --planner: ceiling on "
+                    "one worker's own turn count for its one intent (the shared step/token/time budget across "
+                    "every worker combined is still --max-steps/--max-agent-tokens/--agent-timeout)")
 
     t.add_argument("--review", type=Path, default=Path("reports/code_review.json"), help="code_review.json from module 4")
     t.add_argument("--threat-model", type=Path, help="threat_model.json from module 3 (optional)")

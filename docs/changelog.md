@@ -2466,3 +2466,41 @@ test mới đánh dấu `@pytest.mark.slow`).
 
 **Chưa đo bằng agent thật** qua đường CLI đầy đủ (`secai scan --agent --fixed`, model thật quyết định mọi
 request) - test hiện tại tự tay dựng chuỗi request để kiểm cơ chế retester, chưa chạy nguyên vẹn với agent.
+
+## 2026-11-28 (vòng sáu): planner/worker tách vai + todolist bền (`secai scan --agent --planner`)
+
+Phần kiến trúc lớn nhất và cuối cùng người dùng yêu cầu làm đầy đủ từ ARTEX, không chỉ ý tưởng hẹp. **Opt-in**
+(`--planner`); đường `--agent` mặc định (một vòng lặp liên tục, đã đo có tiến bộ thật ở vòng ba) giữ nguyên
+không đổi, vẫn là đường khuyến nghị.
+
+`secai/agents.py`: `Intent`/`PlannerOutput`/`WorkerResult` (schema mới), `PLANNER_SYSTEM`/`WORKER_SYSTEM_PLANNED`
+(tách `PROOF_DISCIPLINE` - đoạn kỷ luật oracle/so-sánh/chuỗi - ra khỏi `AGENT_SCAN_SYSTEM` thành hằng số dùng
+chung, không chép lại, để hai prompt không trôi lệch nhau), `agent_scan_planned()`. Mỗi round: **planner**
+(gọi `structured()`, không có tool nào) đọc attack-surface map + mọi fact/finding/coverage đã có + todolist đang
+chạy, trả về 0-4 intent mới hoặc `done=true`; mỗi intent được một **worker** (vòng lặp tool có giới hạn riêng,
+`run_oracle`/`http_request` như cũ) thực thi RIÊNG LẺ, kết quả (0-1 finding + coverage) gộp lại. Todolist là một
+list Python do CODE giữ (không phải planner tự khai lại mỗi round) - mỗi intent `{id, entry_point, risk_area,
+hypothesis, status}`, chuyển `pending` → `done` khi worker xong.
+
+Ngân sách dùng chung đúng cơ chế đã có sẵn cho `secai all --agent` (`Budget`/`BudgetExhausted`,
+`secai/agent.py`) - MỘT `Budget` cho cả scan, mọi worker (và cả chi phí token của chính planner, tự charge thủ
+công vì `llm.structured()` không tự trừ vào Budget) rút từ cùng một pool, hết thì `BudgetExhausted` tự nổ ở
+worker tiếp theo. Ngân sách request (`max_requests`) đã dùng chung `TargetHTTP` sẵn nên không cần thêm gì.
+**Sửa độ bền nhận ra khi viết test:** một worker bị kẹt (hết `max_steps`/lặp lại gọi y hệt quá số lần cho phép
+mà vẫn không submit) ném `AgentError` (một `LLMError`) - trước đây sẽ làm SẬP TOÀN BỘ scan, mất luôn kết quả
+mọi worker trước đó; giờ bắt `LLMError` quanh mỗi worker, dừng dispatch tiếp (`stopped_early`), giữ nguyên
+những gì đã có, intent đang kẹt ở lại `pending` trong todolist thay vì giấu đi.
+
+`secai/models.py`: `ScanReport.todolist`. `secai/report.py`: mục "Todolist (planner mode)". CLI:
+`--planner`/`--planner-rounds` (mặc định 6)/`--intents-per-round` (mặc định 4)/`--worker-max-steps` (mặc định
+12), tất cả yêu cầu `--agent`.
+
+5 test Docker thật (`tests/test_agent_scan_planned.py`, dùng LLM kịch bản cho cả lời gọi planner lẫn hội thoại
+worker, chạy thật qua `samples/vuln_shop`): dispatch 1 intent → gộp đúng finding → dừng khi planner báo `done`;
+worker không tìm gì vẫn ghi coverage sạch; hết ngân sách request giữa round → không dispatch round sau, không
+làm sập scan, ghi "stopped early"; + 1 test render markdown không cần Docker. Suite đầy đủ xanh (1169 passed,
+1 skipped, 5 test Docker riêng).
+
+**Chưa đo bằng model thật** (tất cả test dùng LLM kịch bản để kiểm đúng cơ chế, chưa chạy với Gemini/Claude
+thật để xem planner/worker có thực sự tìm được nhiều/sâu hơn một vòng lặp liên tục hay không - đây là câu hỏi
+nghiên cứu thật sự còn bỏ ngỏ, không phải chi tiết kỹ thuật).
