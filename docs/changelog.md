@@ -2354,3 +2354,50 @@ Suite đầy đủ xanh (`pytest -m "not slow"`: 1147 passed, 2 skipped).
 **Chưa đo**: vẫn chưa có lần chạy agent thật nào dùng `chained_from`/graph mới. Graph hiện chỉ phủ oracle/
 coverage/finding - chưa thử neo cả `http.texts` (mọi request, kể cả không qua oracle) vào asset, vì chưa rõ có
 đáng giá trị thêm hay chỉ làm rối graph với request thường không có kết luận gì.
+
+## 2026-11-28 (vòng ba): đo thật bằng Gemini — tìm ra và sửa 1 lỗi thật, `chained_from` vẫn chưa được dùng
+
+Đo bằng key Gemini người dùng cung cấp, `gemini-3.5-flash-lite` qua endpoint tương thích OpenAI, nhắm thủ công
+2 route của `samples/vuln_shop` cố tình tạo thành một chuỗi thật: `/profile/update` (mass_assignment, có thể tự
+nâng role lên admin) → `/admin/dashboard` (đọc đúng cột `role` vừa bị ghi đè, không cần mẹo header). Scope
+entry_points viết tay (không chạy module 4 review, để không tốn quota cho bước không liên quan).
+
+**Lần 1** (`--max-requests 60`): 0 finding. Đọc `requests.log` thấy nguyên nhân thật: agent gọi `run_oracle`
+kiểu `mass_assignment` mà không truyền `method`, mặc định về GET; route chỉ nhận POST nên mọi lần ghi đều
+405. Thông báo `not_confirmed` cũ không nói gì về mã trạng thái, đọc y hệt "field bị server âm thầm bỏ qua" -
+không có gợi ý nào để agent tự sửa.
+
+**Sửa** (`secai/oracles.py`): `mass_assignment` branch của `oracle_tool` giờ ghi lại mã trạng thái của chính
+lần ghi (trước đây hàm `mass_assignment()` cố tình KHÔNG xem mã này - lý do: một ghi 2xx vẫn có thể âm thầm bỏ
+field, nên mã trạng thái của chính nó không phải bằng chứng theo cách đó). Khi `not_confirmed` VÀ mọi lần ghi
+đều không phải 2xx, nối thêm vào `detail`: mã trạng thái thật + nhắc kiểm tra `method`. Không đổi logic xác
+nhận/không xác nhận, chỉ thêm một câu chẩn đoán. Thêm một đoạn đầu mô tả `run_oracle` nói rõ `method` mặc định
+GET và kể lại đúng lỗi vừa đo được, cho các kiểu oracle dạng ghi (`mass_assignment`, `cross_identity_write`,
+`csrf_missing`, `missing_role_check`, `stored_xss`). 1 test mới tái hiện đúng lỗi
+(`tests/test_oracles.py::test_mass_assignment_names_a_write_rejected_outright_instead_of_reading_like_a_stripped_field`).
+
+**Lần 2** (cùng cấu hình, sau khi sửa): **1 finding xác nhận** (D01, mass_assignment trên `/profile/update`,
+CWE-915, tái hiện được, trích dẫn cụ thể đúng). Tiến bộ thật so với lần 1 (0 → 1), chứng tỏ lỗi method là
+nguyên nhân chặn, không phải giới hạn của model.
+
+**Nhưng `chained_from`/`artifact` vẫn CHƯA được dùng lần nào**, dù đọc `requests.log` cho thấy chuỗi thật SỰ
+ĐÃ XẢY RA trong traffic: R14 (POST /profile/update, ghi role=admin thành công) rồi R22/R23 (GET /admin/dashboard
+→ 200, đúng vì alice giờ có role=admin thật trong DB) - một chuỗi leo thang quyền có thật, hai bước, y hệt kịch
+bản thiết kế để đo. Lý do nó không đi qua cơ chế mới: (a) agent xác nhận D01 bằng trích dẫn thủ công
+(`http_request` + so khớp quote), không qua `run_oracle` - `f.oracle == ""` trên cả hai finding, kiểm bằng
+`dynamic_scan.json`; (b) D02 ("Authentication Bypass via X-Forwarded-For") là agent **gán sai nguyên nhân**:
+nó quan sát đúng R22/R23 thành công nhưng diễn giải nhầm là do header giả mạo thay vì do chính nó vừa leo
+thang quyền - báo cáo trích một câu không có thật trong response, bị `keep_cited` phát hiện và hạ xuống
+"unconfirmed lead" đúng như thiết kế (lưới an toàn cũ hoạt động tốt). CWE-915 (mass assignment) hiện KHÔNG nằm
+trong `COMPARISON_CWES` (`secai/agents.py`) nên `scan_gate` không ép finding loại này phải qua `run_oracle` như
+đã ép CWE-639 (IDOR) - đây có thể là lý do agent thấy "ổn" khi tự chứng minh bằng tay thay vì gọi oracle.
+**Chưa sửa** - để người dùng quyết định có nên thêm CWE-915 vào `COMPARISON_CWES` rồi đo lại không, trước khi
+tự ý đổi thêm kỷ luật của gate.
+
+**Kết luận trung thực:** cơ chế `chained_from`/`artifact`/exploration graph đã đúng về mặt kỹ thuật (test đơn
+vị xanh, graph dựng đúng từ dữ liệu đã xác minh), nhưng **chưa quan sát được nó mang lại lợi ích thật trong
+một lần chạy agent thật nào** - 2 lần đo đều không có oracle nào confirmed để tạo artifact. Không nên nói đây
+là tính năng "đã chứng minh có tác dụng" trong bất kỳ báo cáo nào cho tới khi có bằng chứng ngược lại.
+
+Quota dùng hôm nay cho việc đo: 2 lần chạy × 15 lệnh gọi LLM = 30 lệnh, ~465k token input / ~2,9k token
+output trên key Gemini free tier (hạn mức theo ghi chú trước đó: 500 request/ngày/model) - còn nhiều dư địa.

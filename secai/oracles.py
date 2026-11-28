@@ -1205,8 +1205,23 @@ def oracle_tool(http):
                                   "them, that would appear in the read-back ONLY if the privileged value took effect)")
             extra, as_form = args.get("body") or {}, bool(args.get("form"))
             read_state = lambda: call(who, "GET", read_path, {}, ids)  # noqa: E731
-            write_then_read = lambda v: (call(who, method, path, {**extra, field: v}, ids, as_form=as_form), read_state())[-1]  # noqa: E731
+            # `mass_assignment` itself only ever sees the READ-BACK (by design: a server that silently strips
+            # the field still answers 2xx to the write itself, so the write's own status is not proof either
+            # way) - but a write rejected outright (405/403/401, e.g. `method` defaulted to GET against a
+            # POST-only route - measured live, 2026-11-28: a small model never set `method`, every write 405'd,
+            # and "marker absent after write" read exactly like a silently-stripped field, no hint the method
+            # itself was wrong) is a different failure than a field silently dropped by a 2xx write, so the
+            # write's status is captured here, outside the pure oracle function, purely as a diagnostic note.
+            write_statuses: list[int] = []
+
+            def write_then_read(v):
+                wr = call(who, method, path, {**extra, field: v}, ids, as_form=as_form)
+                write_statuses.append(wr.status)
+                return read_state()
             res = mass_assignment(read_state, lambda: write_then_read(value), lambda: write_then_read(control_value), marker)
+            if res.verdict == "not_confirmed" and write_statuses and all(not (200 <= s < 300) for s in write_statuses):
+                res.detail += (f" (every write attempt itself returned {sorted(set(write_statuses))}, not 2xx - this is not a silently "
+                               f"stripped field, the write was rejected outright; check `method` {method!r} is the route's real write verb)")
             if res.verdict == "confirmed":
                 # `who`'s OWN account now carries the privileged value (not a separate credential to copy around):
                 # every later request sent as `who` already benefits from it, via the same persistent cookie jar
@@ -1242,6 +1257,12 @@ def oracle_tool(http):
 
     return Tool("run_oracle",
                 "Ask CODE to confirm a hypothesis with a payload-and-control test it sends itself (each request is budgeted and gets an id to cite). "
+                "method defaults to GET when you omit it - for a kind whose payload is a WRITE (mass_assignment, cross_identity_write, csrf_missing, "
+                "missing_role_check, stored_xss's store side, race_condition), that is almost always wrong: set method to the route's real write verb "
+                "(usually POST/PUT/PATCH) yourself. A write sent as GET against a write-only route typically answers 405, and the oracle's own "
+                "not_confirmed detail then reads exactly like 'nothing happened' unless it says otherwise (measured live, 2026-11-28: every "
+                "mass_assignment attempt 405'd because method was left at its GET default, and nothing in the result named the method as the problem "
+                "until this note and mass_assignment's own detail-enrichment were added). "
                 "kind: reflection (param is reflected unescaped), sql_boolean (param is injectable: TRUE/FALSE differential against base_value), "
                 "boundary_value_accepted (param should enforce some unstated business rule - no negative quantity, a capped discount, a stock "
                 "limit, anything: base_value is a normal in-range value, boundary_value is one that should violate the rule; confirmed only if "

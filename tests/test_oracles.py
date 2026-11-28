@@ -720,6 +720,29 @@ def test_mass_assignment_works_through_the_budgeted_transport(tmp_path):
             srv.shutdown()
 
 
+def test_mass_assignment_names_a_write_rejected_outright_instead_of_reading_like_a_stripped_field(tmp_path):
+    """Found live (2026-11-28, agent run with gemini-3.5-flash-lite): the model never set `method` on a
+    mass_assignment call, so it defaulted to GET; the target's write route only accepts POST and answered 405
+    every time. Before this fix, the oracle's own not_confirmed detail read identically to a field the server
+    silently stripped on a successful write - nothing named the method as the problem."""
+    from secai.agent import TargetHTTP
+    record = {"role": "customer"}
+
+    def transport(req):
+        if req["method"] == "GET" and req["path"].startswith("/profile/update"):
+            return {"status": 405, "headers": [], "body": "method not allowed"}
+        return {"status": 200, "headers": [], "body": json.dumps(record)}
+    http = TargetHTTP(transport, {}, budget=20, log_path=tmp_path / "r.log")
+    tool = oracle_tool(http)
+    out = json.loads(tool.handler({
+        "kind": "mass_assignment", "path": "/profile/update", "read_path": "/profile",     # no "method": defaults to GET
+        "field": "role", "value": "admin", "control_value": "customer", "marker": '"role": "admin"',
+    }).split("\n", 1)[1].rsplit("\n", 1)[0])
+    assert out["verdict"] == "not_confirmed"
+    assert "returned [405], not 2xx" in out["detail"] and "method" in out["detail"]
+    assert out["artifact"] == {}       # not_confirmed: nothing reusable, regardless of why it failed
+
+
 def _orders_server(enforce_ownership: bool):
     """`/orders/<id>` (GET) returns one of three distinct orders by id. `enforce_ownership` toggles whether an id
     outside the caller's own (id "1") is denied (safe) or readable (vulnerable) - the one thing distinguishing
