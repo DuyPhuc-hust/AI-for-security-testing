@@ -33,6 +33,7 @@ Nguyên tắc: tự viết lại, chỉ ghi công ý tưởng; chỉ chép code/
 | 5. Security tests | Schemathesis | MIT | thư viện/ý tưởng | Test theo đặc tả OpenAPI (không cần harness viết tay); mẫu kiểm tra BOLA/IDOR |
 | | RESTler | MIT | ý tưởng | Danh mục "checker" bảo mật REST (truy cập chéo, rò rỉ, use-after-free) làm mẫu test |
 | | nsjail | Apache-2.0 | ý tưởng | Danh sách giới hạn tài nguyên và seccomp để siết sandbox |
+| | BaaRai/ARTEX | AGPL-3.0 | chỉ ý tưởng (công cụ pentest tấn công thật, ngoài phạm vi đồ án) | Dual-graph/anchor → `OracleResult.artifact` + `ScanFinding.chained_from` + `secai/exploration_graph.py` (code dựng lại sau khi scan, không phải agent tự khai báo node; idea only, 2026-11-28); xem docs/related_work.md §24-25 cho cả phần cố tình không lấy |
 | Đánh giá | OWASP Benchmark for Python | **GPL-3.0** | dữ liệu chấm điểm, không đóng gói | 1230 test (452 lỗi + 778 bản an toàn), 14 CWE, có đáp án CSV |
 | | vulpy | MIT | đích đánh giá | Cặp `bad/` và `good/` cho sẵn mẫu an toàn; cần gán nhãn tay (~20 lỗi) |
 | | OWASP Juice Shop | MIT | đích mở rộng JS | 22 dòng có chú thích lỗi + 116 challenge; cần ánh xạ CWE tay |

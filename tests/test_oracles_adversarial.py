@@ -233,12 +233,21 @@ def test_jwt_weak_key_forgery_confirms_against_a_default_signing_key():
             return oracles.Resp(401, '{"message": "invalid"}')
     r = oracles.jwt_weak_key_forgery(send, token, {"sub": "admin"})
     assert r.verdict == "confirmed" and r.kind == "jwt_weak_key_forged"
+    assert r.artifact["signing_key"] == "random" and r.artifact["claims"] == {"sub": "admin"}
+    # the artifact is not just a label: it is the real token `send` was called with, and it genuinely decodes
+    # to the claimed identity - what a LATER, independent request can send at a different entry point to chain
+    # this confirmed forgery into real, connected impact (ARTEX idea: a worker's fact stays reachable for a
+    # later step instead of sealed inside the check that found it; AGPL-3.0, no code read or copied).
+    import json as j
+    forged_payload = j.loads(oracles._b64d(r.artifact["forged_token"].split(".")[1]))
+    assert forged_payload["sub"] == "admin"
 
 
 def test_jwt_weak_key_forgery_not_confirmed_with_an_unlisted_key():
     from secai import oracles
     token = _vampi_style_token({"sub": "bob"}, key=b"a-key-nobody-would-guess-9f3c7a2")
-    assert oracles.jwt_weak_key_forgery(lambda t: oracles.Resp(200, "x"), token, {"sub": "admin"}).verdict == "not_confirmed"
+    r = oracles.jwt_weak_key_forgery(lambda t: oracles.Resp(200, "x"), token, {"sub": "admin"})
+    assert r.verdict == "not_confirmed" and r.artifact == {}      # nothing reusable from a check that found nothing
 
 
 def test_jwt_weak_key_forgery_not_confirmed_when_claiming_its_own_identity():

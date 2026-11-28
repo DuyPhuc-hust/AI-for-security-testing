@@ -2291,3 +2291,66 @@ khi response có `marker` và control cùng độ sâu với tên file không th
 
 **Chưa đo được tác dụng thật:** cần chạy lại `eval/oracle_vulnerableapp.py` (hoặc agent thật, có quyền đọc file để biết `target_path`/`marker`) để xem
 oracle mới có thực sự nâng được 0/12 lên bao nhiêu — chưa làm vì hết quota Gemini hôm nay.
+
+## 2026-11-28: module 5 nối một bước (ý tưởng ARTEX, idea only) — `OracleResult.artifact` + `ScanFinding.chained_from`
+
+Đọc README/`docs/ARCHITECTURE.md`/`RSI.md` của ARTEX (BaaRai/ARTEX, AGPL-3.0, cộng đồng tiếp nối bản gốc của
+Autumn-27; chỉ đọc để hiểu kiến trúc, không chép dòng code nào — xem [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)).
+Kiến trúc đáng chú ý nhất: hai đồ thị nối bằng anchor (asset graph là "cái gì tồn tại", exploration graph là
+"đã thử gì, ra gì") và worker có thể tìm trong transcript của worker khác — một fact một bước tạo ra không bị
+khoá chết trong bước đó, bước sau dùng lại được. secai hiện mỗi `run_oracle` xác nhận một điểm rồi dừng: ví dụ
+`jwt_weak_key_forgery` bẻ được khóa, giả mạo token, dùng token đó xác nhận xong là bỏ — report chỉ còn lại câu
+"key yếu", không còn gì để dùng tiếp.
+
+Thêm `OracleResult.artifact: dict` (`secai/oracles.py`): một oracle đã `confirmed` và tạo ra thứ tái dùng được
+(hiện chỉ `jwt_weak_key_forgery`: `forged_token`, `signing_key`, `claims`) trả nó ra trong `run_oracle`'s kết
+quả thay vì giữ nội bộ. `ScanFinding.chained_from` (`secai/models.py`): một finding dùng chính artifact đó gửi
+tới MỘT entry point khác, giá trị cao hơn, ghi lại request id của oracle đã xác nhận artifact ấy — chuỗi chứng
+cứ (lineage), không phải chuỗi khai thác tự động nhiều bước như ARTEX (không có planner/todolist, không có mục
+tiêu nhiều tầng; agent vẫn chỉ gọi `http_request`/`run_oracle` nó đã có, vẫn trong đúng target sandbox `--internal`
+đang chạy, không mở thêm quyền hay chạm ra ngoài hộp). `scan_gate` (`secai/agents.py`) từ chối một `chained_from`
+trỏ tới id không có thật, hoặc trỏ tới một request KHÔNG phải của oracle đã `confirmed` — không cho model tự bịa
+chuỗi để trông có vẻ tác động lớn hơn thật; `keep_cited` (`secai/dynamic_scan.py`) lọc bỏ id bịa khỏi `chained_from`
+giống hệt kỷ luật đã áp dụng cho `evidence_probe_ids`. Prompt `AGENT_SCAN_SYSTEM` dạy agent khi nào nên thử chuỗi
+này (artifact xác nhận ở entry point ít giá trị → thử đúng artifact đó ở entry point giá trị cao hơn) và khi nào
+không (không bịa `chained_from` nếu không thật sự gửi artifact đi).
+
+Cập nhật [README.md](../README.md) mục "Phạm vi của module 5" để nói đúng khả năng mới, không để mục đó tự nhận
+sai là "không bao giờ nối bước" trong khi code đã làm được việc đó ở quy mô hẹp.
+
+3 test mới (`tests/test_agent.py`: `scan_gate` từ chối id bịa / từ chối id không thuộc oracle đã confirmed /
+chấp nhận id đúng; `keep_cited` lọc `chained_from` bịa) + 2 assertion thêm vào test `jwt_weak_key_forgery` có
+sẵn (`tests/test_oracles_adversarial.py`: artifact đúng giá trị, token giả mạo giải mã ra đúng claim, artifact
+rỗng khi not_confirmed). Suite đầy đủ xanh (`pytest -m "not slow"`: 1138 passed, 2 skipped).
+
+**Chưa đo:** chưa chạy agent thật (cần API key) để xem agent có thực sự dùng `chained_from` khi gặp tình huống
+hợp lý (ví dụ VAmPI-style: JWT key yếu ở `/me`, admin panel ở route khác) hay không, và nếu có thì finding có
+nối đúng, có bị gate từ chối oan hay không. Cũng chưa mở rộng artifact cho oracle khác có khả năng sinh ra thứ
+tái dùng được (`padding_oracle` mới chỉ chứng minh CWE-310 tồn tại, chưa thật sự giải mã/giả mạo giá trị mới để
+dùng tiếp — đó là một bước Vaudenay-attack đầy đủ, lớn hơn phạm vi lần này, để lại cho vòng sau).
+
+## 2026-11-28 (vòng hai): dual graph thật (`secai/exploration_graph.py`) + chuỗi mở sang mass_assignment/cross_identity_write
+
+Người dùng yêu cầu lấy hết những gì có ý nghĩa từ ARTEX về một branch mới, không tự giới hạn theo README/md cũ.
+Xem docs/related_work.md §25 cho phân tích đầy đủ (gồm lý do KHÔNG làm một số phần, có số liệu).
+
+`secai/exploration_graph.py` (mới): đồ thị tài sản (route từ attack-surface map + identity seed) + đồ thị
+khám phá (`intent`/`fact`/`finding`) nối bằng anchor, dựng **bằng code, sau khi scan xong**, từ dữ liệu đã được
+`scan_gate`/`keep_cited` xác minh — không phải agent tự khai báo node như ARTEX. `ScanReport.graph` (mới,
+`secai/models.py`), set trong `agent_scan` sau mọi gate/consistency pass khác (`secai/agents.py`), render
+Mermaid trong `report.scan_markdown` ("## Exploration graph", cùng quy ước `dfd_mermaid` module 3) kèm danh
+sách asset chưa được anchor lần nào ("Declared but never anchored"). `chained_from`/`artifact` của lượt trước
+chỉ áp dụng cho `jwt_weak_key_forgery`; giờ thêm `mass_assignment`/`cross_identity_write`
+(`secai/oracles.py`): cơ chế khác - không mint gì mới, identity đã bị ghi đè quyền (owner hoặc chính attacker,
+tuỳ oracle) dùng tiếp miễn phí qua cookie jar sẵn có của `TargetHTTP`. Prompt `AGENT_SCAN_SYSTEM` và mô tả tool
+`run_oracle` dạy cả hai kiểu chuỗi.
+
+10 test mới/sửa: `tests/test_exploration_graph.py` (9 ca: asset/node/anchor đúng route qua `_mentioned` word-
+boundary, `chained_from` → `derived_from` đúng node, round-trip `to_dict`/`from_dict`, Mermaid có cả hai
+subgraph + cạnh anchor, render trong `scan_markdown` chỉ khi có graph) + 2 assertion mới trong
+`tests/test_oracles.py` (artifact đúng cho `mass_assignment`/`cross_identity_write`, rỗng khi not_confirmed).
+Suite đầy đủ xanh (`pytest -m "not slow"`: 1147 passed, 2 skipped).
+
+**Chưa đo**: vẫn chưa có lần chạy agent thật nào dùng `chained_from`/graph mới. Graph hiện chỉ phủ oracle/
+coverage/finding - chưa thử neo cả `http.texts` (mọi request, kể cả không qua oracle) vào asset, vì chưa rõ có
+đáng giá trị thêm hay chỉ làm rối graph với request thường không có kết luận gì.

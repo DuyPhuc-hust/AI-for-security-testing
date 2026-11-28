@@ -52,9 +52,17 @@ class OracleResult:
     kind: str                                     # what was proven, in the words of the check (never "XSS verified")
     detail: str
     requests: list[str] = field(default_factory=list)        # request ids the oracle used, for the finding to cite
+    # Reusable material a confirmed check produced (a forged token, the key that forged it) - not proof by itself,
+    # but something a LATER, independent http_request/run_oracle call at a DIFFERENT entry point can send to show
+    # the vulnerability's real, connected impact, instead of stopping at "this one check passed". Idea: ARTEX's
+    # (BaaRai/ARTEX, AGPL-3.0, read-only - no code copied) exploration graph, where a fact a worker produces is
+    # anchored and stays reachable for a later step rather than sealed inside the check that found it. Empty for
+    # every oracle that confirms a weakness without producing something reusable elsewhere (most of them).
+    artifact: dict = field(default_factory=dict)
 
     def as_dict(self) -> dict:
         return {"verdict": self.verdict, "kind": self.kind, "detail": self.detail, "request_ids": self.requests,
+                "artifact": self.artifact,
                 "note": "" if self.verdict == "confirmed" else "not confirmed means this check did not show it, not that it is safe"}
 
 
@@ -565,7 +573,8 @@ def jwt_weak_key_forgery(send: Callable[[str], Resp], token: str, claims: dict, 
                                 "or answered exactly like the real token (forging it changed nothing to prove)")
     return OracleResult("confirmed", "jwt_weak_key_forged",
                         f"the signing key is {key!r} (one of a short list of default or example keys); a token forged with it and claims {claims} was accepted and "
-                        f"answered differently from both the real token and a garbage one, {repeats}/{repeats} times")
+                        f"answered differently from both the real token and a garbage one, {repeats}/{repeats} times",
+                        artifact={"forged_token": forged, "signing_key": key, "claims": claims})
 
 
 def _confirm_unauthorized_effect(before: Callable[[], Resp], attempt: Callable[[], Resp], verify: Callable[[], Resp], repeats: int,
@@ -1171,6 +1180,11 @@ def oracle_tool(http):
             owner_read = lambda: call(other, "GET", read_path, {}, ids)  # noqa: E731
             res = cross_identity_write(owner_read, lambda: call(who, method, path, {**extra, field: value}, ids, as_form=as_form),
                                        owner_read, marker)
+            if res.verdict == "confirmed":
+                # the escalated account is `other` (the owner the write landed on), not `who` (the attacker who sent
+                # it) - a seeded identity this harness can already log into, so switching to identity=other for a
+                # later request is the chain, not a stolen credential to carry anywhere.
+                res.artifact = {"escalated_identity": other, "field": field, "value": value}
         elif kind == "trusted_header_bypass":
             header_name, header_value = str(args.get("header", "")), str(args.get("header_value", ""))
             if not header_name or not header_value:
@@ -1193,6 +1207,11 @@ def oracle_tool(http):
             read_state = lambda: call(who, "GET", read_path, {}, ids)  # noqa: E731
             write_then_read = lambda v: (call(who, method, path, {**extra, field: v}, ids, as_form=as_form), read_state())[-1]  # noqa: E731
             res = mass_assignment(read_state, lambda: write_then_read(value), lambda: write_then_read(control_value), marker)
+            if res.verdict == "confirmed":
+                # `who`'s OWN account now carries the privileged value (not a separate credential to copy around):
+                # every later request sent as `who` already benefits from it, via the same persistent cookie jar
+                # TargetHTTP already keeps per identity. Nothing to mint; the escalation IS the artifact.
+                res.artifact = {"escalated_identity": who, "field": field, "value": value}
         elif kind == "stored_xss":
             read_path, as_form = str(args.get("read_path", "")), bool(args.get("form"))
             if not read_path or not param:
@@ -1231,7 +1250,11 @@ def oracle_tool(http):
                 "cross_identity_read (identity owns the object at path, other_identity can read it too; control_path = same route, id that does not exist). ""cross_identity_write (identity writes to other_identity's object at path via field=value - the owner's id goes in path/body, not identity's own - "
                 "marker is the literal text that would appear in other_identity's OWN read-back at read_path (default path) only if the write reached it; "
                 "confirmed only if marker is absent before any write and present after, read as other_identity every time; proves an unauthorized WRITE, the "
-                "write-side counterpart to cross_identity_read's unauthorized READ - needs path, other_identity, field, value, marker). "
+                "write-side counterpart to cross_identity_read's unauthorized READ - needs path, other_identity, field, value, marker; a confirmed result's "
+                "artifact.escalated_identity is other_identity itself - that seeded identity now carries the written value for every later request you send "
+                "as it (TargetHTTP keeps its cookies, same as any identity), so if the escalation looks privileged, send a FOLLOW-UP http_request/run_oracle "
+                "as that identity at a DIFFERENT, higher-value endpoint to show the real impact, then set that finding's chained_from to this oracle's "
+                "request_ids). "
                 "command_injection (param reaches a shell: an injected arithmetic expression is evaluated and its product comes back), "
                 "path_traversal_known_file (for an app whose traversal never leaves its own tree - no OS file, no sensitive name plain path_traversal tries, reachable: "
                 "target_path is a file you ALREADY know is real, found some other way, never the one this traversal is hypothesised to reach blind; marker is a literal "
@@ -1241,7 +1264,9 @@ def oracle_tool(http):
                 "ssrf (param takes a URL the server fetches: needs port, the target's own port; home_path = its front page), jwt_signature_not_verified (token = a JWT from a login response, "
                 "path = an endpoint that needs it, header/scheme if not Authorization: Bearer). jwt_weak_key_forgery (like jwt_signature_not_verified, but the key IS checked: "
                 "cracks it against a short list of default/example keys and mints a token with claims changed, e.g. {\"sub\": \"admin\"}, to claim an identity never "
-                "authenticated as; needs token, path, claims). missing_role_check (a privileged, state-changing action - delete, promote, approve - with no role/ownership "
+                "authenticated as; needs token, path, claims; a confirmed result's artifact.forged_token is the real forged JWT string - if this endpoint's own impact is "
+                "unclear, send that exact token yourself via http_request's headers at a DIFFERENT, higher-value endpoint to show the real, connected impact, then set the "
+                "resulting finding's chained_from to this oracle's request_ids instead of filing two disconnected findings). missing_role_check (a privileged, state-changing action - delete, promote, approve - with no role/ownership "
                 "check: identity should NOT be authorized for it, path/method/body are the action itself, sent once; verify_path is a real request "
                 "read afterwards that shows whether the action's effect is present, as verify_identity, default the same identity; verify_method "
                 "defaults to GET but set it (with verify_body/verify_form) when the only observable effect needs a different request - e.g. "
@@ -1273,7 +1298,10 @@ def oracle_tool(http):
                 "itself, read back from read_path (default path); control_value is an ordinary value for the SAME field, and marker is the literal "
                 "text, e.g. the field and value exactly as this API renders them, that would show up ONLY if the privileged value took effect; "
                 "confirmed only if marker is absent before any write and after the control write, but present after the privileged write; needs "
-                "path, field, value, control_value, marker; body for other fields the write requires). "
+                "path, field, value, control_value, marker; body for other fields the write requires; a confirmed result's artifact.escalated_identity "
+                "is identity itself, now carrying the privileged value for every later request sent as it - if that looks like a real privilege gain, "
+                "send a FOLLOW-UP request as the SAME identity at a DIFFERENT, higher-value endpoint to show it, then set that finding's chained_from "
+                "to this oracle's request_ids). "
                 "stored_xss (param at path stores a value that read_path later renders back - a comment, a profile field; mints its own canary tag "
                 "and confirms the raw, unescaped tag survives on read-back, not an HTML-escaped twin; needs path, param, read_path). "
                 "sequential_idor (path contains a literal '{id}' placeholder; the SAME identity reads it once per id in ids - ids it should not own - "

@@ -364,3 +364,22 @@ changes what the reviewer reads but not what the code does from "Adaptive Code R
 (arXiv:2610.05399). Only the abstracts of these papers were read; none of their code, prompts, benchmarks (SWE-Review-Bench, MalPR-Bench,
 AFCRA-Bench) or results are used or reproduced here, and the implementations are written from scratch. A.S.E 2.0 / CASE-Bench
 (arXiv:2611.06294) was looked at and not used (see docs/changelog.md).
+
+### ARTEX, idea only, no code copied (2026-11-28)
+
+`secai/oracles.py` (`OracleResult.artifact`), `secai/models.py` (`ScanFinding.chained_from`, `ScanReport.graph`) and `secai/exploration_graph.py`
+take ideas from ARTEX (BaaRai/ARTEX, AGPL-3.0, the actively maintained community continuation of Autumn-27's original - shallow-cloned to a
+scratch directory and read: `README.md`, `docs/ARCHITECTURE.md`, `RSI.md`, and parts of `agent/finding_workflow.go` / `agent/coverage_ledger.go`
+/ `guard/` for orientation; no file was run and no line of its Go code is reproduced here).
+
+ARTEX's dual-graph design keeps a worker's output anchored into a shared exploration graph instead of sealed inside the task that produced it,
+so a later step can read and reuse it. secai's rewrite is narrow and bounded by comparison: one `dict` field on a confirmed `OracleResult`
+(`jwt_weak_key_forgery`'s forged token/cracked key, and `mass_assignment`/`cross_identity_write`'s escalated seeded identity - nothing minted,
+just a cookie jar already kept per identity), one `list[str]` provenance field on `ScanFinding`, and a `scan_gate` check that a claimed
+`chained_from` must cite a request an already-`confirmed` oracle call actually made - no planner, no todolist, no multi-goal autonomy, and
+nothing that reaches outside the single sandboxed target a scan already runs against.
+
+`secai/exploration_graph.py` takes the asset-graph/exploration-graph-with-anchors SHAPE, not ARTEX's live, agent-authored construction of it:
+secai's graph is built by CODE, deterministically, after a scan finishes, from records `scan_gate`/`keep_cited`/the oracle layer already
+verified - the model never asserts a graph edge. See docs/changelog.md (2026-11-28, both entries), docs/related_work.md §24-25 (including what
+was deliberately NOT ported, with reasons) and README.md "Phạm vi của module 5".

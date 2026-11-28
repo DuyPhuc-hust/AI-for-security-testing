@@ -159,6 +159,25 @@ hơn nhiều**, vì đây là đồ án về công cụ phòng thủ:
 - `JUDGE_SYSTEM`/`ScanFinding.counterevidence` của module 5b (kỷ luật phản-chứng-cứ trước khi báo cáo finding,
   hiệu chỉnh mức độ nghiêm trọng theo bằng chứng đã chứng minh được) là ý tưởng mượn từ việc đọc kỹ discipline
   phán đoán của Strix (`skills/analysis/*.md`), viết lại bằng lời riêng — không phải năng lực thực thi mới.
+- **Chuỗi tấn công một bước (ý tưởng từ ARTEX, chỉ ý tưởng, không chép code):** trước đây mỗi `run_oracle` xác
+  nhận một điểm rồi dừng — ví dụ `jwt_weak_key_forgery` chỉ trả về verdict, token giả mạo bị bỏ đi ngay sau khi
+  dùng. Giờ một oracle tạo ra thứ tái dùng được (token giả mạo, khóa đã bẻ) trả về trong `OracleResult.artifact`;
+  agent có thể tự gửi đúng artifact đó tới MỘT entry point khác, có giá trị cao hơn, **vẫn trong cùng target
+  sandbox đang chạy, vẫn qua `http_request` bình thường** — không mở thêm quyền, không ra ngoài hộp `--internal`,
+  không phải vòng lặp planner/todolist đa mục tiêu như ARTEX. Finding tạo ra ghi `chained_from` trỏ về request
+  id của oracle đã xác nhận; `scan_gate` từ chối nếu `chained_from` không trỏ đúng một request của oracle đã
+  `confirmed` — không cho agent tự bịa chuỗi. Đây là bước đầu, hẹp, hướng tới việc cho thấy tác động thật nối
+  tiếp của một lỗ hổng thay vì chỉ báo từng điểm rời rạc; **chưa đo** (xem [docs/changelog.md](docs/changelog.md)).
+  Ý tưởng lấy từ exploration graph của ARTEX (BaaRai/ARTEX, AGPL-3.0, chỉ đọc README/docs/một phần code để hiểu
+  kiến trúc, không chép dòng code nào): một fact một worker tạo ra vẫn neo lại, dùng được ở bước sau, thay vì
+  khoá chết trong đúng lần kiểm tra tìm ra nó. `mass_assignment`/`cross_identity_write` cũng tạo `artifact` theo
+  cách khác JWT — không mint gì mới, identity đã bị nâng quyền dùng tiếp miễn phí qua cookie đã có.
+  **Dual graph thật** ([secai/exploration_graph.py](secai/exploration_graph.py)): đồ thị tài sản (route + identity
+  seed) và đồ thị khám phá (`intent`/`fact`/`finding`, nối `chained_from` thành `derived_from`) dựng **bằng code
+  sau khi scan xong**, từ dữ liệu đã qua `scan_gate`/`keep_cited` — không phải agent tự khai báo node như ARTEX.
+  Render Mermaid trong báo cáo (`report.scan_markdown`, mục "Exploration graph"), kèm danh sách asset chưa được
+  anchor lần nào. Những gì cố tình KHÔNG lấy từ ARTEX, và vì sao (có số liệu cho `padding_oracle`): xem
+  [docs/related_work.md](docs/related_work.md) §25.
 
 ```
 secai/

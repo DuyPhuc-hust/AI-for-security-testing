@@ -307,6 +307,10 @@ class ScanFinding(BaseModel):
     evidence_probe_ids: list[str] = Field(description="ids of the ProbeRuns that demonstrate this")
     scale: str = Field(default="", description="quantified impact when more than one id/identity was probed, "
                        "e.g. '3 of 3 other customers' orders were readable' - empty if only one was tested")
+    chained_from: list[str] = Field(default_factory=list, description="request ids of an EARLIER, different oracle call whose confirmed "
+                                    "artifact (a forged token, a cracked key) this finding reused at a different entry point to show real, "
+                                    "connected impact, e.g. a jwt_weak_key_forgery confirmed at /profile and its forged token then accepted "
+                                    "at /admin/users - leave empty when this finding stands on its own, which is most of them")
     reproduction: str = Field(description="exact steps to reproduce from the evidence, for a developer")
     remediation: str
     confidence: float = Field(description="0.0-1.0")
@@ -362,6 +366,8 @@ class ScanReport(BaseModel):
                                    "(reproduced), did not (not_reproduced) or could not be re-sent (not_replayable)")
     specificity: dict[str, int] = Field(default_factory=dict, description="Set by the tool: exploited findings whose quote does not appear in "
                                         "uncited responses (specific), does (non_discriminating, moved to hypothesis) or could not be compared (not_checked)")
+    graph: dict = Field(default_factory=dict, description="Set by the tool (agent mode only), never by the model: the dual asset/exploration "
+                        "graph (secai/exploration_graph.py) built AFTER the scan from already-verified records - empty in non-agent mode")
 
 
 # --------------------------------------------------------------------------

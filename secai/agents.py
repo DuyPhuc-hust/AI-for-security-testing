@@ -746,6 +746,18 @@ yourself is NOT enough on its own, however confident you are: call `run_oracle` 
 (two identities, one object) or `sequential_idor` (one identity, several ids) and cite its request ids, even
 if the verdict comes back not_confirmed - your own reading of two responses is not proof for this one CWE.
 
+A confirmed `run_oracle` call sometimes produces reusable material, in its result's `artifact` field - two shapes:
+(1) `jwt_weak_key_forgery`'s `artifact.forged_token` is a real, working forged JWT you send yourself, in a header,
+at wherever you like. (2) `mass_assignment` and `cross_identity_write`'s `artifact.escalated_identity` names a
+SEEDED identity (one you can already pass as `identity` to `http_request`/`run_oracle`) that the confirmed write
+just escalated - nothing to mint, just send your next request AS that identity. Either way: when the entry point
+you tested it at is low-value, try the SAME artifact (the token, or that same identity) at a DIFFERENT, higher-value
+entry point (e.g. the admin panel the escalation never reached) to show the vulnerability's real, connected impact
+instead of stopping at "the check passed here". If it works there, set that finding's `chained_from` to the
+confirming oracle call's request ids - this is what turns two disconnected findings into one proven attack chain.
+Do not invent an artifact or a chain that did not really happen: leave `chained_from` empty unless a confirmed
+oracle's own artifact is what you actually sent or switched to.
+
 When done, submit the report. In it, `evidence_probe_ids` are the request ids (R01, R02...) returned by
 http_request - cite only ids you really received. A "probe" below means one of your requests.
 
@@ -828,6 +840,17 @@ def scan_gate(report: ScanReport, http: TargetHTTP) -> str | None:
                             f"showed: {shown[:240]!r}. Copy a passage exactly from a cited response, or leave evidence_quote empty "
                             "(the finding is then a hypothesis, not proven).")
             continue
+        if f.chained_from:
+            unreal_chain = [i for i in f.chained_from if i not in http.texts]
+            if unreal_chain:
+                problems.append(f"{f.id}: chained_from cites {', '.join(unreal_chain)}, not a request you made")
+                continue
+            if not (set(f.chained_from) & confirmed):
+                problems.append(f"{f.id}: chained_from cites {', '.join(f.chained_from)}, none of them from a CONFIRMED run_oracle call. "
+                                "chained_from is for reusing a confirmed oracle's artifact (e.g. jwt_weak_key_forgery's forged_token) at a "
+                                "different entry point - cite that oracle call's own request_ids, or leave chained_from empty if this "
+                                "finding does not build on an earlier confirmed artifact.")
+                continue
         cwe = (f.cwe or "").strip().upper()
         if cwe == "CWE-639":
             cited = set(f.evidence_probe_ids)
@@ -950,4 +973,8 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
         keep_coverage_consistent(report)
         keep_secure_entry_points_consistent(report)
         enforce_entry_point_coverage(report, entry_points)
+        # built AFTER every other gate/consistency pass, from their already-verified output - see
+        # secai/exploration_graph.py's module docstring (ARTEX idea, code-constructed, not agent-authored)
+        from .exploration_graph import build_from_scan
+        report.graph = build_from_scan(report, http, entry_points).to_dict()
     return report, run

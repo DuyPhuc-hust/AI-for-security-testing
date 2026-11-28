@@ -137,6 +137,9 @@ def test_oracle_tool_wires_cross_identity_write_end_to_end(tmp_path):
                                    "path": "/profile/alice", "method": "POST", "field": "is_admin", "value": "true",
                                    "marker": '"is_admin": "true"'}).split("\n", 1)[1].rsplit("\n", 1)[0])
     assert out["verdict"] == "confirmed" and out["request_ids"]
+    # ARTEX-inspired chain artifact: the escalated identity is alice (the OWNER whose record was altered), not
+    # mallory (the attacker who sent the write) - a seeded identity the agent can already log into as a follow-up.
+    assert out["artifact"] == {"escalated_identity": "alice", "field": "is_admin", "value": "true"}
 
 
 def test_oracle_tool_rejects_cross_identity_read_with_the_same_identity_twice(tmp_path):
@@ -710,6 +713,9 @@ def test_mass_assignment_works_through_the_budgeted_transport(tmp_path):
                 "field": "role", "value": "admin", "control_value": "user", "marker": '"role": "admin"', "body": {"name": "alice"},
             }).split("\n", 1)[1].rsplit("\n", 1)[0])
             assert out["verdict"] == expect
+            # ARTEX-inspired chain artifact only on a real confirmation, and names the identity that sent the
+            # write (it escalated its OWN account) - not_confirmed proves nothing reusable, so artifact stays empty.
+            assert out["artifact"] == ({"escalated_identity": "none", "field": "role", "value": "admin"} if expect == "confirmed" else {})
         finally:
             srv.shutdown()
 

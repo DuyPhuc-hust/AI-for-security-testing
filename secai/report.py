@@ -593,5 +593,17 @@ def scan_markdown(report, tests_dir: Path) -> str:
                "| Entry point | Risk area | Outcome | Evidence |", "|---|---|---|---|"]
         out += [f"| `{c.entry_point}` | {_cell(c.risk_area)} | {c.outcome} | {_cell(c.evidence) or '-'} |"
                 for c in report.coverage]
+    if report.graph:
+        from .exploration_graph import Graph
+        g = Graph.from_dict(report.graph)
+        out += ["", "## Exploration graph (agent mode only)",
+               "Built by code AFTER the scan, from records already verified elsewhere in this report (oracle calls, "
+               "coverage rows, findings) - never from the model's own account of what it did. Idea from ARTEX's "
+               "asset/exploration dual graph, see THIRD_PARTY_NOTICES.md.", "",
+               "```mermaid", g.to_mermaid(), "```"]
+        untested = g.untested_assets()
+        if untested:
+            labels = ", ".join(f"`{g.assets[a].label}`" for a in untested)
+            out += ["", f"**Declared but never anchored by anything code could verify:** {labels}"]
     out += ["", f"Full request log: `{tests_dir}/requests.log` (one JSON line per request)."]
     return "\n".join(out) + "\n"

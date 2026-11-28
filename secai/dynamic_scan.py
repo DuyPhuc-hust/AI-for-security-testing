@@ -558,6 +558,7 @@ def keep_cited(report: ScanReport, texts: dict[str, str]) -> None:
     (the agent path records this per request). Invented ids are dropped, and a quote is verified against the cited texts."""
     for f in report.findings:
         f.evidence_probe_ids = [i for i in f.evidence_probe_ids if i in texts]
+        f.chained_from = [i for i in f.chained_from if i in texts]       # same discipline: an invented chain link is no link at all
         quote = _squash(f.evidence_quote)
         f.quote_verified = (any(quote in _squash(texts[i]) for i in f.evidence_probe_ids) if quote else None)
         # XBOW ("can't be proven, doesn't ship") and Shannon ("No exploit, no report") keep a claim apart from a proof; here the proof is

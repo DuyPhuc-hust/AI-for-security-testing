@@ -15,6 +15,7 @@ của từng repo (ngày commit đã xem: 2026-10).
 | [iris-sast/iris](https://github.com/iris-sast/iris) | MIT, © 2024 Ziyang Li, Saikat Dutta | LLM lọc kết quả của công cụ phân tích tĩnh; gợi ý riêng theo từng CWE trong prompt lọc; cặp mã lỗi/đã vá trong benchmark | [cwe_hints.yaml](../policies/cwe_hints.yaml) (28 gợi ý tự viết); cặp `vuln_shop`/`vuln_shop_fixed` đã có từ trước |
 | [protectai/vulnhuntr](https://github.com/protectai/vulnhuntr) | **AGPL-3.0** | Lấy thêm ngữ cảnh theo từng vòng cho repo lớn | **Chỉ ý tưởng, không dùng code/prompt** do copyleft. Chưa triển khai (xem mục 4) |
 | [OWASP ASVS](https://github.com/OWASP/ASVS) | **CC BY-SA 4.0** | Yêu cầu bảo mật dạng máy đọc được (CSV/JSON) | Chính sách trong `catalog.yaml` vẫn chỉ *tham chiếu mã* ASVS 4.0.3 (không có bản ánh xạ chính thức 4.0.3→5.0 cho ~104 mục để làm lại tự động); **ASVS 5.0 đầy đủ đã có riêng** ở `policies/asvs_5.0.yaml` (345 yêu cầu, import bằng `scripts/import_asvs.py`, preset riêng) — không phải thiếu hoàn toàn như dòng này từng ngụ ý |
+| [BaaRai/ARTEX](https://github.com/BaaRai/ARTEX) (tiếp nối cộng đồng của Autumn-27; bản gốc không còn công khai) | **AGPL-3.0** | Dual-graph: asset graph ("cái gì tồn tại") + exploration graph ("đã thử gì") nối bằng anchor; fact/artifact một bước tạo ra vẫn neo lại, dùng được ở bước sau thay vì khoá chết trong bước đó | `OracleResult.artifact` + `ScanFinding.chained_from` ([secai/oracles.py](../secai/oracles.py), [secai/models.py](../secai/models.py)) — xem mục 24 bên dưới và [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md); **công cụ pentest tấn công thật, là offensive-security tool theo đúng README của nó** — chỉ đọc kiến trúc, không chạy, không chép code |
 
 Không xem xét kỹ: OWASP Threat Dragon (chưa clone, không kiểm tra giấy phép), OWASP Benchmark (chưa kiểm tra
 giấy phép; chỉ mượn cách chấm điểm). Công cụ pentest tự động nhắm vào hệ thống đang chạy nằm ngoài phạm vi đồ án.
@@ -570,3 +571,87 @@ mục đã ghi ở §17 từ vòng 2026-11-04, vì đó có thể đã lỗi th�
   `Finding.verdict` của secai (hiện là `true_positive`/`false_positive`/`uncertain`) trong vòng này vì đây là
   thay đổi schema lan rộng (ảnh hưởng `report.py`, `eval/evaluate.py`, `store.py`, web UI...), rủi ro cao hơn giá
   trị thêm được so với 2 mục trên - cần một phiên riêng, đọc kỹ toàn bộ nơi `verdict` được dùng trước khi đổi.
+
+## 24. ARTEX (module 5): từ một công cụ tấn công thật, chỉ lấy ý tưởng về chuỗi artifact, 2026-11-28
+
+ARTEX (BaaRai/ARTEX, AGPL-3.0) là một framework pentest đa agent viết bằng Go, đang bị tội phạm mạng dùng thật
+(Microsoft/CrowdStrike ghi nhận nhóm Storm-3358) — khác hẳn nhóm dự án ở mục 1-23, vốn đều là công cụ phân tích
+tĩnh hoặc review. secai cố tình không mô phỏng lại framework này: đây là đồ án về công cụ phòng thủ (xem "Phạm
+vi của module 5" trong README.md), không phải một nền tảng pentest tự động đa mục tiêu.
+
+**Đã đọc** (clone cạn vào thư mục tạm, chỉ đọc, không chạy): `README.md`, `docs/ARCHITECTURE.md`, `RSI.md`, và
+một phần `agent/finding_workflow.go`, `agent/coverage_ledger.go`, `guard/` để hiểu cách các mảnh khớp nhau.
+
+**Kiến trúc đáng chú ý:**
+- Hai đồ thị nối bằng anchor: asset graph (dùng chung giữa các task, "cái gì tồn tại") và exploration graph
+  (riêng từng task, "đã thử gì, ra gì, vì sao") — `exploration_anchors(node_id, asset_id)` trả lời được cả hai
+  chiều: intent này chạm tài sản nào, tài sản này đã được test bằng intent nào.
+- Coverage ledger bắt buộc: muốn tuyên bố "đã duyệt hết route" phải nộp bằng chứng route đã quét hết (wordlist,
+  tham số, method matrix) — **secai đã có cơ chế tương đương từ trước** (`CoverageEntry`, `record_coverage`,
+  đọc README mục 5b, "coverage ledger"), không phải thứ mới học từ ARTEX.
+- Worker tìm được trong transcript của worker khác, và planner giữ một todolist nhiều bước xuyên các lần thức
+  dậy — đây là phần ARTEX thật sự khác secai: một fact một bước tạo ra (token giả mạo, khóa đã bẻ) vẫn neo lại
+  trong đồ thị, bước sau dùng lại được, thay vì mất đi ngay sau lần kiểm tra tìm ra nó.
+- `RSI.md`: hợp đồng cho việc tự cải thiện prompt — live task chỉ đề xuất, benchmark giữ-lại mới được duyệt,
+  cổng và kiểm tra phạm vi nằm ngoài không gian tìm kiếm, chủ dự án duyệt từng lần. Không áp dụng trực tiếp
+  (secai chưa có vòng tự cải thiện prompt), nhưng là tài liệu tham khảo tốt nếu làm việc đó sau này.
+
+**Đã áp dụng, chỉ ý tưởng, hẹp hơn nhiều so với ARTEX:** `OracleResult.artifact` (secai/oracles.py) +
+`ScanFinding.chained_from` (secai/models.py) — một oracle `confirmed` tạo ra thứ tái dùng được (hiện chỉ
+`jwt_weak_key_forgery`) thì trả nó ra, agent có thể tự gửi đúng artifact đó tới một entry point KHÁC để chứng
+minh tác động thật, nối qua `chained_from`; `scan_gate` từ chối một `chained_from` không trỏ đúng một oracle đã
+`confirmed`. Không có planner, không có todolist, không có mục tiêu nhiều tầng, không mở rộng quyền ra ngoài
+sandbox `--internal` secai đã dựng — xem docs/changelog.md (2026-11-28) và THIRD_PARTY_NOTICES.md. **Chưa đo**
+bằng agent thật.
+
+**Cố tình không lấy:** mitmproxy ghi traffic làm bằng chứng dùng chung — secai đã có `requests.log`/
+`responses.jsonl` làm việc tương đương, quy mô nhỏ hơn nhiều (một target dùng-một-lần, không phải hạ tầng nhiều
+task/nhiều công ty); vòng lặp planner/worker nhiều goroutine song song cho nhiều task cùng lúc — ngoài phạm vi
+một lần `secai scan` nhắm một target; toàn bộ lớp UI/MCP/skills thương mại hoá của ARTEX.
+
+## 25. ARTEX, vòng hai: dual graph thật + mở chuỗi sang mass_assignment/cross_identity_write, 2026-11-28
+
+Người dùng yêu cầu đi xa hơn §24 ("làm hết tất cả của ARTEX về một branch mới, xem xét merge sau"), và nói rõ
+đừng tự giới hạn theo README/md cũ vì hướng có thể đổi — ghi lại ở đây để không quên tại sao một số thứ VẪN
+không lấy, không phải vì quên mà vì có lý do kỹ thuật cụ thể (số liệu bên dưới), để lần sau xem lại nhanh hơn.
+
+**Đã thêm (branch `feat/module5-attack-chain-credential-reuse`, chưa merge):**
+- `secai/exploration_graph.py`: dual graph thật, không phải chỉ dữ liệu phẳng. Khác ARTEX ở điểm cốt lõi: đồ
+  thị ARTEX do AGENT tự xây từng node qua tool call; đồ thị secai do CODE dựng lại SAU khi scan xong, từ dữ
+  liệu đã được xác minh độc lập (`http.oracle_results`, `report.coverage`, `report.findings` — đều đã qua
+  `scan_gate`/`keep_cited`) — đúng kỷ luật "code quyết định, không phải model" mà oracle đã áp dụng, chỉ áp
+  dụng tiếp cho một loại output mới. Render bằng Mermaid trong `report.scan_markdown` (mục mới "## Exploration
+  graph"), cùng quy ước với `dfd_mermaid` đã có (module 3). 9 test (`tests/test_exploration_graph.py`).
+- Mở rộng `chained_from`/`artifact` sang `mass_assignment` và `cross_identity_write`: cơ chế tái dùng ở đây
+  khác JWT — không phải mint token mới, mà identity ĐÃ ĐƯỢC NÂNG QUYỀN (tài khoản seed có sẵn, agent vốn đã
+  đăng nhập được) có thể dùng tiếp cho request sau, miễn phí (cookie jar đã giữ sẵn). Đổi 1 dòng prompt +
+  4 dòng code mỗi oracle, không đụng logic xác nhận. Test mở rộng trong `tests/test_oracles.py`.
+
+**Cố tình KHÔNG làm, có lý do, không phải quên:**
+- **Giải mã/giả mạo đầy đủ kiểu Vaudenay cho `padding_oracle`** (artifact.decrypted/forged_value đầy đủ, như
+  Artex ngụ ý qua ý tưởng "artifact tái dùng được"): thuật toán cần ~128 request/byte (dò nhị phân sớm dừng,
+  trung bình một nửa 256 giá trị) × 16 byte/block × n block — một cookie 2 block (32 byte sau IV) đã tốn
+  ~4096 request chỉ để giải mã, vượt xa ngân sách toàn bộ một lần scan (mặc định vài trăm, tối đa 800 theo
+  README). Làm sẽ hoặc (a) chết dưới ngân sách mặc định — tính năng vô dụng, hoặc (b) phải mở riêng một ngân
+  sách khổng lồ phá vỡ nguyên tắc "giới hạn cứng, không ngoại lệ" toàn dự án đang theo. Giữ nguyên
+  `padding_oracle` ở mức xác nhận CWE-310 (đã có từ 2026-11-24), không mở rộng — đây là quyết định kỹ thuật
+  có số, không phải thận trọng quá mức.
+- **Retester như một bề mặt mới cho module 5b**: ARTEX có agent `retester` chạy lại finding, so bản vá. secai
+  module 5a (`secai test --fixed`) đã làm đúng việc này cho lỗi ĐÃ BIẾT (từ module 4), theo luồng khác nhưng
+  cùng mục đích. Thêm một retester riêng cho 5b sẽ trùng chức năng, hai đường để làm một việc — không làm.
+- **Noise governor / low-and-slow pacing**: mục đích của ARTEX là né WAF/rate-limit của HỆ THỐNG NGƯỜI KHÁC
+  trong một bài test thật. Target của secai luôn là app do chính secai dựng trong hộp cô lập, không có WAF nào
+  để né, không có ai để tránh bị phát hiện — đây sẽ là công cụ evasion không có mục đích hợp pháp trong ngữ
+  cảnh này, không phải thiếu tính năng.
+- **Cổng chờ người duyệt qua UI, pin theo dial-time, ScopeSentry sync, MCP/browser extension/notify channel**:
+  tất cả giả định một server chạy liên tục nhiều task/nhiều công ty có UI thật; secai là CLI chạy một lần một
+  target. Không có chỗ để các cơ chế này gắn vào mà không xây cả một lớp server mới — ngoài phạm vi một vòng
+  nghiên cứu.
+- **`RSI.md`'s Loop C (tự cải thiện prompt)**: secai chưa có vòng benchmark giữ-lại tách khỏi live run để làm
+  điều kiện "live task chỉ đề xuất, benchmark mới được duyệt" mà tài liệu đó đòi hỏi — chưa đủ hạ tầng đo để
+  làm an toàn, không phải không muốn.
+- **Nonce-tagged untrusted-output boundary (ADR-001 của ARTEX)**: secai đã có `wrap_artifact`
+  (`secai/llm.py`) vô hiệu hoá MỌI chuỗi `<artifact`/`</artifact` xuất hiện trong nội dung không tin cậy bằng
+  regex (chèn ký tự rộng-không, `_ARTIFACT_TAG`), không chỉ dựa vào model nhận ra một nonce ngẫu nhiên — đây
+  là một cách hiện thực hoá CÙNG ý tưởng (ranh giới dữ liệu/chỉ thị) chặt hơn một nonce (cấu trúc không thể bị
+  giả mạo, không phụ thuộc việc model có "nhớ" đúng nonce hay không). Không cần thêm.

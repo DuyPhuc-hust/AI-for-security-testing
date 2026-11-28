@@ -886,6 +886,46 @@ def test_scan_gate_sends_back_a_quote_that_is_not_in_the_response_and_accepts_th
     assert scan_gate(report("anon"), http) is None and scan_gate(report(""), http) is None     # repaired, or no quote: nothing to send back
 
 
+def test_scan_gate_requires_chained_from_to_cite_a_confirmed_oracle_call(server, tmp_path):
+    """chained_from (a finding reusing a confirmed oracle's artifact - a forged token, a cracked key - at a
+    DIFFERENT entry point, the ARTEX-inspired attack-chain link) must point at a request a CONFIRMED run_oracle
+    call actually made, not just any real request - otherwise the agent could claim a chain that never happened."""
+    from secai.agents import scan_gate
+    from secai.models import ScanFinding, ScanReport
+    from secai.oracles import OracleResult
+    http = TargetHTTP(_local_transport(server), {}, budget=5, log_path=tmp_path / "r.log")
+    http.tool().handler({"method": "GET", "path": "/me"})     # R01: an ordinary request, no oracle involved
+    http.tool().handler({"method": "GET", "path": "/me"})     # R02: will be the confirmed oracle's own request
+    http.oracle_results.append(OracleResult("confirmed", "jwt_weak_key_forged", "d", requests=["R02"]))
+
+    def finding(chained_from):
+        return ScanFinding(id="D01", title="t", cwe="CWE-1", severity="high", entry_point="/admin",
+                           evidence_probe_ids=["R02"], reproduction="r", remediation="m", confidence=0.8,
+                           chained_from=chained_from)
+    assert scan_gate(ScanReport(findings=[finding([])], secure_entry_points=[]), http) is None        # no chain claimed: nothing to check
+
+    fake_id = scan_gate(ScanReport(findings=[finding(["R99"])], secure_entry_points=[]), http)
+    assert fake_id and "D01" in fake_id and "not a request you made" in fake_id
+
+    not_oracle = scan_gate(ScanReport(findings=[finding(["R01"])], secure_entry_points=[]), http)
+    assert not_oracle and "D01" in not_oracle and "CONFIRMED run_oracle" in not_oracle
+
+    assert scan_gate(ScanReport(findings=[finding(["R02"])], secure_entry_points=[]), http) is None    # R02 is the confirmed oracle's own request: accepted
+
+
+def test_keep_cited_drops_an_invented_chained_from_id(server, tmp_path):
+    from secai.dynamic_scan import keep_cited
+    from secai.models import ScanFinding, ScanReport
+    http = TargetHTTP(_local_transport(server), {}, budget=2, log_path=tmp_path / "r.log")
+    http.tool().handler({"method": "GET", "path": "/me"})                      # R01
+    f = ScanFinding(id="D01", title="t", cwe="CWE-1", severity="low", entry_point="/me",
+                    evidence_probe_ids=["R01"], reproduction="r", remediation="m", confidence=0.5,
+                    chained_from=["R01", "R99"])
+    report = ScanReport(findings=[f], secure_entry_points=[])
+    keep_cited(report, http.texts)
+    assert report.findings[0].chained_from == ["R01"]       # R99 was never a real request: dropped
+
+
 def test_agent_review_lets_the_per_file_triage_demote_tool_findings_the_agent_kept(tmp_path):
     """Measured: the agent kept SAST noise the single-shot triage rejects. The second opinion may demote, never promote."""
     from secai.agents import retriage_tool_findings
