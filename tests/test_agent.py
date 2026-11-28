@@ -236,6 +236,24 @@ def test_shell_tool_without_allow_patterns_keeps_running_any_command(monkeypatch
     tool.handler({"command": "rm -rf /tmp/whatever"})      # would be refused above; fine with no allow-list
 
 
+def test_shell_tool_max_risk_refuses_above_the_threshold_and_always_reports_risk(monkeypatch):
+    """ARTEX-idea risk score (secai/risk_score.py): a SECOND, independent signal from the argv allow-list -
+    this one looks at CONTENT (does the command look destructive/exfiltrating/...), not shape."""
+    calls = []
+    monkeypatch.setattr("secai.agent.run_bounded", lambda argv, timeout, cap=0: (calls.append(argv), (0, "ok", False))[1])
+    tool = shell_tool("c", budget=5, max_risk="medium")
+    out = tool.handler({"command": "sudo id"})              # medium risk: at the threshold, allowed
+    assert "risk=medium" in out and len(calls) == 1
+    with pytest.raises(ValueError, match="risk level high"):
+        tool.handler({"command": "rm -rf /"})               # high risk: over the threshold, refused
+    assert len(calls) == 1                                  # never reached run_bounded
+
+    # no max_risk: every command still runs, but the risk is always reported back for visibility
+    tool2 = shell_tool("c", budget=5)
+    out2 = tool2.handler({"command": "rm -rf /"})
+    assert "risk=high" in out2 and "destructive command" in out2
+
+
 def test_policy_tools_lookup():
     policies = load_catalog()
     tools = {t.name: t for t in policy_tools(policies)}

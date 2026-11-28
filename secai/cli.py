@@ -343,6 +343,8 @@ def _scan(args, llm):
             raise SystemExit(f"error: --shell-allow: {e}")
         if not args.shell:
             raise SystemExit("error: --shell-allow needs --shell")
+    if args.shell_max_risk and not args.shell:
+        raise SystemExit("error: --shell-max-risk needs --shell")
     if args.agent:
         if args.sandbox != "docker":
             raise SystemExit("error: --agent scan needs --sandbox docker (the target runs in the isolated network)")
@@ -351,6 +353,7 @@ def _scan(args, llm):
                                                            max_requests=args.max_requests, allow_shell=args.shell,
                                                            allow_tools=not args.no_external_tools, skills=args.skills or not args.no_skills,
                                                            fixed_target=args.fixed, shell_allow=shell_allow,
+                                                           shell_max_risk=args.shell_max_risk,
                                                            max_planner_rounds=args.planner_rounds,
                                                            max_intents_per_round=args.intents_per_round,
                                                            worker_max_steps=args.worker_max_steps, **_limits(args))
@@ -359,7 +362,8 @@ def _scan(args, llm):
             scan_report, run = agents.agent_scan(args.target, llm, entry_points, work_dir,
                                                  max_requests=args.max_requests, allow_shell=args.shell,
                                                  allow_tools=not args.no_external_tools, skills=args.skills or not args.no_skills,
-                                                 fixed_target=args.fixed, shell_allow=shell_allow, **_limits(args))
+                                                 fixed_target=args.fixed, shell_allow=shell_allow,
+                                                 shell_max_risk=args.shell_max_risk, **_limits(args))
             _save_trace(args, "dynamic_scan", run)
     else:
         if args.fixed:
@@ -600,6 +604,12 @@ def main(argv: list[str] | None = None) -> int:
                     "Any command not matching one exactly is refused, including the same program reached "
                     "through ;/&&/||/a pipe/a substitution/a wrapper program. Omit (default) to allow any "
                     "command, as before - this only ever narrows --shell, never widens it")
+    sc.add_argument("--shell-max-risk", choices=["low", "medium", "high"], help="with --shell: refuse a command "
+                    "scoring above this risk level (secai/risk_score.py, ARTEX idea - pattern-based: destructive "
+                    "commands, privilege escalation, reading secrets, exfiltration, reverse shells, scanners, "
+                    "file writes). A second, independent signal from --shell-allow (which only checks SHAPE, "
+                    "never content). Every command is always scored and shown back regardless of this flag; "
+                    "omit it to only observe, never refuse on risk")
     sc.add_argument("--no-skills", action="store_true",
                     help="agent mode: do not give the agent `get_skill` / `get_playbook` (reference playbooks - Strix's, secai's own, and "
                          "Claude-Red's, read on demand; they are on by default)")

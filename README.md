@@ -202,8 +202,12 @@ hơn nhiều**, vì đây là đồ án về công cụ phòng thủ:
   NEW.json`** (lệnh CLI mới, không cần LLM): so hai lần scan khác nhau theo thời gian bằng fingerprint xác định
   ([secai/finding_fingerprint.py](secai/finding_fingerprint.py), ý tưởng từ `agent/finding_fingerprint.go` của
   ARTEX, điều chỉnh để dùng trường có cấu trúc sẵn của `ScanFinding` thay vì regex trích từ văn bản tự do) —
-  nhận ra "finding mới"/"còn tồn tại"/"đã vá" dù id khác nhau hoàn toàn giữa hai lần chạy. Xem
-  [docs/related_work.md](docs/related_work.md) §26.
+  nhận ra "finding mới"/"còn tồn tại"/"đã vá" dù id khác nhau hoàn toàn giữa hai lần chạy. **`--shell-max-risk
+  {low,medium,high}`**: chấm điểm rủi ro xác định cho lệnh Bash sắp chạy
+  ([secai/risk_score.py](secai/risk_score.py) ← `intercept/risk.go` của ARTEX, 38 test gốc pass hết) — tín hiệu
+  độc lập thứ hai cạnh `--shell-allow` (allow-list xét hình dạng, risk score xét nội dung: phá huỷ, đổi quyền,
+  đọc secret, exfiltrate, reverse shell, scanner, ghi file); luôn báo điểm lại cho model dù không set ngưỡng.
+  Xem [docs/related_work.md](docs/related_work.md) §26.
 
 ```
 secai/

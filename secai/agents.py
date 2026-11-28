@@ -899,7 +899,7 @@ def scan_gate(report: ScanReport, http: TargetHTTP) -> str | None:
 def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_requests: int = DEFAULT_MAX_REQUESTS,
                run_id: str | None = None, allow_shell: bool = False, allow_tools: bool = True,
                skills: bool = False, fixed_target: Path | None = None, shell_allow: list[list[str]] | None = None,
-               **limits) -> tuple[ScanReport, AgentRun]:
+               shell_max_risk: str | None = None, **limits) -> tuple[ScanReport, AgentRun]:
     """`allow_shell=True` (opt-in, secai scan --agent --shell): also give the agent `run_in_target`, which runs
     an arbitrary shell command INSIDE the sandboxed target container (never on the host). The container is the
     project's existing sandbox - `--internal` network, no host access, cap-dropped, read-only but /tmp - so
@@ -981,7 +981,7 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
         from .oracles import oracle_tool
         tools = [*file_tools(target), http.tool(), oracle_tool(http)]
         if allow_shell:
-            tools.append(shell_tool(f"secai-target-{run_id}", allow_patterns=shell_allow))
+            tools.append(shell_tool(f"secai-target-{run_id}", allow_patterns=shell_allow, max_risk=shell_max_risk))
         if allow_tools:
             tools.append(scanner_tool(net, port, work_dir / "scanner_out"))
         if skills:
@@ -1090,7 +1090,8 @@ def _worker_task(intent: Intent, budget: int) -> str:
 def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Path, max_requests: int = DEFAULT_MAX_REQUESTS,
                        run_id: str | None = None, allow_shell: bool = False, allow_tools: bool = True,
                        skills: bool = False, fixed_target: Path | None = None, shell_allow: list[list[str]] | None = None,
-                       max_planner_rounds: int = 6, max_intents_per_round: int = 4, worker_max_steps: int = 12,
+                       shell_max_risk: str | None = None, max_planner_rounds: int = 6, max_intents_per_round: int = 4,
+                       worker_max_steps: int = 12,
                        **limits) -> tuple[ScanReport, list[AgentRun]]:
     """`secai scan --agent --planner`: the planner/worker split above, instead of `agent_scan`'s one continuous
     loop. `max_planner_rounds` bounds how many times the planner is asked (each round it may propose up to
@@ -1121,7 +1122,7 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
         from .oracles import oracle_tool
         tools = [*file_tools(target), http.tool(), oracle_tool(http)]
         if allow_shell:
-            tools.append(shell_tool(f"secai-target-{run_id}", allow_patterns=shell_allow))
+            tools.append(shell_tool(f"secai-target-{run_id}", allow_patterns=shell_allow, max_risk=shell_max_risk))
         if allow_tools:
             tools.append(scanner_tool(net, port, work_dir / "scanner_out"))
         if skills:

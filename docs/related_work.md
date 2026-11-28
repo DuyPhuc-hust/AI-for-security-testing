@@ -748,3 +748,15 @@ ARTEX — `ScanFinding` của secai đã có `cwe`/`entry_point` là trường c
 đã có sẵn chỉ thêm rủi ro, không thêm giá trị. Chỉ giữ regex-hint cho tham số (trục thứ 3, chưa có trường
 riêng). Dùng cho lệnh CLI mới `secai scan-diff OLD.json NEW.json` (so hai lần scan khác nhau theo thời gian,
 không cần LLM, giống `threats-diff` đã có). 7 test, kiểm cả `diff_scan_reports` phân loại đúng 4 nhóm.
+
+**Port thứ ba, cùng ngày: `secai/risk_score.py` ← `intercept/risk.go`.** Chấm điểm rủi ro xác định (không
+model) cho MỘT lệnh Bash sắp chạy — cộng dồn theo tín hiệu regex (phá huỷ, đổi quyền, đọc secret, exfiltrate,
+reverse shell, scanner mạng, ghi file). ARTEX dùng để xếp hạng yêu cầu chờ người duyệt; secai không có hàng
+chờ duyệt (agent chạy không giám sát trong sandbox đã có ngân sách) nên port lại thành tín hiệu ĐỘC LẬP THỨ HAI
+cho `--shell`, cạnh `--shell-allow` (allow-list xét hình dạng, risk score xét nội dung). Chỉ port nhánh Bash —
+ARTEX còn chấm Write/Edit/WebFetch/MCP vì bộ tool của nó rộng hơn; mỗi tool của secai đã được gate theo cách
+riêng phù hợp, chỉ `run_in_target` mới chạy nguyên văn chuỗi agent viết nên chỉ nhánh đó đáng port. Luôn báo
+điểm risk lại cho model (minh bạch miễn phí); `--shell-max-risk` (opt-in) mới thực sự chặn. 38 test dịch từ
+`intercept/risk_test.go` (nhánh Bash/shell_send) — pass hết lần đầu, + 2 test wiring mới.
+
+Suite đầy đủ xanh sau cả 3 port trong ngày: 1309 passed (nhanh) + 19 passed (Docker, toàn bộ).

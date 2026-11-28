@@ -434,3 +434,11 @@ deterministic SHA-256 fingerprint from three axes - vuln class, asset, endpoint+
 but not its free-text regex extraction: `ScanFinding` already carries `cwe`/`entry_point` as structured fields, so only a
 best-effort parameter-name regex (adapted from ARTEX's `fpParamRe`) was kept. Used by the new `secai scan-diff` CLI command
 to compare two independent scan runs. See docs/related_work.md §26 and docs/changelog.md (2026-11-29).
+
+`secai/risk_score.py` is a line-level port of the Bash-command branch of ARTEX's `ScoreRisk` (intercept/risk.go) - pattern-
+based risk scoring (destructive commands, privilege escalation, reading secrets, exfiltration, reverse shells, network
+scanners, file writes), verified against ARTEX's own `intercept/risk_test.go` corpus (the Bash/shell_send cases - 38 tests,
+translated into tests/test_risk_score.py, all passing). ARTEX's Write/Edit/WebFetch/MCP branches were not ported: secai has
+no tool shaped like them (each of secai's own tools is already gated in a way specific to it - see the module's own
+docstring). Wired as a second, independent signal for `--shell` alongside `secai/argv_rules.py`'s allow-list (`--shell-
+max-risk`), and always reported back for visibility regardless of whether a threshold is set.

@@ -588,14 +588,21 @@ def run_bounded(argv: list[str], timeout: float, cap: int = SHELL_OUTPUT_BYTES) 
 
 
 def shell_tool(container: str, budget: int = DEFAULT_SHELL_BUDGET, timeout: int = SHELL_TIMEOUT,
-              allow_patterns: list[list[str]] | None = None) -> Tool:
+              allow_patterns: list[list[str]] | None = None, max_risk: str | None = None) -> Tool:
     """`allow_patterns` (opt-in, `secai scan --agent --shell --shell-allow '["cat"]' ...`): when given, a
     command may run only if `secai.argv_rules.argv_rule_matches` finds it is a single, literal-prefix simple
     command whose derived prefix exactly matches one of these patterns - e.g. `["git","push"]` allows any
     `git push ...` but not `git pull`, and NOTHING matches a command hidden behind `;`, `&&`, a pipe, a
     substitution or a wrapper program, however it starts. `None` (the default) keeps today's behaviour
     unchanged: any command may run, still confined to the sandboxed container itself. Idea and the argv-prefix
-    model: ARTEX's intercept/argv.go (AGPL-3.0) - see secai/argv_rules.py's own module docstring."""
+    model: ARTEX's intercept/argv.go (AGPL-3.0) - see secai/argv_rules.py's own module docstring.
+
+    `max_risk` (opt-in, `--shell-max-risk {low,medium,high}`): every command is scored by
+    `secai.risk_score.score_shell_command` (ARTEX's intercept/risk.go, AGPL-3.0 - see that module's own
+    docstring) and the level + matched reasons are always shown back to the model alongside the real output,
+    whether or not `max_risk` is set - a second, independent signal from the argv allow-list, which only ever
+    checks SHAPE (is this a simple command matching a prefix), not content (does this look dangerous). When
+    `max_risk` is given, a command scoring strictly more severe is refused before it ever runs."""
     state = {"used": 0}
 
     def handler(args: dict) -> str:
@@ -608,23 +615,31 @@ def shell_tool(container: str, budget: int = DEFAULT_SHELL_BUDGET, timeout: int 
                 raise ValueError(f"{cmd!r} does not match any allowed argv prefix ({allow_patterns}) - it must be a "
                                  "single, literal command (no ;/&&/||/|, no subshell, no substitution, no wrapper "
                                  "program) whose program and subcommand match one of them exactly")
+        from .risk_score import exceeds, score_shell_command
+        risk = score_shell_command(cmd)
+        if max_risk is not None and exceeds(risk, max_risk):
+            raise ValueError(f"refused: risk level {risk.level} ({risk.score}/100) exceeds the configured max_risk="
+                             f"{max_risk!r} - reasons: {'; '.join(risk.reasons) or '(none - base score alone exceeds it)'}")
         if state["used"] >= budget:
             raise RuntimeError(f"shell budget of {budget} commands used up - submit your result")
         state["used"] += 1
         code, text, cut = run_bounded(exec_argv(container, cmd, timeout), timeout)
         body = text.strip() or "(no output)"
-        return wrap_artifact(f"run_in_target exit={code}" + (" (output cut)" if cut else ""), body)
+        risk_line = f"risk={risk.level} ({risk.score}/100)" + (f": {'; '.join(risk.reasons)}" if risk.reasons else "")
+        return wrap_artifact(f"run_in_target exit={code}" + (" (output cut)" if cut else "") + f" {risk_line}", body)
 
     allow_note = (f" Only commands matching one of these argv prefixes are allowed: {allow_patterns} - anything "
                  "else is refused, including the same program reached through a pipe, list or substitution."
                  if allow_patterns is not None else "")
+    risk_note = (f" Commands scoring above risk level {max_risk!r} are refused before they run."
+                if max_risk is not None else " Every call is scored for risk (low/medium/high) and the reasons are shown back to you, for visibility.")
     return Tool(
         "run_in_target",
         f"Run ONE shell command INSIDE the sandboxed target container (budget {budget} commands, {timeout}s "
         "each; the container has no internet and no access to the host running secai). Use it to inspect the "
         "app from the inside as part of the scan - list processes, read a file the app serves, call "
         "127.0.0.1 with the tools present in the image. Non-destructive commands only: never delete or "
-        f"corrupt data, and never try to reach another host.{allow_note}",
+        f"corrupt data, and never try to reach another host.{allow_note}{risk_note}",
         _schema(command={"type": "string"}),
         handler)
 

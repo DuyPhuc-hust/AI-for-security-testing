@@ -2580,3 +2580,34 @@ không giao nhau. Suite đầy đủ xanh (1270 passed, 1 skipped).
 
 **Chưa đo bằng dữ liệu thật** (test dùng ScanFinding tự dựng tay, chưa thử trên hai báo cáo `secai scan --agent`
 thật chạy cách nhau một khoảng thời gian).
+
+## 2026-11-29 (tiếp): `secai/risk_score.py` — chấm điểm rủi ro cho `--shell`, port thứ ba từ ARTEX
+
+`intercept/risk.go` của ARTEX: chấm điểm xác định (không model) cho một tool call sắp chạy — cộng dồn điểm
+theo các tín hiệu regex (lệnh phá huỷ: `rm -r`/`dd`/`mkfs`/`shred`/`truncate`/`DROP TABLE`/`DELETE FROM`/
+`shutdown`; đổi quyền: `sudo`/`su`/`chmod 777`/`setcap`; đọc secret: `/etc/shadow`/`.ssh`/`.aws/credentials`/
+`.git-credentials`; khả năng exfiltrate: `curl` upload/`scp`/`rsync` remote/`nc`/`socat`; reverse shell:
+`/dev/tcp`/`nc -e`; scanner mạng; ghi file qua redirect/`tee`), ra `score` (0-100), `level` (low/medium/high),
+`reasons` theo thứ tự cố định. ARTEX dùng cái này để XẾP HẠNG yêu cầu chờ người duyệt; secai không có hàng
+chờ duyệt như vậy (agent chạy không giám sát trong sandbox đã có ngân sách request) — nên port lại thành MỘT
+TÍN HIỆU ĐỘC LẬP THỨ HAI cho `--shell`, cạnh `--shell-allow` (allow-list chỉ xét HÌNH DẠNG lệnh, risk score
+xét NỘI DUNG).
+
+**Chỉ port nhánh Bash**, không port Write/Edit/WebFetch/MCP (ARTEX chấm nhiều loại tool vì bộ công cụ của nó
+rộng; mỗi tool của secai đã được gate riêng theo kiểu phù hợp với chính nó — `http_request` chỉ nhận path và có
+ngân sách, `run_oracle` chỉ gửi payload do code tự dựng — chỉ `run_in_target` mới chạy nguyên văn một chuỗi do
+agent viết, nên chỉ nhánh đó đáng port).
+
+`secai/risk_score.py` (mới): `score_shell_command(cmd) -> RiskReport`, `exceeds(report, max_risk) -> bool`.
+Nối vào `shell_tool` (`secai/agent.py`): **luôn chấm điểm và trả lại cho model thấy** (dòng `risk=...` kèm theo
+output thật, kể cả khi không bật chặn gì) — minh bạch miễn phí; **`--shell-max-risk {low,medium,high}`** (opt-in,
+cờ CLI mới) từ chối chạy lệnh nếu điểm vượt ngưỡng, TRƯỚC KHI chạm tới thực thi thật. Không set thì hành vi y
+hệt trước (chỉ thêm dòng risk vào output, không chặn gì).
+
+**Kiểm bằng chính 38 ca test Bash-liên-quan trong `intercept/risk_test.go`** của ARTEX (dịch sang Python) —
+pass hết lần đầu. Thêm 2 test wiring mới trong `tests/test_agent.py` (chặn đúng lệnh vượt ngưỡng trước khi
+chạm `run_bounded`, luôn báo risk ngay cả khi không set ngưỡng).
+
+Suite đầy đủ xanh: 1309 passed (nhanh) + 19 passed (Docker, toàn bộ, không riêng phần mới).
+
+**Chưa đo bằng agent thật** — chỉ test kịch bản/mock.
