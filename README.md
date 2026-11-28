@@ -180,8 +180,12 @@ hơn nhiều**, vì đây là đồ án về công cụ phòng thủ:
   `forge_plaintext` dùng lại đúng tín hiệu valid/invalid đã xác nhận để giải mã mọi block của cookie thật, hoặc
   giả mạo một ciphertext mới giải mã ra đúng văn bản tự chọn — không cần khoá. Có `max_oracle_requests` riêng
   (mặc định 4096, trần 20000), tiêu từ ngân sách request của scan, hết giữa chừng thì trả hậu tố thật đã giải mã
-  được (không đoán phần thiếu) hoặc không trả gì (giả mạo không thể đúng một phần). Những gì cố tình KHÔNG lấy
-  từ ARTEX, và vì sao: xem [docs/related_work.md](docs/related_work.md) §25.
+  được (không đoán phần thiếu) hoặc không trả gì (giả mạo không thể đúng một phần). **Retester cho module 5b**
+  ([secai/retester.py](secai/retester.py), `secai scan --agent --fixed FIXED_DIR`): sau scan, gửi lại đúng
+  chuỗi request mỗi finding đã trích dẫn (không chỉ request cuối) vào một hộp cô lập HOÀN TOÀN MỚI của bản đã
+  vá, kiểm `evidence_quote` còn xuất hiện không → `still_reproducible`/`fixed`; finding chỉ được oracle xác
+  nhận mà không có quote thì `cannot_confirm` kèm lý do, không đoán. Những gì cố tình KHÔNG lấy từ ARTEX, và vì
+  sao: xem [docs/related_work.md](docs/related_work.md) §25.
 
 ```
 secai/

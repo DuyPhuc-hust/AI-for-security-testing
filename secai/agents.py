@@ -875,7 +875,7 @@ def scan_gate(report: ScanReport, http: TargetHTTP) -> str | None:
 
 def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_requests: int = DEFAULT_MAX_REQUESTS,
                run_id: str | None = None, allow_shell: bool = False, allow_tools: bool = True,
-               skills: bool = False, **limits) -> tuple[ScanReport, AgentRun]:
+               skills: bool = False, fixed_target: Path | None = None, **limits) -> tuple[ScanReport, AgentRun]:
     """`allow_shell=True` (opt-in, secai scan --agent --shell): also give the agent `run_in_target`, which runs
     an arbitrary shell command INSIDE the sandboxed target container (never on the host). The container is the
     project's existing sandbox - `--internal` network, no host access, cap-dropped, read-only but /tmp - so
@@ -893,7 +893,13 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
     needed; the condensed name+description of every other skill in the catalogue (`skill_index`) is too, so the
     model never has to guess a name blind. See secai/skill_lib.py's module docstring for what is and is not
     auto-included (most of Claude-Red's 79 files have no detectable trigger in an HTTP-only sandbox and stay
-    reachable only by name)."""
+    reachable only by name).
+
+    `fixed_target` (opt-in, `secai scan --agent --fixed FIXED_DIR`): after the scan and every consistency pass
+    finish, re-run every `exploited` finding's own cited request sequence against a FRESH, separate sandboxed
+    instance of `fixed_target` (secai/retester.py), setting each finding's `fixed_status`
+    (still_reproducible/fixed/cannot_confirm). Runs after the original target's sandbox has already torn down;
+    only an independent copy of what was sent (`http.specs`) is kept, not a live connection to it."""
     run_id = run_id or new_run_id("agent")
     from .external_scanners import scanner_tool
     from .oracles import KINDS as ORACLE_KINDS
@@ -977,4 +983,13 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
         # secai/exploration_graph.py's module docstring (ARTEX idea, code-constructed, not agent-authored)
         from .exploration_graph import build_from_scan
         report.graph = build_from_scan(report, http, entry_points).to_dict()
+        specs = dict(http.specs)       # keep a copy: the original target's http object stays valid after this
+                                       # `with` block exits, but its specs are only ever read from here on
+    if fixed_target is not None:
+        # runs AFTER the original target has torn down - the retester needs only `specs` (what was sent, not a
+        # live connection to replay it against) and spins up its OWN, separate sandboxed instance of the fixed
+        # build. See secai/retester.py's module docstring (ARTEX idea: re-run a finding, record Still
+        # reproducible/Fixed/Cannot confirm - not its code/mechanism, not read in enough detail to reproduce).
+        from .retester import retest_against_fixed
+        report.retest = retest_against_fixed(report, specs, fixed_target, work_dir / "retest", max_requests, (run_id or "scan") + "-fixed")
     return report, run

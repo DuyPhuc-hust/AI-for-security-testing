@@ -2431,3 +2431,38 @@ cần cài AES để kiểm đúng), hết ngân sách giữa chừng trả hậ
 **Chưa đo bằng agent thật.** Đây là thuật toán công khai (Vaudenay 2002), không lấy từ ARTEX - ARTEX không mô
 tả hay làm việc này; chỉ là việc tự mở rộng oracle đã có sau khi xem lại quyết định "quá tốn kém" ở vòng ba với
 góc nhìn "cờ opt-in + ngân sách riêng" thay vì "bật mặc định".
+
+## 2026-11-28 (vòng năm): retester cho module 5b (`secai scan --agent --fixed`) - ý tưởng từ vai retester của ARTEX
+
+`secai/retester.py` (mới): sau khi scan xong, gửi lại đúng CHUỖI request một finding `exploited` đã trích dẫn -
+theo thứ tự, đúng method/body/form-encoding/cookie-override/raw-bytes gốc - vào MỘT INSTANCE HỘP CÔ LẬP HOÀN
+TOÀN MỚI của bản `--fixed` được cung cấp, rồi kiểm `evidence_quote` còn xuất hiện trong response cuối hay
+không. Khác ARTEX ở cơ chế (chưa đọc đủ để biết nó làm sao): đây gửi lại CẢ chuỗi ghi-rồi-đọc, không chỉ request
+cuối, vì hầu hết finding của secai chứng minh một lần ghi có hiệu lực - target mới chưa từng thấy lần ghi gốc,
+chỉ đọc lại thôi thì không chứng minh được gì.
+
+`secai/agent.py`/`secai/oracles.py`: `TargetHTTP.record`'s spec giờ giữ thêm `as_form` (tool() handler),
+`cookie`/`as_form` (oracle_tool's `call()`), `raw`/`content_type` (oracle_tool's `call_raw()`) - trước đây chỉ
+giữ identity/method/path/headers/query/body, đủ cho replay cùng-lượt-chạy GET/HEAD hiện có nhưng KHÔNG đủ để
+gửi lại chính xác một write, một cookie bị tamper (padding_oracle), hay một header JWT giả mạo. Không đổi hành
+vi cũ (`replay()` vẫn chỉ dùng GET/HEAD như trước, các field mới chỉ được retester đọc).
+
+`secai/models.py`: `ScanFinding.fixed_status` (`still_reproducible`/`fixed`/`cannot_confirm`/null),
+`fixed_note`; `ScanReport.retest` (đếm theo 4 loại, kể cả `not_retested` cho lead chưa xác nhận). CLI:
+`secai scan --agent --fixed FIXED_DIR` (agent mode only - báo lỗi rõ nếu dùng không kèm `--agent`).
+`report.scan_markdown` thêm mục "Retested against the fixed build".
+
+**Giới hạn nói rõ, không giấu:** chỉ retest được finding có `evidence_quote` khác rỗng. Một finding chỉ được
+`run_oracle` xác nhận mà KHÔNG có quote (tool tự nhận "no quote needed") thì đánh dấu `cannot_confirm` kèm lý
+do - chạy lại đúng lời gọi oracle gốc cần toàn bộ tham số riêng của từng loại oracle (field/marker/claims/
+cookie_name...), hiện chưa lưu ở đâu, để lại cho vòng sau.
+
+Đo thật qua Docker, dùng đúng cặp có sẵn `samples/vuln_shop`/`vuln_shop_fixed`
+(`tests/test_retester.py::test_retest_against_fixed_tells_a_patched_finding_from_a_still_open_one`): finding
+mass_assignment thật (V16, agent tự POST role=admin) → `fixed` đúng trên bản đã thêm allowlist field; finding
+không liên quan tới bản vá đó (`/products`) → `still_reproducible` đúng; finding không có quote → `cannot_confirm`
+đúng lý do; lead chưa xác nhận → không đụng tới, `not_retested`. Suite đầy đủ xanh (1168 passed, 1 skipped,
+test mới đánh dấu `@pytest.mark.slow`).
+
+**Chưa đo bằng agent thật** qua đường CLI đầy đủ (`secai scan --agent --fixed`, model thật quyết định mọi
+request) - test hiện tại tự tay dựng chuỗi request để kiểm cơ chế retester, chưa chạy nguyên vẹn với agent.

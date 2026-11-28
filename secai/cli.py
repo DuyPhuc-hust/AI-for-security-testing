@@ -340,9 +340,11 @@ def _scan(args, llm):
         scan_report, run = agents.agent_scan(args.target, llm, entry_points, work_dir,
                                              max_requests=args.max_requests, allow_shell=args.shell,
                                              allow_tools=not args.no_external_tools, skills=args.skills or not args.no_skills,
-                                             **_limits(args))
+                                             fixed_target=args.fixed, **_limits(args))
         _save_trace(args, "dynamic_scan", run)
     else:
+        if args.fixed:
+            raise SystemExit("error: --fixed needs --agent (module 5b's retester is agent-mode only for now)")
         scan_report, _runs = dynamic_scan(args.target, llm, entry_points, work_dir, sandbox=args.sandbox,
                                           max_requests=args.max_requests, max_probes=args.max_probes,
                                           max_per_entry=args.max_probes_per_entry, rounds=args.rounds,
@@ -573,6 +575,11 @@ def main(argv: list[str] | None = None) -> int:
                     "auth/session, injection, request tampering, business logic & race, SSRF, security "
                     "misconfiguration, CSRF, open redirect, insecure deserialization/XXE, information "
                     "disclosure, prompt injection) instead of one generalist call, merged under the same caps")
+    sc.add_argument("--fixed", type=Path, metavar="FIXED_DIR", help="--agent only: a separately-supplied fixed/"
+                    "patched build of the same target. After the scan, every exploited finding's own cited "
+                    "request sequence is replayed, in order, against a FRESH sandboxed instance of FIXED_DIR, "
+                    "setting fixed_status (still_reproducible/fixed/cannot_confirm - the last when there is no "
+                    "evidence_quote to recheck, or a request could not be replayed). Needs --sandbox docker")
 
     t.add_argument("--review", type=Path, default=Path("reports/code_review.json"), help="code_review.json from module 4")
     t.add_argument("--threat-model", type=Path, help="threat_model.json from module 3 (optional)")

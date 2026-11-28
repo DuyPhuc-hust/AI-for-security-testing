@@ -759,7 +759,8 @@ class TargetHTTP:
             out = self._send(identity, str(args.get("method", "GET")), path, args.get("headers") or {},
                              args.get("query") or {}, args.get("body"), as_form=as_form)
             rid = self.record(out, {"identity": identity, "method": str(args.get("method", "GET")).upper(), "path": path,
-                                    "headers": args.get("headers") or {}, "query": args.get("query") or {}, "body": args.get("body")})
+                                    "headers": args.get("headers") or {}, "query": args.get("query") or {}, "body": args.get("body"),
+                                    "as_form": as_form})
             return wrap_artifact(f"response {rid}", json.dumps({"request_id": rid} | out, ensure_ascii=False))
 
         return Tool(

@@ -593,6 +593,17 @@ def scan_markdown(report, tests_dir: Path) -> str:
                "| Entry point | Risk area | Outcome | Evidence |", "|---|---|---|---|"]
         out += [f"| `{c.entry_point}` | {_cell(c.risk_area)} | {c.outcome} | {_cell(c.evidence) or '-'} |"
                 for c in report.coverage]
+    if report.retest:
+        out += ["", "## Retested against the fixed build",
+               "Each confirmed finding's own cited requests, replayed in order against a FRESH, separate "
+               "instance of the supplied --fixed build (secai/retester.py) - never the original target.", "",
+               f"- still_reproducible: {report.retest.get('still_reproducible', 0)}",
+               f"- fixed: {report.retest.get('fixed', 0)}",
+               f"- cannot_confirm: {report.retest.get('cannot_confirm', 0)}",
+               f"- not_retested (a lead, not a confirmed finding): {report.retest.get('not_retested', 0)}", "",
+               "| ID | Title | fixed_status | Note |", "|---|---|---|---|"]
+        out += [f"| {f.id} | {_cell(f.title)} | {f.fixed_status or '-'} | {_cell(f.fixed_note) or '-'} |"
+                for f in findings if f.fixed_status is not None]
     if report.graph:
         from .exploration_graph import Graph
         g = Graph.from_dict(report.graph)

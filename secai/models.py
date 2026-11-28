@@ -333,6 +333,12 @@ class ScanFinding(BaseModel):
                                  "finding that was actually checked (a specific control, precondition, or "
                                  "narrowed scope) and why it did not clear the finding - empty only if nothing "
                                  "limiting it was found despite looking")
+    fixed_status: Optional[Literal["still_reproducible", "fixed", "cannot_confirm"]] = Field(
+        default=None, description="Set by the tool (secai/retester.py, `secai scan --agent --fixed FIXED_DIR`), never by the model: "
+        "whether this finding still reproduces against a separately-supplied fixed/patched build, by replaying its own cited requests "
+        "against a fresh instance of it. null when no --fixed build was given")
+    fixed_note: str = Field(default="", description="Set by the tool: why fixed_status is cannot_confirm (a request could not be "
+                            "replayed, or there was no evidence_quote to recheck), empty otherwise")
 
 
 CoverageOutcome = Literal["no_issue_found", "ruled_out", "not_applicable", "needs_follow_up"]
@@ -368,6 +374,9 @@ class ScanReport(BaseModel):
                                         "uncited responses (specific), does (non_discriminating, moved to hypothesis) or could not be compared (not_checked)")
     graph: dict = Field(default_factory=dict, description="Set by the tool (agent mode only), never by the model: the dual asset/exploration "
                         "graph (secai/exploration_graph.py) built AFTER the scan from already-verified records - empty in non-agent mode")
+    retest: dict = Field(default_factory=dict, description="Set by the tool when --fixed was given: counts of findings that are "
+                         "still_reproducible / fixed / cannot_confirm / not_retested (a hypothesis, never attempted) against the fixed "
+                         "build (secai/retester.py) - empty when no --fixed build was supplied")
 
 
 # --------------------------------------------------------------------------

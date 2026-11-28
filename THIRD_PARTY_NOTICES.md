@@ -381,5 +381,20 @@ nothing that reaches outside the single sandboxed target a scan already runs aga
 
 `secai/exploration_graph.py` takes the asset-graph/exploration-graph-with-anchors SHAPE, not ARTEX's live, agent-authored construction of it:
 secai's graph is built by CODE, deterministically, after a scan finishes, from records `scan_gate`/`keep_cited`/the oracle layer already
-verified - the model never asserts a graph edge. See docs/changelog.md (2026-11-28, both entries), docs/related_work.md §24-25 (including what
-was deliberately NOT ported, with reasons) and README.md "Phạm vi của module 5".
+verified - the model never asserts a graph edge.
+
+`secai/retester.py` takes the idea of a retester role (re-run a finding, record Still reproducible / Fixed / Cannot confirm) from ARTEX; not
+its mechanism, which was not read in enough detail to reproduce. This rewrite replays a finding's own cited HTTP request SEQUENCE (secai's own
+`TargetHTTP`/`docker_transport`/`running_target`, already used elsewhere for module 5a's unrelated `--fixed` flow) against a fresh, separate
+instance of a supplied fixed build, then rechecks the finding's `evidence_quote` - a narrower mechanism than whatever ARTEX's own retester does,
+and explicit about what it cannot yet retest (a finding confirmed by `run_oracle` alone, with no supporting quote).
+
+`secai/oracles.py`'s `_vaudenay_decrypt_block`/`_vaudenay_decrypt`/`_vaudenay_forge` (the full CBC padding-oracle decrypt/forge, opt-in on the
+existing `padding_oracle` check) are NOT from ARTEX - ARTEX does not describe or implement this attack. They implement Serge Vaudenay's
+published 2002 algorithm ("Security Flaws Induced by CBC Padding - Applications to SSL, IPSEC, WTLS...") directly, with no other project's code
+read or copied; this is a self-extension of secai's own existing oracle, revisiting an earlier "too expensive to attempt" decision from
+docs/related_work.md §25 after the user asked for the fuller architecture, by gating it behind an opt-in flag and its own request budget
+instead of running it by default.
+
+See docs/changelog.md (2026-11-28, all entries) and docs/related_work.md §24-25 (including what was deliberately NOT ported, with reasons)
+and README.md "Phạm vi của module 5" for the full account of this round of adoption.

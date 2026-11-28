@@ -642,6 +642,23 @@ sai (mỗi block phụ thuộc block sau nó, không thể "đúng một phần"
 dùng cipher khối XOR có khoá làm vật thế thân để kiểm thuật toán (thuật toán này vốn không cần biết cipher thật
 — đó chính là lý do tấn công hoạt động — nên không cần cài AES thật để kiểm code đúng).
 
+**Retester cho module 5b cũng đã làm** (`secai/retester.py`, `secai scan --agent --fixed FIXED_DIR`): ý tưởng
+từ vai `retester` của ARTEX (chạy lại finding, ghi Still reproducible/Fixed/Cannot confirm) - không phải cơ chế
+của nó (chưa đọc đủ kỹ để biết chính xác cách nó làm); bản viết lại ở đây gửi lại đúng CHUỖI request một finding
+đã trích dẫn (không chỉ request cuối — hầu hết finding của secai chứng minh một lần GHI có hiệu lực, nên phải
+làm lại cả ghi lẫn đọc trên target mới, target cũ chưa từng thấy lần ghi gốc), theo thứ tự, với đúng
+method/body/form-encoding/cookie-override/raw-bytes gốc (`TargetHTTP.record` giờ giữ thêm `as_form`/`cookie`/
+`raw`/`content_type` trên mỗi spec, trước đây không giữ — sửa nhỏ, không đổi hành vi test cũ), nhắm vào một
+instance hộp cô lập HOÀN TOÀN MỚI của bản đã vá, rồi kiểm `evidence_quote` còn xuất hiện hay không. **Giới hạn
+nói rõ:** chỉ retest được finding có `evidence_quote` khác rỗng; finding chỉ được oracle xác nhận mà không có
+quote (run_oracle tự nhận "no quote needed") thì đánh dấu `cannot_confirm` kèm lý do, không đoán — chạy lại
+đúng lời gọi oracle gốc cần toàn bộ tham số riêng của từng loại oracle (field/marker/claims/cookie_name...),
+hiện chưa lưu ở đâu cả, để lại cho vòng sau nếu cần. Đo thật qua Docker với đúng cặp `samples/vuln_shop`/
+`vuln_shop_fixed` có sẵn: finding mass_assignment đã vá (V16, allowlist field) → `fixed`; finding không liên
+quan tới bản vá đó → `still_reproducible`; finding không quote → `cannot_confirm` đúng lý do; lead chưa xác
+nhận → không đụng tới. 1 test Docker thật (`tests/test_retester.py`). **Chưa đo bằng agent thật** (test hiện
+tại tự tay dựng request, chưa chạy `secai scan --agent --fixed` nguyên vẹn qua CLI với model thật).
+
 **Vẫn cố tình KHÔNG làm, có lý do, không phải quên:**
 - **Noise governor / low-and-slow pacing**: mục đích của ARTEX là né WAF/rate-limit của HỆ THỐNG NGƯỜI KHÁC
   trong một bài test thật. Target của secai luôn là app do chính secai dựng trong hộp cô lập, không có WAF nào

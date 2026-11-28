@@ -1208,14 +1208,20 @@ def oracle_tool(http):
         headers = headers or {}
         out = http._send(identity, method, path, headers, query, body, as_form=as_form, cookie_override=cookie)
         status, text = out["status"], out["body"]
-        ids.append(http.record(out, {"identity": identity, "method": method, "path": path, "headers": headers, "query": query, "body": body}))
+        # cookie/as_form are kept on the spec (not just used for the send) so a LATER full re-send - the
+        # module 5b retester, secai/retester.py - can reproduce a padding_oracle/JWT-header tamper exactly,
+        # not just an ordinary http_request; TargetHTTP's own same-run replay() still only ever resends
+        # GET/HEAD and ignores these, so this adds no behavior there.
+        ids.append(http.record(out, {"identity": identity, "method": method, "path": path, "headers": headers, "query": query, "body": body,
+                                     "as_form": as_form, "cookie": cookie}))
         return Resp(status, text, {str(k).lower(): str(v) for k, v in (out.get("headers") or {}).items()})
 
     def call_raw(identity: str, method: str, path: str, raw: bytes, content_type: str, ids: list[str]) -> Resp:
         http._login(identity)
         out = http._send(identity, method, path, {}, {}, None, raw=raw, content_type=content_type)
         status, text = out["status"], out["body"]
-        ids.append(http.record(out, {"identity": identity, "method": method, "path": path, "headers": {}, "query": {}, "body": None}))
+        ids.append(http.record(out, {"identity": identity, "method": method, "path": path, "headers": {}, "query": {}, "body": None,
+                                     "raw": base64.b64encode(raw).decode(), "content_type": content_type}))
         return Resp(status, text, {str(k).lower(): str(v) for k, v in (out.get("headers") or {}).items()})
 
     def handler(args: dict) -> str:
