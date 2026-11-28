@@ -210,6 +210,32 @@ def test_shell_tool_rejects_empty_and_enforces_budget(monkeypatch):
         tool.handler({"command": "ls"})
 
 
+def test_shell_tool_with_allow_patterns_refuses_a_command_outside_them(monkeypatch):
+    """ARTEX-idea argv-prefix allow-list (secai/argv_rules.py): a second, independent restriction INSIDE the
+    sandbox, on top of (not instead of) the container boundary itself."""
+    calls = []
+    monkeypatch.setattr("secai.agent.run_bounded", lambda argv, timeout, cap=0: (calls.append(argv), (0, "ok", False))[1])
+    tool = shell_tool("secai-target-abc", budget=10, allow_patterns=[["cat"], ["git", "push"]])
+    tool.handler({"command": "cat /etc/hosts"})           # matches ["cat"]: allowed
+    assert len(calls) == 1
+    tool.handler({"command": "git push origin main"})     # matches ["git","push"]: allowed
+    assert len(calls) == 2
+    for refused in ("cat /etc/hosts; rm -rf /",            # same program, hidden behind a list
+                    "rm -rf /",                             # not on the allow-list at all
+                    "git pull",                              # git, but not push
+                    "command cat /etc/hosts"):               # wrapper program
+        with pytest.raises(ValueError, match="does not match any allowed argv prefix"):
+            tool.handler({"command": refused})
+    assert len(calls) == 2                                 # none of the refused ones ever reached run_bounded
+
+
+def test_shell_tool_without_allow_patterns_keeps_running_any_command(monkeypatch):
+    """The default (allow_patterns=None) is unchanged: every existing --shell behaviour still holds."""
+    monkeypatch.setattr("secai.agent.run_bounded", lambda argv, timeout, cap=0: (0, "ok", False))
+    tool = shell_tool("c", budget=5)
+    tool.handler({"command": "rm -rf /tmp/whatever"})      # would be refused above; fine with no allow-list
+
+
 def test_policy_tools_lookup():
     policies = load_catalog()
     tools = {t.name: t for t in policy_tools(policies)}

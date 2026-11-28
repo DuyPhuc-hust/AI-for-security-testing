@@ -2504,3 +2504,45 @@ làm sập scan, ghi "stopped early"; + 1 test render markdown không cần Dock
 **Chưa đo bằng model thật** (tất cả test dùng LLM kịch bản để kiểm đúng cơ chế, chưa chạy với Gemini/Claude
 thật để xem planner/worker có thực sự tìm được nhiều/sâu hơn một vòng lặp liên tục hay không - đây là câu hỏi
 nghiên cứu thật sự còn bỏ ngỏ, không phải chi tiết kỹ thuật).
+
+## 2026-11-29: secai chuyển sang AGPL-3.0 — lần đầu port CODE THẬT từ ARTEX (`secai/argv_rules.py`)
+
+Người dùng muốn "copy dần hết Artex" — khác hẳn các vòng trước (chỉ lấy ý tưởng, tự viết lại, không đụng code
+thật, vì ARTEX là AGPL-3.0 và repo secai trước đó chưa có giấy phép nào — mặc định toàn quyền tác giả). Đã hỏi
+rõ và xác nhận: AGPL-3.0 là copyleft theo mạng (ai dùng secai như dịch vụ mạng cũng phải được cấp mã nguồn đầy
+đủ); người dùng xác nhận không có kế hoạch thương mại hoá, nên chấp nhận. **Thêm file `LICENSE` (văn bản AGPL-3.0
+chính thức từ gnu.org, Copyright (C) 2026 DuyPhuc-hust)** — repo secai trước đó CHƯA từng có giấy phép. Từ đây,
+logic/code thật từ các nguồn AGPL-3.0 (ARTEX) có thể được port thẳng, không chỉ ghi công ý tưởng; mọi thứ nhận
+từ ARTEX TRƯỚC ngày này vẫn chỉ là ý tưởng, tự viết lại từ đầu (không đổi ngược lại).
+
+**Port đầu tiên: `secai/argv_rules.py`**, từ `intercept/argv.go` của ARTEX (chính ARTEX cũng ghi là "a port of
+cyberstrike's BashArity"). Đây là cơ chế suy ra "argv-prefix" (chương trình + subcommand, ví dụ `git push`,
+`docker compose`) của MỘT lệnh Bash đơn, từ chối bất kỳ hình dạng nào khác (list `;`/`&&`/`||`, pipeline `|`,
+subshell/block, chạy nền `&`, redirect, gán biến tiền tố `X=1 cmd`, chương trình wrapper tự chạy argv của nó
+như lệnh khác — `command`/`builtin`/`env`/`exec`/`eval`, mọi kiểu command/process substitution, mở rộng tham
+số/số học, extended glob, brace expansion) — để `ls -la` khớp luật `["ls"]` nhưng `ls; rm -rf /` thì KHÔNG, dù
+bắt đầu bằng chữ "ls". ARTEX dùng parser Bash AST thật (`mvdan.cc/sh/v3/syntax`); Python không có thư viện
+tương đương chín muồi, nên viết lại bằng một bộ quét ký tự tay, **bảo thủ hơn khi không chắc** (từ chối thay vì
+đoán) — ghi rõ trong docstring của file ("Known divergences from ARTEX").
+
+**Kiểm đúng bằng chính bộ test của ARTEX**: dịch nguyên văn `intercept/argv_test.go` sang
+`tests/test_argv_rules.py` (92 ca: bảng arity, các trường hợp chấp nhận/từ chối, background, redirect, gán
+biến tiền tố, wrapper, parse-lỗi-là-không-khớp-không-phải-lỗi, khớp luật, kiểm tra pattern) — **92/92 pass
+ngay lần viết đầu tiên**, vì đã lần theo logic Go thủ công trước khi viết Python, không đoán.
+
+**Nối vào `--shell` của secai** (`secai/agent.py`'s `shell_tool`, opt-in `--shell-allow`, CLI
+`secai scan --agent --shell --shell-allow '["cat"]' --shell-allow '["nmap"]' ...`): một lớp giới hạn ĐỘC LẬP
+THỨ HAI bên trong sandbox — container vẫn `--internal`/cap-dropped/read-only như cũ (không đổi), nhưng giờ
+người dùng có thể giới hạn CHÍNH XÁC lệnh nào agent được chạy bên trong đó, thay vì "chạy gì cũng được miễn
+trong sandbox" như trước. Không set `--shell-allow` (mặc định) thì hành vi y hệt trước đây — tính năng chỉ
+THU HẸP, không bao giờ MỞ RỘNG quyền của `--shell`. 4 test mới (`tests/test_agent.py`, không cần Docker, mock
+`run_bounded`) xác nhận: lệnh khớp allow-list chạy được, lệnh giấu sau `;`/không nằm trong allow-list/sai
+subcommand/dùng wrapper đều bị chặn TRƯỚC KHI chạm `run_bounded` (không có gì lọt qua).
+
+Suite đầy đủ xanh: 1263 passed (1 skipped) ở bộ nhanh + 19 passed ở bộ Docker (toàn bộ, không riêng phần mới) —
+không hồi quy ở bất kỳ test cũ nào sau khi đổi giấy phép và thêm module mới.
+
+**Chưa đo**: `--shell-allow` chưa chạy với agent thật (chỉ test mock). Cũng chưa port phần LỚN hơn của
+ARTEX's argv system - `intercept/argv_compound.go` (1156 dòng): kiểm tra deny/ask-rule bên trong lệnh ghép
+(pipeline, list, wrapper như `find -exec`/`xargs`) - secai hiện chỉ có ALLOW đơn giản (khớp hoặc từ chối toàn
+bộ), chưa có mô hình allow/deny/ask ba mức như ARTEX. Để lại cho vòng port tiếp theo.

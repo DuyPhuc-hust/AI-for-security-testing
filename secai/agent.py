@@ -587,13 +587,27 @@ def run_bounded(argv: list[str], timeout: float, cap: int = SHELL_OUTPUT_BYTES) 
     return proc.returncode, data[:cap].decode("utf-8", errors="replace"), cut
 
 
-def shell_tool(container: str, budget: int = DEFAULT_SHELL_BUDGET, timeout: int = SHELL_TIMEOUT) -> Tool:
+def shell_tool(container: str, budget: int = DEFAULT_SHELL_BUDGET, timeout: int = SHELL_TIMEOUT,
+              allow_patterns: list[list[str]] | None = None) -> Tool:
+    """`allow_patterns` (opt-in, `secai scan --agent --shell --shell-allow '["cat"]' ...`): when given, a
+    command may run only if `secai.argv_rules.argv_rule_matches` finds it is a single, literal-prefix simple
+    command whose derived prefix exactly matches one of these patterns - e.g. `["git","push"]` allows any
+    `git push ...` but not `git pull`, and NOTHING matches a command hidden behind `;`, `&&`, a pipe, a
+    substitution or a wrapper program, however it starts. `None` (the default) keeps today's behaviour
+    unchanged: any command may run, still confined to the sandboxed container itself. Idea and the argv-prefix
+    model: ARTEX's intercept/argv.go (AGPL-3.0) - see secai/argv_rules.py's own module docstring."""
     state = {"used": 0}
 
     def handler(args: dict) -> str:
         cmd = str(args.get("command", "")).strip()
         if not cmd:
             raise ValueError("command must be a non-empty shell command")
+        if allow_patterns is not None:
+            from .argv_rules import argv_rule_matches
+            if not any(argv_rule_matches(p, cmd) for p in allow_patterns):
+                raise ValueError(f"{cmd!r} does not match any allowed argv prefix ({allow_patterns}) - it must be a "
+                                 "single, literal command (no ;/&&/||/|, no subshell, no substitution, no wrapper "
+                                 "program) whose program and subcommand match one of them exactly")
         if state["used"] >= budget:
             raise RuntimeError(f"shell budget of {budget} commands used up - submit your result")
         state["used"] += 1
@@ -601,13 +615,16 @@ def shell_tool(container: str, budget: int = DEFAULT_SHELL_BUDGET, timeout: int 
         body = text.strip() or "(no output)"
         return wrap_artifact(f"run_in_target exit={code}" + (" (output cut)" if cut else ""), body)
 
+    allow_note = (f" Only commands matching one of these argv prefixes are allowed: {allow_patterns} - anything "
+                 "else is refused, including the same program reached through a pipe, list or substitution."
+                 if allow_patterns is not None else "")
     return Tool(
         "run_in_target",
         f"Run ONE shell command INSIDE the sandboxed target container (budget {budget} commands, {timeout}s "
         "each; the container has no internet and no access to the host running secai). Use it to inspect the "
         "app from the inside as part of the scan - list processes, read a file the app serves, call "
         "127.0.0.1 with the tools present in the image. Non-destructive commands only: never delete or "
-        "corrupt data, and never try to reach another host.",
+        f"corrupt data, and never try to reach another host.{allow_note}",
         _schema(command={"type": "string"}),
         handler)
 

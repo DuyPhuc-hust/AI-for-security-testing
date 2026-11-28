@@ -700,3 +700,44 @@ không vẫn bỏ ngỏ, đây là câu hỏi nghiên cứu thật, không phả
   regex (chèn ký tự rộng-không, `_ARTIFACT_TAG`), không chỉ dựa vào model nhận ra một nonce ngẫu nhiên — đây
   là một cách hiện thực hoá CÙNG ý tưởng (ranh giới dữ liệu/chỉ thị) chặt hơn một nonce (cấu trúc không thể bị
   giả mạo, không phụ thuộc việc model có "nhớ" đúng nonce hay không). Không cần thêm.
+
+## 26. secai chuyển AGPL-3.0, lần đầu port CODE THẬT từ ARTEX: `secai/argv_rules.py`, 2026-11-29
+
+Người dùng muốn "copy dần hết Artex" — vượt quá những gì giấy phép trước đó cho phép (ARTEX là AGPL-3.0, secai
+TRƯỚC NGÀY NÀY chưa có giấy phép nào — mặc định toàn quyền tác giả, nghĩa là port code thật, dù viết lại từ Go
+sang Python, vẫn là tác phẩm phái sinh và không có cơ sở pháp lý để làm). Đã dừng lại hỏi rõ (không tự quyết
+một việc khó đảo ngược), giải thích AGPL-3.0 nghĩa là gì (copyleft theo mạng: ai chạy secai như dịch vụ mạng
+cũng phải được cấp mã nguồn đầy đủ) và hệ quả thật (không ảnh hưởng nếu không có kế hoạch thương mại hoá/đóng
+kín). Người dùng xác nhận không thương mại hoá → thêm `LICENSE` (văn bản AGPL-3.0 chính thức, Copyright (C)
+2026 DuyPhuc-hust). Từ đây trở đi, port CODE/logic thật từ ARTEX hợp pháp; mọi thứ nhận trước ngày này
+(§24-25) vẫn giữ nguyên trạng thái "chỉ ý tưởng, tự viết lại", không đổi ngược.
+
+**Đã port:** `secai/argv_rules.py` ← `intercept/argv.go` của ARTEX (bản thân ARTEX ghi "a port of cyberstrike's
+BashArity" — tức đây là lần port thứ ba liên tiếp của cùng một thuật toán, qua 3 dự án). Cơ chế: suy ra
+"argv-prefix" (chương trình + subcommand) của MỘT lệnh Bash đơn giản, literal, chưa mở rộng — từ chối mọi hình
+dạng khác (list, pipeline, subshell, chạy nền, redirect, gán biến tiền tố, chương trình wrapper, mọi kiểu
+expansion/substitution) — để `ls -la` khớp luật `["ls"]` nhưng `ls; rm -rf /` thì không, dù bắt đầu bằng "ls".
+ARTEX dùng parser AST Bash thật (`mvdan.cc/sh/v3/syntax`, Go); Python không có thư viện tương đương chín muồi
+nên viết lại bằng bộ quét ký tự tay — **bảo thủ hơn khi không chắc** (từ chối thay vì đoán), ghi rõ trong
+docstring file ("Known divergences from ARTEX") thay vì ngầm nhận là tương đương 100%.
+
+**Kiểm bằng chính đặc tả của ARTEX**, không phải tự nghĩ ra test: dịch nguyên văn toàn bộ
+`intercept/argv_test.go` (bảng arity, các ca chấp nhận/từ chối, background, redirect, gán biến tiền tố,
+wrapper, "parse-lỗi-là-không-khớp-không-phải-lỗi", khớp luật, kiểm pattern) sang
+`tests/test_argv_rules.py` — 92 ca, **pass ngay lần viết đầu** vì đã lần theo logic Go thủ công trước khi gõ
+Python, không đoán rồi sửa.
+
+**Dùng để làm gì:** nối vào `--shell` của secai (`secai scan --agent --shell --shell-allow '["cat"]' ...`) —
+một lớp giới hạn ĐỘC LẬP THỨ HAI bên trong sandbox, bên cạnh (không thay thế) ranh giới container `--internal`/
+cap-dropped/read-only đã có. Không set `--shell-allow` thì hành vi y hệt trước đây — chỉ THU HẸP quyền, không
+bao giờ MỞ RỘNG. 4 test mới không cần Docker (mock `run_bounded`), xác nhận lệnh bị chặn TRƯỚC KHI chạm tới
+việc thực thi thật.
+
+Suite đầy đủ xanh sau khi đổi giấy phép + thêm module: 1263 passed (nhanh) + 19 passed (Docker) — không hồi
+quy ở bất kỳ test nào đã có từ trước.
+
+**Phần CHƯA port** của cùng hệ thống (để vòng sau, không phải quên): `intercept/argv_compound.go` (1156 dòng) —
+mô hình allow/deny/ask ba mức và việc kiểm deny/ask-rule bên trong TỪNG lệnh con của một lệnh ghép (pipeline,
+list, wrapper như `find -exec`/`xargs`). secai hiện chỉ có allow đơn (khớp thì cho, không khớp thì từ chối toàn
+bộ) — đơn giản hơn nhưng AN TOÀN HƠN theo hướng bảo thủ (từ chối nhiều hơn, không bao giờ cho qua nhầm), đúng
+tinh thần "Known divergences" đã ghi ở trên.

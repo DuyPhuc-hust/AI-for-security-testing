@@ -415,3 +415,16 @@ shared, not duplicated) the existing single-loop `--agent` mode already uses.
 
 See docs/changelog.md (2026-11-28, all entries) and docs/related_work.md §24-25 (including what was deliberately NOT ported, with reasons)
 and README.md "Phạm vi của module 5" for the full account of this round of adoption.
+
+### ARTEX, first real code port (2026-11-29, under secai's own AGPL-3.0-or-later)
+
+`secai/argv_rules.py` is a line-level port of ARTEX's `intercept/argv.go` (itself credited there as "a port of cyberstrike's
+BashArity") - the argv-prefix model (derive the program-plus-subcommand prefix of a single, literal, unexpanded simple Bash
+command; refuse everything else - lists, pipelines, subshells, redirections, prefix assignments, wrapper programs, every kind
+of expansion/substitution) and its full test corpus, translated into `tests/test_argv_rules.py` (92 cases, all passing).
+Re-implemented from scratch: ARTEX parses with a real Bash AST library (`mvdan.cc/sh/v3/syntax`); this uses a hand-written
+character scanner instead, deliberately more conservative on edge cases it cannot reason about identically (see the module's
+own "Known divergences from ARTEX" note). Wired as an opt-in allow-list for `secai scan --agent --shell` (`--shell-allow`),
+a second, independent restriction inside the sandbox the container boundary alone does not provide. Everything ARTEX-derived
+before 2026-11-29 remained idea-only (see the entries above and docs/related_work.md §24-26); this is the first piece where
+real logic, not just an idea, crossed over - made possible by secai's own LICENSE (see "secai's own licence" above).

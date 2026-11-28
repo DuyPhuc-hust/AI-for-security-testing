@@ -192,6 +192,14 @@ hơn nhiều**, vì đây là đồ án về công cụ phòng thủ:
   planner tự khai lại. Dùng chung đúng cơ chế `Budget`/`BudgetExhausted` đã có cho `secai all --agent`; một
   worker bị kẹt không còn làm sập cả scan (bắt `LLMError`, dừng dispatch, giữ kết quả các worker trước). Những
   gì cố tình KHÔNG lấy từ ARTEX, và vì sao: xem [docs/related_work.md](docs/related_work.md) §25.
+  **Lần đầu port code thật, không chỉ ý tưởng** (2026-11-29, sau khi secai chuyển sang AGPL-3.0 — xem mục
+  "Giấy phép" cuối README): [secai/argv_rules.py](secai/argv_rules.py) ← `intercept/argv.go` của ARTEX — suy ra
+  "argv-prefix" (chương trình + subcommand) của một lệnh Bash đơn giản, từ chối list/pipeline/subshell/chạy
+  nền/redirect/gán biến tiền tố/wrapper/mọi expansion, để `ls -la` khớp luật `["ls"]` nhưng `ls; rm -rf /` thì
+  không. Viết lại bằng bộ quét ký tự tay (Python không có parser AST Bash như ARTEX dùng), kiểm bằng chính 92
+  ca test của ARTEX dịch sang Python — pass hết. Nối vào `--shell-allow` cho `--shell`: một lớp giới hạn độc
+  lập thứ hai bên trong sandbox, chỉ THU HẸP, không bao giờ mở rộng quyền. Xem
+  [docs/related_work.md](docs/related_work.md) §26.
 
 ```
 secai/

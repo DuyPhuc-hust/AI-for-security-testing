@@ -334,6 +334,15 @@ def _scan(args, llm):
         raise SystemExit(f"error: {args.review} has no entry points - run 'secai review' on this target first "
                          "(or use --agent, which discovers the attack surface itself)")
     work_dir = args.out / "dynamic_scan"
+    shell_allow = None
+    if args.shell_allow:
+        from .argv_rules import parse_argv_pattern
+        try:
+            shell_allow = [parse_argv_pattern(p) for p in args.shell_allow]
+        except ValueError as e:
+            raise SystemExit(f"error: --shell-allow: {e}")
+        if not args.shell:
+            raise SystemExit("error: --shell-allow needs --shell")
     if args.agent:
         if args.sandbox != "docker":
             raise SystemExit("error: --agent scan needs --sandbox docker (the target runs in the isolated network)")
@@ -341,7 +350,8 @@ def _scan(args, llm):
             scan_report, runs = agents.agent_scan_planned(args.target, llm, entry_points, work_dir,
                                                            max_requests=args.max_requests, allow_shell=args.shell,
                                                            allow_tools=not args.no_external_tools, skills=args.skills or not args.no_skills,
-                                                           fixed_target=args.fixed, max_planner_rounds=args.planner_rounds,
+                                                           fixed_target=args.fixed, shell_allow=shell_allow,
+                                                           max_planner_rounds=args.planner_rounds,
                                                            max_intents_per_round=args.intents_per_round,
                                                            worker_max_steps=args.worker_max_steps, **_limits(args))
             _save_trace(args, "dynamic_scan", *runs)
@@ -349,7 +359,7 @@ def _scan(args, llm):
             scan_report, run = agents.agent_scan(args.target, llm, entry_points, work_dir,
                                                  max_requests=args.max_requests, allow_shell=args.shell,
                                                  allow_tools=not args.no_external_tools, skills=args.skills or not args.no_skills,
-                                                 fixed_target=args.fixed, **_limits(args))
+                                                 fixed_target=args.fixed, shell_allow=shell_allow, **_limits(args))
             _save_trace(args, "dynamic_scan", run)
     else:
         if args.fixed:
@@ -575,6 +585,12 @@ def main(argv: list[str] | None = None) -> int:
                     help="agent scan only (--agent): also give the agent a shell that runs commands INSIDE the "
                     "sandboxed target container (isolated --internal network, no host or internet access) - a "
                     "stronger, deeper scan of the target, still confined to that one box. Off by default")
+    sc.add_argument("--shell-allow", action="append", metavar="JSON_ARGV_PREFIX", help="with --shell: an argv-"
+                    "prefix pattern a shell command must match to be allowed, e.g. '[\"git\",\"push\"]' or "
+                    "'[\"nmap\"]' (secai/argv_rules.py, ARTEX idea) - repeat for more than one allowed prefix. "
+                    "Any command not matching one exactly is refused, including the same program reached "
+                    "through ;/&&/||/a pipe/a substitution/a wrapper program. Omit (default) to allow any "
+                    "command, as before - this only ever narrows --shell, never widens it")
     sc.add_argument("--no-skills", action="store_true",
                     help="agent mode: do not give the agent `get_skill` / `get_playbook` (reference playbooks - Strix's, secai's own, and "
                          "Claude-Red's, read on demand; they are on by default)")
