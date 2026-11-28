@@ -428,3 +428,9 @@ own "Known divergences from ARTEX" note). Wired as an opt-in allow-list for `sec
 a second, independent restriction inside the sandbox the container boundary alone does not provide. Everything ARTEX-derived
 before 2026-11-29 remained idea-only (see the entries above and docs/related_work.md §24-26); this is the first piece where
 real logic, not just an idea, crossed over - made possible by secai's own LICENSE (see "secai's own licence" above).
+
+`secai/finding_fingerprint.py` takes the ALGORITHM SHAPE of ARTEX's `FindingFingerprint` (agent/finding_fingerprint.go: a
+deterministic SHA-256 fingerprint from three axes - vuln class, asset, endpoint+params - empty when any axis is ambiguous)
+but not its free-text regex extraction: `ScanFinding` already carries `cwe`/`entry_point` as structured fields, so only a
+best-effort parameter-name regex (adapted from ARTEX's `fpParamRe`) was kept. Used by the new `secai scan-diff` CLI command
+to compare two independent scan runs. See docs/related_work.md §26 and docs/changelog.md (2026-11-29).

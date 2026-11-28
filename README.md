@@ -198,7 +198,11 @@ hơn nhiều**, vì đây là đồ án về công cụ phòng thủ:
   nền/redirect/gán biến tiền tố/wrapper/mọi expansion, để `ls -la` khớp luật `["ls"]` nhưng `ls; rm -rf /` thì
   không. Viết lại bằng bộ quét ký tự tay (Python không có parser AST Bash như ARTEX dùng), kiểm bằng chính 92
   ca test của ARTEX dịch sang Python — pass hết. Nối vào `--shell-allow` cho `--shell`: một lớp giới hạn độc
-  lập thứ hai bên trong sandbox, chỉ THU HẸP, không bao giờ mở rộng quyền. Xem
+  lập thứ hai bên trong sandbox, chỉ THU HẸP, không bao giờ mở rộng quyền. **`secai scan-diff OLD.json
+  NEW.json`** (lệnh CLI mới, không cần LLM): so hai lần scan khác nhau theo thời gian bằng fingerprint xác định
+  ([secai/finding_fingerprint.py](secai/finding_fingerprint.py), ý tưởng từ `agent/finding_fingerprint.go` của
+  ARTEX, điều chỉnh để dùng trường có cấu trúc sẵn của `ScanFinding` thay vì regex trích từ văn bản tự do) —
+  nhận ra "finding mới"/"còn tồn tại"/"đã vá" dù id khác nhau hoàn toàn giữa hai lần chạy. Xem
   [docs/related_work.md](docs/related_work.md) §26.
 
 ```

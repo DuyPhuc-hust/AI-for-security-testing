@@ -625,3 +625,19 @@ def scan_markdown(report, tests_dir: Path) -> str:
             out += ["", f"**Declared but never anchored by anything code could verify:** {labels}"]
     out += ["", f"Full request log: `{tests_dir}/requests.log` (one JSON line per request)."]
     return "\n".join(out) + "\n"
+
+
+def scan_diff_markdown(diff: dict, old_name: str, new_name: str) -> str:
+    """Renders `secai.finding_fingerprint.diff_scan_reports`'s output (`secai scan-diff OLD.json NEW.json`) -
+    idea: ARTEX's deterministic finding fingerprint, comparing two independent scan runs instead of ARTEX's own
+    cross-task dedup (secai/finding_fingerprint.py's own docstring has the full attribution)."""
+    out = [f"# Scan diff: {old_name} -> {new_name}", "",
+          f"- New: {len(diff['new'])}", f"- Still present: {len(diff['still_present'])}",
+          f"- Resolved: {len(diff['resolved'])}",
+          f"- Not comparable (missing cwe/entry_point - excluded from the counts above): {len(diff['not_comparable'])}"]
+    for label, key in (("New", "new"), ("Still present", "still_present"), ("Resolved", "resolved")):
+        out += ["", f"## {label}"]
+        out += _finding_table(diff[key]) if diff[key] else ["(none)"]
+    if diff["not_comparable"]:
+        out += ["", "## Not comparable (no cwe or entry_point to fingerprint)"] + _finding_table(diff["not_comparable"])
+    return "\n".join(out) + "\n"

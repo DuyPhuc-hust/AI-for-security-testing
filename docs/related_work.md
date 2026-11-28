@@ -741,3 +741,10 @@ mô hình allow/deny/ask ba mức và việc kiểm deny/ask-rule bên trong T�
 list, wrapper như `find -exec`/`xargs`). secai hiện chỉ có allow đơn (khớp thì cho, không khớp thì từ chối toàn
 bộ) — đơn giản hơn nhưng AN TOÀN HƠN theo hướng bảo thủ (từ chối nhiều hơn, không bao giờ cho qua nhầm), đúng
 tinh thần "Known divergences" đã ghi ở trên.
+
+**Port thứ hai, cùng ngày: `secai/finding_fingerprint.py` ← `agent/finding_fingerprint.go`.** Ý tưởng (fingerprint
+SHA-256 xác định từ 3 trục, rỗng khi mơ hồ) giữ nguyên, nhưng KHÔNG port máy trích regex từ văn bản tự do của
+ARTEX — `ScanFinding` của secai đã có `cwe`/`entry_point` là trường có cấu trúc, port lại regex để tái tạo cái
+đã có sẵn chỉ thêm rủi ro, không thêm giá trị. Chỉ giữ regex-hint cho tham số (trục thứ 3, chưa có trường
+riêng). Dùng cho lệnh CLI mới `secai scan-diff OLD.json NEW.json` (so hai lần scan khác nhau theo thời gian,
+không cần LLM, giống `threats-diff` đã có). 7 test, kiểm cả `diff_scan_reports` phân loại đúng 4 nhóm.

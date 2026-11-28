@@ -26,7 +26,7 @@ from .design_review import review_design, threat_model
 from .dynamic_scan import dynamic_scan
 from .llm import DEFAULT_EFFORT, LLMError, LLMRefusal
 from .library import CATALOG, select_by_preset
-from .models import Finding, ThreatModel
+from .models import Finding, ScanReport, ThreatModel
 from .policy import check_policies, load_policies
 from .pr_review import review_pr, review_pr_voted
 from .requirements import draft_requirements, save, validate
@@ -458,6 +458,15 @@ def main(argv: list[str] | None = None) -> int:
     td.add_argument("new", type=Path)
     td.add_argument("--fail-on", choices=["critical", "high", "medium", "low"], help="exit with status 1 if a threat at this severity or worse is new or rose to it")
 
+    sd = sub.add_parser("scan-diff", help="5b. what changed between two dynamic_scan.json reports (no LLM) - "
+                        "e.g. a scan before and after a fix, or two runs taken weeks apart against an evolving "
+                        "target. Compares by a deterministic fingerprint (secai/finding_fingerprint.py, idea "
+                        "from ARTEX), not by report-local id, since an id is only ever unique within one run")
+    sd.add_argument("old", type=Path, help="an earlier dynamic_scan.json")
+    sd.add_argument("new", type=Path, help="a later dynamic_scan.json")
+    sd.add_argument("--fail-on-new", action="store_true", help="exit with status 1 if the new report has a "
+                    "finding not present (by fingerprint) in the old one")
+
     sv = sub.add_parser("serve", help="start the web app")
     sv.add_argument("--host", default="127.0.0.1", help="bind address (there is no login: keep it local)")
     sv.add_argument("--port", type=int, default=8000)
@@ -656,6 +665,15 @@ def main(argv: list[str] | None = None) -> int:
         if worse:
             print(f"[threats-diff] {len(worse)} threat(s) at {args.fail_on} or worse are new: {', '.join(t.id for t in worse)}", file=sys.stderr)
         return 1 if worse else 0
+    if args.cmd == "scan-diff":
+        from .finding_fingerprint import diff_scan_reports
+        old, new = (ScanReport.model_validate(json.loads(p.read_text(encoding="utf-8"))) for p in (args.old, args.new))
+        diff = diff_scan_reports(old, new)
+        text = report.scan_diff_markdown(diff, args.old.name, args.new.name)
+        args.out.mkdir(parents=True, exist_ok=True)
+        (args.out / "scan_diff.md").write_text(text, encoding="utf-8")
+        print(text)
+        return 1 if (args.fail_on_new and diff["new"]) else 0
     if args.cmd == "serve":
         import uvicorn
 

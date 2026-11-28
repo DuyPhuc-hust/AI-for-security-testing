@@ -2546,3 +2546,37 @@ không hồi quy ở bất kỳ test cũ nào sau khi đổi giấy phép và th
 ARTEX's argv system - `intercept/argv_compound.go` (1156 dòng): kiểm tra deny/ask-rule bên trong lệnh ghép
 (pipeline, list, wrapper như `find -exec`/`xargs`) - secai hiện chỉ có ALLOW đơn giản (khớp hoặc từ chối toàn
 bộ), chưa có mô hình allow/deny/ask ba mức như ARTEX. Để lại cho vòng port tiếp theo.
+
+## 2026-11-29 (tiếp): `secai scan-diff` — fingerprint xác định, ý tưởng từ `agent/finding_fingerprint.go` của ARTEX
+
+Người dùng nói "làm hết đi", tiếp tục đọc code ARTEX. `agent/finding_fingerprint.go`: một fingerprint xác định
+(SHA-256) cho mỗi finding, từ 3 trục (vuln class chuẩn hoá, asset/host chính tắc, endpoint+param chuẩn hoá) —
+dùng để nhận ra "đây là lỗi đã biết từ trước" giữa các task khác nhau, bổ sung cho bước chấm điểm bằng LLM,
+không thay thế. ARTEX trích 3 trục này từ VĂN BẢN TỰ DO bằng một loạt regex (finding của nó là prose không có
+trường route/param cấu trúc).
+
+**Điều chỉnh, không port y nguyên:** `ScanFinding` của secai đã có `cwe` và `entry_point` là TRƯỜNG CÓ CẤU
+TRÚC sẵn (agent tự điền, qua đúng kỷ luật oracle/so-sánh) — port lại máy trích regex từ văn bản của ARTEX để
+tái tạo thứ đã có sẵn dưới dạng trường sẽ chỉ thêm rủi ro (regex trượt sẽ cho fingerprint TỆ HƠN trường có sẵn)
+mà không thêm lợi ích gì. Chỉ trục thứ 3 (tên tham số) chưa có trường riêng trong `ScanFinding`, nên giữ lại
+một regex-hint tốt-nhất-có-thể (phỏng theo `fpParamRe` của ARTEX) cho đúng trục đó.
+
+`secai/finding_fingerprint.py` (mới): `finding_fingerprint(f)` (rỗng nếu thiếu cwe/entry_point — không bao giờ
+đoán), `diff_scan_reports(old, new)` — so hai `ScanReport` (hai lần `secai scan` khác nhau theo thời gian) theo
+FINGERPRINT thay vì theo id (id chỉ duy nhất trong một lần chạy) — trả về `new`/`still_present`/`resolved`/
+`not_comparable` (finding thiếu cwe/entry_point ở MỘT TRONG HAI bên, không đoán là mới hay đã vá). Chỉ so
+finding `exploited`, bỏ qua `hypothesis` chưa từng được chứng minh.
+
+**CLI mới: `secai scan-diff OLD.json NEW.json [--fail-on-new]`** (không cần LLM, giống `threats-diff` đã có) —
+đọc lại hai `dynamic_scan.json` đã lưu từ hai lần `secai scan` khác nhau, in báo cáo markdown
+(`report.scan_diff_markdown`), `--fail-on-new` thoát mã 1 nếu có finding mới (dùng được cho CI: "đừng để lọt
+lỗi mới giữa hai lần scan"). Test tay qua CLI thật: 2 báo cáo với id khác hẳn nhau (D01/D02 vs E01/E02) nhưng
+cùng (cwe, entry_point) được nhận đúng là "còn tồn tại"/"đã vá"/"mới", không lẫn.
+
+7 test mới (`tests/test_finding_fingerprint.py`): fingerprint ổn định bất kể id/tiêu đề, khác cwe/entry_point
+→ fingerprint khác, chuẩn hoá path (trailing slash, hoa/thường, `//`), thiếu cwe/entry_point → rỗng, tham số
+nhắc tới trong văn bản thu hẹp thêm fingerprint, `diff_scan_reports` phân loại đúng 4 nhóm kể cả trường hợp
+không giao nhau. Suite đầy đủ xanh (1270 passed, 1 skipped).
+
+**Chưa đo bằng dữ liệu thật** (test dùng ScanFinding tự dựng tay, chưa thử trên hai báo cáo `secai scan --agent`
+thật chạy cách nhau một khoảng thời gian).
