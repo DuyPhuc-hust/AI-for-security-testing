@@ -627,18 +627,22 @@ không lấy, không phải vì quên mà vì có lý do kỹ thuật cụ thể
   đăng nhập được) có thể dùng tiếp cho request sau, miễn phí (cookie jar đã giữ sẵn). Đổi 1 dòng prompt +
   4 dòng code mỗi oracle, không đụng logic xác nhận. Test mở rộng trong `tests/test_oracles.py`.
 
-**Cố tình KHÔNG làm, có lý do, không phải quên:**
-- **Giải mã/giả mạo đầy đủ kiểu Vaudenay cho `padding_oracle`** (artifact.decrypted/forged_value đầy đủ, như
-  Artex ngụ ý qua ý tưởng "artifact tái dùng được"): thuật toán cần ~128 request/byte (dò nhị phân sớm dừng,
-  trung bình một nửa 256 giá trị) × 16 byte/block × n block — một cookie 2 block (32 byte sau IV) đã tốn
-  ~4096 request chỉ để giải mã, vượt xa ngân sách toàn bộ một lần scan (mặc định vài trăm, tối đa 800 theo
-  README). Làm sẽ hoặc (a) chết dưới ngân sách mặc định — tính năng vô dụng, hoặc (b) phải mở riêng một ngân
-  sách khổng lồ phá vỡ nguyên tắc "giới hạn cứng, không ngoại lệ" toàn dự án đang theo. Giữ nguyên
-  `padding_oracle` ở mức xác nhận CWE-310 (đã có từ 2026-11-24), không mở rộng — đây là quyết định kỹ thuật
-  có số, không phải thận trọng quá mức.
-- **Retester như một bề mặt mới cho module 5b**: ARTEX có agent `retester` chạy lại finding, so bản vá. secai
-  module 5a (`secai test --fixed`) đã làm đúng việc này cho lỗi ĐÃ BIẾT (từ module 4), theo luồng khác nhưng
-  cùng mục đích. Thêm một retester riêng cho 5b sẽ trùng chức năng, hai đường để làm một việc — không làm.
+**Sửa lại quyết định "cố tình không làm" ở trên (2026-11-28, cùng ngày, sau khi người dùng nói rõ muốn làm cả
+kiến trúc, không chỉ ý tưởng hẹp):** giải mã/giả mạo đầy đủ kiểu Vaudenay cho `padding_oracle` **đã làm**
+(`secai/oracles.py`: `_vaudenay_decrypt_block`/`_vaudenay_decrypt`/`_vaudenay_forge`, thuật toán công khai của
+Vaudenay 2002 "Security Flaws Induced by CBC Padding", không lấy từ ARTEX hay bất kỳ repo nào — không oracle
+nào trong ARTEX làm việc này, bản thân Artex cũng không mô tả nó, đây là tự mở rộng oracle đã có theo đúng
+hướng ý tưởng "artifact tái dùng được"). Lý do chi phí request ghi ở bản trước (~128/byte × 16 byte/block ×
+n block) vẫn đúng về con số, nhưng giải pháp là **cờ opt-in tường minh + ngân sách riêng
+(`full_decrypt`/`forge_plaintext`/`max_oracle_requests`, mặc định 4096, trần 20000)**, không tiêu từ ngân sách
+mặc định của cả scan trừ khi agent/người dùng chủ động xin — không phá nguyên tắc "giới hạn cứng", chỉ làm cho
+giới hạn đó tường minh ở đúng chỗ tốn kém. Hết ngân sách giữa chừng trả về phần đã giải mã thật (hậu tố, không
+đoán phần đầu bị thiếu) chứ không báo sai; giả mạo (forge) hết ngân sách thì không trả gì thay vì trả giá trị
+sai (mỗi block phụ thuộc block sau nó, không thể "đúng một phần"). 19 test (`tests/test_padding_oracle_vaudenay.py`),
+dùng cipher khối XOR có khoá làm vật thế thân để kiểm thuật toán (thuật toán này vốn không cần biết cipher thật
+— đó chính là lý do tấn công hoạt động — nên không cần cài AES thật để kiểm code đúng).
+
+**Vẫn cố tình KHÔNG làm, có lý do, không phải quên:**
 - **Noise governor / low-and-slow pacing**: mục đích của ARTEX là né WAF/rate-limit của HỆ THỐNG NGƯỜI KHÁC
   trong một bài test thật. Target của secai luôn là app do chính secai dựng trong hộp cô lập, không có WAF nào
   để né, không có ai để tránh bị phát hiện — đây sẽ là công cụ evasion không có mục đích hợp pháp trong ngữ

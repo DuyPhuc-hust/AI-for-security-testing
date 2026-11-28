@@ -2401,3 +2401,33 @@ là tính năng "đã chứng minh có tác dụng" trong bất kỳ báo cáo n
 
 Quota dùng hôm nay cho việc đo: 2 lần chạy × 15 lệnh gọi LLM = 30 lệnh, ~465k token input / ~2,9k token
 output trên key Gemini free tier (hạn mức theo ghi chú trước đó: 500 request/ngày/model) - còn nhiều dư địa.
+
+## 2026-11-28 (vòng bốn): `padding_oracle` giải mã/giả mạo đầy đủ (Vaudenay), có cờ opt-in + ngân sách riêng
+
+Người dùng muốn làm hết phần kiến trúc đã ghi "cố tình không làm" ở vòng ba, không chỉ ý tưởng hẹp. Bắt đầu
+từ `padding_oracle` vì tự chứa nhất, dễ kiểm đúng nhất.
+
+`secai/oracles.py`: thêm `_pkcs7_pad`/`_pkcs7_strip`, `_vaudenay_decrypt_block` (tấn công byte-từng-byte cổ điển
+của Vaudenay 2002 trên MỘT block, có sớm dừng khi tìm được giá trị hợp lệ đầu tiên thay vì luôn thử đủ 256 -
+giảm chi phí trung bình còn ~một nửa, kèm xử lý đúng trường hợp mơ hồ pad=1 cổ điển), `_vaudenay_decrypt` (giải
+mã mọi block, từ block cuối lùi về đầu, để hết ngân sách giữa chừng vẫn để lại một HẬU TỐ sạch các byte thật,
+không đoán phần đầu còn thiếu), `_vaudenay_forge` (mã hoá ngược: tạo ciphertext mới giải mã đúng ra văn bản tự
+chọn, không cần khoá, xây lùi từng block). `padding_oracle()` thêm tham số opt-in `full_decrypt`,
+`forge_plaintext`, `max_oracle_requests` (mặc định 4096, trần 20000 ở tầng `oracle_tool`) - dùng LẠI đúng tín
+hiệu valid/invalid đã có từ bước xác nhận single-byte (`seen[like_base[0]]`/`seen[unlike_base[0]]`), không tốn
+thêm request để hiệu chỉnh. Hành vi mặc định (không truyền hai cờ mới) giữ nguyên y hệt trước đây - mọi test
+`padding_oracle` cũ vẫn pass không sửa.
+
+Ngân sách: tiêu từ chính ngân sách request của scan, không phải pool riêng - mô tả tool nói rõ "không dùng trừ
+khi đã chủ động nâng `--max-requests`". Hết ngân sách giữa giải mã: trả về đúng phần hậu tố đã giải mã thật,
+đánh dấu `decrypt_complete=False`, không đoán phần đầu thiếu. Hết ngân sách giữa giả mạo: không trả giá trị gì
+(mỗi block phụ thuộc block sau nó qua chuỗi CBC, không thể đúng một phần) - không bao giờ trả giá trị sai.
+
+19 test mới (`tests/test_padding_oracle_vaudenay.py`): PKCS7 pad/strip, thuật toán giải mã/giả mạo cô lập (dùng
+một "block cipher" XOR có khoá làm vật thế thân - thuật toán Vaudenay vốn không cần biết cipher thật nên không
+cần cài AES để kiểm đúng), hết ngân sách giữa chừng trả hậu tố sạch/không trả gì (không đoán), và 2 test qua
+`oracle_tool`/`run_oracle` (hình dạng agent thật sẽ gọi). Suite đầy đủ xanh (1168 passed, 1 skipped).
+
+**Chưa đo bằng agent thật.** Đây là thuật toán công khai (Vaudenay 2002), không lấy từ ARTEX - ARTEX không mô
+tả hay làm việc này; chỉ là việc tự mở rộng oracle đã có sau khi xem lại quyết định "quá tốn kém" ở vòng ba với
+góc nhìn "cờ opt-in + ngân sách riêng" thay vì "bật mặc định".

@@ -176,8 +176,12 @@ hơn nhiều**, vì đây là đồ án về công cụ phòng thủ:
   seed) và đồ thị khám phá (`intent`/`fact`/`finding`, nối `chained_from` thành `derived_from`) dựng **bằng code
   sau khi scan xong**, từ dữ liệu đã qua `scan_gate`/`keep_cited` — không phải agent tự khai báo node như ARTEX.
   Render Mermaid trong báo cáo (`report.scan_markdown`, mục "Exploration graph"), kèm danh sách asset chưa được
-  anchor lần nào. Những gì cố tình KHÔNG lấy từ ARTEX, và vì sao (có số liệu cho `padding_oracle`): xem
-  [docs/related_work.md](docs/related_work.md) §25.
+  anchor lần nào. **`padding_oracle` giải mã/giả mạo đầy đủ (Vaudenay 2002, opt-in):** `full_decrypt`/
+  `forge_plaintext` dùng lại đúng tín hiệu valid/invalid đã xác nhận để giải mã mọi block của cookie thật, hoặc
+  giả mạo một ciphertext mới giải mã ra đúng văn bản tự chọn — không cần khoá. Có `max_oracle_requests` riêng
+  (mặc định 4096, trần 20000), tiêu từ ngân sách request của scan, hết giữa chừng thì trả hậu tố thật đã giải mã
+  được (không đoán phần thiếu) hoặc không trả gì (giả mạo không thể đúng một phần). Những gì cố tình KHÔNG lấy
+  từ ARTEX, và vì sao: xem [docs/related_work.md](docs/related_work.md) §25.
 
 ```
 secai/
