@@ -442,3 +442,12 @@ translated into tests/test_risk_score.py, all passing). ARTEX's Write/Edit/WebFe
 no tool shaped like them (each of secai's own tools is already gated in a way specific to it - see the module's own
 docstring). Wired as a second, independent signal for `--shell` alongside `secai/argv_rules.py`'s allow-list (`--shell-
 max-risk`), and always reported back for visibility regardless of whether a threshold is set.
+
+`secai/models.py`'s `DiscoveryArtifact`/`DiscoveryWordlistRun` and `secai/dynamic_scan.py`'s `is_route_discovery_risk_area`/
+`keep_discovery_coverage_honest` port ARTEX's `discovery_gate.go` (AGPL-3.0): the 5-check requirement before a route/
+endpoint-space-exhausted claim may rest on `no_issue_found`/`ruled_out`. ARTEX's cross-host claim-text matching (needed
+because one ARTEX task can span many company assets) was not ported - one secai scan always has exactly one target, so
+only the artifact/risk-area-name shape was. Closes a real, previously-unguarded gap: nothing in secai's existing pipeline
+caught an agent concluding "the whole route space is exhausted" from a handful of guessed paths in self-discovery mode
+(`--agent` with no `--review` map), unlike a route a GIVEN map already names, which `enforce_entry_point_coverage` already
+holds the agent accountable for.

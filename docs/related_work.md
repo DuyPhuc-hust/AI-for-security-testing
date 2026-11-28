@@ -760,3 +760,18 @@ riêng phù hợp, chỉ `run_in_target` mới chạy nguyên văn chuỗi agent
 `intercept/risk_test.go` (nhánh Bash/shell_send) — pass hết lần đầu, + 2 test wiring mới.
 
 Suite đầy đủ xanh sau cả 3 port trong ngày: 1309 passed (nhanh) + 19 passed (Docker, toàn bộ).
+
+**Port thứ tư, cùng ngày: `DiscoveryArtifact` ← `agent/discovery_gate.go` — lần ĐẦU TIÊN một port đóng một lỗ
+hổng secai chưa có cách nào chặn trước đó** (3 port trước chỉ thêm năng lực mới hoặc tín hiệu bổ sung). Ở chế
+độ agent tự khám phá attack surface (không có `--review`), nếu agent kết luận "đã dò hết route" sau vài path
+đoán mò đều 404, KHÔNG CÓ GÌ trong pipeline hiện tại bắt được lời kết luận quá tay đó —
+`enforce_entry_point_coverage` chỉ đảm bảo route trong MAP ĐÃ BIẾT được nhắc tới, vô dụng khi map đó do chính
+agent tự nghĩ ra. ARTEX bắt phải có 5 bằng chứng (wordlist thật ≥50 mục, nested path, tham số đã thử, ma trận
+method, đọc docs/JS tĩnh) trước khi được tuyên bố route space cạn. KHÔNG port máy khớp host đa-task của ARTEX
+(một `secai scan` luôn chỉ có một target). Nối vào CẢ BA pipeline (`keep_traceable`, `agent_scan`,
+`agent_scan_planned`) cùng kiểu demote đã có (`keep_coverage_cited`), và thêm đoạn dạy prompt — không có đoạn
+dạy, gate sẽ không bao giờ kích hoạt vì agent chưa biết khái niệm risk_area này tồn tại. 15 test mới.
+
+**Giới hạn ghi nhận, không phải phát hiện mới:** `agent_scan_planned`'s PLANNER hiện giả định luôn có map sẵn,
+chưa có hướng dẫn tự khám phá như `agent_scan` (vòng lặp đơn) có — lỗ hổng này có từ TRƯỚC khi làm thay đổi
+hôm nay (kiến trúc planner/worker tự nó chưa hỗ trợ tự khám phá), không phải do DiscoveryArtifact gây ra.

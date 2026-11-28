@@ -207,7 +207,12 @@ hơn nhiều**, vì đây là đồ án về công cụ phòng thủ:
   ([secai/risk_score.py](secai/risk_score.py) ← `intercept/risk.go` của ARTEX, 38 test gốc pass hết) — tín hiệu
   độc lập thứ hai cạnh `--shell-allow` (allow-list xét hình dạng, risk score xét nội dung: phá huỷ, đổi quyền,
   đọc secret, exfiltrate, reverse shell, scanner, ghi file); luôn báo điểm lại cho model dù không set ngưỡng.
-  Xem [docs/related_work.md](docs/related_work.md) §26.
+  **`DiscoveryArtifact`** (`secai/models.py` + `secai/dynamic_scan.py`'s `keep_discovery_coverage_honest`) ←
+  `agent/discovery_gate.go` của ARTEX — đóng một lỗ hổng CHƯA TỪNG CÓ CÁCH CHẶN: agent tự khám phá (không
+  `--review`) kết luận "đã dò hết route" sau vài path đoán mò 404, không gì bắt được lời kết luận đó trước
+  giờ. Giờ cần 5 bằng chứng (wordlist thật ≥50 mục, nested path, tham số, ma trận method, docs/JS tĩnh) mới
+  được giữ `no_issue_found`/`ruled_out`, thiếu thì tự demote về `needs_follow_up`. Xem
+  [docs/related_work.md](docs/related_work.md) §26.
 
 ```
 secai/

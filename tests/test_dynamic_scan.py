@@ -332,6 +332,99 @@ def test_keep_traceable_also_runs_keep_coverage_cited():
     assert "keep_coverage_cited" in inspect.getsource(keep_traceable)
 
 
+# ---------------- keep_discovery_coverage_honest: a "route space exhausted" claim needs a real discovery_artifact ----------------
+# Idea: ARTEX's discovery_gate.go (AGPL-3.0) - its cross-host claim-text matching is not ported, since one secai
+# scan always has exactly one target; only the 5-check DiscoveryArtifact/is_route_discovery_risk_area shape is.
+
+def _complete_artifact():
+    from secai.models import DiscoveryArtifact, DiscoveryWordlistRun
+    return DiscoveryArtifact(wordlist_run=DiscoveryWordlistRun(wordlist="skills/api-recon/wordlists/api.txt", entries_tested=120),
+                             nested_paths=["/api/v1/users/{id}/orders"], parameters_tested=["sort", "filter"],
+                             method_matrix=["GET", "POST", "PUT", "PATCH", "DELETE"], static_docs_js_reviewed=["app.js"])
+
+
+def test_discovery_artifact_missing_checks_names_every_absent_one():
+    from secai.models import DiscoveryArtifact
+    assert _complete_artifact().missing_checks() == []
+    bare = DiscoveryArtifact()
+    missing = bare.missing_checks()
+    assert len(missing) == 5 and all(m.startswith(f"({c})") for m, c in zip(missing, "abcde"))
+
+
+def test_discovery_artifact_wordlist_below_threshold_still_counts_as_missing():
+    from secai.models import DiscoveryArtifact, DiscoveryWordlistRun
+    art = _complete_artifact().model_copy(update={"wordlist_run": DiscoveryWordlistRun(wordlist="a.txt", entries_tested=10)})
+    assert any(m.startswith("(a)") for m in art.missing_checks(min_wordlist_entries=50))
+    assert art.missing_checks(min_wordlist_entries=5) == []        # a lower threshold the caller sets is honored
+
+
+@pytest.mark.parametrize("risk_area,want", [
+    ("route_discovery", True), ("Route_Discovery", True), ("endpoints", True), ("api_routes", True),
+    ("full endpoint_discovery pass", True), ("IDOR via order id", False), ("SQL injection in category", False), ("", False),
+])
+def test_is_route_discovery_risk_area(risk_area, want):
+    from secai.dynamic_scan import is_route_discovery_risk_area
+    assert is_route_discovery_risk_area(risk_area) is want
+
+
+def test_keep_discovery_coverage_honest_demotes_an_exhaustion_claim_with_no_artifact():
+    from secai.dynamic_scan import keep_discovery_coverage_honest
+    from secai.models import CoverageEntry
+    report = ScanReport(findings=[], secure_entry_points=[], coverage=[
+        CoverageEntry(entry_point="/", risk_area="route_discovery", outcome="no_issue_found",
+                     evidence="tried a few common paths, all 404"),
+    ])
+    keep_discovery_coverage_honest(report)
+    assert report.coverage[0].outcome == "needs_follow_up"
+    assert "demoted from no_issue_found" in report.coverage[0].evidence
+    assert "tried a few common paths" in report.coverage[0].evidence   # original claim kept, not erased
+    assert "a discovery_artifact at all" in report.coverage[0].evidence
+
+
+def test_keep_discovery_coverage_honest_demotes_an_incomplete_artifact():
+    from secai.dynamic_scan import keep_discovery_coverage_honest
+    from secai.models import CoverageEntry, DiscoveryArtifact
+    incomplete = DiscoveryArtifact(nested_paths=["/x"])      # only (b), missing (a)(c)(d)(e)
+    report = ScanReport(findings=[], secure_entry_points=[], coverage=[
+        CoverageEntry(entry_point="/", risk_area="surface_discovery", outcome="ruled_out", evidence="e",
+                     discovery_artifact=incomplete),
+    ])
+    keep_discovery_coverage_honest(report)
+    assert report.coverage[0].outcome == "needs_follow_up"
+    for code in "(a)", "(c)", "(d)", "(e)":
+        assert code in report.coverage[0].evidence
+    assert "(b)" not in report.coverage[0].evidence       # nested_paths WAS provided: not listed as missing
+
+
+def test_keep_discovery_coverage_honest_leaves_a_complete_artifact_alone():
+    from secai.dynamic_scan import keep_discovery_coverage_honest
+    from secai.models import CoverageEntry
+    report = ScanReport(findings=[], secure_entry_points=[], coverage=[
+        CoverageEntry(entry_point="/", risk_area="route_discovery", outcome="no_issue_found", evidence="e",
+                     discovery_artifact=_complete_artifact()),
+    ])
+    keep_discovery_coverage_honest(report)
+    assert report.coverage[0].outcome == "no_issue_found"               # untouched: the artifact is complete
+
+
+def test_keep_discovery_coverage_honest_ignores_rows_that_are_not_about_discovery_itself():
+    from secai.dynamic_scan import keep_discovery_coverage_honest
+    from secai.models import CoverageEntry
+    report = ScanReport(findings=[], secure_entry_points=[], coverage=[
+        CoverageEntry(entry_point="/orders/<id>", risk_area="IDOR via order id", outcome="ruled_out", evidence="e"),
+    ])
+    keep_discovery_coverage_honest(report)
+    assert report.coverage[0].outcome == "ruled_out"                     # a normal risk's own coverage row: untouched
+
+
+def test_keep_traceable_and_dynamic_scan_also_run_keep_discovery_coverage_honest():
+    import inspect
+    from secai import agents, dynamic_scan
+    assert "keep_discovery_coverage_honest" in inspect.getsource(dynamic_scan.keep_traceable)
+    assert "keep_discovery_coverage_honest" in inspect.getsource(agents.agent_scan)
+    assert "keep_discovery_coverage_honest" in inspect.getsource(agents.agent_scan_planned)
+
+
 # ---------------- keep_coverage_consistent: outcome must agree with a confirmed finding on the same evidence ----------------
 # A real agent run produced exactly this: a Coverage row said "no_issue_found" at /orders/<id> citing P1/P2, while a
 # confirmed IDOR finding at the same entry point cited P1 as its proof - keep_coverage_cited let it through because

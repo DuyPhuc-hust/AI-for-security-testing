@@ -2611,3 +2611,41 @@ chạm `run_bounded`, luôn báo risk ngay cả khi không set ngưỡng).
 Suite đầy đủ xanh: 1309 passed (nhanh) + 19 passed (Docker, toàn bộ, không riêng phần mới).
 
 **Chưa đo bằng agent thật** — chỉ test kịch bản/mock.
+
+## 2026-11-29 (tiếp): `DiscoveryArtifact` — đóng một lỗ hổng THẬT trong coverage ledger (port thứ tư từ ARTEX)
+
+`agent/discovery_gate.go` của ARTEX giải quyết một vấn đề secai **CHƯA TỪNG CÓ CÁCH CHẶN**: khi agent tự khám
+phá attack surface (chế độ `--agent` không `--review`, "discover it yourself"), nếu nó kết luận "đã dò hết
+route, không còn gì để tìm" sau khi chỉ thử vài path đoán mò rồi 404 hết, **không có gì trong pipeline hiện tại
+phát hiện ra lời kết luận quá tay đó** — khác với `enforce_entry_point_coverage` (chỉ đảm bảo mọi route trong
+MAP ĐÃ BIẾT được nhắc tới, không giúp gì khi map đó do chính agent tự nghĩ ra và có thể dừng sớm).
+
+ARTEX bắt agent phải có `DiscoveryArtifact` — 5 bằng chứng bắt buộc — trước khi được tuyên bố route space đã
+cạn: (a) một lần chạy wordlist thật (≥50 mục), (b) nested path dưới route đã tìm, (c) tham số đã thử, (d) ma
+trận HTTP method, (e) đã đọc docs/JS tĩnh tìm route ẩn. ARTEX còn có máy khớp HOST đa-task (một claim "đã dò
+hết" ở công ty nào, đối chiếu với host nào) — **không port phần đó**, vì một lần `secai scan` luôn chỉ có MỘT
+target, không cần khớp host.
+
+`secai/models.py`: `DiscoveryWordlistRun`, `DiscoveryArtifact` (`missing_checks()`, `compact_summary()`),
+`CoverageEntry.discovery_artifact` (field mới, optional). `secai/dynamic_scan.py`: `is_route_discovery_risk_area()`
+(port thuần chuỗi, không cần host), `MIN_DISCOVERY_WORDLIST_ENTRIES = 50`,
+`keep_discovery_coverage_honest()` — demote coverage row về `needs_follow_up` nếu `risk_area` là về việc khám
+phá SPACE (route_discovery/surface_discovery/...) mà `outcome` là no_issue_found/ruled_out nhưng thiếu artifact
+đầy đủ, nêu rõ thiếu (a)/(b)/(c)/(d)/(e) nào — **cùng kiểu demote với `keep_coverage_cited` đã có**, không phải
+cơ chế mới lạ. Nối vào cả 3 đường (`dynamic_scan`'s `keep_traceable`, `agent_scan`, `agent_scan_planned`) để
+nhất quán.
+
+Thêm đoạn dạy prompt (chỉ ở nhánh "None was provided - discover it yourself" của `AGENT_SCAN_SYSTEM`, và
+`WORKER_SYSTEM_PLANNED` cho trường hợp planner giao intent risk_area='route_discovery') — nếu không có đoạn
+này, gate mới sẽ không bao giờ thực sự kích hoạt vì agent chưa biết khái niệm risk_area 'route_discovery' tồn
+tại.
+
+15 test mới (`tests/test_dynamic_scan.py`): `missing_checks()` liệt kê đúng (cả ngưỡng wordlist tuỳ chỉnh),
+`is_route_discovery_risk_area` khớp đúng/không khớp, gate demote đúng khi thiếu artifact hoàn toàn/thiếu một
+phần, giữ nguyên khi artifact đầy đủ hoặc risk_area không liên quan tới khám phá, và xác nhận cả 3 pipeline đều
+gọi hàm mới. Suite đầy đủ xanh: 1324 passed (nhanh) + 19 passed (Docker, toàn bộ).
+
+**Chưa đo bằng agent thật.** Cũng chưa dạy PLANNER (không chỉ worker) tự đề xuất intent risk_area=
+'route_discovery' khi ở chế độ `--planner` tự khám phá — `agent_scan_planned`'s planner hiện giả định luôn có
+map sẵn, không có hướng dẫn tự khám phá như `agent_scan` một-vòng-lặp có; đây là lỗ hổng riêng, có từ trước khi
+có thay đổi hôm nay, không phải do thay đổi này gây ra — để lại ghi chú cho vòng sau.

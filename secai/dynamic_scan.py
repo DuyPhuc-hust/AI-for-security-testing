@@ -549,6 +549,7 @@ def keep_traceable(report: ScanReport, runs: list[ProbeRun], scenario_runs: list
     texts = _evidence_texts(runs, scenario_runs)
     keep_cited(report, texts)
     keep_coverage_cited(report, texts)
+    keep_discovery_coverage_honest(report)
     keep_coverage_consistent(report)
     keep_secure_entry_points_consistent(report)
 
@@ -580,6 +581,41 @@ def keep_coverage_cited(report: ScanReport, texts: dict[str, str]) -> None:
                 reason = f"demoted from {c.outcome}: no real probe id backs this claim"
                 c.evidence = f"{reason} (was: {c.evidence})" if c.evidence else reason
                 c.outcome = "needs_follow_up"
+
+
+MIN_DISCOVERY_WORDLIST_ENTRIES = 50
+
+# Ported from ARTEX's isRouteDiscoveryRiskArea (agent/discovery_gate.go) - a risk_area name about the
+# route/endpoint SPACE itself, not one known route's own vulnerability risk.
+_ROUTE_DISCOVERY_RISK_AREAS = frozenset({"route_discovery", "api_routes", "routes", "endpoints", "surface_discovery",
+                                        "route_enumeration", "endpoint_enumeration"})
+_ROUTE_DISCOVERY_SUBSTRINGS = ("route_discovery", "endpoint_discovery", "surface_discovery")
+
+
+def is_route_discovery_risk_area(risk_area: str) -> bool:
+    r = (risk_area or "").strip().lower()
+    return r in _ROUTE_DISCOVERY_RISK_AREAS or any(s in r for s in _ROUTE_DISCOVERY_SUBSTRINGS)
+
+
+def keep_discovery_coverage_honest(report: ScanReport) -> None:
+    """A coverage row claiming the route/endpoint SPACE ITSELF is exhausted (`no_issue_found`/`ruled_out` for a
+    risk_area about discovery, not about one known route's own vulnerability) needs a complete
+    `discovery_artifact` behind it - real evidence the whole space was explored, not a few guessed paths that
+    all 404'd. Demotes to `needs_follow_up`, same style as `keep_coverage_cited`, naming exactly which of the 5
+    checks is missing. Most relevant in agent self-discovery mode (no `--review` map given: the agent is asked
+    to find the attack surface itself, and nothing else holds it accountable for "I looked everywhere" the way
+    `enforce_entry_point_coverage` holds it accountable for a route a GIVEN map already named). Idea: ARTEX's
+    discovery_gate.go (AGPL-3.0) - its cross-host claim matching is not ported, since one scan has one target."""
+    for c in report.coverage:
+        if c.outcome not in ("no_issue_found", "ruled_out") or not is_route_discovery_risk_area(c.risk_area):
+            continue
+        missing = (c.discovery_artifact.missing_checks(MIN_DISCOVERY_WORDLIST_ENTRIES) if c.discovery_artifact
+                  else ["a discovery_artifact at all"])
+        if missing:
+            reason = (f"demoted from {c.outcome}: the route/endpoint space cannot be declared exhausted without a "
+                      f"complete discovery_artifact - missing: {'; '.join(missing)}")
+            c.evidence = f"{reason} (was: {c.evidence})" if c.evidence else reason
+            c.outcome = "needs_follow_up"
 
 
 def keep_coverage_consistent(report: ScanReport) -> None:

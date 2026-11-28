@@ -781,8 +781,12 @@ for the source.
 When done, submit 0 or 1 finding for this one intent. If there is NO finding, also record a coverage row for
 the risk area you were given (outcome no_issue_found/ruled_out/not_applicable/needs_follow_up, with
 evidence_probe_ids/reason per the coverage-ledger discipline) - an absent finding must never be read as
-unlooked-at. `evidence_probe_ids` are the request ids (R01, R02...) `http_request` returned - cite only ids you
-really received.
+unlooked-at. If your intent's risk_area is 'route_discovery' (the planner asks you to decide whether the
+route/endpoint space itself is exhausted, not one route's own risk), a no_issue_found/ruled_out outcome needs a
+complete discovery_artifact (a real wordlist run of at least 50 entries, nested paths, parameters tested, every
+HTTP method tried, static docs/JS reviewed) - a few guessed paths that all 404'd is not exhaustive.
+`evidence_probe_ids` are the request ids (R01, R02...) `http_request` returned - cite only ids you really
+received.
 
 {JUDGE_SYSTEM}"""
 
@@ -971,7 +975,13 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
     else:
         surface = ("# Attack surface\nNone was provided - discover it yourself: read the source (list_files/"
                    "read_file/grep) to find routes, crawl with run_scanner, and probe likely paths with "
-                   "http_request. Report only what a real response demonstrates.\n\n")
+                   "http_request. Report only what a real response demonstrates. If you conclude there is "
+                   "nothing more to find - the route/endpoint space itself is exhausted, not just that one "
+                   "known route is clean - record that as a coverage row with risk_area 'route_discovery' and "
+                   "a complete discovery_artifact (a real wordlist run of at least 50 entries, nested paths "
+                   "tried under routes already found, parameters tested, every HTTP method tried, static docs/"
+                   "JS reviewed): a handful of guessed paths that all 404'd is NOT exhaustive, and that outcome "
+                   "will be demoted to needs_follow_up if the artifact is missing or incomplete.\n\n")
     task = (f"# Target\n{manifest.description}\n\nSeed identities: {json.dumps(manifest.seed.get('users', {}))}\n\n"
             f"{surface}{extra}Request budget: {max_requests}. Scan it, then submit the report.")
     with running_target(target, manifest, run_id) as (net, port):
@@ -991,9 +1001,11 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
         report = run.result
         # an id the agent invented cannot be traced to a real response, and a quote must be in what that response showed
         from .dynamic_scan import (enforce_entry_point_coverage, keep_cited, keep_coverage_cited, keep_coverage_consistent,
-                                    keep_secure_entry_points_consistent, replay_check, specificity_check)
+                                    keep_discovery_coverage_honest, keep_secure_entry_points_consistent, replay_check,
+                                    specificity_check)
         keep_cited(report, http.texts)
         keep_coverage_cited(report, http.texts)
+        keep_discovery_coverage_honest(report)
         confirmed = {rid: r.kind for r in http.oracle_results if r.verdict == "confirmed" for rid in r.requests}
         for f in report.findings:          # a finding resting on requests an oracle confirmed is proven by the oracle, not by a quote
             kinds = [confirmed[i] for i in f.evidence_probe_ids if i in confirmed]
@@ -1169,11 +1181,13 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
             if stopped_early:
                 break
         from .dynamic_scan import (enforce_entry_point_coverage, keep_cited, keep_coverage_cited, keep_coverage_consistent,
-                                    keep_secure_entry_points_consistent, replay_check, specificity_check)
+                                    keep_discovery_coverage_honest, keep_secure_entry_points_consistent, replay_check,
+                                    specificity_check)
         report = ScanReport(findings=findings, secure_entry_points=[], coverage=coverage, not_probed=(
             [f"planner stopped early ({stopped_early}) - entry points past this point were never planned for"] if stopped_early else []))
         keep_cited(report, http.texts)
         keep_coverage_cited(report, http.texts)
+        keep_discovery_coverage_honest(report)
         confirmed = {rid: r.kind for r in http.oracle_results if r.verdict == "confirmed" for rid in r.requests}
         for f in report.findings:
             kinds = [confirmed[i] for i in f.evidence_probe_ids if i in confirmed]

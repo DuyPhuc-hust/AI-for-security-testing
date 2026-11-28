@@ -344,6 +344,50 @@ class ScanFinding(BaseModel):
 CoverageOutcome = Literal["no_issue_found", "ruled_out", "not_applicable", "needs_follow_up"]
 
 
+class DiscoveryWordlistRun(BaseModel):
+    """(a) of `DiscoveryArtifact`: at least one real wordlist run, not a handful of guessed paths."""
+    wordlist: str = ""
+    entries_tested: int = 0
+    discovered: list[str] = Field(default_factory=list)
+
+
+class DiscoveryArtifact(BaseModel):
+    """The 5 checks a claim that a route/endpoint space is fully EXPLORED (not one route's own vulnerability
+    risk - the space itself, "there is nothing more to find here") needs before `record_coverage`'s
+    `no_issue_found`/`ruled_out` may rest on it: (a) a real wordlist run, (b) nested paths tried under routes
+    already found, (c) parameters tested, (d) every HTTP method tried, (e) static docs/JS reviewed for
+    undocumented routes. A shallow "404 on a few guessed root paths" is never exhaustive. Idea: ARTEX's
+    `DiscoveryArtifact` (agent/discovery_gate.go, AGPL-3.0 - BaaRai/ARTEX; its multi-host claim-text matching
+    is NOT ported, since one secai scan only ever has one target - see secai/dynamic_scan.py's
+    `keep_discovery_coverage_honest`, THIRD_PARTY_NOTICES.md)."""
+    wordlist_run: DiscoveryWordlistRun = Field(default_factory=DiscoveryWordlistRun)
+    nested_paths: list[str] = Field(default_factory=list)
+    parameters_tested: list[str] = Field(default_factory=list)
+    method_matrix: list[str] = Field(default_factory=list)
+    static_docs_js_reviewed: list[str] = Field(default_factory=list)
+
+    def missing_checks(self, min_wordlist_entries: int = 50) -> list[str]:
+        missing = []
+        if not self.wordlist_run.wordlist.strip() or self.wordlist_run.entries_tested < min_wordlist_entries:
+            missing.append(f"(a) wordlist_run with a non-empty wordlist and entries_tested >= {min_wordlist_entries}")
+        if not any(p.strip() for p in self.nested_paths):
+            missing.append("(b) nested_paths under discovered routes")
+        if not any(p.strip() for p in self.parameters_tested):
+            missing.append("(c) parameters_tested (parameter discovery)")
+        if not any(p.strip() for p in self.method_matrix):
+            missing.append("(d) method_matrix (HTTP method matrix)")
+        if not any(p.strip() for p in self.static_docs_js_reviewed):
+            missing.append("(e) static_docs_js_reviewed (static docs/JS review)")
+        return missing
+
+    def compact_summary(self) -> str:
+        return (f"wordlist={self.wordlist_run.wordlist}({self.wordlist_run.entries_tested}) "
+               f"nested={len([p for p in self.nested_paths if p.strip()])} "
+               f"params={len([p for p in self.parameters_tested if p.strip()])} "
+               f"methods={','.join(p for p in self.method_matrix if p.strip())} "
+               f"docs_js={len([p for p in self.static_docs_js_reviewed if p.strip()])}")
+
+
 class CoverageEntry(BaseModel):
     """One risk actually checked at one entry point, and how it closed - the negative space a report needs
     to be trustworthy (inspired by the idea of a coverage ledger, own schema/wording, not copied text):
@@ -359,6 +403,11 @@ class CoverageEntry(BaseModel):
                                           "Reading the source and reasoning that a risk shouldn't apply is not "
                                           "a substitute and leaves this empty; a real request was sent for "
                                           "this entry if and only if an id is here.")
+    discovery_artifact: Optional[DiscoveryArtifact] = Field(default=None, description="required when outcome is "
+                        "no_issue_found/ruled_out AND risk_area is about discovering the route/endpoint space "
+                        "ITSELF (e.g. 'route_discovery', 'surface_discovery' - not a known route's own "
+                        "vulnerability risk): real evidence that the whole space was explored, not a handful of "
+                        "guessed paths that all 404'd. See DiscoveryArtifact's own docstring for the 5 checks.")
 
 
 class ScanReport(BaseModel):
