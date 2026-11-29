@@ -244,8 +244,12 @@ hơn nhiều**, vì đây là đồ án về công cụ phòng thủ:
   **`secai/mcp_client.py`** ← `mcphttp` package — port giao thức dây (JSON-RPC 2.0/HTTP, `initialize`,
   `tools/list`, `tools/call`), KHÔNG port SSE cũ, bảo vệ DNS-tại-dial (dùng lại `check_base_url` đã có cho
   `--base-url` thay vì bịa chuẩn chặt hơn riêng cho MCP), hay tầng hỏi người dùng (cờ `--mcp-servers` nêu tên
-  server trước chính là sự đồng ý) — opt-in qua `--mcp-servers`/`SECAI_MCP_SERVERS`. Xem
-  [docs/related_work.md](docs/related_work.md) §29.
+  server trước chính là sự đồng ý) — opt-in qua `--mcp-servers`/`SECAI_MCP_SERVERS`. Và **PoE phân cấp**
+  (`ScanFinding.poe_level` 0-4 + `poe_rationale`/`poe_note`) ← ARTEX's PoE scale — giữ Ý NGHĨA thang điểm,
+  KHÔNG port quy trình xác minh server-side của ARTEX; dùng lại trục "có thật hay không" secai đã có
+  (`status: exploited|hypothesis`, do code đặt) làm điều kiện: `keep_poe_honest()` giới hạn poe_level tối đa
+  2 trừ khi `status == "exploited"`, bất kể model khai gì — cùng kỷ luật "code quyết định" như `f.oracle` đã
+  có từ trước. Xem [docs/related_work.md](docs/related_work.md) §29.
 
 ```
 secai/

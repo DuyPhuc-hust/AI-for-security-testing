@@ -41,7 +41,9 @@ hành viên) tìm thêm 5 ý tưởng nhỏ idea-only: PLANNER_SYSTEM dạy khô
 một worker kẹt không còn sập cả phần scan còn lại (từ `terminalreason.go`), và `secai/llm_pool.py` ← `llmpool`
 package (failover nhiều LLM profile/key khi một cái hết quota - `--llm-fallback`/`SECAI_LLM_FALLBACK`); riêng
 `secai/mcp_client.py` ← `mcphttp` package (NĂNG LỰC MỚI, không phải vá lỗ hổng - hỗ trợ tool MCP từ xa,
-`--mcp-servers`/`SECAI_MCP_SERVERS`); xem docs/related_work.md §24-29 |
+`--mcp-servers`/`SECAI_MCP_SERVERS`); `ScanFinding.poe_level` 0-4 ← ARTEX's PoE scale (giữ ý nghĩa thang điểm,
+không port quy trình xác minh server-side - `keep_poe_honest()` dùng lại trục `status` secai đã có làm điều
+kiện); xem docs/related_work.md §24-29 |
 | Đánh giá | OWASP Benchmark for Python | **GPL-3.0** | dữ liệu chấm điểm, không đóng gói | 1230 test (452 lỗi + 778 bản an toàn), 14 CWE, có đáp án CSV |
 | | vulpy | MIT | đích đánh giá | Cặp `bad/` và `good/` cho sẵn mẫu an toàn; cần gán nhãn tay (~20 lỗi) |
 | | OWASP Juice Shop | MIT | đích mở rộng JS | 22 dòng có chú thích lỗi + 116 challenge; cần ánh xạ CWE tay |

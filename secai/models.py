@@ -333,6 +333,21 @@ class ScanFinding(BaseModel):
                                  "finding that was actually checked (a specific control, precondition, or "
                                  "narrowed scope) and why it did not clear the finding - empty only if nothing "
                                  "limiting it was found despite looking")
+    poe_level: int = Field(default=0, description="Proof-of-exploitation level, 0-4 (ARTEX idea, adapted - its "
+                           "poe_level/finding_workflow.go; ARTEX AGPL-3.0, see THIRD_PARTY_NOTICES.md): how far "
+                           "exploitation actually reached, independent of confidence (confidence is how SURE you "
+                           "are; this is how FAR you got). 0 = not assessed; 1 = an error, timing or response "
+                           "variation only; 2 = structural manipulation shown (a boolean/UNION/parser difference, "
+                           "a role or ownership check bypassed with no sensitive data read back yet); 3 = actual "
+                           "sensitive data extracted; 4 = critical impact (admin credentials, code execution, "
+                           "full account takeover). Do not raise this to make a finding look verified - the tool "
+                           "caps it at 2 regardless of what is declared here unless `status` is independently "
+                           "`exploited` (see `poe_note`); a level above 2 proves nothing by itself.")
+    poe_rationale: str = Field(default="", description="why this poe_level, in one or two sentences - what was "
+                               "actually observed at that level, not a restatement of the number")
+    poe_note: str = Field(default="", description="Set by the tool, leave empty: present only when `poe_level` "
+                          "was capped down from what was declared, explaining why (e.g. 'capped from 4: status "
+                          "is hypothesis, not independently confirmed exploited')")
     fixed_status: Optional[Literal["still_reproducible", "fixed", "cannot_confirm"]] = Field(
         default=None, description="Set by the tool (secai/retester.py, `secai scan --agent --fixed FIXED_DIR`), never by the model: "
         "whether this finding still reproduces against a separately-supplied fixed/patched build, by replaying its own cited requests "

@@ -100,6 +100,27 @@ def test_scan_finding_counterevidence_is_optional_and_rendered():
     assert "Counterevidence considered:** no ownership check found on this path" in md
 
 
+def test_poe_level_renders_in_the_finding_table_and_detail_with_rationale_and_note():
+    """ScanFinding.poe_level/poe_rationale/poe_note (ARTEX idea, its PoE scale - see secai/dynamic_scan.py's
+    keep_poe_honest)."""
+    from secai import report
+
+    finding = ScanFinding(id="D1", title="t", cwe="CWE-89", severity="high", entry_point="/x",
+                         evidence_probe_ids=["P1"], reproduction="r", remediation="m", confidence=0.9,
+                         status="exploited", poe_level=3, poe_rationale="dumped the users table via UNION")
+    md = report.scan_markdown(ScanReport(findings=[finding], secure_entry_points=[]), Path("work"))
+    assert "| PoE |" in md and "| 3 |" in md             # summary table column
+    assert "PoE 3/4" in md                               # detail header
+    assert "Proof-of-exploitation rationale:** dumped the users table via UNION" in md
+    assert "PoE note" not in md                          # not capped, so no note
+
+    capped = finding.model_copy(update={"status": "hypothesis", "poe_level": 2,
+                                        "poe_note": "capped from 4: status is 'hypothesis', not independently confirmed exploited"})
+    # a hypothesis-status finding renders under "Unconfirmed leads", not "Findings" - still uses _finding_detail
+    md2 = report.scan_markdown(ScanReport(findings=[capped], secure_entry_points=[]), Path("work"))
+    assert "PoE note:** capped from 4" in md2
+
+
 def test_scan_bounds_are_still_hard_caps_but_raised_for_thoroughness():
     """secai scan's default bounds were raised (more probes/requests/scenarios/rounds, deeper scenario
     chains) to push coverage closer to a dedicated pentest agent's, but every bound stays a finite,
@@ -512,6 +533,65 @@ def test_agent_scan_runs_keep_secure_entry_points_consistent_after_keep_coverage
     from secai import agents
     src = inspect.getsource(agents.agent_scan)
     assert src.index("keep_secure_entry_points_consistent(report)") > src.index("keep_coverage_consistent(report)")
+
+
+# ---------------- keep_poe_honest: a declared poe_level above 2 needs status == "exploited" behind it ----------------
+
+def test_keep_poe_honest_caps_an_unconfirmed_finding_at_2_and_explains_why():
+    from secai.dynamic_scan import keep_poe_honest
+    finding = ScanFinding(id="D1", title="x", cwe="CWE-89", severity="high", entry_point="/x", evidence_probe_ids=["P1"],
+                         reproduction="r", remediation="m", confidence=0.9, poe_level=4, poe_rationale="claims critical impact")
+    report = ScanReport(findings=[finding], secure_entry_points=[])
+    keep_poe_honest(report)
+    assert report.findings[0].poe_level == 2
+    assert "capped from 4" in report.findings[0].poe_note and "'hypothesis'" in report.findings[0].poe_note
+
+
+def test_keep_poe_honest_leaves_a_confirmed_findings_level_alone():
+    from secai.dynamic_scan import keep_poe_honest
+    finding = ScanFinding(id="D1", title="x", cwe="CWE-89", severity="high", entry_point="/x", evidence_probe_ids=["P1"],
+                         reproduction="r", remediation="m", confidence=0.9, status="exploited", poe_level=4,
+                         poe_rationale="admin credentials extracted")
+    report = ScanReport(findings=[finding], secure_entry_points=[])
+    keep_poe_honest(report)
+    assert report.findings[0].poe_level == 4 and report.findings[0].poe_note == ""
+
+
+def test_keep_poe_honest_leaves_level_2_and_below_alone_even_when_unconfirmed():
+    from secai.dynamic_scan import keep_poe_honest
+    finding = ScanFinding(id="D1", title="x", cwe="CWE-89", severity="low", entry_point="/x", evidence_probe_ids=["P1"],
+                         reproduction="r", remediation="m", confidence=0.5, poe_level=2)
+    report = ScanReport(findings=[finding], secure_entry_points=[])
+    keep_poe_honest(report)
+    assert report.findings[0].poe_level == 2 and report.findings[0].poe_note == ""
+
+
+def test_keep_poe_honest_clamps_an_out_of_range_value():
+    from secai.dynamic_scan import keep_poe_honest
+    finding = ScanFinding(id="D1", title="x", cwe="CWE-89", severity="low", entry_point="/x", evidence_probe_ids=["P1"],
+                         reproduction="r", remediation="m", confidence=0.5, status="exploited", poe_level=99)
+    report = ScanReport(findings=[finding], secure_entry_points=[])
+    keep_poe_honest(report)
+    assert report.findings[0].poe_level == 4   # clamped to the real ceiling, even for a confirmed finding
+
+
+def test_keep_traceable_also_runs_keep_poe_honest():
+    import inspect
+    from secai.dynamic_scan import keep_traceable
+    assert "keep_poe_honest" in inspect.getsource(keep_traceable)
+
+
+def test_agent_scan_runs_keep_poe_honest_after_keep_coverage_consistent():
+    import inspect
+    from secai import agents
+    src = inspect.getsource(agents.agent_scan)
+    assert src.index("keep_poe_honest(report)") > src.index("keep_coverage_consistent(report)")
+
+
+def test_agent_scan_planned_runs_keep_poe_honest():
+    import inspect
+    from secai import agents
+    assert "keep_poe_honest(report)" in inspect.getsource(agents.agent_scan_planned)
 
 
 # ---------------- end-to-end: real Docker, real HTTP, judged from real responses ----------------

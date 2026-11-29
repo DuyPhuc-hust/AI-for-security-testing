@@ -537,3 +537,17 @@ gate (secai's `--agent` already runs unattended by design; the opt-in `--mcp-ser
 exact servers in advance, is the operator's consent). Opt-in via `--mcp-servers`/`SECAI_MCP_SERVERS`; unset,
 no MCP tools exist at all. Every remote tool's result still goes through `wrap_artifact`'s untrusted-content
 boundary like any other tool's.
+
+The second separately-requested addition: a graduated Proof-of-Exploitation level on every `ScanFinding`
+(`poe_level`/`poe_rationale`/`poe_note`), adapted from ARTEX's PoE scale (`agent/finding_workflow.go`'s
+`findingVerificationGuidance`, `report/quality.go`'s `Quality.PoE`; AGPL-3.0). The SCALE's wording (0 = none
+declared; 1 = error/timing/response variation; 2 = structural manipulation; 3 = actual data extracted; 4 =
+critical impact) is kept close to ARTEX's own. NOT ported: ARTEX's separate `VerificationStatus` five-state
+enum and its whole server-side `update_finding_report` workflow (`poe_level` declared, then a human or a
+later tool call moves verification state) - secai already has exactly one proof-of-whether-this-is-real axis
+(`ScanFinding.status: exploited|hypothesis`, set by code from oracle confirmation or `quote_verified`, never
+the model) and reuses THAT as the gate: `secai/dynamic_scan.py`'s new `keep_poe_honest` caps `poe_level` at 2
+unless `status == "exploited"`, independent of whatever the model declared, with the reason recorded in
+`poe_note` - the same "code decides, not the model" discipline `f.oracle`/`f.status` already apply, not a new
+verification-workflow surface. ARTEX's `Counterevidence` field is not duplicated either - secai's own
+`ScanFinding.counterevidence` already existed before this and covers the same concern.

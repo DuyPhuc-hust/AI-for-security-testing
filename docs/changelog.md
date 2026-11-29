@@ -2852,3 +2852,45 @@ HTTP — initialize/tools-list/tools-call/SSE-error/connection-failure) + 8 test
 (`tests/test_settings.py`) + 1 test Docker thật (`tests/test_agent.py::test_agent_scan_calls_a_configured_mcp_tool`
 — agent thật gọi tool MCP qua đường tool-call bình thường, không mock agent_scan). Suite đầy đủ xanh: xem
 commit kế tiếp cho số liệu cuối.
+
+## 2026-11-29 (tiếp): PoE phân cấp (`ScanFinding.poe_level`) ← ARTEX's PoE scale
+
+Việc thứ hai trong 2 việc người dùng tách riêng yêu cầu (cùng lúc với MCP ở trên): thang điểm "mức độ chứng
+minh khai thác" (Proof-of-Exploitation) nhiều mức thay cho `status: exploited|hypothesis` nhị phân hiện có.
+
+**Đọc kỹ `report/quality.go` + `agent/finding_workflow.go` của ARTEX** trước khi quyết định port thế nào: PoE
+là số nguyên 0-4 (0 = chưa khai; 1 = lỗi/timing/khác biệt phản hồi; 2 = thao túng cấu trúc — boolean/UNION/
+khác biệt parser; 3 = dữ liệu thật bị trích xuất; 4 = tác động nghiêm trọng — credential admin, thực thi mã).
+ARTEX còn có `VerificationStatus` 5 trạng thái riêng (Unverified/Verified/Blocked/NotAssessed/FalsePositive)
+và cả một QUY TRÌNH server-side: model tự khai `poe_level` qua tool `update_finding_report`, server kiểm tra
+`evidence_quotes` khớp đúng nguyên văn, rồi một bước xác minh riêng (có thể là người) mới đổi trạng thái.
+
+**Quyết định port:** giữ Ý NGHĨA thang điểm PoE (0-4 với đúng mô tả trên), KHÔNG port `VerificationStatus`
+5 trạng thái lẫn quy trình server-side — vì secai đã có SẴN đúng một trục "finding này có thật hay không"
+(`ScanFinding.status: exploited|hypothesis`), được CODE đặt (không phải model) từ: oracle xác nhận thật
+(agent mode) hoặc `quote_verified` (đường xác định không agent). Dùng LẠI chính trục đó làm điều kiện thay vì
+dựng thêm một hệ xác minh song song: `keep_poe_honest()` (hàm mới, `secai/dynamic_scan.py`, cùng họ với
+`keep_coverage_consistent`/`keep_secure_entry_points_consistent`) giới hạn `poe_level` tối đa 2 ("thao túng
+cấu trúc") trừ khi `status == "exploited"` — model có thể khai bất kỳ số nào, CODE mới là người quyết định
+số đó có đứng vững hay không, ghi lý do vào `poe_note` mới khi bị hạ. Đúng kỷ luật "code quyết định, không
+phải model" mà `f.oracle`/`f.status` đã áp dụng từ trước (test `test_agent_scan_clears_a_self_reported_oracle_name...`
+đã xác nhận điều này cho oracle, giờ áp dụng tương tự cho PoE). `Counterevidence` của ARTEX không port riêng —
+`ScanFinding.counterevidence` của secai đã có từ trước, phủ đúng ý đó.
+
+**Trường mới trên `ScanFinding`:** `poe_level: int = 0`, `poe_rationale: str = ""` (model khai, một hai câu
+giải thích vì sao ở mức đó), `poe_note: str = ""` (do tool đặt, chỉ có giá trị khi bị hạ mức, giải thích lý
+do — cùng kiểu với cặp `fixed_status`/`fixed_note` đã có).
+
+**Nối vào cả 3 đường hoàn thiện report**, ngay sau `keep_coverage_consistent`/`keep_secure_entry_points_consistent`
+(đúng lúc `status` đã chốt xong): `dynamic_scan.py`'s `keep_traceable` (đường không agent), `agent_scan`,
+`agent_scan_planned` (cả hai agent mode). Thêm đoạn dạy ngắn vào `PROOF_DISCIPLINE` (dùng chung cho agent
+mode) và `JUDGE_SYSTEM` (đường không agent) — không chỉ dựa vào mô tả schema, vì dự án đã đo được nhiều lần
+rằng model không tự dùng một trường mới nếu prompt không nhắc thẳng.
+
+**Markdown report** (`secai/report.py`): thêm cột "PoE" vào bảng tóm tắt finding (`_finding_table`), thêm
+"PoE N/4" vào dòng tiêu đề chi tiết cùng `poe_rationale`/`poe_note` khi có (`_finding_detail`).
+
+**Test:** 7 test cho `keep_poe_honest` (cap khi `status` chưa `exploited`, giữ nguyên khi đã `exploited`,
+không đụng level ≤2 dù chưa confirm, clamp giá trị ngoài khoảng 0-4 kể cả cho finding đã confirm, xác nhận
+gọi đúng vị trí trong `keep_traceable`/`agent_scan`/`agent_scan_planned` qua `inspect.getsource`) + 2 test
+render markdown, tất cả trong `tests/test_dynamic_scan.py`. Suite đầy đủ xanh: xem commit kế tiếp.

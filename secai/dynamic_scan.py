@@ -128,6 +128,9 @@ request/response evidence alone whether a probe demonstrates a real weakness.
   reachability, a narrow precondition) goes to medium, not high, with the constraint named in
   `counterevidence`. Missing headers, verbose errors, or open redirect alone are low/info unless the evidence
   shows them enabling something worse.
+- Set `poe_level` (0-4, see its schema description) and `poe_rationale`: how far exploitation actually reached,
+  separate from `confidence` (confidence is how SURE you are; poe_level is how FAR you got). Level 3 or 4
+  needs real proof behind it - the tool caps it at 2 otherwise, however this field is filled in.
 - One root cause at one entry point is one finding, however many probes or rounds demonstrated it: fold every
   matching probe id into that finding's `evidence_probe_ids`/`scale` instead of filing near-duplicate entries
   for the same weakness found again in a later round or by a different identity.
@@ -552,6 +555,7 @@ def keep_traceable(report: ScanReport, runs: list[ProbeRun], scenario_runs: list
     keep_discovery_coverage_honest(report)
     keep_coverage_consistent(report)
     keep_secure_entry_points_consistent(report)
+    keep_poe_honest(report)
 
 
 def keep_cited(report: ScanReport, texts: dict[str, str]) -> None:
@@ -653,6 +657,29 @@ def keep_secure_entry_points_consistent(report: ScanReport) -> None:
         report.coverage.append(CoverageEntry(
             entry_point=ep, risk_area="overall", outcome="needs_follow_up",
             evidence=f"demoted from secure_entry_points: a confirmed, exploited finding exists at this entry point"))
+
+
+_POE_CAP_WITHOUT_CONFIRMATION = 2   # "structural manipulation shown" - the ceiling for a claim with no independent proof behind it
+
+
+def keep_poe_honest(report: ScanReport) -> None:
+    """A model can declare any `poe_level` (0-4) with no more backing than its own `poe_rationale` text - the
+    same self-attestation risk `oracle` had before `f.oracle = kinds[0] if kinds else ""` started overwriting
+    it from real confirmation (agents.py). `status` already carries the one fact this project independently
+    verifies either way a finding was produced (oracle confirmation in agent mode, `quote_verified` in the
+    deterministic probe path - dynamic_scan.py's own `status = "exploited" if f.quote_verified else "hypothesis"`):
+    a finding not independently `exploited` cannot claim to have reached level 3 ("actual sensitive data
+    extracted") or 4 ("critical impact") on the model's say-so alone, so this caps it at 2 and records why in
+    `poe_note`. Idea: ARTEX's PoE scale (`agent/finding_workflow.go`'s findingVerificationGuidance, AGPL-3.0) -
+    adapted to secai's own already-existing proof signal (`status`) rather than porting a separate server-side
+    verification workflow this project has no equivalent of. Call wherever `keep_coverage_consistent` is
+    called - after a finding's final `status` is known, in every scan mode."""
+    for f in report.findings:
+        f.poe_level = max(0, min(4, f.poe_level))   # a model can send anything; never trust an out-of-range value either
+        if f.status != "exploited" and f.poe_level > _POE_CAP_WITHOUT_CONFIRMATION:
+            f.poe_note = (f"capped from {f.poe_level}: status is {f.status!r}, not independently confirmed "
+                          "exploited - a poe_level above 2 needs real proof behind it, not just this finding's own account")
+            f.poe_level = _POE_CAP_WITHOUT_CONFIRMATION
 
 
 def _mentioned(route: str, text: str) -> bool:

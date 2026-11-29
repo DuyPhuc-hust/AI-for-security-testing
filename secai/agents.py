@@ -746,7 +746,13 @@ entry point (e.g. the admin panel the escalation never reached) to show the vuln
 instead of stopping at "the check passed here". If it works there, set that finding's `chained_from` to the
 confirming oracle call's request ids - this is what turns two disconnected findings into one proven attack chain.
 Do not invent an artifact or a chain that did not really happen: leave `chained_from` empty unless a confirmed
-oracle's own artifact is what you actually sent or switched to."""
+oracle's own artifact is what you actually sent or switched to.
+
+Every finding also sets `poe_level` (0-4, see its schema description for the scale) and `poe_rationale` - how
+far exploitation actually reached, separate from `confidence` (confidence is how SURE you are; poe_level is
+how FAR you got). Level 3 ("actual sensitive data extracted") or 4 ("critical impact") needs real proof behind
+it - the tool caps it at 2 otherwise, however this field is filled in, so do not inflate it to make a finding
+look more serious than what was actually demonstrated."""
 
 
 AGENT_SCAN_SYSTEM = f"""You are a security tester running a DYNAMIC SCAN of a web application in the user's own
@@ -1012,8 +1018,8 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
         report = run.result
         # an id the agent invented cannot be traced to a real response, and a quote must be in what that response showed
         from .dynamic_scan import (enforce_entry_point_coverage, keep_cited, keep_coverage_cited, keep_coverage_consistent,
-                                    keep_discovery_coverage_honest, keep_secure_entry_points_consistent, replay_check,
-                                    specificity_check)
+                                    keep_discovery_coverage_honest, keep_poe_honest, keep_secure_entry_points_consistent,
+                                    replay_check, specificity_check)
         keep_cited(report, http.texts)
         keep_coverage_cited(report, http.texts)
         keep_discovery_coverage_honest(report)
@@ -1028,6 +1034,7 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
         report.specificity = specificity_check(report, http.texts)
         keep_coverage_consistent(report)
         keep_secure_entry_points_consistent(report)
+        keep_poe_honest(report)
         enforce_entry_point_coverage(report, entry_points)
         # built AFTER every other gate/consistency pass, from their already-verified output - see
         # secai/exploration_graph.py's module docstring (ARTEX idea, code-constructed, not agent-authored)
@@ -1300,8 +1307,8 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
             if stopped_early:
                 break
         from .dynamic_scan import (enforce_entry_point_coverage, keep_cited, keep_coverage_cited, keep_coverage_consistent,
-                                    keep_discovery_coverage_honest, keep_secure_entry_points_consistent, replay_check,
-                                    specificity_check)
+                                    keep_discovery_coverage_honest, keep_poe_honest, keep_secure_entry_points_consistent,
+                                    replay_check, specificity_check)
         report = ScanReport(findings=findings, secure_entry_points=[], coverage=coverage, not_probed=(
             [f"planner stopped early ({stopped_early}) - entry points past this point were never planned for"] if stopped_early else []))
         keep_cited(report, http.texts)
@@ -1317,6 +1324,7 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
         report.specificity = specificity_check(report, http.texts)
         keep_coverage_consistent(report)
         keep_secure_entry_points_consistent(report)
+        keep_poe_honest(report)
         enforce_entry_point_coverage(report, entry_points)
         from .exploration_graph import build_from_scan
         report.graph = build_from_scan(report, http, entry_points).to_dict()

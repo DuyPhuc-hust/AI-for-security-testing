@@ -918,6 +918,27 @@ Test: 10 test thuần (`tests/test_mcp_client.py`, server HTTP giả cục bộ 
 nhưng là round-trip HTTP thật) + 8 test validate `parse_mcp_servers` (`tests/test_settings.py`) + 1 test
 Docker thật (`tests/test_agent.py` — agent gọi tool MCP qua đường tool-call bình thường, kết quả wrap đúng).
 
-**PoE phân cấp**: xem mục riêng bên dưới khi hoàn thành (đang triển khai).
+**PoE phân cấp** (`ScanFinding.poe_level`/`poe_rationale`/`poe_note`) ← ARTEX's PoE scale
+(`agent/finding_workflow.go`, `report/quality.go`'s `Quality.PoE`). Giữ nguyên Ý NGHĨA thang điểm 0-4 (0 =
+chưa đánh giá; 1 = lỗi/timing/khác biệt phản hồi; 2 = thao túng cấu trúc; 3 = dữ liệu thật bị trích xuất; 4 =
+tác động nghiêm trọng). KHÔNG port `VerificationStatus` 5 trạng thái và quy trình `update_finding_report` của
+ARTEX (model tự khai poe_level rồi một tool/người khác xác minh sau) — secai đã có đúng MỘT trục "có thật hay
+không" rồi (`ScanFinding.status: exploited|hypothesis`, do CODE đặt từ oracle confirm hoặc `quote_verified`,
+không bao giờ do model) nên dùng LẠI chính trục đó làm điều kiện: `keep_poe_honest()` (mới,
+`secai/dynamic_scan.py`) giới hạn `poe_level` tối đa 2 trừ khi `status == "exploited"`, bất kể model khai gì,
+lý do ghi vào `poe_note` — đúng kỷ luật "code quyết định, không phải model" mà `f.oracle`/`f.status` đã áp
+dụng từ trước, không phải một quy trình xác minh mới. `Counterevidence` của ARTEX không bị trùng lặp —
+`ScanFinding.counterevidence` của secai đã có từ trước, phủ đúng ý đó rồi.
+
+Nối vào cả 3 đường hoàn thiện report (`dynamic_scan.py`'s `keep_traceable` cho scan không agent,
+`agent_scan`, `agent_scan_planned`), ngay sau `keep_coverage_consistent`/`keep_secure_entry_points_consistent`
+— đúng lúc `status` đã chốt xong, bất kể cách nó được xác nhận (oracle trong agent mode, hay `quote_verified`
+trong đường xác định). Thêm đoạn dạy ngắn vào `PROOF_DISCIPLINE` (agent mode) và `JUDGE_SYSTEM` (đường không
+agent) để model thực sự khai trường này, không chỉ dựa vào mô tả schema. Markdown report thêm cột "PoE" vào
+bảng tóm tắt và dòng chi tiết + rationale/note khi có.
+
+Test: 7 test cho `keep_poe_honest` (cap khi chưa confirm, giữ nguyên khi đã confirm, không đụng level ≤2,
+clamp giá trị ngoài khoảng, xác nhận nối đúng vị trí trong cả keep_traceable/agent_scan/agent_scan_planned) +
+2 test render markdown (`tests/test_dynamic_scan.py`).
 
 Test, suite, commit: xem docs/changelog.md (2026-11-29).

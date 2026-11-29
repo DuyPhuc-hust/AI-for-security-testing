@@ -533,18 +533,23 @@ def write(out_dir: Path, name: str, markdown: str, data, sarif: dict | None = No
 # --------------------------------------------------------------------------
 
 def _finding_table(findings: list) -> list[str]:
-    return ["| ID | Severity | CWE | Entry point | Title | Scale | Confidence |", "|---|---|---|---|---|---|---|"] + \
+    return ["| ID | Severity | CWE | Entry point | Title | Scale | Confidence | PoE |", "|---|---|---|---|---|---|---|---|"] + \
            [f"| {f.id}{' (reproduced)' if f.reproduced else ''}{' (' + f.oracle + ')' if f.oracle else ''} | {f.severity} | {f.cwe} | `{f.entry_point}` | "
-            f"{_cell(f.title)} | {_cell(f.scale) or '-'} | {f.confidence:.2f} |" for f in findings]
+            f"{_cell(f.title)} | {_cell(f.scale) or '-'} | {f.confidence:.2f} | {f.poe_level} |" for f in findings]
 
 
 def _finding_detail(f) -> list[str]:
-    out = [f"### {f.id} - {f.title}", f"`{f.entry_point}` · {f.severity} · {f.cwe} · confidence {f.confidence:.2f} · evidence: {', '.join(f.evidence_probe_ids)}"]
+    out = [f"### {f.id} - {f.title}", f"`{f.entry_point}` · {f.severity} · {f.cwe} · confidence {f.confidence:.2f} · "
+          f"PoE {f.poe_level}/4 · evidence: {', '.join(f.evidence_probe_ids)}"]
     if f.scale:
         out.append(f"**Scale:** {f.scale}")
     out += ["", f"**Reproduction:** {f.reproduction}", "", f"**Remediation:** {f.remediation}"]
     if f.evidence_quote:
         out += ["", f"**Quoted evidence:** `{f.evidence_quote[:200]}`" + ("" if f.quote_verified else " *(not found in the recorded response)*")]
+    if f.poe_rationale:
+        out += ["", f"**Proof-of-exploitation rationale:** {f.poe_rationale}"]
+    if f.poe_note:
+        out += ["", f"**PoE note:** {f.poe_note}"]
     if f.counterevidence:
         out += ["", f"**Counterevidence considered:** {f.counterevidence}"]
     return out
