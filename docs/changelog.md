@@ -2894,3 +2894,95 @@ rằng model không tự dùng một trường mới nếu prompt không nhắc 
 không đụng level ≤2 dù chưa confirm, clamp giá trị ngoài khoảng 0-4 kể cả cho finding đã confirm, xác nhận
 gọi đúng vị trí trong `keep_traceable`/`agent_scan`/`agent_scan_planned` qua `inspect.getsource`) + 2 test
 render markdown, tất cả trong `tests/test_dynamic_scan.py`. Suite đầy đủ xanh: xem commit kế tiếp.
+
+## 2026-11-29 (tiếp): "tìm ra nhiều lỗ hổng hơn" — worker song song, ngân sách planner lớn hơn, so sánh xác nhận ARTEX
+
+Sau khi hỏi "đã copy toàn bộ kiến trúc chưa" (§29) và được giải thích kiến trúc server/db của ARTEX không
+phải lý do nó tìm được nhiều lỗ hổng, người dùng chốt mục tiêu thật: **tăng khả năng tìm lỗ hổng** của secai,
+chọn 3 hướng cụ thể trong số các lựa chọn đưa ra: worker chạy song song, tăng ngân sách/thời gian, so sánh
+thêm kỹ thuật xác nhận của ARTEX (không chọn "đo thử với model thật trước" dù đã đề xuất).
+
+### 1. Worker chạy song song trong một round (`--worker-concurrency N`)
+
+Ý tưởng từ `server/engine.go`'s động cơ nhiều worker goroutine mỗi task. `secai/agents.py`'s
+`agent_scan_planned` thêm tham số `max_concurrent_workers` (mặc định 1, y hệt hành vi cũ — tuần tự từng intent
+một); N>1 cho tối đa N intent trong CÙNG MỘT round chạy luồng (Python `threading`, qua
+`concurrent.futures.ThreadPoolExecutor`) riêng cùng lúc thay vì chờ lượt. Phần GHÉP kết quả (dedup bằng
+`finding_fingerprint`, gộp coverage, cập nhật sổ ghi năng lực, cập nhật todolist) luôn chạy trên LUỒNG CHÍNH,
+từng worker một, đúng lúc nó hoàn thành (`as_completed`) — tách biệt rõ: luồng phụ chỉ làm phần CHẬM (gọi LLM,
+gọi HTTP), còn toàn bộ sổ sách của secai (findings/coverage/todolist/ledger) không bao giờ bị 2 luồng cùng
+đụng vào, nên không cần khoá cho PHẦN ĐÓ.
+
+**Điều kiện tiên quyết: secai chưa từng đa luồng trước đây — phải rà và thêm khoá cho MỌI đối tượng DÙNG CHUNG
+một worker's loop đụng vào:**
+- `Budget` (`secai/agent.py`): `charge()`/`remaining()` là đọc-sửa-ghi (`b.steps + steps` rồi gán lại) — không
+  an toàn dưới GIL khi nhiều luồng gọi `charge()` cùng lúc trên CÙNG một Budget (và toàn bộ chuỗi parent của
+  nó). Thêm `threading.Lock()`.
+- `LLM`/`OpenAICompatLLM`'s `usage` dict (`secai/llm.py`, `secai/providers.py`): `self.usage["calls"] += 1`
+  kiểu tương tự — nhiều worker thread gọi `structured()`/`agent_turn()` trên CÙNG một đối tượng LLM. Thêm khoá
+  riêng (`_usage_lock`) ở cả 4 điểm cộng dồn (2 file × 2 hàm mỗi file).
+- `CircuitBreaker` (`secai/llm_pool.py`, mới tuần trước): `st.fails += 1` cùng kiểu, cộng thêm rủi ro "duyệt
+  dict trong khi luồng khác chèn key mới". Thêm khoá.
+- `TargetHTTP` (`secai/agent.py`) thì ĐÃ an toàn từ trước — dựng sẵn cho oracle `race_condition` vốn đã tự gửi
+  request song song từ nhiều luồng.
+
+**Một điểm không chính xác CHẤP NHẬN ĐƯỢC, ghi rõ trong docstring của `max_concurrent_workers`:** mỗi worker tự
+"chụp" ngân sách còn lại của Budget NGAY LÚC NÓ bắt đầu (`AgentLoop.__init__`'s snapshot) — N worker khởi động
+gần như cùng lúc có thể cùng thấy gần hết số dư TRƯỚC KHI bất kỳ ai trừ đi, nên tổng mức vượt trần của MỘT đợt
+N worker bị chặn trên bởi (N-1) lần `--worker-max-steps`, không bao giờ vô hạn, và vòng round SAU LUÔN thấy
+đúng số dư thật. Một độ trễ nhỏ chấp nhận được trên giới hạn TÀI NGUYÊN, không phải ranh giới AN TOÀN.
+
+**Test (`tests/test_agent_scan_planned.py`, cần Docker thật):**
+- `ConcurrentWorkerLLM` (class test mới): khác `PlannerWorkerLLM` ở chỗ script được đánh theo TỪNG INTENT ID
+  (đọc từ "# Intent <id>" trong task text) thay vì MỘT hàng đợi chung — bắt buộc phải làm vậy vì 2 luồng cùng
+  pop từ MỘT list chung sẽ xáo trộn không xác định được ai nhận turn nào.
+- Test chồng lấp thời gian thật: mỗi worker ngủ 1s ở turn đầu, kiểm tra 2 CỬA SỔ THỜI GIAN NGỦ thật sự chồng
+  lên nhau — **3 lần thử đầu đo SAI** (đo tổng thời gian cả lệnh gọi `agent_scan_planned`, ra 8-10s, tưởng là
+  bug) — hoá ra do overhead khởi động/dọn container Docker (~8-9s, vốn luôn có ở MỌI test file này) nằm NGAY
+  TRONG khoảng đo, không liên quan gì tới việc 2 worker có chạy song song hay không. Sửa bằng cách đo đúng cửa
+  sổ sleep của riêng từng intent (`ConcurrentWorkerLLM.delay_windows`), không đo cả hàm.
+- Test dedup khi 2 worker hoàn thành gần như đồng thời (tái dùng scenario cũ nhưng qua `--worker-concurrency
+  2`): ban đầu hardcode "R02" cho cả 2 finding — FLAKY, vì khi 2 worker CÙNG GET /orders/2 như alice song song,
+  ai thật sự nhận được request-id nào là một cuộc đua không xác định trước (dù `TargetHTTP` xử lý đúng, id vẫn
+  không đoán trước được). Sửa bằng cách đọc LẠI id thật từ `history` (script entry là HÀM, không phải literal)
+  thay vì hardcode — chạy ổn định 5/5 lần sau khi sửa.
+- `test_budget_charge_is_safe_under_concurrent_worker_threads` (`tests/test_agent.py`): 10 luồng × 2000 lần
+  `charge(steps=1)` lên CÙNG một Budget (cả con lẫn cha), xác nhận tổng đúng 20.000 ở cả hai.
+
+### 2. Ngân sách mặc định lớn hơn cho `--planner` (`secai/cli.py`)
+
+`--max-steps`/`--agent-timeout` giờ có mặc định RIÊNG khi `scan --agent --planner` VÀ người dùng không gõ tay:
+200 bước / 3600s, thay vì 30 bước / 1800s của vòng lặp đơn. Lý do toán học: planner chia SỐ BƯỚC CHUNG đó cho
+CẢ chính planner (1 bước mỗi round) LẪN MỌI worker (tới `--worker-max-steps` mỗi cái) — với mặc định cũ (30),
+6 round planner đã ăn 6 bước, chỉ còn 24 cho TOÀN BỘ worker trong suốt scan, đủ cho đúng ~2 worker dùng hết
+phần của mình trước khi cạn — còn xa mới chạm tiềm năng thật của `--planner-rounds`/`--intents-per-round`.
+
+Cách làm AN TOÀN (không đụng mặc định CHUNG ảnh hưởng mọi chế độ khác): đổi `--max-steps`/`--agent-timeout`'s
+argparse default thành `None`; ngay sau `parse_args()`, nếu còn `None` (nghĩa là người dùng không gõ tay) mới
+chọn: mặc định lớn nếu đang `cmd=="scan"` và `--planner`, mặc định cũ nếu không. Một giá trị người dùng gõ tay
+— KỂ CẢ khi trùng với mặc định cũ — không bao giờ bị ghi đè, vì lúc đó `args.max_steps` đã khác `None` rồi,
+không phải so sánh "có trùng giá trị mặc định không" (cách đó sẽ sai nếu người dùng cố tình gõ đúng giá trị
+mặc định). `--planner-rounds` (6→10), `--worker-max-steps` (12→15) cũng tăng - 2 cờ scan-only, an toàn đổi
+thẳng không cần logic điều kiện.
+
+4 test mới, **file `tests/test_cli.py` đầu tiên của dự án** (trước giờ việc parse CLI chưa có test riêng):
+planner mode nhận đúng mặc định lớn, scan không planner và lệnh khác (`requirements`) vẫn giữ mặc định cũ dù
+có `--agent`, giá trị gõ tay (kể cả trùng mặc định cũ) không bị ghi đè.
+
+### 3. So sánh kỹ thuật xác nhận lỗ hổng của ARTEX với `secai/oracles.py`
+
+Tìm cụ thể: ARTEX có hàm nào TỰ GỬI một payload và một control rồi TỰ SO SÁNH kết quả thật không (như
+`cross_identity_read`, `sql_boolean`, `jwt_weak_key_forgery` của secai)? Đọc `server/finding_verification.go`
+(`assessFindingVerification` — thứ gần nhất ARTEX có với "xác nhận") và `agent/tools.go`'s `report_finding`/
+`bind_finding_traffic`: KHÔNG CÓ. Toàn bộ "xác nhận" của ARTEX chỉ là: (a) AGENT tự gán nhãn một số traffic đã
+gửi trước đó là baseline/proof/verification/supporting (tự nó phán đoán đâu là một phép so sánh hợp lệ, không
+ai/gì kiểm tra lại phán đoán đó), (b) agent tự khai `poe_level >= 3`, (c) một câu trích agent đưa ra xuất hiện
+nguyên văn (sau chuẩn hoá khoảng trắng) trong một trong các traffic nó tự chọn. Không có đoạn code nào trong
+ARTEX tự gửi cặp payload+control — mọi thứ dựa vào LỜI TỰ KHAI của agent.
+
+**Kết luận, đây là chỗ DUY NHẤT so sánh đi ngược hướng so với mọi port trước:** tầng oracle của secai đã CHẶT
+CHẼ HƠN cơ chế xác nhận của chính ARTEX, đúng ở loại lỗ hổng khó chứng minh nhất bằng một câu trích đơn (IDOR,
+bypass quyền, mọi CWE dạng so sánh — `COMPARISON_CWES` trong `secai/agents.py`). Không port gì thêm ở mục
+này, và không cần phải port — một kết luận "không làm gì" có lý do rõ ràng, không phải bỏ sót.
+
+Suite đầy đủ xanh sau cả 3 việc: xem commit.

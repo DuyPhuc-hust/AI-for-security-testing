@@ -251,6 +251,16 @@ hơn nhiều**, vì đây là đồ án về công cụ phòng thủ:
   2 trừ khi `status == "exploited"`, bất kể model khai gì — cùng kỷ luật "code quyết định" như `f.oracle` đã
   có từ trước. Xem [docs/related_work.md](docs/related_work.md) §29.
 
+  **Sau đó, hướng tới mục tiêu thật "tìm ra nhiều lỗ hổng hơn"** (làm rõ qua lại với người dùng: kiến trúc
+  server/db của ARTEX không phải lý do nó tìm được nhiều lỗ hổng): **worker chạy song song**
+  (`--worker-concurrency N` ← `server/engine.go`'s động cơ nhiều worker goroutine — mặc định N=1 không đổi
+  gì; cần thêm khoá cho `Budget`/`LLM.usage`/`CircuitBreaker` lần đầu vì secai chưa từng đa luồng trước đây);
+  **ngân sách mặc định lớn hơn cho `--planner`** (200 bước/3600s thay vì 30/1800s — planner chia sẻ ngân sách
+  đó cho cả chính nó lẫn mọi worker, mặc định cũ quá chật); và **so sánh kỹ thuật xác nhận của ARTEX** với
+  `secai/oracles.py` — kết luận: ARTEX không có cơ chế nào TỰ GỬI payload+control rồi TỰ SO SÁNH như secai,
+  mọi "xác nhận" của nó chỉ dựa vào agent tự khai + một câu trích khớp nguyên văn — secai đã chặt chẽ hơn ở
+  đúng chỗ khó nhất (lỗ hổng dạng so sánh), không port thêm gì. Xem [docs/related_work.md](docs/related_work.md) §30.
+
 ```
 secai/
   web.py, store.py, service.py, uploads.py, static/   web app (FastAPI + giao diện thuần), SQLite, chạy module nền

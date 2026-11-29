@@ -5,6 +5,9 @@ todolist bookkeeping, merging a worker's findings/coverage back in, stopping on 
 deterministically against real responses, the same way test_agent.py already tests agent_scan (one continuous
 loop) over Docker."""
 
+import re
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -41,6 +44,80 @@ class PlannerWorkerLLM:
         self.turns.append({"tools": [t.name for t in tools], "last": history[-1]})
         calls = self.script.pop(0) if self.script else [("submit_result", {"findings": [], "coverage": []})]
         return Turn("", [ToolCall(f"c{len(self.turns)}_{i}", n, a) for i, (n, a) in enumerate(calls)])
+
+
+_INTENT_ID_RE = re.compile(r"# Intent (\S+)")
+
+
+class ConcurrentWorkerLLM:
+    """Like PlannerWorkerLLM, but each worker's script is keyed by INTENT ID (parsed out of `_worker_task`'s
+    own "# Intent <id>" header in `history[0]["text"]") instead of one shared queue popped in dispatch order -
+    needed because --worker-concurrency>1 calls agent_turn from SEVERAL THREADS at once, so a single shared
+    list would non-deterministically interleave which thread consumes which entry. `worker_scripts`: {intent_id:
+    [turn, turn, ...]}. `delays`: optional {intent_id: seconds} - a real time.sleep on that intent's FIRST turn,
+    used to prove two intents actually overlapped in wall-clock time, not just that the code path didn't crash."""
+
+    def __init__(self, plans, worker_scripts: dict, delays: dict | None = None):
+        self.plans = list(plans)
+        self.worker_scripts = {k: list(v) for k, v in worker_scripts.items()}
+        self.delays = dict(delays or {})
+        self._positions = {k: 0 for k in worker_scripts}
+        self._lock = threading.Lock()
+        self.usage = {"input_tokens": 0, "output_tokens": 0, "calls": 0}
+        self.structured_calls: list = []
+        self.turns: list = []
+        # {intent_id: (sleep_start, sleep_end)} for whichever turn actually slept - lets a test assert two
+        # intents' delayed turns OVERLAPPED precisely, instead of timing the whole agent_scan_planned call
+        # (which also includes unrelated Docker container start/teardown overhead, several seconds on its own
+        # and NOT what a concurrency test should be asserting about).
+        self.delay_windows: dict[str, tuple[float, float]] = {}
+
+    def structured(self, system, user, schema):
+        with self._lock:
+            self.usage["calls"] += 1
+            self.usage["input_tokens"] += 10
+            self.structured_calls.append((system, user, schema))
+            if not self.plans:
+                raise AssertionError("planner asked for a round this script did not provide")
+            return self.plans.pop(0)
+
+    def agent_turn(self, system, history, tools):
+        intent_id = _INTENT_ID_RE.search(history[0]["text"]).group(1)
+        with self._lock:
+            self.usage["calls"] += 1
+            self.usage["input_tokens"] += 10
+            pos = self._positions[intent_id]
+            self._positions[intent_id] = pos + 1
+            n = len(self.turns)
+            self.turns.append({"intent": intent_id, "pos": pos})
+            delay = self.delays.pop(intent_id, None) if pos == 0 else None
+        if delay:
+            start = time.monotonic()
+            time.sleep(delay)   # OUTSIDE the lock: this is what lets two intents' workers truly overlap
+            self.delay_windows[intent_id] = (start, time.monotonic())
+        script = self.worker_scripts[intent_id]
+        entry = script[pos] if pos < len(script) else [("submit_result", {"findings": [], "coverage": []})]
+        # A script entry may be a CALLABLE(history) instead of a literal turn - needed when two intents race
+        # for the SAME real request id (e.g. both GET /orders/2 as alice): which one actually lands on "R02"
+        # vs "R03" depends on thread scheduling, so a submit turn that must cite "the id I just received"
+        # reads it back out of history instead of a hardcoded literal.
+        calls = entry(history) if callable(entry) else entry
+        return Turn("", [ToolCall(f"c{n}_{i}", c_name, c_args) for i, (c_name, c_args) in enumerate(calls)])
+
+
+_REQUEST_ID_RE = re.compile(r'"request_id":\s*"(R\d+)"')
+
+
+def _last_request_id(history: list[dict]) -> str:
+    """The real id secai.agent.TargetHTTP.tool()'s handler assigned the most recent http_request call in this
+    worker's own history - see secai/agent.py: `wrap_artifact(f"response {rid}", json.dumps({"request_id": rid}
+    | out, ...))`."""
+    for turn in reversed(history):
+        for r in turn.get("results", []):
+            m = _REQUEST_ID_RE.search(r.get("content", ""))
+            if m:
+                return m.group(1)
+    raise AssertionError("no http_request result found yet in this worker's history")
 
 
 # CWE-200 (not CWE-639/IDOR), on purpose: scan_gate's extra CWE-639 discipline requires a run_oracle-confirmed
@@ -162,6 +239,77 @@ def test_agent_scan_planned_a_stuck_worker_does_not_abort_the_rest_of_the_scan(t
     assert statuses == {"I01": "worker_error", "I02": "done"}            # I01 failed WITHOUT blocking I02
     assert [f.id for f in report.findings] == ["D01"]                    # I02's finding still made it into the report
     assert not report.not_probed                                        # this is not a "stopped early" situation at all
+
+
+@needs_docker
+@pytest.mark.slow
+def test_agent_scan_planned_runs_several_workers_in_parallel_and_merges_both_results(tmp_path):
+    """--worker-concurrency 2 (ARTEX idea - server/engine.go's N-worker-goroutine engine): two intents in the
+    SAME round each sleep 1s on their worker's first turn. Proof of real overlap is each intent's own recorded
+    sleep WINDOW (ConcurrentWorkerLLM.delay_windows), not agent_scan_planned's total wall time - that also
+    includes several seconds of unrelated Docker container start/teardown overhead this test is not about."""
+    i01 = Intent(id="I01", entry_point="/products", risk_area="recon1", hypothesis="h1")
+    i02 = Intent(id="I02", entry_point="/orders/<id>", risk_area="recon2", hypothesis="h2")
+    llm = ConcurrentWorkerLLM(
+        plans=[PlannerOutput(intents=[i01, i02], done=False), PlannerOutput(intents=[], done=True)],
+        worker_scripts={
+            "I01": [[("http_request", {"method": "GET", "path": "/products", "identity": "none"})],
+                   [("submit_result", {"findings": [], "coverage": [
+                       {"entry_point": "/products", "risk_area": "recon1", "outcome": "not_applicable", "evidence": "n/a"}]})]],
+            "I02": [[("http_request", {"method": "GET", "path": "/orders/2", "identity": "alice"})],
+                   [("submit_result", {"findings": [], "coverage": [
+                       {"entry_point": "/orders/<id>", "risk_area": "recon2", "outcome": "not_applicable", "evidence": "n/a"}]})]]},
+        delays={"I01": 1.0, "I02": 1.0})
+
+    report, runs = agent_scan_planned(SAMPLE, llm, [{"route": "/products"}, {"route": "/orders/<id>"}], tmp_path / "scan",
+                                      max_requests=10, run_id="planner-test-concurrent", max_concurrent_workers=2)
+
+    assert set(llm.delay_windows) == {"I01", "I02"}   # both workers really took the delayed path once
+    (s1, e1), (s2, e2) = llm.delay_windows["I01"], llm.delay_windows["I02"]
+    assert s1 < e2 and s2 < e1, f"sleep windows did not overlap: I01={s1:.2f}-{e1:.2f}, I02={s2:.2f}-{e2:.2f}"
+    assert len(runs) == 2
+    statuses = {t["id"]: t["status"] for t in report.todolist}
+    assert statuses == {"I01": "done", "I02": "done"}
+    risk_areas = {c.risk_area for c in report.coverage}
+    assert {"recon1", "recon2"} <= risk_areas   # both workers' own coverage rows made it into the merged report
+
+
+@needs_docker
+@pytest.mark.slow
+def test_agent_scan_planned_dedups_concurrently_completed_intents(tmp_path):
+    """Same duplicate-finding scenario as the sequential dedup test above, run through --worker-concurrency 2:
+    _merge_result always runs on the MAIN thread as each future completes (as_completed), never inside a pool
+    thread, so the dedup check against the growing `findings` list is exactly as safe as the sequential case.
+    Both intents GET the SAME /orders/2 as alice - which one actually lands on which real request id is a race
+    (thread scheduling), so each submit turn reads ITS OWN real id back out of its own history instead of
+    hardcoding one, making the test's outcome deterministic regardless of that race."""
+    i01 = Intent(id="I01", entry_point="/orders/<id>", risk_area="IDOR", hypothesis="alice can read bob's order via /orders/2")
+    i02 = Intent(id="I02", entry_point="/orders/<id>", risk_area="IDOR (re-verify)", hypothesis="re-confirm the same IDOR holds")
+
+    def submit_i01(history):
+        finding = _IDOR_FINDING | {"evidence_probe_ids": [_last_request_id(history)]}
+        return [("submit_result", {"findings": [finding], "coverage": []})]
+
+    def submit_i02(history):
+        finding = {"id": "D02", "title": "Order details readable by another customer (re-confirmed)",
+                  "cwe": "CWE-200", "severity": "high", "entry_point": "/orders/<id>",
+                  "evidence_probe_ids": [_last_request_id(history)], "evidence_quote": "[2,2,",
+                  "reproduction": "alice re-GETs /orders/2 a second time", "remediation": "check ownership", "confidence": 0.9}
+        return [("submit_result", {"findings": [finding], "coverage": []})]
+
+    llm = ConcurrentWorkerLLM(
+        plans=[PlannerOutput(intents=[i01, i02], done=False), PlannerOutput(intents=[], done=True)],
+        worker_scripts={
+            "I01": [[("http_request", {"method": "GET", "path": "/orders/2", "identity": "alice"})], submit_i01],
+            "I02": [[("http_request", {"method": "GET", "path": "/orders/2", "identity": "alice"})], submit_i02]})
+    report, runs = agent_scan_planned(SAMPLE, llm, [{"route": "/orders/<id>"}], tmp_path / "scan",
+                                      max_requests=10, run_id="planner-test-concurrent-dedup", max_concurrent_workers=2)
+
+    assert len(runs) == 2
+    assert len(report.findings) == 1   # one of the two was folded into a duplicate note, not reported twice
+    dup_entry = next(t for t in report.todolist if t.get("duplicate_findings"))
+    original_id = report.findings[0].id
+    assert dup_entry["duplicate_findings"][0]["same_as"] == original_id
 
 
 @needs_docker

@@ -1154,6 +1154,7 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
                        skills: bool = False, fixed_target: Path | None = None, shell_allow: list[list[str]] | None = None,
                        shell_max_risk: str | None = None, max_planner_rounds: int = 6, max_intents_per_round: int = 4,
                        worker_max_steps: int = 12, capability_strict: bool = False, mcp_servers: list[dict] | None = None,
+                       max_concurrent_workers: int = 1,
                        **limits) -> tuple[ScanReport, list[AgentRun]]:
     """`secai scan --agent --planner`: the planner/worker split above, instead of `agent_scan`'s one continuous
     loop. `max_planner_rounds` bounds how many times the planner is asked (each round it may propose up to
@@ -1172,7 +1173,24 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
     weakness are deduped by `finding_fingerprint()` (cwe + entry_point + a best-effort parameter hint) as they
     merge in: the later one is dropped from `report.findings` and noted on its own todolist entry as
     `duplicate_findings`, so the report never double-counts one weakness under two ids. `mcp_servers` (opt-in):
-    same as `agent_scan`'s own - every worker gets every configured MCP server's tools; see secai/mcp_client.py."""
+    same as `agent_scan`'s own - every worker gets every configured MCP server's tools; see secai/mcp_client.py.
+
+    `max_concurrent_workers` (opt-in, default 1 - unchanged, sequential, one intent at a time): with N>1, up
+    to N of a round's intents run their OWN worker loop in parallel THREADS (ARTEX idea: server/engine.go's
+    N-worker-goroutine engine), each exploring a different hypothesis at the same time instead of waiting its
+    turn - in the same wall-clock budget, a round covers more ground. Only the WORKER EXECUTION itself (the
+    slow part: LLM calls, HTTP requests to the sandboxed target) runs concurrently; merging a finished
+    worker's result back into findings/coverage/todolist/the capability ledger always happens on the MAIN
+    thread, one worker at a time, as each completes (`as_completed`) - so none of this project's own
+    bookkeeping needs a lock, only the shared `llm`/`Budget`/`TargetHTTP` a worker's OWN loop touches do (see
+    secai/agent.py's `Budget._lock`, secai/llm.py's `LLM._usage_lock`, secai/llm_pool.py's
+    `CircuitBreaker._lock` - `TargetHTTP` was already thread-safe before this, built for the race_condition
+    oracle's own parallel requests). Known, accepted imprecision: each worker snapshots "what the shared
+    Budget has left" at its OWN start (`AgentLoop.__init__`), so N workers starting at nearly the same instant
+    can each see close to the same remaining amount before any of them has charged anything back - the total
+    overshoot across one batch is bounded by at most (N-1) workers' worth of `worker_max_steps`, never
+    unbounded, and every later round still sees the TRUE remaining budget. A soft, acceptable slop for a
+    resource cap, not a security boundary."""
     run_id = run_id or new_run_id("agent-planned")
     from .capability_ledger import CapabilityLedger, capability_strict_enabled
     from .external_scanners import scanner_tool
@@ -1223,44 +1241,11 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
             for intent in new_intents:
                 todolist.append({"id": intent.id, "entry_point": intent.entry_point, "risk_area": intent.risk_area,
                                  "hypothesis": intent.hypothesis, "status": "pending"})
-            for intent in new_intents:
-                if http.count >= max_requests or shared_budget.exhausted():
-                    stopped_early = "budget"
-                    break
-                cap_warnings = ledger.check_intent(intent.consumes, intent.gains)
-                if cap_warnings and strict_capabilities:
-                    for t in todolist:
-                        if t["id"] == intent.id:
-                            t["status"] = "skipped_capability"
-                            t["capability_warning"] = "; ".join(cap_warnings)
-                    continue
-                sub_limits = {"max_steps": worker_max_steps, "max_tokens": limits.get("max_tokens", DEFAULT_MAX_TOKENS),
-                             "timeout": limits.get("timeout", DEFAULT_TIMEOUT), "budget": shared_budget}
-                try:
-                    run = _loop(llm, tools, sub_limits).run(
-                        WORKER_SYSTEM_PLANNED, _worker_task(intent, max_requests - http.count), WorkerResult,
-                        gate=lambda result, _run: scan_gate(ScanReport(findings=result.findings, secure_entry_points=[]), http))
-                except LLMError as e:
-                    # BudgetExhausted (a subclass) means the shared pool is gone - nothing left for ANY later
-                    # worker either, so stop dispatching entirely. Any other LLMError means this ONE worker
-                    # got stuck (e.g. never submitted even after its own step/repeated-call ceiling's nudge -
-                    # AgentLoop.run already tried that) or hit a transient provider failure; the shared budget
-                    # already correctly charged whatever it spent (AgentLoop.run's own finally), so there is
-                    # nothing broken about continuing to the NEXT intent rather than losing every remaining
-                    # round to one bad worker (ARTEX idea, its agent/terminalreason.go: a worker's termination
-                    # reason decides whether the PLANNER should treat it as "try a different angle" or "stop
-                    # everything" - secai's two-way split, budget vs not, is this project's version of that
-                    # same distinction without ARTEX's ~10-way reason taxonomy, which assumes a concurrent,
-                    # long-running engine this one-shot sequential loop has no use for).
-                    if isinstance(e, BudgetExhausted):
-                        stopped_early = "budget"
-                        break
-                    for t in todolist:
-                        if t["id"] == intent.id:
-                            t["status"] = "worker_error"
-                            if cap_warnings:
-                                t["capability_warning"] = "; ".join(cap_warnings)
-                    continue
+            # _merge_result/_mark_failed only ever run on the MAIN thread (called directly in the sequential
+            # branch below, or from the as_completed() loop in the concurrent branch - never from inside a
+            # worker thread itself), so neither needs its own lock despite mutating findings/coverage/
+            # todolist/ledger: there is never more than one caller in flight for either at a time.
+            def _merge_result(intent: Intent, run: AgentRun, cap_warnings: list[str]) -> None:
                 runs.append(run)
                 # Cross-intent dedup, within this ONE scan: two different intents (this round or an earlier
                 # one) can independently rediscover the SAME underlying weakness - without this, the report
@@ -1285,8 +1270,8 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
                         new_findings.append(f)
                         if fp:
                             existing_fps[fp] = f
-                findings += new_findings
-                coverage += run.result.coverage
+                findings.extend(new_findings)
+                coverage.extend(run.result.coverage)
                 # Oracle-confirmed now, same check agent_scan_planned's own post-loop block repeats at the end
                 # for every finding - computed here too so a capability can be registered the SAME round it was
                 # earned, not only once the whole scan is over (see capability_ledger.py's module docstring on
@@ -1304,6 +1289,82 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
                             t["capability_warning"] = "; ".join(cap_warnings)
                         if duplicates:
                             t["duplicate_findings"] = [{"id": dup_id, "same_as": original_id} for dup_id, original_id in duplicates]
+
+            def _mark_failed(intent: Intent, status: str, cap_warnings: list[str]) -> None:
+                for t in todolist:
+                    if t["id"] == intent.id:
+                        t["status"] = status
+                        if cap_warnings:
+                            t["capability_warning"] = "; ".join(cap_warnings)
+
+            def _run_worker(intent: Intent) -> AgentRun:
+                """The slow part, safe to run in a worker THREAD (see max_concurrent_workers' own docstring
+                note for exactly which shared objects had to become thread-safe for that to be true)."""
+                sub_limits = {"max_steps": worker_max_steps, "max_tokens": limits.get("max_tokens", DEFAULT_MAX_TOKENS),
+                             "timeout": limits.get("timeout", DEFAULT_TIMEOUT), "budget": shared_budget}
+                return _loop(llm, tools, sub_limits).run(
+                    WORKER_SYSTEM_PLANNED, _worker_task(intent, max_requests - http.count), WorkerResult,
+                    gate=lambda result, _run: scan_gate(ScanReport(findings=result.findings, secure_entry_points=[]), http))
+
+            # BudgetExhausted (a subclass of LLMError) means the shared pool is gone - nothing left for ANY
+            # later worker either, so stop dispatching entirely. Any other LLMError means this ONE worker got
+            # stuck (e.g. never submitted even after its own step/repeated-call ceiling's nudge - AgentLoop.run
+            # already tried that) or hit a transient provider failure; the shared budget already correctly
+            # charged whatever it spent (AgentLoop.run's own finally), so there is nothing broken about
+            # continuing to the NEXT intent rather than losing every remaining round to one bad worker (ARTEX
+            # idea, its agent/terminalreason.go: a worker's termination reason decides whether the PLANNER
+            # should treat it as "try a different angle" or "stop everything" - secai's two-way split, budget
+            # vs not, is this project's version of that same distinction without ARTEX's ~10-way reason
+            # taxonomy, which assumes a concurrent, long-running engine a ONE-ROUND batch does not need).
+            if max_concurrent_workers <= 1:
+                for intent in new_intents:
+                    if http.count >= max_requests or shared_budget.exhausted():
+                        stopped_early = "budget"
+                        break
+                    cap_warnings = ledger.check_intent(intent.consumes, intent.gains)
+                    if cap_warnings and strict_capabilities:
+                        _mark_failed(intent, "skipped_capability", cap_warnings)
+                        continue
+                    try:
+                        run = _run_worker(intent)
+                    except LLMError as e:
+                        if isinstance(e, BudgetExhausted):
+                            stopped_early = "budget"
+                            break
+                        _mark_failed(intent, "worker_error", cap_warnings)
+                        continue
+                    _merge_result(intent, run, cap_warnings)
+            else:
+                # Concurrent dispatch (opt-in, --worker-concurrency N>1): pre-filter the round's intents on
+                # the main thread first (budget/capability checks are cheap and need no thread of their own),
+                # THEN hand only the real worker calls to a thread pool. as_completed() yields each finished
+                # worker back to the MAIN thread as soon as it is done, in COMPLETION order (not dispatch
+                # order) - _merge_result/_mark_failed always run here, never inside a pool thread.
+                from concurrent.futures import ThreadPoolExecutor, as_completed
+                dispatchable: list[tuple[Intent, list[str]]] = []
+                for intent in new_intents:
+                    if http.count >= max_requests or shared_budget.exhausted():
+                        stopped_early = "budget"
+                        break
+                    cap_warnings = ledger.check_intent(intent.consumes, intent.gains)
+                    if cap_warnings and strict_capabilities:
+                        _mark_failed(intent, "skipped_capability", cap_warnings)
+                        continue
+                    dispatchable.append((intent, cap_warnings))
+                if dispatchable:
+                    with ThreadPoolExecutor(max_workers=min(max_concurrent_workers, len(dispatchable))) as pool:
+                        futures = {pool.submit(_run_worker, intent): (intent, cap_warnings) for intent, cap_warnings in dispatchable}
+                        for future in as_completed(futures):
+                            intent, cap_warnings = futures[future]
+                            try:
+                                run = future.result()
+                            except LLMError as e:
+                                if isinstance(e, BudgetExhausted):
+                                    stopped_early = "budget"   # let every already-submitted future still drain below
+                                else:
+                                    _mark_failed(intent, "worker_error", cap_warnings)
+                                continue
+                            _merge_result(intent, run, cap_warnings)
             if stopped_early:
                 break
         from .dynamic_scan import (enforce_entry_point_coverage, keep_cited, keep_coverage_cited, keep_coverage_consistent,

@@ -942,3 +942,56 @@ clamp giá trị ngoài khoảng, xác nhận nối đúng vị trí trong cả 
 2 test render markdown (`tests/test_dynamic_scan.py`).
 
 Test, suite, commit: xem docs/changelog.md (2026-11-29).
+
+## 30. "Tìm ra nhiều lỗ hổng hơn": worker song song, ngân sách mặc định lớn hơn cho planner, so sánh kỹ thuật xác nhận của ARTEX, 2026-11-29
+
+Sau khi làm rõ qua lại ("kiến trúc ARTEX" ≠ thứ giúp tìm nhiều lỗ hổng hơn — xem hội thoại), người dùng chốt
+mục tiêu thật: TĂNG KHẢ NĂNG TÌM LỖ HỔNG của secai, chọn 3 hướng: worker chạy song song (như ARTEX), tăng
+ngân sách/thời gian, và so sánh thêm kỹ thuật xác nhận của ARTEX.
+
+**1. Worker chạy song song** (`secai/agents.py`'s `agent_scan_planned`, tham số mới `max_concurrent_workers`/
+`--worker-concurrency N`, ý tưởng từ `server/engine.go`'s động cơ nhiều worker goroutine). Mặc định N=1 (y hệt
+trước đây, tuần tự); N>1 cho tối đa N intent trong cùng một round chạy LUỒNG (thread) riêng cùng lúc, thăm dò
+nhiều hướng hơn trong cùng ngân sách thời gian thực. Việc GHÉP kết quả (dedup, coverage, sổ ghi năng lực,
+todolist) luôn chạy trên LUỒNG CHÍNH, từng worker một, ngay khi nó xong (`as_completed`) — nên không cơ chế
+sổ sách nào của secai cần khoá cả.
+
+**Điều kiện tiên quyết bắt buộc phải làm trước** (secai chưa bao giờ đa luồng trước đây): rà toàn bộ đối tượng
+dùng chung mà một worker có thể đụng vào, thêm khoá nơi còn thiếu — `Budget` (`secai/agent.py`, khoá quanh
+`charge`/`remaining` vốn là đọc-sửa-ghi không an toàn dưới GIL), `LLM`/`OpenAICompatLLM`'s `usage` dict
+(`secai/llm.py`, `secai/providers.py`), `CircuitBreaker` (`secai/llm_pool.py`). `TargetHTTP` thì ĐÃ an toàn từ
+trước (dựng sẵn cho oracle `race_condition` tự nó đã gửi request song song). Một điểm không chính xác CHẤP
+NHẬN ĐƯỢC, ghi rõ trong docstring: mỗi worker tự "chụp" ngân sách còn lại lúc NÓ bắt đầu, nên N worker khởi
+động gần như cùng lúc có thể cùng vượt mức tối đa (N-1) lần `--worker-max-steps` trước khi vòng sau thấy đúng
+số dư thật — một độ trễ nhỏ chấp nhận được trên một giới hạn tài nguyên, không phải ranh giới an toàn.
+
+Test: 2 test Docker thật — một chứng minh CHỒNG LẤP thời gian thật (mỗi worker ngủ 1s, so khớp qua CHÍNH cửa
+sổ thời gian ngủ của từng intent chứ không đo tổng thời gian cả hàm, vì thời gian đó còn gồm cả overhead khởi
+động/dọn container Docker không liên quan — bài học rút ra sau 3 lần chạy thất bại vì đo sai chỗ), một chứng
+minh dedup vẫn đúng khi 2 worker hoàn thành gần như đồng thời (dùng id request THẬT đọc lại từ history thay vì
+hardcode, vì ai nhận được id nào là một cuộc đua không xác định trước). Cộng 1 test đo chịu tải
+(`test_budget_charge_is_safe_under_concurrent_worker_threads`, `tests/test_agent.py`).
+
+**2. Ngân sách mặc định lớn hơn cho `--planner`** (`secai/cli.py`): `--max-steps`/`--agent-timeout` giờ có mặc
+định RIÊNG cho `scan --agent --planner` (200 bước / 3600s, thay vì 30 bước / 1800s của vòng lặp đơn) khi người
+dùng không truyền tay — vì planner chia SỐ BƯỚC CHUNG ĐÓ cho cả chính nó lẫn MỌI worker, nên mặc định cũ (tính
+cho một vòng lặp liên tục duy nhất) chỉ đủ cho 1-2 worker dùng hết phần `--worker-max-steps` của mình trước
+khi cạn — còn xa mới chạm tới tiềm năng thật của `--planner-rounds`/`--intents-per-round`. Cách làm: đổi default
+argparse thành `None`, rồi NGAY SAU parse_args mới chọn: còn `None` (nghĩa là người dùng không gõ tay) thì
+dùng mặc định lớn nếu đang `scan --planner`, mặc định cũ nếu không — một giá trị người dùng gõ tay (kể cả
+trùng với mặc định cũ) không bao giờ bị ghi đè. `--planner-rounds` (6→10), `--worker-max-steps` (12→15) cũng
+tăng. 4 test mới (`tests/test_cli.py`, file test CLI đầu tiên của dự án) xác nhận cả 2 chế độ + trường hợp
+người dùng gõ tay không bị ghi đè.
+
+**3. So sánh kỹ thuật xác nhận lỗ hổng của ARTEX với `secai/oracles.py`** — tìm cụ thể xem ARTEX có hàm nào
+TỰ GỬI payload+control rồi TỰ SO SÁNH kết quả thật (như `cross_identity_read`, `sql_boolean` của secai)
+không. KHÔNG CÓ. `server/finding_verification.go`'s `assessFindingVerification` (thứ gần nhất ARTEX có) chỉ
+kiểm: (a) AGENT đã tự gán nhãn một số traffic trước đó là baseline/proof/verification/supporting (tự nó phán
+đoán đâu là một phép so sánh hợp lệ), (b) agent tự khai `poe_level >= 3`, (c) một câu trích agent đưa ra xuất
+hiện nguyên văn trong traffic agent tự chọn. Không có đoạn code nào trong ARTEX tự gửi một cặp payload+control
+rồi tự phán — mọi "xác nhận" đều dựa vào LỜI TỰ KHAI của agent về việc nó đã kiểm tra đúng cách. Đây là chỗ
+DUY NHẤT so sánh đi ngược hướng: tầng oracle của secai đã CHẶT CHẼ HƠN cơ chế xác nhận của chính ARTEX, đúng
+ở loại lỗ hổng khó chứng minh nhất bằng một câu trích đơn (IDOR/bypass quyền/mọi CWE dạng so sánh) — không
+port gì thêm ở đây, và không cần phải port.
+
+Suite đầy đủ xanh sau cả 3 việc: xem docs/changelog.md (2026-11-29).

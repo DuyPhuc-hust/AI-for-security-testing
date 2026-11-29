@@ -933,6 +933,25 @@ def test_budget_child_gets_at_most_what_the_parent_has_left_and_charges_every_an
     assert root.exhausted() == "steps" and "steps 0 left" in root.summary()
 
 
+def test_budget_charge_is_safe_under_concurrent_worker_threads():
+    """secai scan --agent --planner --worker-concurrency N>1 charges ONE shared Budget from several worker
+    threads at once - a lost update here would silently let a concurrent scan run over its real limit."""
+    from secai.agent import Budget
+    root = Budget(max_steps=100_000)
+    child = root.child(max_steps=100_000)
+
+    def hammer():
+        for _ in range(2000):
+            child.charge(steps=1)
+
+    threads = [threading.Thread(target=hammer) for _ in range(10)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert child.steps == 20_000 and root.steps == 20_000   # every charge landed, on both the child AND its parent
+
+
 def test_agent_runs_draw_from_one_shared_budget_and_the_last_one_is_refused():
     from secai.agent import Budget, BudgetExhausted
     budget = Budget(max_steps=3)

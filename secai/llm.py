@@ -10,6 +10,7 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -216,6 +217,11 @@ class LLM:
         self.effort = effort
         self.client = client or anthropic.Anthropic()
         self.usage = {"input_tokens": 0, "output_tokens": 0, "calls": 0}
+        # Guards self.usage's read-modify-write increments: `secai scan --agent --planner --worker-concurrency
+        # N>1` calls structured()/agent_turn() from several worker THREADS on this SAME LLM object at once
+        # (the anthropic/openai SDK clients themselves are thread-safe for concurrent requests; this dict's
+        # own += is not, under the GIL, a dropped update is a real possibility, not a theoretical one).
+        self._usage_lock = threading.Lock()
         self.on_wait = None   # optional callback(str) told when a call is waiting out a provider limit
         self.wait_budget = TOTAL_WAIT   # seconds one call may spend waiting; 0 = fail at the first limit (key test)
         # Opt-in (default off, never set unless the caller asks): when `structured()` exhausts all
@@ -276,9 +282,10 @@ class LLM:
                                    "`ant auth login`) and restart") from e
                 raise
 
-            self.usage["calls"] += 1
-            self.usage["input_tokens"] += response.usage.input_tokens
-            self.usage["output_tokens"] += response.usage.output_tokens
+            with self._usage_lock:
+                self.usage["calls"] += 1
+                self.usage["input_tokens"] += response.usage.input_tokens
+                self.usage["output_tokens"] += response.usage.output_tokens
 
             if response.stop_reason == "refusal":
                 details = getattr(response, "stop_details", None)
@@ -343,9 +350,10 @@ class LLM:
             raise LLMError(f"Claude API error {e.status_code}: {e.message}") from e
         except anthropic.APIConnectionError as e:
             raise LLMTransient("Cannot reach the Claude API") from e
-        self.usage["calls"] += 1
-        self.usage["input_tokens"] += response.usage.input_tokens
-        self.usage["output_tokens"] += response.usage.output_tokens
+        with self._usage_lock:
+            self.usage["calls"] += 1
+            self.usage["input_tokens"] += response.usage.input_tokens
+            self.usage["output_tokens"] += response.usage.output_tokens
         if response.stop_reason == "refusal":
             raise LLMRefusal(getattr(getattr(response, "stop_details", None), "category", None))
         if response.stop_reason == "max_tokens":

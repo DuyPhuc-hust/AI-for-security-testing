@@ -43,7 +43,10 @@ package (failover nhiều LLM profile/key khi một cái hết quota - `--llm-fa
 `secai/mcp_client.py` ← `mcphttp` package (NĂNG LỰC MỚI, không phải vá lỗ hổng - hỗ trợ tool MCP từ xa,
 `--mcp-servers`/`SECAI_MCP_SERVERS`); `ScanFinding.poe_level` 0-4 ← ARTEX's PoE scale (giữ ý nghĩa thang điểm,
 không port quy trình xác minh server-side - `keep_poe_honest()` dùng lại trục `status` secai đã có làm điều
-kiện); xem docs/related_work.md §24-29 |
+kiện); `agent_scan_planned`'s `max_concurrent_workers`/`--worker-concurrency` ← `server/engine.go`'s N-worker
+engine (worker chạy luồng song song trong một round, cần thêm khoá cho Budget/LLM.usage/CircuitBreaker);
+`--max-steps`/`--agent-timeout` mặc định riêng lớn hơn cho `--planner`; so sánh `oracles.py` với kỹ thuật xác
+nhận của ARTEX - secai đã chặt chẽ hơn, không port thêm; xem docs/related_work.md §24-30 |
 | Đánh giá | OWASP Benchmark for Python | **GPL-3.0** | dữ liệu chấm điểm, không đóng gói | 1230 test (452 lỗi + 778 bản an toàn), 14 CWE, có đáp án CSV |
 | | vulpy | MIT | đích đánh giá | Cặp `bad/` và `good/` cho sẵn mẫu an toàn; cần gán nhãn tay (~20 lỗi) |
 | | OWASP Juice Shop | MIT | đích mở rộng JS | 22 dòng có chú thích lỗi + 116 challenge; cần ánh xạ CWE tay |

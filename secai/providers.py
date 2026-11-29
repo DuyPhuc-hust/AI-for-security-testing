@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 from typing import TypeVar
 
 import openai
@@ -36,6 +37,7 @@ class OpenAICompatLLM:
         self.client = client or openai.OpenAI(api_key=api_key or "not-needed", base_url=base_url, max_retries=2)
         self.null_content_ok = not base_url or any(h in base_url for h in _NULL_CONTENT_OK)
         self.usage = {"input_tokens": 0, "output_tokens": 0, "calls": 0}
+        self._usage_lock = threading.Lock()   # see secai/llm.py's LLM._usage_lock - same reason
         self.on_wait = None   # optional callback(str) told when a call is waiting out a provider limit
         self.wait_budget = TOTAL_WAIT   # seconds one call may spend waiting; 0 = fail at the first limit (key test)
 
@@ -81,10 +83,11 @@ class OpenAICompatLLM:
             except openai.APIConnectionError as e:
                 raise LLMTransient("Cannot reach the provider - check the base URL and that the server is running") from e
 
-            self.usage["calls"] += 1
-            if response.usage:  # some local servers omit usage
-                self.usage["input_tokens"] += response.usage.prompt_tokens or 0
-                self.usage["output_tokens"] += response.usage.completion_tokens or 0
+            with self._usage_lock:
+                self.usage["calls"] += 1
+                if response.usage:  # some local servers omit usage
+                    self.usage["input_tokens"] += response.usage.prompt_tokens or 0
+                    self.usage["output_tokens"] += response.usage.completion_tokens or 0
 
             choice = response.choices[0]
             message = choice.message
@@ -139,10 +142,11 @@ class OpenAICompatLLM:
             raise cls(f"Provider error {e.status_code}: {e.message}") from e
         except openai.APIConnectionError as e:
             raise LLMTransient("Cannot reach the provider - check the base URL and that the server is running") from e
-        self.usage["calls"] += 1
-        if response.usage:
-            self.usage["input_tokens"] += response.usage.prompt_tokens or 0
-            self.usage["output_tokens"] += response.usage.completion_tokens or 0
+        with self._usage_lock:
+            self.usage["calls"] += 1
+            if response.usage:
+                self.usage["input_tokens"] += response.usage.prompt_tokens or 0
+                self.usage["output_tokens"] += response.usage.completion_tokens or 0
         choice = response.choices[0]
         message = choice.message
         if message is None or getattr(message, "refusal", None) or choice.finish_reason == "content_filter":

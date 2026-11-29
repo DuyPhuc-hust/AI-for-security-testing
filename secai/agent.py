@@ -143,12 +143,17 @@ class Budget:
         self.max_steps, self.max_tokens, self.max_seconds, self.parent = max_steps, max_tokens, max_seconds, parent
         self.steps = self.tokens = 0
         self.seconds = 0.0
+        # `secai scan --agent --planner --worker-concurrency N>1` charges this SAME Budget (and every ancestor
+        # up the parent chain) from several worker threads at once; `+=`-style accounting is not safe under
+        # the GIL on its own (a dropped charge would silently let a concurrent scan run over its real limit).
+        self._lock = threading.Lock()
 
     def remaining(self) -> dict:
         """What may still be spent, None for a dimension that has no limit anywhere up the chain."""
-        own = {"steps": None if self.max_steps is None else self.max_steps - self.steps,
-               "tokens": None if self.max_tokens is None else self.max_tokens - self.tokens,
-               "seconds": None if self.max_seconds is None else self.max_seconds - self.seconds}
+        with self._lock:
+            own = {"steps": None if self.max_steps is None else self.max_steps - self.steps,
+                   "tokens": None if self.max_tokens is None else self.max_tokens - self.tokens,
+                   "seconds": None if self.max_seconds is None else self.max_seconds - self.seconds}
         up = self.parent.remaining() if self.parent else {}
         return {k: min((x for x in (v, up.get(k)) if x is not None), default=None) for k, v in own.items()}
 
@@ -164,7 +169,8 @@ class Budget:
     def charge(self, steps: int = 0, tokens: int = 0, seconds: float = 0.0) -> None:
         b: Budget | None = self
         while b is not None:
-            b.steps, b.tokens, b.seconds = b.steps + steps, b.tokens + tokens, b.seconds + seconds
+            with b._lock:
+                b.steps, b.tokens, b.seconds = b.steps + steps, b.tokens + tokens, b.seconds + seconds
             b = b.parent
 
     def summary(self) -> str:

@@ -551,3 +551,51 @@ unless `status == "exploited"`, independent of whatever the model declared, with
 `poe_note` - the same "code decides, not the model" discipline `f.oracle`/`f.status` already apply, not a new
 verification-workflow surface. ARTEX's `Counterevidence` field is not duplicated either - secai's own
 `ScanFinding.counterevidence` already existed before this and covers the same concern.
+
+### Concurrent planner/worker dispatch, 2026-11-29 (idea: ARTEX's `server/engine.go` N-worker-goroutine engine)
+
+`secai/agents.py`'s `agent_scan_planned` gained an opt-in `max_concurrent_workers`/`--worker-concurrency` (CLI)
+parameter: with N>1, up to N of a round's intents run their own worker loop in parallel THREADS instead of one
+at a time, exploring more hypotheses per round in the same wall-clock budget - same idea as ARTEX's engine
+running several worker goroutines per task, adapted to a one-shot, single-target scan's much smaller scale (a
+handful of intents per round, not a long-running multi-task engine). Required making every object a worker's
+own loop can touch thread-safe, none of which was before this (secai was never concurrent until now):
+`secai/agent.py`'s `Budget` (a lock around its read-modify-write `charge`/`remaining`), `secai/llm.py`'s `LLM`
+and `secai/providers.py`'s `OpenAICompatLLM` (a lock around their `usage` dict increments), and
+`secai/llm_pool.py`'s `CircuitBreaker` (a lock around its per-member fail-count state) - `secai/agent.py`'s
+`TargetHTTP` already was thread-safe before this, built for the `race_condition` oracle's own parallel
+requests. Merging a finished worker's result back into the report (dedup, coverage, the capability ledger,
+the todolist) always runs on the orchestrator's own main thread, one worker at a time, as each completes
+(`concurrent.futures.as_completed`) - none of secai's own bookkeeping needed a lock as a result. One accepted,
+documented imprecision: each worker snapshots the shared Budget's remaining amount at its own start, so a
+batch of N workers starting together can collectively overshoot by at most (N-1) workers' worth of
+`--worker-max-steps` before the next round sees the true remaining budget - a bounded, non-security-relevant
+slop on a resource cap, not ported from ARTEX (which has its own, differently-shaped concurrency control for a
+very different, long-running engine) but secai's own judgment call for this smaller scale.
+
+### Planner-mode default budget, 2026-11-29
+
+`secai scan --agent --planner` now gets its own, larger default `--max-steps`/`--agent-timeout` (200 steps /
+3600s, vs the single-loop default of 30 steps / 1800s) when the user does not pass either explicitly: that one
+shared step/time pool is drawn from by the planner's own calls AND every worker's, so the single-loop default
+(sized for one continuous loop, not a planner dispatching many short-lived workers) left little room for more
+than a couple of workers to use their own `--worker-max-steps` allotment before the pool ran dry, far short of
+what `--planner-rounds`/`--intents-per-round` could otherwise explore. `--planner-rounds` (6→10) and
+`--worker-max-steps` (12→15) were also raised. Not an ARTEX port (ARTEX's engine has no comparable shared-pool
+sizing problem to solve, since it is not step/token-budgeted in the way secai's model-cost-conscious design
+is) - secai's own tuning, motivated by the same "find more vulnerabilities" goal as the two entries above.
+
+### ARTEX's finding-verification technique, compared - no further port, 2026-11-29
+
+Looked specifically for a deterministic, code-driven confirmation technique in ARTEX comparable to
+`secai/oracles.py` (which independently CONSTRUCTS a payload and a control, sends both itself, and judges
+confirmed/not_confirmed from the real responses - e.g. `cross_identity_read`, `sql_boolean`, `jwt_weak_key_forgery`).
+None exists: `server/finding_verification.go`'s `assessFindingVerification` (ARTEX's closest equivalent) only
+checks that (a) the AGENT itself already bound some prior traffic with roles `baseline`/`proof`/`verification`/
+`supporting` (its own judgment call about which exchanges constitute a comparison - `agent/tools.go`'s
+`report_finding`/`bind_finding_traffic`), (b) the agent self-declared `poe_level >= 3`, and (c) a quote the
+agent supplied appears verbatim in one of ITS OWN chosen bound bodies. No code anywhere in ARTEX independently
+sends a payload-and-control pair the way secai's oracles do. This is the one place the comparison runs the
+other way: secai's oracle layer is already MORE rigorous than ARTEX's own verification mechanism for exactly
+the class of weakness (IDOR/auth-bypass/other comparison-based CWEs) hardest to prove from a single quote -
+nothing was ported here, and nothing needed to be.

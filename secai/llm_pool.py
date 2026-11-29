@@ -33,6 +33,7 @@ whose breaker is open, try the next in order; any success clears that member's b
 
 from __future__ import annotations
 
+import threading
 import time
 from dataclasses import dataclass, field
 
@@ -59,28 +60,37 @@ class CircuitBreaker:
 
     def __init__(self) -> None:
         self._state: dict[int, _BreakerState] = {}
+        # Several worker threads (secai scan --agent --planner --worker-concurrency N>1) can share ONE
+        # LLMPool/Registry when SECAI_LLM_FALLBACK is configured; st.fails += 1 is a read-modify-write that
+        # is not safe under the GIL on its own, and iterating self._state (snapshot) while another thread
+        # inserts a new key via setdefault could race too.
+        self._lock = threading.Lock()
 
     def is_open(self, member_id: int, now: float | None = None) -> bool:
-        st = self._state.get(member_id)
-        return st is not None and st.open(now if now is not None else time.monotonic())
+        with self._lock:
+            st = self._state.get(member_id)
+            return st is not None and st.open(now if now is not None else time.monotonic())
 
     def record_pass(self, member_id: int) -> None:
-        self._state.pop(member_id, None)
+        with self._lock:
+            self._state.pop(member_id, None)
 
     def record_trip(self, member_id: int, err_msg: str, hard: bool) -> bool:
         """Returns whether THIS failure opened the breaker (so a caller can log it once)."""
-        st = self._state.setdefault(member_id, _BreakerState())
-        st.fails += 1
-        st.last_error = err_msg
-        if hard or st.fails >= _SOFT_TRIP_AFTER:
-            st.trips += 1
-            st.open_until = time.monotonic() + _BACKOFF[min(st.trips - 1, len(_BACKOFF) - 1)]
-            st.fails = 0
-            return True
-        return False
+        with self._lock:
+            st = self._state.setdefault(member_id, _BreakerState())
+            st.fails += 1
+            st.last_error = err_msg
+            if hard or st.fails >= _SOFT_TRIP_AFTER:
+                st.trips += 1
+                st.open_until = time.monotonic() + _BACKOFF[min(st.trips - 1, len(_BACKOFF) - 1)]
+                st.fails = 0
+                return True
+            return False
 
     def snapshot(self) -> dict[int, _BreakerState]:
-        return dict(self._state)
+        with self._lock:
+            return dict(self._state)
 
 
 class LLMPoolExhausted(LLMError):

@@ -21,6 +21,16 @@ from pathlib import Path
 
 from . import agents, pr_state, report
 from .agent import DEFAULT_MAX_STEPS, DEFAULT_MAX_TOKENS, DEFAULT_TIMEOUT, AgentRun, trace_data, trace_markdown
+
+# `scan --agent --planner` shares ONE step/time budget across the planner's own calls AND every worker's own
+# calls (secai/agents.py's agent_scan_planned, Budget) - a single continuous agent loop only ever has the
+# latter, so DEFAULT_MAX_STEPS/DEFAULT_TIMEOUT (sized for that one-loop case) leave little room for more than a
+# couple of workers to use their own --worker-max-steps allotment before the shared pool runs out, well short
+# of what --planner-rounds/--intents-per-round could otherwise explore. Used only when the user does not pass
+# --max-steps/--agent-timeout explicitly (see main()'s resolution right after parsing) - an explicit value,
+# including one that happens to equal DEFAULT_MAX_STEPS, is never overridden.
+PLANNER_DEFAULT_MAX_STEPS = 200
+PLANNER_DEFAULT_TIMEOUT = 3600
 from .code_scan import scan_code
 from .design_review import review_design, threat_model
 from .dynamic_scan import dynamic_scan
@@ -347,6 +357,10 @@ def _scan(args, llm):
         raise SystemExit("error: --shell-max-risk needs --shell")
     if args.capability_strict and not args.planner:
         raise SystemExit("error: --capability-strict needs --planner")
+    if args.worker_concurrency != 1 and not args.planner:
+        raise SystemExit("error: --worker-concurrency needs --planner")
+    if args.worker_concurrency < 1:
+        raise SystemExit("error: --worker-concurrency must be at least 1")
     mcp_servers = None
     mcp_servers_raw = args.mcp_servers or os.environ.get("SECAI_MCP_SERVERS")
     if mcp_servers_raw:
@@ -370,7 +384,8 @@ def _scan(args, llm):
                                                            max_intents_per_round=args.intents_per_round,
                                                            worker_max_steps=args.worker_max_steps,
                                                            capability_strict=args.capability_strict,
-                                                           mcp_servers=mcp_servers, **_limits(args))
+                                                           mcp_servers=mcp_servers, max_concurrent_workers=args.worker_concurrency,
+                                                           **_limits(args))
             _save_trace(args, "dynamic_scan", *runs)
         else:
             scan_report, run = agents.agent_scan(args.target, llm, entry_points, work_dir,
@@ -436,10 +451,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--agent", action="store_true",
                     help="agent mode: the model decides what to read or request next through a bounded tool "
                     "loop (design, threats, review, pr, test, scan); same typed report, plus a step trace")
-    ap.add_argument("--max-steps", type=int, default=DEFAULT_MAX_STEPS, help="agent mode: ceiling on model turns")
+    ap.add_argument("--max-steps", type=int, default=None, help=f"agent mode: ceiling on model turns "
+                    f"(default: {DEFAULT_MAX_STEPS}, or {PLANNER_DEFAULT_MAX_STEPS} for `scan --agent --planner` - "
+                    "that mode shares this ONE ceiling across the planner's own calls AND every worker's, so the "
+                    f"single-loop default of {DEFAULT_MAX_STEPS} leaves little room for more than a couple of "
+                    "workers to use their own --worker-max-steps allotment before the shared pool runs out)")
     ap.add_argument("--max-agent-tokens", type=int, default=DEFAULT_MAX_TOKENS,
                     help="agent mode: ceiling on input+output tokens for one agent run")
-    ap.add_argument("--agent-timeout", type=int, default=DEFAULT_TIMEOUT, help="agent mode: wall-clock ceiling, seconds")
+    ap.add_argument("--agent-timeout", type=int, default=None, help=f"agent mode: wall-clock ceiling, seconds "
+                    f"(default: {DEFAULT_TIMEOUT}, or {PLANNER_DEFAULT_TIMEOUT} for `scan --agent --planner`)")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     q = sub.add_parser("requirements", help="1. validate requirements, or --draft them from a standard")
@@ -652,14 +672,21 @@ def main(argv: list[str] | None = None) -> int:
                     "round, a worker (bounded tool loop) executes ONE intent and reports back; report.todolist "
                     "is every intent ever dispatched, in order, with its resolution. Opt-in: the default "
                     "--agent single-loop mode is unchanged and is still the measured, recommended path")
-    sc.add_argument("--planner-rounds", type=int, default=6, metavar="N", help="with --planner: ceiling on how "
+    sc.add_argument("--planner-rounds", type=int, default=10, metavar="N", help="with --planner: ceiling on how "
                     "many times the planner may be asked (each round may add up to --intents-per-round new "
                     "ones); the scan also stops the instant the shared request/step/token/time budget runs out")
     sc.add_argument("--intents-per-round", type=int, default=4, metavar="N", help="with --planner: ceiling on "
                     "new intents the planner may dispatch in one round")
-    sc.add_argument("--worker-max-steps", type=int, default=12, metavar="N", help="with --planner: ceiling on "
+    sc.add_argument("--worker-max-steps", type=int, default=15, metavar="N", help="with --planner: ceiling on "
                     "one worker's own turn count for its one intent (the shared step/token/time budget across "
                     "every worker combined is still --max-steps/--max-agent-tokens/--agent-timeout)")
+    sc.add_argument("--worker-concurrency", type=int, default=1, metavar="N", help="with --planner: run up to N "
+                    "of a round's intents in parallel THREADS instead of one at a time (ARTEX idea - its "
+                    "N-worker-goroutine engine, server/engine.go). Default 1: unchanged, sequential. Merging a "
+                    "finished worker's result back into the report always happens on the main thread, one "
+                    "worker at a time, so this only widens how much gets EXPLORED per round, never how the "
+                    "report is built. See agent_scan_planned's own docstring for the one accepted imprecision "
+                    "(a bounded, non-security-relevant budget overshoot across one batch of N)")
     sc.add_argument("--capability-strict", action="store_true", help="with --planner: skip dispatching an intent "
                     "whose consumes/gains fails the exploitation capability ledger check (secai/capability_ledger.py, "
                     "ARTEX idea - its agent/capability.go) instead of the default shadow mode (dispatch anyway, "
@@ -688,6 +715,11 @@ def main(argv: list[str] | None = None) -> int:
                        help="http mode only: hard cap on requests a test run may send to the target")
 
     args = ap.parse_args(argv)
+    planner_mode = args.cmd == "scan" and getattr(args, "planner", False)
+    if args.max_steps is None:
+        args.max_steps = PLANNER_DEFAULT_MAX_STEPS if planner_mode else DEFAULT_MAX_STEPS
+    if args.agent_timeout is None:
+        args.agent_timeout = PLANNER_DEFAULT_TIMEOUT if planner_mode else DEFAULT_TIMEOUT
     args.budget = None
     if args.cmd == "all" and args.agent and any(getattr(args, k, None) for k in ("total_steps", "total_agent_tokens", "total_agent_timeout")):
         from .agent import Budget
