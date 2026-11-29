@@ -9,8 +9,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from secai.llm import DEFENSIVE_CONTEXT, LLMError, LLMRefusal
+from secai.llm_pool import LLMPool
 from secai.models import PolicyBatch
-from secai.settings import Settings, SettingsError, check_base_url
+from secai.settings import Settings, SettingsError, check_base_url, parse_llm_fallback, parse_mcp_servers
 from secai.web import create_app
 
 H = {"X-SecAI": "1"}
@@ -90,6 +91,78 @@ def test_make_llm_requires_a_model_for_openai():
     s.update(provider="openai")
     with pytest.raises(LLMError, match="model"):
         s.make_llm()
+
+
+# ---------------- SECAI_LLM_FALLBACK (secai/llm_pool.py) ----------------
+
+def test_parse_llm_fallback_validates_each_profile():
+    profiles = parse_llm_fallback('[{"provider": "openai", "model": "m2", "base_url": "http://localhost:1/v1", '
+                                  '"api_key_env": "BACKUP_KEY"}]')
+    assert profiles == [{"provider": "openai", "model": "m2", "base_url": "http://localhost:1/v1", "api_key_env": "BACKUP_KEY"}]
+
+
+@pytest.mark.parametrize("raw,msg", [
+    ("not json", "JSON array"),
+    ("[]", "non-empty"),
+    ("[{\"provider\": \"nope\", \"model\": \"m\"}]", "provider"),
+    ("[{\"provider\": \"anthropic\"}]", "model"),
+    ("[{\"provider\": \"anthropic\", \"model\": \"m\", \"base_url\": \"https://x/v1\"}]", "base_url"),
+    ("[{\"provider\": \"openai\", \"model\": \"m\", \"api_key_env\": \"sk-not-an-env-name\"}]", "api_key_env"),
+])
+def test_parse_llm_fallback_rejects_malformed_entries(raw, msg):
+    with pytest.raises(SettingsError, match=msg):
+        parse_llm_fallback(raw)
+
+
+# ---------------- --mcp-servers (secai/mcp_client.py) ----------------
+
+def test_parse_mcp_servers_validates_each_entry():
+    servers = parse_mcp_servers('[{"name": "scopesentry", "url": "https://mcp.example.com/mcp", '
+                                '"headers": {"Authorization": "Bearer x"}}]')
+    assert servers == [{"name": "scopesentry", "url": "https://mcp.example.com/mcp",
+                        "headers": {"Authorization": "Bearer x"}, "insecure": False}]
+
+
+@pytest.mark.parametrize("raw,msg", [
+    ("not json", "JSON array"),
+    ("[]", "non-empty"),
+    ("[{\"name\": \"bad name!\", \"url\": \"https://x/mcp\"}]", "name"),
+    ("[{\"name\": \"a\", \"url\": \"https://x/mcp\"}, {\"name\": \"a\", \"url\": \"https://y/mcp\"}]", "more than one"),
+    ("[{\"name\": \"a\"}]", "url"),
+    ("[{\"name\": \"a\", \"url\": \"ftp://x/mcp\"}]", "http"),
+    ("[{\"name\": \"a\", \"url\": \"https://x/mcp\", \"headers\": [\"not\", \"a\", \"dict\"]}]", "headers"),
+])
+def test_parse_mcp_servers_rejects_malformed_entries(raw, msg):
+    with pytest.raises(SettingsError, match=msg):
+        parse_mcp_servers(raw)
+
+
+def test_make_llm_returns_the_bare_llm_when_no_fallback_is_configured():
+    s = Settings(env={"ANTHROPIC_API_KEY": "sk-ant-x"})
+    llm = s.make_llm()
+    assert not isinstance(llm, LLMPool)
+
+
+def test_make_llm_builds_a_pool_when_fallback_is_configured():
+    s = Settings(env={"ANTHROPIC_API_KEY": "sk-ant-primary",
+                      "SECAI_LLM_FALLBACK": json.dumps([{"provider": "openai", "model": "backup-model",
+                                                         "base_url": "http://localhost:1/v1", "api_key_env": "BACKUP_KEY"}])})
+    llm = s.make_llm()
+    assert isinstance(llm, LLMPool) and len(llm.members) == 2
+    assert llm.model == "claude-opus-5-5"   # the primary is the head, untouched, before any call is made
+
+
+def test_settings_test_checks_the_primary_profile_even_with_a_fallback_pool_configured(monkeypatch):
+    """Settings.test() goes through make_llm() unchanged, which returns an LLMPool once SECAI_LLM_FALLBACK is
+    set - LLMPool.client delegates to the PRIMARY member (before any real call, _last_used is still 0), so
+    this still verifies what the user is actually CONFIGURING, not an AttributeError from check_connection
+    reaching for a `.client` no bare Pool object has on its own."""
+    s = Settings(env={"SECAI_LLM_FALLBACK": json.dumps([{"provider": "openai", "model": "backup-model",
+                                                          "base_url": "http://localhost:1/v1"}])})
+    s.update(provider="openai", model="local-model", base_url="http://127.0.0.1:1/v1", api_key=KEY)
+    out = s.test()
+    # nothing is listening on that port: a REAL connection attempt against the primary, not an AttributeError
+    assert out["ok"] is False and "AttributeError" not in out["error"] and "client" not in out["error"]
 
 
 # ---------------- OpenAI-compatible adapter (local mock server) ----------------

@@ -2743,3 +2743,112 @@ khớp mô hình chính sách của secai), mà ở DANH SÁCH chương trình n
 wrapper. Tách đúng Ý TƯỞNG CỐT LÕI khỏi CƠ CHẾ CỤ THỂ, rồi áp ý tưởng đó vào kiến trúc đích theo cách phù hợp
 với kiến trúc đó, là cách port đúng - khác với round 6's lý do "deliberately NOT ported" (ở đó thực sự không
 có gì để lấy); ở đây có một phần thật sự đáng lấy, chỉ là không phải toàn bộ file.
+
+## 2026-11-29 (tiếp): khảo sát TOÀN BỘ 113K dòng còn lại của ARTEX — 5 ý tưởng nhỏ idea-only adopted
+
+Người dùng hỏi thẳng sau khi xem tóm tắt §28: "đã copy toàn bộ kiến trúc cách hoạt động chưa". Kiểm tra thật
+(clone lại, đếm dòng/package) thay vì trả lời chung chung: 113.223 dòng Go không tính test, 29 package cấp
+cao nhất (`agent`, `server`, `db`, `intercept`, `traffic`, `notify`, `chatbridge`, `sidequestion`, `mcphttp`,
+`llmpool`, `llmrec`, `egress`, `egress-guard`, `web`, `extension`, `hardening`, `knowledge`, `skills`,
+`config`, `report`, `evidence`, `enrich`, `guard`, `archivestore`, `cmd`, ...). Tất cả các port trước đó
+(§24-28) chỉ chạm `agent/` (~5 file/65) và `intercept/` (~3 file/21) — chưa tới 1%. Nói thẳng con số này với
+người dùng, hỏi họ muốn khảo sát hết phần còn lại hay dừng — họ chọn khảo sát hết.
+
+**4 fork song song**, mỗi fork tự clone ARTEX, đọc file THẬT (không đoán từ tên, bài học từ lần suýt bỏ qua
+`capability.go` trước đây): Fork A `db/` (69 file + schema.sql), Fork B phần còn lại của `agent/` + toàn bộ
+`traffic/` (92 file), Fork C `server/` (111 file) + phần còn lại của `intercept/`/`guard/`/`egress/` (135
+file), Fork D 16 package nhỏ (notify/chatbridge/sidequestion/mcphttp/llmpool/llmrec/config/report/evidence/
+enrich/knowledge/archivestore/hardening/skills/cmd/web/extension) + mọi doc/*.md chưa đọc.
+
+**Kết quả, ~95% codebase: xác nhận KHÔNG áp dụng được, lý do kiến trúc cụ thể cho từng phần** — ARTEX là một
+DỊCH VỤ chạy dài hạn, nhiều người vận hành, nhiều mục tiêu cùng lúc (HTTP API ~270 route, Postgres đa-tenant,
+hàng đợi phê duyệt con người cho tier "ask", kênh báo động vận hành viên qua email/Slack/Telegram, MITM proxy
+bắt traffic tuỳ ý agent gửi, browser extension cho thao tác live), còn secai luôn MỘT lần scan, MỘT target
+trong Docker sandbox, chạy không giám sát, có ngân sách cứng. Ví dụ cụ thể: `intercept/intercept.go` (999
+dòng, "Judge" — bộ máy allow/deny/ask thật) hoá ra chỉ là lớp điều phối quanh MỘT HÀNG ĐỢI CHỜ NGƯỜI DUYỆT
+(`HandleAsk` block trên channel chờ HTTP endpoint), còn "nguyên liệu" nó dùng (argv, risk score) đã port từ
+§26-27 rồi; `server/engine.go`'s "quiet mode" chỉ giải quyết vấn đề NHIỀU WORKER GOROUTINE CHẠY SONG SONG mà
+`agent_scan_planned` (tuần tự, một worker một lúc) không có; pin-at-dial-time không áp dụng vì `TargetHTTP`
+không bao giờ resolve hostname (transport cố định vào một container sandbox, không phải client HTTP tổng
+quát theo URL tuỳ ý).
+
+**5 ý tưởng nhỏ, có giới hạn rõ, thật sự đáng lấy** (idea-only — không có code Go dịch 1:1 được như
+argv.go/risk.go/finding_fingerprint.go trước đây vì không tồn tại dưới dạng hàm thuần tách rời được):
+
+1. **PLANNER_SYSTEM dạy không lặp lại risk area đã có finding** (`secai/agents.py`) — từ `coverage_ledger`'s
+   outcome "reported" (`db/schema.sql`, khoá `UNIQUE(task_id, surface, risk_area)`). Không thêm CoverageOutcome
+   mới vì sẽ MÂU THUẪN với quy tắc đã có từ trước ("risk area đã có finding thì không cần coverage row riêng"
+   — `WorkerResult`'s docstring) — planner của secai không có schema để enforce, chỉ có prompt, nên vá đúng
+   chỗ là thêm một câu vào PLANNER_SYSTEM, cùng loại với câu "đừng lặp lại ... coverage row đã đóng" đã có.
+2. **`run_scanner` tool bọc `wrap_artifact`** (`secai/external_scanners.py`) — kiểm tra kỷ luật của
+   `agent/bbot_ingest.go` (chỉ trường có kiểu/đã kiểm mới hành động, văn bản tự do luôn trơ) phát hiện
+   `run_scanner` là TOOL DUY NHẤT trả JSON thô không qua ranh giới tin cậy `wrap_artifact` (mọi tool khác —
+   http_request, run_oracle, đọc file — đã qua từ lâu). Test cũ cập nhật để đọc qua wrapper mới.
+3. **Dedup finding trùng trong CÙNG một lần scan** (`secai/agents.py`'s `agent_scan_planned`) — dùng lại
+   `finding_fingerprint()` đã có (trước đây chỉ nối vào lệnh `scan-diff` so 2 lần scan khác nhau) để 2 intent
+   khác nhau cùng tình cờ tìm lại một lỗi không còn nhân đôi báo cáo dưới 2 id; bản sau bị bỏ, ghi chú
+   `duplicate_findings` vào todolist của intent đó, bản gốc giữ nguyên.
+4. **Một worker kẹt không còn sập cả phần scan còn lại** (`secai/agents.py`) — chỉ `BudgetExhausted` mới dừng
+   dispatch hẳn; mọi `LLMError` khác (worker không submit được dù đã được nhắc) giờ chỉ đánh dấu intent đó
+   `worker_error` rồi làm tiếp intent kế tiếp — ngân sách chung đã được trừ đúng (`AgentLoop.run`'s `finally`)
+   dù worker thành công hay không, nên tiếp tục hoàn toàn an toàn.
+5. **`secai/llm_pool.py`** ← `llmpool` package (circuit breaker mềm/cứng + chuỗi failover có thứ tự) — module
+   mới, docstring riêng giải thích chi tiết phần port/không port. Opt-in qua `--llm-fallback JSON`/
+   `SECAI_LLM_FALLBACK` (mảng JSON profile `{provider, model, base_url?, api_key_env?}` — `api_key_env` chỉ
+   TÊN biến môi trường, giữ nguyên quy tắc "key chỉ qua env"). `Settings.make_llm()` chỉ bọc `LLMPool` khi
+   biến này được set; không set thì hành vi y hệt trước đây. `Settings.test()` vẫn luôn kiểm tra profile
+   CHÍNH (qua `LLMPool.client` trỏ về member đầu — tránh AttributeError, không bypass pool).
+
+Test: 4 test mới trong `tests/test_agent_scan_planned.py` (stuck-worker-không-sập-scan, dedup 2 intent, test
+nội dung prompt PLANNER_SYSTEM) + 1 test cập nhật trong `tests/test_external_scanners.py` (đọc qua
+wrap_artifact) + 10 test mới trong `tests/test_llm_pool.py` (circuit breaker thuần, không cần Docker) + 6 test
+mới trong `tests/test_settings.py` (parse_llm_fallback, wiring make_llm/test()). Suite đầy đủ xanh: xem commit
+kế tiếp cho số liệu cuối cùng.
+
+**Bài học phương pháp:** đây là lần đầu trong đợt này câu hỏi "đã làm hết chưa" được trả lời bằng SỐ LIỆU
+thật (dòng code, package) thay vì cảm giác "chắc xong rồi" — phát hiện ra mới chạm chưa tới 1% dự án. Khảo
+sát toàn bộ không có nghĩa là port toàn bộ: ~95% đúng là không áp dụng được, nhưng việc ĐỌC THẬT (không đoán
+từ tên) đã tìm ra được 5 cải thiện nhỏ, thật, có giới hạn rõ ràng — đáng công khảo sát dù tỷ lệ "được việc"
+trên số package đọc không cao.
+
+## 2026-11-29 (tiếp): hỗ trợ MCP (`secai/mcp_client.py` ← `mcphttp` package) — năng lực mới, không phải vá lỗ hổng
+
+Sau khi chốt 5 ý tưởng nhỏ từ khảo sát toàn bộ ở trên, người dùng tách riêng yêu cầu thêm 2 việc nữa (không
+phải phát hiện khi khảo sát, mà quyết định mở rộng phạm vi có chủ đích): hỗ trợ MCP và PoE phân cấp. Việc này
+ghi lại phần MCP.
+
+**Khác hẳn mọi port trước:** mọi tool khác của `--agent` (http_request, run_oracle, run_in_target, run_scanner)
+đều bị giới hạn trong MỘT container Docker sandbox đã dựng sẵn — model không thể với ra ngoài dù muốn. Một MCP
+server là do NGƯỜI VẬN HÀNH cấu hình trước và được agent gọi qua MẠNG MỞ — lần đầu tiên phạm vi hoạt động của
+agent vượt ra ngoài sandbox. Ghi rõ điều này trong docstring của module và help text của CLI, không giấu đi.
+
+**Port đúng giao thức dây** (`secai/mcp_client.py`, `MCPClient`): JSON-RPC 2.0 qua HTTP POST, bắt tay
+`initialize` + notification `notifications/initialized`, `tools/list`, `tools/call`, giữ header
+`Mcp-Session-Id` qua các lần gọi sau, cách đặt tên `mcp__<server>__<tool>` giống hệt ARTEX's `ToolName`. Hỗ
+trợ cả trường hợp server trả lời bằng `text/event-stream` (SSE) thay vì JSON thuần theo đúng spec Streamable
+HTTP.
+
+**Không port:**
+- Transport SSE kiểu cũ (trước 2025, `NewSSE`/`readLegacySSE`) — chỉ làm Streamable HTTP (bản hiện hành);
+  cắt phạm vi hợp lý cho v1 của một năng lực hoàn toàn mới với secai.
+- Bảo vệ DNS-tại-thời-điểm-dial / chống TOCTOU (`PinnedDialer`/`blockInternalDial`, `net.Dialer.Control` hook
+  của ARTEX) — dùng lại `check_base_url` secai đã có sẵn cho `--base-url` (endpoint LLM) thay vì bịa ra một
+  chuẩn CHẶT HƠN chỉ riêng cho MCP trong khi `--base-url` chính nó chưa bao giờ có bảo vệ dial-time. Giữ đúng
+  MỨC secai đã chấp nhận ở chỗ khác, không phải một ngoại lệ nghiêm ngặt hơn không nhất quán.
+- Tầng phê duyệt "AskUser" cho từng lệnh gọi — `--agent` của secai vốn đã chạy không giám sát từ đầu (không
+  có kênh hỏi người dùng giữa chừng ở bất kỳ đâu khác trong dự án); bản thân cờ `--mcp-servers` (nêu tên
+  server cụ thể từ trước) đã LÀ sự đồng ý của người vận hành.
+
+**Wiring:** `secai/settings.py`'s `parse_mcp_servers()` validate mảng JSON (`name` là định danh thuần,
+`url` qua `check_base_url`, `headers` object chuỗi, `insecure` bool); `mcp_servers` param mới trên cả
+`agent_scan` và `agent_scan_planned` (`secai/agents.py`), nối tool qua `mcp_tools()` giống hệt cách
+`scanner_tool`/`shell_tool` đã được nối trước đó — không thêm cơ chế mới. CLI: `--mcp-servers JSON` hoặc biến
+môi trường `SECAI_MCP_SERVERS` (cờ ưu tiên nếu cả hai có); cần `--agent`. Mọi kết quả tool MCP đi qua
+`wrap_artifact` giống mọi tool khác — một tool báo `isError:true` không bị coi là lỗi gọi (raise), mà là
+thông tin hợp lệ cho model đọc (khác với lỗi JSON-RPC/transport thật, raise `MCPError`).
+
+**Test:** 10 test thuần (`tests/test_mcp_client.py`, server HTTP giả cục bộ nói đúng giao thức Streamable
+HTTP — initialize/tools-list/tools-call/SSE-error/connection-failure) + 8 test validate `parse_mcp_servers`
+(`tests/test_settings.py`) + 1 test Docker thật (`tests/test_agent.py::test_agent_scan_calls_a_configured_mcp_tool`
+— agent thật gọi tool MCP qua đường tool-call bình thường, không mock agent_scan). Suite đầy đủ xanh: xem
+commit kế tiếp cho số liệu cuối.

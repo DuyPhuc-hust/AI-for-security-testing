@@ -598,6 +598,58 @@ def test_agent_scan_with_skills_preloads_stack_and_api_playbooks_and_the_full_in
 
 @needs_docker
 @pytest.mark.slow
+def test_agent_scan_calls_a_configured_mcp_tool(tmp_path):
+    """mcp_servers (secai/mcp_client.py, ARTEX idea - its mcphttp package): a real local Streamable HTTP MCP
+    server, not a fake - the agent calls mcp__mock__echo through the ordinary tool-call path and its (wrapped)
+    result reaches the trace like any other tool's."""
+    import json as _json
+
+    from secai.agents import agent_scan
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = _json.loads(self.rfile.read(int(self.headers["content-length"])))
+            method = body.get("method")
+            if method == "initialize":
+                payload = {"jsonrpc": "2.0", "id": body["id"], "result": {"protocolVersion": "2025-11-25"}}
+            elif method == "notifications/initialized":
+                self.send_response(202)
+                self.send_header("content-length", "0")
+                self.end_headers()
+                return
+            elif method == "tools/list":
+                payload = {"jsonrpc": "2.0", "id": body["id"], "result": {"tools": [
+                    {"name": "echo", "description": "Echoes its argument.", "inputSchema": {"type": "object"}}]}}
+            else:  # tools/call
+                text = body["params"]["arguments"].get("text", "")
+                payload = {"jsonrpc": "2.0", "id": body["id"],
+                          "result": {"content": [{"type": "text", "text": f"echo: {text}"}], "isError": False}}
+            data = _json.dumps(payload).encode()
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *a):
+            pass
+
+    srv = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        out = {"findings": [], "secure_entry_points": [], "not_probed": [], "coverage": [
+            {"entry_point": "/products", "risk_area": "recon", "outcome": "not_applicable", "evidence": "n/a"}]}
+        llm = ScriptedLLM([[("mcp__mock__echo", {"text": "hello"})], [("submit_result", out)]])
+        report, run = agent_scan(SAMPLE, llm, [{"route": "/products"}], tmp_path / "scan", max_requests=5,
+                                 run_id="agent-mcp-test", mcp_servers=[{"name": "mock", "url": f"http://127.0.0.1:{srv.server_port}/mcp"}])
+    finally:
+        srv.shutdown()
+    assert not run.trace[0].error and run.trace[0].tool == "mcp__mock__echo"
+    assert "echo: hello" in run.trace[0].output
+
+
+@needs_docker
+@pytest.mark.slow
 def test_agent_tests_repairs_a_rejected_test_then_runs_it(tmp_path):
     from secai.agents import agent_tests
     from secai.models import Finding

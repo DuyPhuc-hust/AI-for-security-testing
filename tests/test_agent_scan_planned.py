@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from secai.agent import ToolCall, Turn
-from secai.agents import ClosedCapability, Intent, PlannerOutput, agent_scan_planned
+from secai.agents import PLANNER_SYSTEM, ClosedCapability, Intent, PlannerOutput, agent_scan_planned
 from test_agent import needs_docker
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -81,6 +81,37 @@ def test_agent_scan_planned_dispatches_an_intent_merges_its_finding_and_stops_wh
 
 @needs_docker
 @pytest.mark.slow
+def test_agent_scan_planned_dedups_two_intents_that_independently_rediscover_the_same_finding(tmp_path):
+    """ARTEX idea (agent/tools.go's addFinding advisory dedup, adapted: secai already has a deterministic
+    identity for this - finding_fingerprint() - so no LLM judgment call is needed). I02 re-confirms the exact
+    same cwe+entry_point IDOR I01 already found (same quote, a fresh request): its finding must not inflate
+    the report to 2 findings under two ids - it gets folded into a duplicate_findings note on I02's own
+    todolist entry instead, and report.findings keeps only D01."""
+    i01 = Intent(id="I01", entry_point="/orders/<id>", risk_area="IDOR", hypothesis="alice can read bob's order via /orders/2",
+                gains=["read:bobs_order_as_alice"])
+    i02 = Intent(id="I02", entry_point="/orders/<id>", risk_area="IDOR (re-verify)", hypothesis="re-confirm the same IDOR holds")
+    duplicate_finding = {"id": "D02", "title": "Order details readable by another customer (re-confirmed)",
+                        "cwe": "CWE-200", "severity": "high", "entry_point": "/orders/<id>", "evidence_probe_ids": ["R03"],
+                        "evidence_quote": "[2,2,", "reproduction": "alice re-GETs /orders/2 a second time",
+                        "remediation": "check ownership", "confidence": 0.9}
+    llm = PlannerWorkerLLM(
+        plans=[PlannerOutput(intents=[i01, i02], done=False), PlannerOutput(intents=[], done=True)],
+        worker_script=[[("http_request", {"method": "GET", "path": "/orders/2", "identity": "alice"})],
+                      [("submit_result", {"findings": [_IDOR_FINDING], "coverage": []})],
+                      [("http_request", {"method": "GET", "path": "/orders/2", "identity": "alice"})],   # alice already
+                      [("submit_result", {"findings": [duplicate_finding], "coverage": []})]])           # logged in: R03 only
+    report, runs = agent_scan_planned(SAMPLE, llm, [{"route": "/orders/<id>"}], tmp_path / "scan",
+                                      max_requests=10, run_id="planner-test-dedup")
+
+    assert len(runs) == 2                                    # both workers genuinely ran
+    assert [f.id for f in report.findings] == ["D01"]        # D02 did NOT double the report
+    i02_entry = next(t for t in report.todolist if t["id"] == "I02")
+    assert i02_entry["status"] == "done"
+    assert i02_entry["duplicate_findings"] == [{"id": "D02", "same_as": "D01"}]
+
+
+@needs_docker
+@pytest.mark.slow
 def test_agent_scan_planned_keeps_a_clean_coverage_row_when_a_worker_finds_nothing(tmp_path):
     intent = Intent(id="I01", entry_point="/products", risk_area="SQL injection", hypothesis="category param is injectable")
     llm = PlannerWorkerLLM(
@@ -93,6 +124,44 @@ def test_agent_scan_planned_keeps_a_clean_coverage_row_when_a_worker_finds_nothi
     assert report.findings == []
     assert any(c.entry_point == "/products" and c.outcome == "no_issue_found" for c in report.coverage)
     assert report.todolist[0]["status"] == "done"
+
+
+@needs_docker
+@pytest.mark.slow
+def test_agent_scan_planned_a_stuck_worker_does_not_abort_the_rest_of_the_scan(tmp_path):
+    """ARTEX idea (agent/terminalreason.go): a worker's own termination reason decides whether the PLANNER
+    should try something else or stop entirely - a budget-exhaustion (BudgetExhausted) genuinely leaves
+    nothing for anyone else, but one worker that never submits even after AgentLoop.run's own nudge (an
+    ordinary AgentError, not BudgetExhausted) must not cost every OTHER intent its chance to run."""
+    # worker_script is ONE shared queue, popped in order "across every worker's conversation, not reset
+    # between workers" (see PlannerWorkerLLM's own docstring) - so I01's entry must be EXACTLY as many turns
+    # as AgentLoop.run actually consumes before raising, or the leftover entries would bleed into I02's
+    # conversation instead of its own 2 scripted turns. With worker_max_steps=2, AgentLoop.run takes exactly
+    # max_steps + 3 = 5 turns before giving up without a submission (secai/agent.py's AgentLoop._run): 2
+    # ordinary turns where http_request is genuinely offered and really executes (R01, R02 - no login needed,
+    # identity="none"), then 3 more turns where only submit_result is offered (the post-nudge "one last turn"
+    # repeated) - the scripted worker keeps calling http_request anyway, but _execute refuses it as "unknown
+    # or unavailable tool" each time (it isn't in that turn's offered specs), so no further request is ever
+    # sent. I02's worker then logs in as alice (R03, not written to requests.log - logins pass log=False) and
+    # makes its own real GET /orders/2 (R04) - hence this test's own finding cites R04, not _IDOR_FINDING's
+    # R02 (which assumes its worker runs FIRST, with nothing spent before it).
+    stuck = Intent(id="I01", entry_point="/products", risk_area="recon", hypothesis="a hypothesis a worker never resolves")
+    fine = Intent(id="I02", entry_point="/orders/<id>", risk_area="IDOR", hypothesis="alice can read bob's order via /orders/2")
+    finding_after_a_stuck_worker = _IDOR_FINDING | {"evidence_probe_ids": ["R04"]}
+    llm = PlannerWorkerLLM(
+        plans=[PlannerOutput(intents=[stuck, fine], done=False), PlannerOutput(intents=[], done=True)],
+        worker_script=(
+            [[("http_request", {"method": "GET", "path": "/products", "identity": "none"})]] * 5 +   # I01: never submits
+            [[("http_request", {"method": "GET", "path": "/orders/2", "identity": "alice"})],
+             [("submit_result", {"findings": [finding_after_a_stuck_worker], "coverage": []})]]))      # I02: resolves fine
+    report, runs = agent_scan_planned(SAMPLE, llm, [{"route": "/products"}, {"route": "/orders/<id>"}], tmp_path / "scan",
+                                      max_requests=50, run_id="planner-test-stuck-worker", worker_max_steps=2)
+
+    assert len(runs) == 1                                               # only I02's worker produced a completed AgentRun
+    statuses = {t["id"]: t["status"] for t in report.todolist}
+    assert statuses == {"I01": "worker_error", "I02": "done"}            # I01 failed WITHOUT blocking I02
+    assert [f.id for f in report.findings] == ["D01"]                    # I02's finding still made it into the report
+    assert not report.not_probed                                        # this is not a "stopped early" situation at all
 
 
 @needs_docker
@@ -185,6 +254,17 @@ def test_agent_scan_planned_capability_strict_mode_skips_an_intent_consuming_a_c
     i02 = next(t for t in report.todolist if t["id"] == "I02")
     assert i02["status"] == expected_i02_status
     assert "closed capability cap1" in i02["capability_warning"]
+
+
+def test_planner_system_tells_the_planner_not_to_repeat_an_already_found_risk_area():
+    """ARTEX idea (db/schema.sql's coverage_ledger 'reported' outcome + its UNIQUE(task_id, surface, risk_area)
+    key: the SAME lookup that stops a planner re-testing a cleared risk area also stops it re-testing one
+    that already produced a finding). secai's planner has no DB/schema to enforce this with - it is a prompt
+    heuristic like the rest of its dedup guidance ("never repeat an intent already in the todolist" is just as
+    advisory) - so the fix here is the prompt text itself, not a new CoverageEntry outcome (which would
+    conflict with the EXISTING, deliberate rule that a risk area covered by a finding gets no coverage row of
+    its own - see WorkerResult's own docstring)."""
+    assert "findings_so_far" in PLANNER_SYSTEM and "already shows a finding" in PLANNER_SYSTEM
 
 
 def test_scan_markdown_renders_the_capability_ledger_only_when_present():

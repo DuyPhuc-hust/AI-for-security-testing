@@ -246,7 +246,15 @@ def scanner_tool(net: str, port: int, work_dir: Path, timeout: int = DEFAULT_TOO
         summary = [{"title": p["title"], "severity": p.get("severity", "info"), "cwe": p.get("cwe", ""),
                     "at": p.get("entry_point", ""), "evidence_id": f"{name}:{p.get('ref','') or i}"}
                    for i, p in enumerate(parsed[:50])]
-        return json.dumps({"tool": name, "error": err, "count": len(parsed), "findings": summary})
+        # Same untrusted-content boundary every other tool's output gets (http_request, run_oracle, file
+        # reads) - a scanner's "title"/"at" fields can themselves hold target-controlled text (nikto's msg,
+        # sqlmap's info), so this was the one tool in the whole codebase returning raw, unwrapped JSON
+        # straight into the model's context (ARTEX idea: agent/bbot_ingest.go's discipline around ingesting
+        # an external recon tool's output - only typed/validated fields drive anything, and even those get
+        # the same untrusted-boundary treatment as any other target-influenced text; see
+        # THIRD_PARTY_NOTICES.md).
+        from .llm import wrap_artifact
+        return wrap_artifact(f"run_scanner: {name}", json.dumps({"tool": name, "error": err, "count": len(parsed), "findings": summary}))
 
     return Tool("run_scanner",
                 f"Run ONE external DAST scanner against the sandboxed target and get its parsed findings. "

@@ -6,6 +6,13 @@ API-key rules (see the OWASP Secrets Management guidance):
   * changing the provider or endpoint discards a session key unless a new key is supplied in the same
     request, and an environment key is never sent to a custom endpoint - so a forged request that only
     redirects the endpoint cannot make the server hand a key to another host.
+
+`SECAI_LLM_FALLBACK` (optional, CLI/env only - not exposed in the web Settings page): a JSON array of
+additional LLM profiles tried, in order, after the primary one above when it fails (secai/llm_pool.py's
+`LLMPool`, ARTEX idea - its `llmpool` package's failover chain, adapted; see its module docstring for what
+was and was not ported). Each entry is `{"provider", "model", "base_url"?, "api_key_env"?}` - `api_key_env`
+names an ENV VAR to read the key from, keeping the same env-only rule for every profile, not just the first.
+Unset (the default): `make_llm` returns the single primary LLM exactly as before this existed.
 """
 
 from __future__ import annotations
@@ -33,6 +40,84 @@ MODEL_RE = re.compile(r"^[\w.:/@-]{1,100}$")
 
 class SettingsError(ValueError):
     pass
+
+
+_ENV_NAME_RE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
+_MCP_NAME_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
+
+
+def parse_llm_fallback(raw: str) -> list[dict]:
+    """Validates `SECAI_LLM_FALLBACK`: a JSON array of 1+ profiles, each `{"provider", "model", "base_url"?,
+    "api_key_env"?}` - a chain of additional LLM profiles tried, in order, after the primary one `Settings`
+    already resolves (secai/llm_pool.py's `LLMPool`, ARTEX idea - its `llmpool` package). `api_key_env` names
+    an ENVIRONMENT VARIABLE to read the key from, never a raw key value - the one new knob this introduces
+    still keeps secai's "keys via env only" convention intact. Raises `SettingsError` with the reason on any
+    malformed entry; never a partially-applied fallback chain."""
+    import json
+    try:
+        profiles = json.loads(raw)
+    except json.JSONDecodeError as e:
+        raise SettingsError(f"SECAI_LLM_FALLBACK must be a JSON array of profiles: {e}") from e
+    if not isinstance(profiles, list) or not profiles:
+        raise SettingsError("SECAI_LLM_FALLBACK must be a non-empty JSON array of profiles")
+    out = []
+    for i, p in enumerate(profiles):
+        if not isinstance(p, dict):
+            raise SettingsError(f"SECAI_LLM_FALLBACK[{i}] must be an object")
+        provider = p.get("provider")
+        if provider not in PROVIDERS:
+            raise SettingsError(f"SECAI_LLM_FALLBACK[{i}].provider must be one of {', '.join(PROVIDERS)}")
+        model = p.get("model")
+        if not isinstance(model, str) or not model or not MODEL_RE.match(model):
+            raise SettingsError(f"SECAI_LLM_FALLBACK[{i}].model is missing or malformed")
+        base_url = p.get("base_url")
+        if base_url is not None:
+            base_url = check_base_url(base_url)
+            if not PROVIDERS[provider]["custom_endpoint"]:
+                raise SettingsError(f"SECAI_LLM_FALLBACK[{i}]: base_url is only supported for an OpenAI-compatible provider")
+        api_key_env = p.get("api_key_env")
+        if api_key_env is not None and not _ENV_NAME_RE.match(api_key_env):
+            raise SettingsError(f"SECAI_LLM_FALLBACK[{i}].api_key_env must be an environment variable NAME "
+                                "(e.g. 'BACKUP_ANTHROPIC_KEY'), never a key value")
+        out.append({"provider": provider, "model": model, "base_url": base_url, "api_key_env": api_key_env})
+    return out
+
+
+def parse_mcp_servers(raw: str) -> list[dict]:
+    """Validates `--mcp-servers`/`SECAI_MCP_SERVERS`: a JSON array of 1+ remote MCP servers, each
+    `{"name", "url", "headers"?, "insecure"?}` (secai/mcp_client.py, ARTEX idea - its `mcphttp` package).
+    `url` is validated with the SAME `check_base_url` secai already applies to `--base-url` (the LLM
+    endpoint) - see secai/mcp_client.py's module docstring for why that bar, not a stricter dial-time one,
+    is the right consistency choice here. `name` becomes the `mcp__<name>__<tool>` prefix every one of that
+    server's tools is exposed under, so it must be a plain identifier - two servers sharing a name would
+    make their tools indistinguishable to the model."""
+    import json
+    try:
+        servers = json.loads(raw)
+    except json.JSONDecodeError as e:
+        raise SettingsError(f"--mcp-servers must be a JSON array of servers: {e}") from e
+    if not isinstance(servers, list) or not servers:
+        raise SettingsError("--mcp-servers must be a non-empty JSON array of servers")
+    seen_names = set()
+    out = []
+    for i, s in enumerate(servers):
+        if not isinstance(s, dict):
+            raise SettingsError(f"--mcp-servers[{i}] must be an object")
+        name = s.get("name")
+        if not isinstance(name, str) or not _MCP_NAME_RE.match(name):
+            raise SettingsError(f"--mcp-servers[{i}].name must be a plain identifier (letters, digits, underscore)")
+        if name in seen_names:
+            raise SettingsError(f"--mcp-servers[{i}].name {name!r} is used by more than one server")
+        seen_names.add(name)
+        url = s.get("url")
+        if not isinstance(url, str) or not url:
+            raise SettingsError(f"--mcp-servers[{i}].url is missing")
+        url = check_base_url(url)
+        headers = s.get("headers")
+        if headers is not None and (not isinstance(headers, dict) or not all(isinstance(v, str) for v in headers.values())):
+            raise SettingsError(f"--mcp-servers[{i}].headers must be an object of string values")
+        out.append({"name": name, "url": url, "headers": headers, "insecure": bool(s.get("insecure"))})
+    return out
 
 
 class ProbeItem(BaseModel):
@@ -150,6 +235,17 @@ class Settings:
 
     # ---------------- client construction ----------------
 
+    def _build_one(self, provider: str, model: str, base_url: str | None, key: str | None, level: str):
+        """One wrapped (cached) LLM/OpenAICompatLLM for `provider`/`model` - the single-profile path `make_llm`
+        always used before `SECAI_LLM_FALLBACK` existed, factored out so a pool member is built exactly the
+        same way as the primary."""
+        from .llm_cache import wrap_from_environment        # SECAI_LLM_CACHE=<dir> records and replays every call (secai/llm_cache.py)
+        if provider == "anthropic":
+            import anthropic
+            return wrap_from_environment(LLM(model=model, effort=level, client=anthropic.Anthropic(api_key=key) if key else None))
+        from .providers import OpenAICompatLLM
+        return wrap_from_environment(OpenAICompatLLM(model=model, base_url=base_url, api_key=key))
+
     def make_llm(self, effort: str | None = None):
         with self._lock:
             key, _ = self._resolve_key()
@@ -157,12 +253,17 @@ class Settings:
             level = effort or self.effort
         if not model:
             raise LLMError("Choose a model name in Settings first")
-        from .llm_cache import wrap_from_environment        # SECAI_LLM_CACHE=<dir> records and replays every call (secai/llm_cache.py)
-        if provider == "anthropic":
-            import anthropic
-            return wrap_from_environment(LLM(model=model, effort=level, client=anthropic.Anthropic(api_key=key) if key else None))
-        from .providers import OpenAICompatLLM
-        return wrap_from_environment(OpenAICompatLLM(model=model, base_url=base_url, api_key=key))
+        primary = self._build_one(provider, model, base_url, key, level)
+        fallback = self._env.get("SECAI_LLM_FALLBACK")
+        if not fallback:
+            return primary
+        from .llm_pool import LLMPool
+        profiles = parse_llm_fallback(fallback)
+        members = [primary]
+        for p in profiles:
+            members.append(self._build_one(p["provider"], p["model"], p.get("base_url"),
+                                           self._env.get(p["api_key_env"]) if p.get("api_key_env") else None, level))
+        return LLMPool(members)
 
     @staticmethod
     def _probe_tools(llm) -> bool:
@@ -202,7 +303,10 @@ class Settings:
 
     def test(self) -> dict:
         """Verify provider, key, model and structured-output support: a free check first, then one tiny structured call
-        and, for OpenAI-compatible endpoints, one tool call (agent mode needs it)."""
+        and, for OpenAI-compatible endpoints, one tool call (agent mode needs it). With SECAI_LLM_FALLBACK configured,
+        `make_llm` returns an LLMPool - `check_connection`'s `.client` property then resolves to the PRIMARY member's
+        client (LLMPool.client, mirroring .model/.provider), since this check's whole point is verifying the profile
+        the user is configuring, not whether a backup profile happens to work."""
         try:
             llm = self.make_llm(effort="low")
             llm.wait_budget = 0          # a key test reports a busy provider at once instead of waiting it out

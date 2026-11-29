@@ -228,6 +228,24 @@ hơn nhiều**, vì đây là đồ án về công cụ phòng thủ:
   cách mở rộng `_WRAPPERS` thêm 24 tên (mọi shell `-c`, `sudo`/`doas`, `timeout`/`nice`/`flock`/`xargs`/...) từ
   danh sách của ARTEX, cộng một guard riêng cho `find -exec`/`-execdir`/`-ok`/`-okdir` (giống ARTEX's
   `findExecMatches` tách `find` ra xử lý riêng). Xem [docs/related_work.md](docs/related_work.md) §28.
+  **Khảo sát toàn bộ 113K dòng còn lại của ARTEX** (27/29 package chưa từng đụng tới, sau khi được hỏi thẳng
+  "đã copy toàn bộ kiến trúc chưa" — câu trả lời thật là chưa, chỉ <1%): ~95% xác nhận KHÔNG áp dụng được, lý
+  do kiến trúc rõ ràng (server HTTP đa-tenant, Judge chờ người duyệt, MITM proxy, kênh báo vận hành viên —
+  secai luôn một lần scan, một target, không giám sát). 5 ý tưởng nhỏ thật sự đáng lấy, idea-only: planner
+  không lặp lại risk area đã có finding (prompt, từ `coverage_ledger`'s outcome "reported"); `run_scanner`
+  tool giờ bọc `wrap_artifact` như mọi tool khác (từ `bbot_ingest.go`); dedup finding trùng trong CÙNG một
+  lần scan qua `finding_fingerprint.py` đã có sẵn (từ `addFinding`); một worker kẹt không còn sập cả phần
+  scan còn lại, chỉ `BudgetExhausted` mới dừng hẳn (từ `terminalreason.go`); và **`secai/llm_pool.py`** ←
+  `llmpool` package — failover giữa nhiều LLM profile/key khi một cái hết quota/bị từ chối (circuit breaker
+  mềm/cứng, cooldown 1/5/30 phút), giải quyết đúng vấn đề đã gặp thật (hết quota giữa chừng, không có gì để
+  chuyển sang) — opt-in qua `--llm-fallback`/`SECAI_LLM_FALLBACK`, không set thì không đổi gì. Riêng, người
+  dùng còn yêu cầu thêm **hỗ trợ MCP** (NĂNG LỰC MỚI, không phải vá lỗ hổng — mọi tool khác bị giới hạn trong
+  MỘT container sandbox, một MCP server thì do người vận hành cấu hình và gọi qua mạng mở):
+  **`secai/mcp_client.py`** ← `mcphttp` package — port giao thức dây (JSON-RPC 2.0/HTTP, `initialize`,
+  `tools/list`, `tools/call`), KHÔNG port SSE cũ, bảo vệ DNS-tại-dial (dùng lại `check_base_url` đã có cho
+  `--base-url` thay vì bịa chuẩn chặt hơn riêng cho MCP), hay tầng hỏi người dùng (cờ `--mcp-servers` nêu tên
+  server trước chính là sự đồng ý) — opt-in qua `--mcp-servers`/`SECAI_MCP_SERVERS`. Xem
+  [docs/related_work.md](docs/related_work.md) §29.
 
 ```
 secai/

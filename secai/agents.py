@@ -903,7 +903,7 @@ def scan_gate(report: ScanReport, http: TargetHTTP) -> str | None:
 def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_requests: int = DEFAULT_MAX_REQUESTS,
                run_id: str | None = None, allow_shell: bool = False, allow_tools: bool = True,
                skills: bool = False, fixed_target: Path | None = None, shell_allow: list[list[str]] | None = None,
-               shell_max_risk: str | None = None, **limits) -> tuple[ScanReport, AgentRun]:
+               shell_max_risk: str | None = None, mcp_servers: list[dict] | None = None, **limits) -> tuple[ScanReport, AgentRun]:
     """`allow_shell=True` (opt-in, secai scan --agent --shell): also give the agent `run_in_target`, which runs
     an arbitrary shell command INSIDE the sandboxed target container (never on the host). The container is the
     project's existing sandbox - `--internal` network, no host access, cap-dropped, read-only but /tmp - so
@@ -930,7 +930,12 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
     finish, re-run every `exploited` finding's own cited request sequence against a FRESH, separate sandboxed
     instance of `fixed_target` (secai/retester.py), setting each finding's `fixed_status`
     (still_reproducible/fixed/cannot_confirm). Runs after the original target's sandbox has already torn down;
-    only an independent copy of what was sent (`http.specs`) is kept, not a live connection to it."""
+    only an independent copy of what was sent (`http.specs`) is kept, not a live connection to it.
+
+    `mcp_servers` (opt-in, `secai scan --agent --mcp-servers JSON`): also give the agent every tool a remote
+    MCP server exposes (secai/mcp_client.py, ARTEX idea - its `mcphttp` package), named `mcp__<server>__<tool>`.
+    Unlike every other tool here, this reaches OUTSIDE the sandboxed target over the open network to a server
+    the operator configured in advance - see the module's own docstring for what that means and does not mean."""
     run_id = run_id or new_run_id("agent")
     from .external_scanners import scanner_tool
     from .oracles import KINDS as ORACLE_KINDS
@@ -959,6 +964,9 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
               "one exists. `cross_identity_read` only proves an unauthorized READ; use `cross_identity_write` for an unauthorized WRITE (one "
               "identity's request changes an object another identity owns) - don't stop at a GET-only check coming back blocked and conclude "
               "the object is safe; try the write path too, as a different identity.\n\n")
+    if mcp_servers:
+        extra += ("You also have tools from remote MCP server(s) " + ", ".join(s["name"] for s in mcp_servers) +
+                  " (named mcp__<server>__<tool>) - each tool's own description and schema explain what it does.\n\n")
     if skills:
         from .skill_lib import category_skills, preload_notes, skill_index, stack_hints
         hints = [*stack_hints(target), "offensive-api-abuse", "offensive-api-security"]    # the last two unconditionally: this agent always tests an HTTP API
@@ -994,6 +1002,9 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
             tools.append(shell_tool(f"secai-target-{run_id}", allow_patterns=shell_allow, max_risk=shell_max_risk))
         if allow_tools:
             tools.append(scanner_tool(net, port, work_dir / "scanner_out"))
+        if mcp_servers:
+            from .mcp_client import mcp_tools
+            tools += mcp_tools(mcp_servers)
         if skills:
             tools.append(_playbook_tool())
             tools.append(_skill_tool())
@@ -1093,8 +1104,11 @@ request yourself, you have no tools. Each round you are shown the attack-surface
 already written back (findings and coverage rows), the running todolist (intents already dispatched, each
 marked done once a worker resolved it), and the capability_ledger (what access the scan currently holds or has
 proven unreachable on the target - see below). Emit 1 to 4 NEW intents this round - never repeat an intent
-already in the todolist, never one a coverage row already closed with a real outcome - or emit none, with
-done=true, once nothing left suggests a direction worth a worker's budget. Prioritise entry points with auth
+already in the todolist, never one a coverage row already closed with a real outcome, and never one
+findings_so_far already shows a finding for at the same entry point and weakness (a risk area that already
+produced a finding gets no coverage row of its own - see WORKER_SYSTEM_PLANNED - so findings_so_far, not
+coverage_so_far, is where you check this one) - or emit none, with done=true, once nothing left suggests a
+direction worth a worker's budget. Prioritise entry points with auth
 none/unknown and ones that take ids; follow up on anything a fact flagged as suspicious (e.g. an error message,
 a hint a previous worker left). An intent is ONE bounded, testable hypothesis at ONE entry point, not a vague
 direction - a worker will test exactly what you write and nothing broader.
@@ -1132,7 +1146,7 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
                        run_id: str | None = None, allow_shell: bool = False, allow_tools: bool = True,
                        skills: bool = False, fixed_target: Path | None = None, shell_allow: list[list[str]] | None = None,
                        shell_max_risk: str | None = None, max_planner_rounds: int = 6, max_intents_per_round: int = 4,
-                       worker_max_steps: int = 12, capability_strict: bool = False,
+                       worker_max_steps: int = 12, capability_strict: bool = False, mcp_servers: list[dict] | None = None,
                        **limits) -> tuple[ScanReport, list[AgentRun]]:
     """`secai scan --agent --planner`: the planner/worker split above, instead of `agent_scan`'s one continuous
     loop. `max_planner_rounds` bounds how many times the planner is asked (each round it may propose up to
@@ -1147,7 +1161,11 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
     `report.capabilities` (secai/capability_ledger.py, ARTEX idea): an intent whose `consumes`/`gains`
     (secai/agents.py's Intent) fails `CapabilityLedger.check_intent` is, by default (shadow), dispatched anyway
     with the warning recorded on its todolist entry; pass `capability_strict=True` (or SECAI_CAPABILITY_STRICT=1)
-    to skip dispatching it instead."""
+    to skip dispatching it instead. Two different intents independently rediscovering the SAME underlying
+    weakness are deduped by `finding_fingerprint()` (cwe + entry_point + a best-effort parameter hint) as they
+    merge in: the later one is dropped from `report.findings` and noted on its own todolist entry as
+    `duplicate_findings`, so the report never double-counts one weakness under two ids. `mcp_servers` (opt-in):
+    same as `agent_scan`'s own - every worker gets every configured MCP server's tools; see secai/mcp_client.py."""
     run_id = run_id or new_run_id("agent-planned")
     from .capability_ledger import CapabilityLedger, capability_strict_enabled
     from .external_scanners import scanner_tool
@@ -1173,6 +1191,9 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
             tools.append(shell_tool(f"secai-target-{run_id}", allow_patterns=shell_allow, max_risk=shell_max_risk))
         if allow_tools:
             tools.append(scanner_tool(net, port, work_dir / "scanner_out"))
+        if mcp_servers:
+            from .mcp_client import mcp_tools
+            tools += mcp_tools(mcp_servers)
         if skills:
             tools.append(_playbook_tool())
             tools.append(_skill_tool())
@@ -1213,14 +1234,51 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
                         WORKER_SYSTEM_PLANNED, _worker_task(intent, max_requests - http.count), WorkerResult,
                         gate=lambda result, _run: scan_gate(ScanReport(findings=result.findings, secure_entry_points=[]), http))
                 except LLMError as e:
-                    # BudgetExhausted (a subclass) means the shared pool is gone; anything else means this ONE
-                    # worker got stuck (e.g. never submitted after its own step/repeated-call ceiling) - either
-                    # way, stop dispatching further intents rather than losing every earlier worker's findings
-                    # to an uncaught crash. The stuck intent itself stays "pending" in the todolist, honestly.
-                    stopped_early = "budget" if isinstance(e, BudgetExhausted) else "worker_error"
-                    break
+                    # BudgetExhausted (a subclass) means the shared pool is gone - nothing left for ANY later
+                    # worker either, so stop dispatching entirely. Any other LLMError means this ONE worker
+                    # got stuck (e.g. never submitted even after its own step/repeated-call ceiling's nudge -
+                    # AgentLoop.run already tried that) or hit a transient provider failure; the shared budget
+                    # already correctly charged whatever it spent (AgentLoop.run's own finally), so there is
+                    # nothing broken about continuing to the NEXT intent rather than losing every remaining
+                    # round to one bad worker (ARTEX idea, its agent/terminalreason.go: a worker's termination
+                    # reason decides whether the PLANNER should treat it as "try a different angle" or "stop
+                    # everything" - secai's two-way split, budget vs not, is this project's version of that
+                    # same distinction without ARTEX's ~10-way reason taxonomy, which assumes a concurrent,
+                    # long-running engine this one-shot sequential loop has no use for).
+                    if isinstance(e, BudgetExhausted):
+                        stopped_early = "budget"
+                        break
+                    for t in todolist:
+                        if t["id"] == intent.id:
+                            t["status"] = "worker_error"
+                            if cap_warnings:
+                                t["capability_warning"] = "; ".join(cap_warnings)
+                    continue
                 runs.append(run)
-                findings += run.result.findings
+                # Cross-intent dedup, within this ONE scan: two different intents (this round or an earlier
+                # one) can independently rediscover the SAME underlying weakness - without this, the report
+                # would carry it twice under two different D0x ids, inflating finding counts and severity
+                # totals. finding_fingerprint() already exists for exactly this identity question (previously
+                # wired only into the standalone `secai scan-diff` CLI command, comparing two SEPARATE runs);
+                # using it here too closes the one place within a single run it was not yet applied (ARTEX
+                # idea: agent/tools.go's addFinding has its own advisory, LLM-judged dedup for this same
+                # case - secai's is unconditional and fingerprint-based instead, since a deterministic
+                # identity already exists here, not an LLM call to add). A finding whose fingerprint cannot
+                # be computed (ambiguous cwe/entry_point - finding_fingerprint's own documented "" case) is
+                # never treated as a duplicate of anything, including another ambiguous one.
+                from .finding_fingerprint import finding_fingerprint
+                existing_fps = {finding_fingerprint(f): f for f in findings if finding_fingerprint(f)}
+                new_findings, duplicates = [], []
+                for f in run.result.findings:
+                    fp = finding_fingerprint(f)
+                    original = existing_fps.get(fp) if fp else None
+                    if original is not None:
+                        duplicates.append((f.id, original.id))
+                    else:
+                        new_findings.append(f)
+                        if fp:
+                            existing_fps[fp] = f
+                findings += new_findings
                 coverage += run.result.coverage
                 # Oracle-confirmed now, same check agent_scan_planned's own post-loop block repeats at the end
                 # for every finding - computed here too so a capability can be registered the SAME round it was
@@ -1237,6 +1295,8 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
                         t["status"] = "done"
                         if cap_warnings:
                             t["capability_warning"] = "; ".join(cap_warnings)
+                        if duplicates:
+                            t["duplicate_findings"] = [{"id": dup_id, "same_as": original_id} for dup_id, original_id in duplicates]
             if stopped_early:
                 break
         from .dynamic_scan import (enforce_entry_point_coverage, keep_cited, keep_coverage_cited, keep_coverage_consistent,

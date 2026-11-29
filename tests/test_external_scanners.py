@@ -114,7 +114,9 @@ def test_scanner_tool_runs_one_tool_and_returns_parsed_summary(monkeypatch, tmp_
         '{"template-id":"sqli","info":{"name":"SQLi","severity":"high"},"matched-at":"/orders"}', None))
     tool = es.scanner_tool("secai-net-x", 8000, tmp_path / "out")
     assert tool.name == "run_scanner"
-    out = json.loads(tool.handler({"tool": "nuclei"}))
+    raw = tool.handler({"tool": "nuclei"})
+    assert raw.startswith('<artifact name="run_scanner: nuclei">')   # same untrusted-content wrapping every other tool's output gets
+    out = json.loads(raw.split("\n", 1)[1].rsplit("\n", 1)[0])
     assert out["tool"] == "nuclei" and out["count"] == 1
     assert out["findings"][0]["title"] == "SQLi" and out["findings"][0]["evidence_id"].startswith("nuclei:")
     with pytest.raises(ValueError, match="tool must be one of"):

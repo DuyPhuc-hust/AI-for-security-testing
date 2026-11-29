@@ -347,6 +347,16 @@ def _scan(args, llm):
         raise SystemExit("error: --shell-max-risk needs --shell")
     if args.capability_strict and not args.planner:
         raise SystemExit("error: --capability-strict needs --planner")
+    mcp_servers = None
+    mcp_servers_raw = args.mcp_servers or os.environ.get("SECAI_MCP_SERVERS")
+    if mcp_servers_raw:
+        from .settings import parse_mcp_servers
+        try:
+            mcp_servers = parse_mcp_servers(mcp_servers_raw)
+        except SettingsError as e:
+            raise SystemExit(f"error: --mcp-servers: {e}")
+        if not args.agent:
+            raise SystemExit("error: --mcp-servers needs --agent")
     if args.agent:
         if args.sandbox != "docker":
             raise SystemExit("error: --agent scan needs --sandbox docker (the target runs in the isolated network)")
@@ -359,14 +369,15 @@ def _scan(args, llm):
                                                            max_planner_rounds=args.planner_rounds,
                                                            max_intents_per_round=args.intents_per_round,
                                                            worker_max_steps=args.worker_max_steps,
-                                                           capability_strict=args.capability_strict, **_limits(args))
+                                                           capability_strict=args.capability_strict,
+                                                           mcp_servers=mcp_servers, **_limits(args))
             _save_trace(args, "dynamic_scan", *runs)
         else:
             scan_report, run = agents.agent_scan(args.target, llm, entry_points, work_dir,
                                                  max_requests=args.max_requests, allow_shell=args.shell,
                                                  allow_tools=not args.no_external_tools, skills=args.skills or not args.no_skills,
                                                  fixed_target=args.fixed, shell_allow=shell_allow,
-                                                 shell_max_risk=args.shell_max_risk, **_limits(args))
+                                                 shell_max_risk=args.shell_max_risk, mcp_servers=mcp_servers, **_limits(args))
             _save_trace(args, "dynamic_scan", run)
     else:
         if args.fixed:
@@ -411,6 +422,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--base-url", help="endpoint for OpenAI-compatible servers, e.g. http://localhost:11434/v1 (Ollama)")
     ap.add_argument("--llm-cache", type=Path, metavar="DIR", help="record every model call in DIR and answer a repeated call from it (no quota spent twice)")
     ap.add_argument("--replay", action="store_true", help="with --llm-cache: never call the model; a call that was not recorded is an error (re-score offline)")
+    ap.add_argument("--llm-fallback", metavar="JSON", help="a JSON array of additional LLM profiles tried, in order, "
+                    "when the primary provider/model above fails (secai/llm_pool.py, ARTEX idea - its llmpool package's "
+                    "failover chain): each entry is {\"provider\", \"model\", \"base_url\"?, \"api_key_env\"?} - "
+                    "api_key_env names an ENV VAR to read that profile's key from, same env-only rule as the primary "
+                    "key. A soft-trip circuit breaker (3 consecutive non-quota failures, or a daily/billing quota "
+                    "message on the first one) skips a broken profile for a 1/5/30-minute cooldown ladder before "
+                    "retrying it. Omit (default): unchanged, single-profile behavior")
     ap.add_argument("--effort", default=DEFAULT_EFFORT, choices=["low", "medium", "high", "xhigh", "max"])
     ap.add_argument("--requirements", type=Path, default=DEFAULT_REQUIREMENTS,
                     help="policy library or custom requirements (YAML); default: policies/catalog.yaml")
@@ -646,6 +664,12 @@ def main(argv: list[str] | None = None) -> int:
                     "whose consumes/gains fails the exploitation capability ledger check (secai/capability_ledger.py, "
                     "ARTEX idea - its agent/capability.go) instead of the default shadow mode (dispatch anyway, "
                     "record the warning on its todolist entry). Same effect as SECAI_CAPABILITY_STRICT=1")
+    sc.add_argument("--mcp-servers", metavar="JSON", help="(default: $SECAI_MCP_SERVERS) --agent only: a JSON array of remote MCP servers "
+                    "(secai/mcp_client.py, ARTEX idea - its mcphttp package) whose tools the agent also gets, "
+                    "named mcp__<server>__<tool>: each entry is {\"name\", \"url\", \"headers\"?, \"insecure\"?}. "
+                    "Unlike every other tool here, this reaches OUTSIDE the sandboxed target over the open "
+                    "network to a server configured in advance - see the module's own docstring for what that "
+                    "does and does not mean. Omit (default): no MCP tools at all, unchanged from before this existed")
 
     t.add_argument("--review", type=Path, default=Path("reports/code_review.json"), help="code_review.json from module 4")
     t.add_argument("--threat-model", type=Path, help="threat_model.json from module 3 (optional)")
@@ -710,6 +734,13 @@ def main(argv: list[str] | None = None) -> int:
             os.environ["SECAI_LLM_CACHE_MODE"] = "replay" if args.replay else "cache"
         elif args.replay:
             ap.error("--replay needs --llm-cache DIR")
+        if args.llm_fallback:
+            from .settings import parse_llm_fallback
+            try:
+                parse_llm_fallback(args.llm_fallback)   # validate up front - a bad profile should not surface only mid-scan
+            except SettingsError as e:
+                ap.error(f"--llm-fallback: {e}")
+            os.environ["SECAI_LLM_FALLBACK"] = args.llm_fallback
         if needs_llm:
             settings = Settings(env_key_on_custom_endpoint=True)
             settings.update(provider=args.provider, model=args.model, base_url=args.base_url, effort=args.effort)

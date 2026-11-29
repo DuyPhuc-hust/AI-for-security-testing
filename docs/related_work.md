@@ -848,3 +848,76 @@ ca `find` thường (không `-exec`) vẫn chạy bình thường. Suite đầy 
 `argv_compound.go` không nằm ở bộ máy AST-walking (không khớp kiến trúc secai), mà ở DANH SÁCH chương trình nó
 đã xác định là nguy hiểm khi dùng làm wrapper. Tách đúng "ý tưởng cốt lõi" khỏi "cơ chế cụ thể" rồi áp đúng
 cơ chế vào kiến trúc đích là cách port đúng, không phải dịch tay 1156 dòng cho một mô hình chính sách khác hẳn.
+
+## 29. Khảo sát toàn bộ 113K dòng còn lại của ARTEX (27/29 package chưa từng đụng tới), 2026-11-29
+
+Sau §28, người dùng hỏi thẳng: "đã copy toàn bộ kiến trúc cách hoạt động chưa" — câu trả lời thật là CHƯA: 5
+port + vài ý tưởng trước đó mới chỉ chạm 2 trong 29 package (`agent/`, `intercept/`), chưa tới 1% trong số
+113.223 dòng Go (không tính test) của ARTEX. Đã nói thẳng con số này với người dùng thay vì để họ tưởng
+"xong rồi", rồi hỏi họ có muốn khảo sát hết phần còn lại không — họ chọn "khảo sát toàn bộ".
+
+**Phương pháp:** chạy 4 fork song song (mỗi fork tự clone ARTEX về máy riêng, đọc thật sự — không chỉ đoán từ
+tên file/package như một lần suýt sai với `capability.go` trước đây), chia đều 27 package còn lại:
+- Fork A: `db/` (69 file, toàn bộ schema.sql)
+- Fork B: `agent/` phần còn lại + toàn bộ `traffic/` (92 file)
+- Fork C: `server/` (111 file) + `intercept/`/`guard/`/`egress/` còn lại (135 file)
+- Fork D: 16 package nhỏ còn lại (notify, chatbridge, sidequestion, mcphttp, llmpool, llmrec, config, report,
+  evidence, enrich, knowledge, archivestore, hardening, skills, cmd, web, extension) + mọi doc/*.md chưa đọc
+
+**Kết luận chính, ~95% codebase: xác nhận KHÔNG áp dụng được, có lý do kiến trúc rõ ràng cho từng phần** —
+không phải "lười khảo sát", mà vì ARTEX là một DỊCH VỤ chạy dài hạn, nhiều người vận hành, nhiều mục tiêu
+cùng lúc (HTTP API ~270 route, Postgres đa-tenant, hàng đợi phê duyệt con người, kênh báo động vận hành viên,
+MITM proxy bắt traffic tuỳ ý, trình duyệt extension), còn secai luôn là MỘT lần scan, MỘT target trong
+sandbox, không giám sát, có ngân sách cứng. Chi tiết xem báo cáo gốc của từng fork (đã tóm tắt trong hội
+thoại); đáng chú ý: `intercept/intercept.go` (999 dòng, "Judge" — bộ máy allow/deny/ask thật) hoá ra chỉ là
+lớp điều phối quanh MỘT HÀNG ĐỢI CHỜ NGƯỜI DUYỆT, còn các "nguyên liệu" nó dùng (argv, risk score) đã port rồi
+từ §26-27; `server/engine.go`'s "quiet mode" (bỏ qua vòng lập kế hoạch dư thừa) chỉ giải quyết vấn đề NHIỀU
+WORKER CHẠY SONG SONG — `agent_scan_planned` là tuần tự, không có vấn đề đó để giải quyết.
+
+**5 ý tưởng nhỏ, có giới hạn rõ, thật sự đáng lấy** (idea-only — không có code Go dịch được 1:1 như
+argv.go/risk.go/finding_fingerprint.go trước đây):
+
+1. `db/schema.sql`'s `coverage_ledger` outcome "reported" (khoá `UNIQUE(task_id, surface, risk_area)` khiến
+   planner không thử lại một risk area đã có finding, cùng cách nó không thử lại risk area đã "sạch"). secai
+   không có DB để enforce bằng schema, và thêm một CoverageOutcome mới sẽ MÂU THUẪN với quy tắc đã có từ
+   trước ("risk area đã có finding thì không cần coverage row riêng" — xem `WorkerResult`'s docstring) — nên
+   cách vá đúng là THÊM VÀO PROMPT của `PLANNER_SYSTEM`, cùng loại hướng dẫn "đừng lặp lại" nó đã có sẵn.
+2. `agent/bbot_ingest.go`'s kỷ luật (chỉ trường có kiểu/đã kiểm mới được hành động; văn bản tự do luôn là dữ
+   liệu trơ) — khi đi kiểm lại theo tinh thần này, phát hiện `secai/external_scanners.py`'s `run_scanner` là
+   TOOL DUY NHẤT trong cả dự án trả JSON thô, không qua `wrap_artifact` (mọi tool khác — http_request,
+   run_oracle, đọc file — đều đã qua ranh giới tin cậy này). Vá bằng cách bọc giống mọi nơi khác.
+3. `agent/tools.go`'s `addFinding` dedup (LLM tự phán đoán) — secai đã có nhận dạng xác định cho đúng câu hỏi
+   này (`finding_fingerprint.py`, trước đây chỉ nối vào lệnh `scan-diff` so 2 LẦN SCAN KHÁC NHAU) — áp dụng
+   thêm vào nơi duy nhất trong MỘT lần scan chưa dùng tới: 2 intent khác nhau cùng tình cờ tìm lại một lỗi
+   không còn nhân đôi báo cáo dưới 2 id khác nhau nữa.
+4. `agent/terminalreason.go`'s ~10 lý do một worker kết thúc (hết lượt/timeout/lỗi model/hook chặn/...) —
+   rút gọn về đúng 1 phân biệt còn ý nghĩa cho một vòng lặp TUẦN TỰ, không đồng thời:
+   `BudgetExhausted` (ngân sách chung thật sự hết, dừng tất cả) khác với mọi `LLMError` khác (một worker kẹt,
+   bỏ qua, làm tiếp intent kế tiếp thay vì sập cả phần scan còn lại — ngân sách đã được trừ đúng dù thế nào).
+5. `llmpool` (health.go's circuit breaker + pool.go's chuỗi failover có thứ tự) — port thành
+   `secai/llm_pool.py`, xem docstring riêng của module để biết chi tiết phần nào port/không port. Động lực
+   là vấn đề THẬT đã gặp: một key duy nhất hết quota giữa chừng, không có gì để chuyển sang (ghi nhận 2 lần
+   trong bộ nhớ dự án). Opt-in qua `SECAI_LLM_FALLBACK`/`--llm-fallback`; không set thì không đổi gì cả.
+
+**Ngoài 5 ý tưởng trên, người dùng tách riêng yêu cầu thêm 2 việc nữa** (không phải lỗ hổng tìm thấy, mà
+quyết định mở rộng phạm vi): hỗ trợ MCP và PoE phân cấp.
+
+**MCP tool support (`secai/mcp_client.py`) ← `mcphttp` package.** Đây là NĂNG LỰC MỚI thật sự, không phải vá
+lỗ hổng — mọi tool khác của `--agent` đều bị giới hạn trong MỘT container sandbox; một MCP server là do người
+vận hành cấu hình và được gọi qua mạng mở, lần đầu mở rộng phạm vi hoạt động ra ngoài sandbox. Port đúng giao
+thức dây (JSON-RPC 2.0 qua HTTP POST, bắt tay `initialize`, `tools/list`, `tools/call`, header
+`Mcp-Session-Id`, cách đặt tên `mcp__<server>__<tool>`), KHÔNG port: transport SSE cũ trước 2025 (chỉ làm
+Streamable HTTP, bản hiện hành), bảo vệ DNS-tại-thời-điểm-dial (ARTEX's `PinnedDialer`/`blockInternalDial` —
+dùng lại `check_base_url` đã có sẵn cho `--base-url`, giữ đúng mức secai đã chấp nhận ở chỗ khác thay vì bịa
+ra một chuẩn chặt hơn chỉ riêng cho MCP), và tầng "hỏi người dùng" (secai's `--agent` vốn đã chạy không giám
+sát; cờ `--mcp-servers` tự nó, nêu tên server cụ thể từ trước, chính là sự đồng ý của người vận hành). Opt-in
+qua `--mcp-servers`/`SECAI_MCP_SERVERS`; không set thì không có tool MCP nào cả. Mọi kết quả tool vẫn qua
+`wrap_artifact` như mọi tool khác.
+
+Test: 10 test thuần (`tests/test_mcp_client.py`, server HTTP giả cục bộ thật — không phải MCP server thật
+nhưng là round-trip HTTP thật) + 8 test validate `parse_mcp_servers` (`tests/test_settings.py`) + 1 test
+Docker thật (`tests/test_agent.py` — agent gọi tool MCP qua đường tool-call bình thường, kết quả wrap đúng).
+
+**PoE phân cấp**: xem mục riêng bên dưới khi hoàn thành (đang triển khai).
+
+Test, suite, commit: xem docs/changelog.md (2026-11-29).
