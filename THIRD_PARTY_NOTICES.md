@@ -451,3 +451,15 @@ only the artifact/risk-area-name shape was. Closes a real, previously-unguarded 
 caught an agent concluding "the whole route space is exhausted" from a handful of guessed paths in self-discovery mode
 (`--agent` with no `--review` map), unlike a route a GIVEN map already names, which `enforce_entry_point_coverage` already
 holds the agent accountable for.
+
+`secai/capability_ledger.py` adapts ARTEX's `agent/capability.go` (its `record_capability` tool, ARTEX issue #613): the
+MODEL (`verb`/`object`/`held`/`closed` status, `consumes`/`gains` labels on an Intent and `closed_capabilities` on a
+PlannerOutput - `secai/agents.py`) but not the self-attestation. ARTEX trusts its agent to call `record_capability`
+directly, marking its own capability "held" with evidence/confidence text it wrote itself; secai does not let a model
+self-attest ground truth anywhere else in this codebase (`scan_gate`, `keep_cited`, every `run_oracle` design), so a
+capability here only becomes `held, verified=True` once the ORCHESTRATOR (`agent_scan_planned`, not the planner or
+worker) sees the oracle layer itself confirm the finding that earned it - the planner's `gains` declaration is a plan
+annotation, never taken on faith. ARTEX's "required" status and its env-var-gated tool-call rejection were not ported
+(see the module's own docstring for why); `SECAI_CAPABILITY_STRICT`/`--capability-strict` is secai's own equivalent
+decision point instead - skip dispatching a bad intent outright rather than warning and continuing (shadow, the
+default). Unmeasured against a live LLM; see docs/related_work.md §27 and docs/changelog.md (2026-11-29).

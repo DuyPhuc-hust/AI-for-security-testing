@@ -212,7 +212,14 @@ hơn nhiều**, vì đây là đồ án về công cụ phòng thủ:
   `--review`) kết luận "đã dò hết route" sau vài path đoán mò 404, không gì bắt được lời kết luận đó trước
   giờ. Giờ cần 5 bằng chứng (wordlist thật ≥50 mục, nested path, tham số, ma trận method, docs/JS tĩnh) mới
   được giữ `no_issue_found`/`ruled_out`, thiếu thì tự demote về `needs_follow_up`. Xem
-  [docs/related_work.md](docs/related_work.md) §26.
+  [docs/related_work.md](docs/related_work.md) §26. **Sổ ghi năng lực khai thác**
+  ([secai/capability_ledger.py](secai/capability_ledger.py)) ← `agent/capability.go` của ARTEX — planner gắn
+  `consumes`/`gains` (nhãn verb:object) lên mỗi intent, có thể `closed_capabilities` (bắt buộc lý do) khi một
+  hướng đã chứng minh là ngõ cụt; khác ARTEX ở chỗ một năng lực chỉ thành `held, verified=True` khi CHÍNH CODE
+  thấy tầng oracle đã CONFIRMED finding chứng minh cho nó, không bao giờ theo lời tự nhận của model (cùng kỷ
+  luật với `scan_gate`/`keep_cited` ở mọi nơi khác trong dự án). `--capability-strict` (mặc định tắt, shadow
+  mode) bỏ qua hẳn một intent còn tiêu thụ năng lực đã đóng, thay vì chỉ cảnh báo rồi vẫn chạy. Xem
+  [docs/related_work.md](docs/related_work.md) §27.
 
 ```
 secai/

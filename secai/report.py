@@ -600,6 +600,15 @@ def scan_markdown(report, tests_dir: Path) -> str:
                "| ID | Entry point | Risk area | Hypothesis | Status |", "|---|---|---|---|---|"]
         out += [f"| {t['id']} | `{t['entry_point']}` | {_cell(t['risk_area'])} | {_cell(t['hypothesis'])} | {t['status']} |"
                 for t in report.todolist]
+    if report.capabilities:
+        out += ["", "## Capability ledger (planner mode)",
+               "What access the scan holds on the target, or has proven unreachable - a `held, verified=True` "
+               "row is registered only once the oracle layer confirmed the finding that earned it, never on "
+               "the planner's or worker's own account (ARTEX idea, its agent/capability.go - see "
+               "THIRD_PARTY_NOTICES.md).", "",
+               "| ID | Status | Verb | Object | Verified | Note |", "|---|---|---|---|---|---|"]
+        out += [f"| {c['id']} | {c['status']} | {_cell(c['verb'])} | {_cell(c['object'])} | {c['verified']} | "
+                f"{_cell(c.get('close_reason') or c['evidence'])} |" for c in report.capabilities]
     if report.retest:
         out += ["", "## Retested against the fixed build",
                "Each confirmed finding's own cited requests, replayed in order against a FRESH, separate "

@@ -2649,3 +2649,49 @@ gọi hàm mới. Suite đầy đủ xanh: 1324 passed (nhanh) + 19 passed (Dock
 'route_discovery' khi ở chế độ `--planner` tự khám phá — `agent_scan_planned`'s planner hiện giả định luôn có
 map sẵn, không có hướng dẫn tự khám phá như `agent_scan` một-vòng-lặp có; đây là lỗ hổng riêng, có từ trước khi
 có thay đổi hôm nay, không phải do thay đổi này gây ra — để lại ghi chú cho vòng sau.
+
+## 2026-11-29 (tiếp): `secai/capability_ledger.py` — sổ ghi năng lực khai thác, port thứ năm từ ARTEX (`agent/capability.go`)
+
+Khảo sát hai ứng viên còn lại đã ghi ở vòng trước (`intercept/argv_compound.go`, `agent/capability.go`), chọn
+port `capability.go` trước: đây là phần GẦN NHẤT với yêu cầu ban đầu của người dùng ("copy cả kiến trúc hệ
+thống") còn chưa làm — một sổ ghi những quyền/năng lực đã chiếm được trên target (vd "đọc được đơn hàng của
+người khác") và những hướng đã chứng minh là ngõ cụt, để planner KHÔNG phải dò lại từ đầu mỗi vòng hay thử lại
+một hướng đã biết vô dụng. `argv_compound.go` (1156 dòng, mô hình allow/deny/ask ba mức) để lại cho vòng sau,
+lý do không đổi so với lần trước.
+
+**Khác biệt cố ý, không phải thiếu sót:** ARTEX để AGENT tự gọi tool `record_capability` và tự xác nhận trạng
+thái "held" bằng văn bản evidence/confidence TỰ VIẾT. secai không để model tự xác nhận sự thật ở bất kỳ đâu
+khác (`scan_gate`, `keep_cited`, toàn bộ `run_oracle`), nên ở đây cũng vậy: một năng lực chỉ thành
+"held, verified=True" khi CHÍNH `agent_scan_planned` (không phải planner hay worker) thấy tầng oracle đã
+CONFIRMED finding chứng minh cho nó. `Intent.gains` (verb:object, vd "read:alice_order_as_bob") chỉ là chú
+thích kế hoạch, không được tin ngay. Đóng một năng lực (`PlannerOutput.closed_capabilities`, status=closed,
+bắt buộc lý do) vẫn để planner quyết — đó là xét đoán trên dữ kiện đã có, không phải tuyên bố sự thật mới.
+
+**Không port:** trạng thái "required" (planner đã tự nhiên thể hiện qua `Intent.consumes` mỗi vòng, không cần
+một dòng sổ riêng cho một chiến dịch ngắn, một-lần như secai). Cơ chế strict/shadow của ARTEX (`ARTEX_CAPABILITY_STRICT`)
+chặn MỘT LỆNH GỌI TOOL; planner của secai không có tool, chỉ xuất JSON có cấu trúc, nên tương đương là có DỊCH
+hẳn một intent hay không — mặc định (shadow) vẫn dịch kèm cảnh báo ghi vào `todolist[i]["capability_warning"]`;
+`--capability-strict`/`SECAI_CAPABILITY_STRICT=1` bỏ qua hẳn, đánh dấu `status: "skipped_capability"`.
+
+**Nối vào `agent_scan_planned`:** `PLANNER_SYSTEM` dạy thêm đoạn về `consumes`/`gains`/`closed_capabilities`;
+`_planner_state()` gửi kèm `capability_ledger` (held/closed) mỗi vòng; sau mỗi worker, tính lại
+`confirmed_now` từ `http.oracle_results` (giống hệt khối tính `f.status = "exploited"` cuối hàm, chỉ sớm hơn,
+trong vòng lặp) để biết `gains` có thật sự được chứng minh hay không. `report.capabilities` (field mới trên
+`ScanReport`) và mục "Capability ledger (planner mode)" mới trong `scan_markdown`.
+
+**Test:** 11 test thuần không cần Docker (`tests/test_capability_ledger.py` — gán id tăng dần, đóng/consume,
+mọi loại cảnh báo của `check_intent`, overview tách held/closed). 3 test Docker THẬT mới trong
+`tests/test_agent_scan_planned.py`: một năng lực chỉ được ghi nhận sau một lệnh `run_oracle` kind=
+cross_identity_read THẬT xác nhận IDOR trên samples/vuln_shop (bob đọc được order 1 của alice qua
+`/orders/<id>`, không có kiểm tra chủ sở hữu) — khác với `_IDOR_FINDING` cũ (dùng để test cơ chế điều phối,
+cố tình KHÔNG qua oracle); đóng năng lực rồi để một intent khác tiêu thụ nó ở cả hai chế độ shadow/strict,
+xác nhận strict thực sự KHÔNG chạy worker thứ hai. Cộng 1 test markdown. 1 test có sẵn
+(`test_agent_scan_planned_dispatches_an_intent_merges_its_finding_and_stops_when_the_planner_is_done`) được
+sửa — thêm `gains=[...]` cho intent của nó để không dính cảnh báo "no capability gain" mới, vì test đó đang
+kiểm cơ chế điều phối chứ không phải sổ ghi năng lực.
+
+Suite đầy đủ xanh: 1336 passed/1 skipped (nhanh) + 22 passed (Docker, toàn bộ — 3 test mới + 19 cũ).
+
+**Chưa đo bằng agent thật.** Đây là port thứ năm và cũng là port cuối cùng được khảo sát trong đợt ARTEX bắt
+đầu 2026-11-28/29 (12 commit tính cả đợt, từ đổi giấy phép tới port này); `argv_compound.go` vẫn để lại cho
+một vòng sau nếu cần.

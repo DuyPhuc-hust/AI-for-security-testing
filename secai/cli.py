@@ -345,6 +345,8 @@ def _scan(args, llm):
             raise SystemExit("error: --shell-allow needs --shell")
     if args.shell_max_risk and not args.shell:
         raise SystemExit("error: --shell-max-risk needs --shell")
+    if args.capability_strict and not args.planner:
+        raise SystemExit("error: --capability-strict needs --planner")
     if args.agent:
         if args.sandbox != "docker":
             raise SystemExit("error: --agent scan needs --sandbox docker (the target runs in the isolated network)")
@@ -356,7 +358,8 @@ def _scan(args, llm):
                                                            shell_max_risk=args.shell_max_risk,
                                                            max_planner_rounds=args.planner_rounds,
                                                            max_intents_per_round=args.intents_per_round,
-                                                           worker_max_steps=args.worker_max_steps, **_limits(args))
+                                                           worker_max_steps=args.worker_max_steps,
+                                                           capability_strict=args.capability_strict, **_limits(args))
             _save_trace(args, "dynamic_scan", *runs)
         else:
             scan_report, run = agents.agent_scan(args.target, llm, entry_points, work_dir,
@@ -639,6 +642,10 @@ def main(argv: list[str] | None = None) -> int:
     sc.add_argument("--worker-max-steps", type=int, default=12, metavar="N", help="with --planner: ceiling on "
                     "one worker's own turn count for its one intent (the shared step/token/time budget across "
                     "every worker combined is still --max-steps/--max-agent-tokens/--agent-timeout)")
+    sc.add_argument("--capability-strict", action="store_true", help="with --planner: skip dispatching an intent "
+                    "whose consumes/gains fails the exploitation capability ledger check (secai/capability_ledger.py, "
+                    "ARTEX idea - its agent/capability.go) instead of the default shadow mode (dispatch anyway, "
+                    "record the warning on its todolist entry). Same effect as SECAI_CAPABILITY_STRICT=1")
 
     t.add_argument("--review", type=Path, default=Path("reports/code_review.json"), help="code_review.json from module 4")
     t.add_argument("--threat-model", type=Path, help="threat_model.json from module 3 (optional)")

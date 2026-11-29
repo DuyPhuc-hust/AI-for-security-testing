@@ -1052,12 +1052,30 @@ class Intent(BaseModel):
     risk_area: str = Field(description="what to test for, e.g. 'IDOR via order id', 'SQL injection in category'")
     hypothesis: str = Field(description="the ONE thing a worker should test here and why - specific enough that "
                             "a worker needs no further planning, just execution")
+    consumes: list[str] = Field(default_factory=list, description="capability ledger ids (shown in this round's "
+                                "capability_ledger, e.g. 'cap3') this intent ASSUMES are already held - e.g. a "
+                                "session or token a prior intent established. Leave empty when this intent needs "
+                                "nothing beyond the attack surface itself")
+    gains: list[str] = Field(default_factory=list, description="'verb:object' label(s) for the capability this "
+                             "intent is meant to establish if the worker confirms the hypothesis, e.g. "
+                             "'impersonate:user_42' - registered in the ledger only once the oracle layer "
+                             "confirms a finding from this intent, never on this declaration alone (ARTEX idea, "
+                             "its agent/capability.go, adapted - see secai/capability_ledger.py)")
+
+
+class ClosedCapability(BaseModel):
+    id: str = Field(description="a capability ledger id from this round's capability_ledger.held, e.g. 'cap2'")
+    reason: str = Field(description="why the facts/coverage so far prove this capability unreachable - mandatory")
 
 
 class PlannerOutput(BaseModel):
     intents: list[Intent] = Field(default_factory=list, description="new steps to dispatch THIS round, at most "
                                   "a handful - empty, with done=true, once nothing further in the facts/coverage/"
                                   "todolist so far suggests a direction worth a worker's budget")
+    closed_capabilities: list[ClosedCapability] = Field(default_factory=list, description="held capabilities from "
+                                                        "this round's capability_ledger now proven unreachable or "
+                                                        "no longer useful, each with a mandatory reason - leave "
+                                                        "empty when nothing needs closing this round")
     done: bool = Field(default=False, description="true when no further intent is worth dispatching")
     rationale: str = Field(default="", description="why these intents, or why done - not shown to the worker, "
                            "for the report/audit trail only")
@@ -1072,22 +1090,33 @@ class WorkerResult(BaseModel):
 
 PLANNER_SYSTEM = """You are the PLANNER of a dynamic security scan - you decide WHAT to test next; you never send a
 request yourself, you have no tools. Each round you are shown the attack-surface map, every fact a worker has
-already written back (findings and coverage rows), and the running todolist (intents already dispatched, each
-marked done once a worker resolved it). Emit 1 to 4 NEW intents this round - never repeat an intent already in
-the todolist, never one a coverage row already closed with a real outcome - or emit none, with done=true, once
-nothing left suggests a direction worth a worker's budget. Prioritise entry points with auth none/unknown and
-ones that take ids; follow up on anything a fact flagged as suspicious (e.g. an error message, a hint a previous
-worker left). An intent is ONE bounded, testable hypothesis at ONE entry point, not a vague direction - a worker
-will test exactly what you write and nothing broader."""
+already written back (findings and coverage rows), the running todolist (intents already dispatched, each
+marked done once a worker resolved it), and the capability_ledger (what access the scan currently holds or has
+proven unreachable on the target - see below). Emit 1 to 4 NEW intents this round - never repeat an intent
+already in the todolist, never one a coverage row already closed with a real outcome - or emit none, with
+done=true, once nothing left suggests a direction worth a worker's budget. Prioritise entry points with auth
+none/unknown and ones that take ids; follow up on anything a fact flagged as suspicious (e.g. an error message,
+a hint a previous worker left). An intent is ONE bounded, testable hypothesis at ONE entry point, not a vague
+direction - a worker will test exactly what you write and nothing broader.
+
+Capability ledger: each intent may set `consumes` (ledger ids from capability_ledger.held this intent counts
+on, e.g. a session a prior intent established) and `gains` (a 'verb:object' label for what this intent would
+establish if confirmed, e.g. 'impersonate:user_42') - leave either empty when it does not apply, but prefer an
+intent that chains onto something capability_ledger.held already proves over re-discovering the same access
+from scratch. A capability only enters the ledger once a worker's finding is actually oracle-confirmed, not on
+your say-so - declaring `gains` does not guarantee it lands. Use `closed_capabilities` to mark a held capability
+in capability_ledger.held as proven unreachable or no longer useful, each with a mandatory one-line reason;
+most rounds this stays empty."""
 
 
 def _planner_state(entry_points: list[dict], findings: list[ScanFinding], coverage: list[CoverageEntry],
-                   todolist: list[dict]) -> str:
+                   todolist: list[dict], capability_overview: dict) -> str:
     return json.dumps({
         "attack_surface": entry_points,
         "findings_so_far": [f.model_dump(include={"id", "title", "cwe", "entry_point", "status"}) for f in findings],
         "coverage_so_far": [c.model_dump() for c in coverage],
         "todolist": todolist,
+        "capability_ledger": capability_overview,
     }, default=str, separators=(",", ":"))
 
 
@@ -1103,7 +1132,7 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
                        run_id: str | None = None, allow_shell: bool = False, allow_tools: bool = True,
                        skills: bool = False, fixed_target: Path | None = None, shell_allow: list[list[str]] | None = None,
                        shell_max_risk: str | None = None, max_planner_rounds: int = 6, max_intents_per_round: int = 4,
-                       worker_max_steps: int = 12,
+                       worker_max_steps: int = 12, capability_strict: bool = False,
                        **limits) -> tuple[ScanReport, list[AgentRun]]:
     """`secai scan --agent --planner`: the planner/worker split above, instead of `agent_scan`'s one continuous
     loop. `max_planner_rounds` bounds how many times the planner is asked (each round it may propose up to
@@ -1114,8 +1143,13 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
     --agent` already uses to share one pool across modules (secai/agent.py's `Budget`/`BudgetExhausted`) -
     nothing new. Returns `report.todolist`: every intent ever dispatched, in order, with its final status -
     the durable, inspectable plan ARTEX's own engine keeps, rebuilt here as a plain list this orchestration
-    maintains directly, not something the planner is trusted to restate correctly every round."""
+    maintains directly, not something the planner is trusted to restate correctly every round. Also returns
+    `report.capabilities` (secai/capability_ledger.py, ARTEX idea): an intent whose `consumes`/`gains`
+    (secai/agents.py's Intent) fails `CapabilityLedger.check_intent` is, by default (shadow), dispatched anyway
+    with the warning recorded on its todolist entry; pass `capability_strict=True` (or SECAI_CAPABILITY_STRICT=1)
+    to skip dispatching it instead."""
     run_id = run_id or new_run_id("agent-planned")
+    from .capability_ledger import CapabilityLedger, capability_strict_enabled
     from .external_scanners import scanner_tool
     manifest = load_manifest(target)
     work_dir = Path(work_dir)
@@ -1127,6 +1161,8 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
     findings: list[ScanFinding] = []
     coverage: list[CoverageEntry] = []
     runs: list[AgentRun] = []
+    ledger = CapabilityLedger()
+    strict_capabilities = capability_strict or capability_strict_enabled()
     stopped_early = ""
     with running_target(target, manifest, run_id) as (net, port):
         http = TargetHTTP(docker_transport(f"secai-target-{run_id}", port), manifest.seed, max_requests, work_dir / "requests.log")
@@ -1146,9 +1182,13 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
                 break
             spent0 = llm.usage["input_tokens"] + llm.usage["output_tokens"]
             try:
-                plan = llm.structured(PLANNER_SYSTEM, _planner_state(entry_points, findings, coverage, todolist), PlannerOutput)
+                plan = llm.structured(PLANNER_SYSTEM,
+                                      _planner_state(entry_points, findings, coverage, todolist, ledger.overview()),
+                                      PlannerOutput)
             finally:
                 shared_budget.charge(steps=1, tokens=llm.usage["input_tokens"] + llm.usage["output_tokens"] - spent0)
+            for c in plan.closed_capabilities:
+                ledger.close(c.id, c.reason)
             new_intents = plan.intents[:max_intents_per_round]
             if plan.done or not new_intents:
                 break
@@ -1159,6 +1199,13 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
                 if http.count >= max_requests or shared_budget.exhausted():
                     stopped_early = "budget"
                     break
+                cap_warnings = ledger.check_intent(intent.consumes, intent.gains)
+                if cap_warnings and strict_capabilities:
+                    for t in todolist:
+                        if t["id"] == intent.id:
+                            t["status"] = "skipped_capability"
+                            t["capability_warning"] = "; ".join(cap_warnings)
+                    continue
                 sub_limits = {"max_steps": worker_max_steps, "max_tokens": limits.get("max_tokens", DEFAULT_MAX_TOKENS),
                              "timeout": limits.get("timeout", DEFAULT_TIMEOUT), "budget": shared_budget}
                 try:
@@ -1175,9 +1222,21 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
                 runs.append(run)
                 findings += run.result.findings
                 coverage += run.result.coverage
+                # Oracle-confirmed now, same check agent_scan_planned's own post-loop block repeats at the end
+                # for every finding - computed here too so a capability can be registered the SAME round it was
+                # earned, not only once the whole scan is over (see capability_ledger.py's module docstring on
+                # why this is code's call, never the worker's or planner's say-so).
+                confirmed_now = {rid: r.kind for r in http.oracle_results if r.verdict == "confirmed" for rid in r.requests}
+                exploited_ids = [f.id for f in run.result.findings if any(pid in confirmed_now for pid in f.evidence_probe_ids)]
+                if intent.gains and exploited_ids:
+                    for label in intent.gains:
+                        verb, _, obj = label.partition(":")
+                        ledger.register_held(verb.strip() or label, obj.strip(), exploited_ids)
                 for t in todolist:
                     if t["id"] == intent.id:
                         t["status"] = "done"
+                        if cap_warnings:
+                            t["capability_warning"] = "; ".join(cap_warnings)
             if stopped_early:
                 break
         from .dynamic_scan import (enforce_entry_point_coverage, keep_cited, keep_coverage_cited, keep_coverage_consistent,
@@ -1202,6 +1261,7 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
         from .exploration_graph import build_from_scan
         report.graph = build_from_scan(report, http, entry_points).to_dict()
         report.todolist = todolist
+        report.capabilities = ledger.to_list()
         specs = dict(http.specs)
     if fixed_target is not None:
         from .retester import retest_against_fixed

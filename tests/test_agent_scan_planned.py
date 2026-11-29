@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from secai.agent import ToolCall, Turn
-from secai.agents import Intent, PlannerOutput, agent_scan_planned
+from secai.agents import ClosedCapability, Intent, PlannerOutput, agent_scan_planned
 from test_agent import needs_docker
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -55,7 +55,12 @@ _IDOR_FINDING = {"id": "D01", "title": "Order details readable by another custom
 @needs_docker
 @pytest.mark.slow
 def test_agent_scan_planned_dispatches_an_intent_merges_its_finding_and_stops_when_the_planner_is_done(tmp_path):
-    intent = Intent(id="I01", entry_point="/orders/<id>", risk_area="IDOR", hypothesis="alice can read bob's order via /orders/2")
+    # gains is set so the capability ledger's shadow-mode "no capability gain" warning (see
+    # test_agent_scan_planned_registers_a_capability_only_once_the_oracle_layer_confirms_it below for that
+    # feature in its own right) does not show up on this todolist entry - this test is about the orchestration
+    # mechanics, not the ledger.
+    intent = Intent(id="I01", entry_point="/orders/<id>", risk_area="IDOR", hypothesis="alice can read bob's order via /orders/2",
+                    gains=["read:bobs_order_as_alice"])
     llm = PlannerWorkerLLM(
         plans=[PlannerOutput(intents=[intent], done=False, rationale="try the obvious IDOR first"),
               PlannerOutput(intents=[], done=True, rationale="nothing further worth a worker's budget")],
@@ -107,6 +112,96 @@ def test_agent_scan_planned_stops_dispatching_once_the_shared_request_budget_is_
     assert len(runs) == 1                                   # exactly one worker ever ran
     assert len(report.todolist) == 1 and report.todolist[0]["status"] == "done"
     assert any("stopped early" in n for n in report.not_probed)
+
+
+# Alice owns order 1, bob owns order 2 (samples/vuln_shop/secai_target.yaml); get_order has no ownership check
+# at all, so bob reading /orders/1 (alice's own order) via a real cross_identity_read run_oracle call is a true,
+# oracle-confirmed IDOR - unlike _IDOR_FINDING above (plain http_request, CWE-200, deliberately NOT run through
+# run_oracle), which exists to test orchestration mechanics, not the capability ledger.
+_CROSS_IDENTITY_FINDING = {"id": "D01", "title": "Order details readable by another customer", "cwe": "CWE-639",
+                           "severity": "high", "entry_point": "/orders/<id>", "evidence_probe_ids": ["R02", "R04"],
+                           "evidence_quote": "", "reproduction": "bob GETs /orders/1 (alice's own order) and gets "
+                           "back the same content alice sees", "remediation": "check ownership before returning the order",
+                           "confidence": 0.9}
+_CROSS_IDENTITY_ORACLE_CALL = ("run_oracle", {"kind": "cross_identity_read", "identity": "alice", "path": "/orders/1",
+                               "other_identity": "bob", "control_path": "/orders/99999"})
+
+
+@needs_docker
+@pytest.mark.slow
+def test_agent_scan_planned_registers_a_capability_only_once_the_oracle_layer_confirms_it(tmp_path):
+    """secai/capability_ledger.py: Intent.gains is a plan annotation, never taken on faith - this checks the
+    orchestrator (not the model) actually performs the promotion, with the right proving finding id, only after
+    a real run_oracle call against samples/vuln_shop confirmed the finding citing it."""
+    intent = Intent(id="I01", entry_point="/orders/<id>", risk_area="IDOR",
+                    hypothesis="bob can read alice's own order (id 1) via cross_identity_read",
+                    gains=["read:alice_order_as_bob"])
+    llm = PlannerWorkerLLM(
+        plans=[PlannerOutput(intents=[intent], done=False), PlannerOutput(intents=[], done=True)],
+        worker_script=[[_CROSS_IDENTITY_ORACLE_CALL],
+                      [("submit_result", {"findings": [_CROSS_IDENTITY_FINDING], "coverage": []})]])
+    report, runs = agent_scan_planned(SAMPLE, llm, [{"route": "/orders/<id>"}], tmp_path / "scan",
+                                      max_requests=10, run_id="planner-cap-1")
+
+    assert report.findings[0].status == "exploited"       # the ordinary oracle-confirmation path, unaffected
+    assert report.capabilities == [{"id": "cap1", "status": "held", "verb": "read", "object": "alice_order_as_bob",
+                                    "evidence": "established by finding(s) D01", "verified": True,
+                                    "proving_finding_ids": ["D01"]}]
+    assert report.todolist[0]["status"] == "done" and "capability_warning" not in report.todolist[0]
+
+
+@pytest.mark.parametrize("capability_strict,expected_i02_status", [(False, "done"), (True, "skipped_capability")])
+@needs_docker
+@pytest.mark.slow
+def test_agent_scan_planned_capability_strict_mode_skips_an_intent_consuming_a_closed_capability(
+        tmp_path, capability_strict, expected_i02_status):
+    """Round 1 earns cap1 (same oracle-confirmed path as the test above). Round 2's planner closes cap1 (a
+    judgment call, PlannerOutput.closed_capabilities - never the model's `held` claim) and dispatches an intent
+    that still consumes it: shadow mode (default) dispatches I02 anyway with the warning recorded on its
+    todolist entry; capability_strict=True skips it outright instead - no second worker call is ever made."""
+    intent1 = Intent(id="I01", entry_point="/orders/<id>", risk_area="IDOR",
+                     hypothesis="bob can read alice's own order (id 1) via cross_identity_read",
+                     gains=["read:alice_order_as_bob"])
+    intent2 = Intent(id="I02", entry_point="/admin/dashboard", risk_area="privilege check",
+                     hypothesis="can a customer session reach the admin dashboard", consumes=["cap1"],
+                     gains=["read:admin_dashboard"])
+    llm = PlannerWorkerLLM(
+        plans=[PlannerOutput(intents=[intent1], done=False),
+              PlannerOutput(intents=[intent2], done=False,
+                            closed_capabilities=[ClosedCapability(id="cap1", reason="already proven once; re-running adds no new proof")]),
+              PlannerOutput(intents=[], done=True)],
+        worker_script=[[_CROSS_IDENTITY_ORACLE_CALL],
+                      [("submit_result", {"findings": [_CROSS_IDENTITY_FINDING], "coverage": []})],
+                      [("submit_result", {"findings": [], "coverage": [
+                          {"entry_point": "/admin/dashboard", "risk_area": "privilege check",
+                           "outcome": "no_issue_found", "evidence": "n/a"}]})]])
+    report, runs = agent_scan_planned(SAMPLE, llm, [{"route": "/orders/<id>"}], tmp_path / "scan",
+                                      max_requests=10, run_id=f"planner-cap-2-{str(capability_strict).lower()}",
+                                      capability_strict=capability_strict)
+
+    assert len(runs) == (2 if not capability_strict else 1)   # I02's worker never runs in strict mode
+    cap1 = next(c for c in report.capabilities if c["id"] == "cap1")
+    assert cap1["status"] == "closed" and cap1["close_reason"] == "already proven once; re-running adds no new proof"
+    i02 = next(t for t in report.todolist if t["id"] == "I02")
+    assert i02["status"] == expected_i02_status
+    assert "closed capability cap1" in i02["capability_warning"]
+
+
+def test_scan_markdown_renders_the_capability_ledger_only_when_present():
+    """No Docker needed: scan_markdown is a pure function over an already-built ScanReport."""
+    from secai import report as report_mod
+    from secai.models import ScanReport
+    bare = ScanReport(findings=[], secure_entry_points=[])
+    assert "## Capability ledger" not in report_mod.scan_markdown(bare, Path("work"))
+    with_caps = bare.model_copy(update={"capabilities": [
+        {"id": "cap1", "status": "held", "verb": "read", "object": "alice_order_as_bob",
+         "evidence": "established by finding(s) D01", "verified": True},
+        {"id": "cap2", "status": "closed", "verb": "read", "object": "admin_dashboard",
+         "evidence": "n/a", "verified": False, "close_reason": "blocked by role check"}]})
+    md = report_mod.scan_markdown(with_caps, Path("work"))
+    assert "## Capability ledger (planner mode)" in md
+    assert "cap1" in md and "held" in md and "True" in md
+    assert "cap2" in md and "closed" in md and "blocked by role check" in md
 
 
 def test_scan_markdown_renders_the_todolist_only_when_present():

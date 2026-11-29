@@ -775,3 +775,35 @@ dạy, gate sẽ không bao giờ kích hoạt vì agent chưa biết khái ni�
 **Giới hạn ghi nhận, không phải phát hiện mới:** `agent_scan_planned`'s PLANNER hiện giả định luôn có map sẵn,
 chưa có hướng dẫn tự khám phá như `agent_scan` (vòng lặp đơn) có — lỗ hổng này có từ TRƯỚC khi làm thay đổi
 hôm nay (kiến trúc planner/worker tự nó chưa hỗ trợ tự khám phá), không phải do DiscoveryArtifact gây ra.
+
+## 27. Port thứ năm cùng đợt: sổ ghi năng lực khai thác (`secai/capability_ledger.py`) ← `agent/capability.go`, 2026-11-29
+
+Sau khi khảo sát `intercept/argv_compound.go` (mô hình allow/deny/ask ba mức, đã ghi ở §26 là để dành vòng sau
+vì quá lớn so với giá trị thêm ngay lúc này) và `agent/capability.go` (244 dòng), chọn port `capability.go`
+trước: đây là phần GẦN NHẤT với điều người dùng hỏi ban đầu ("copy cả kiến trúc hệ thống") mà vẫn gọn đủ để
+làm trong một vòng — một "sổ ghi năng lực khai thác" giúp planner nhớ nó đã CHIẾM được quyền gì trên target
+(vd "có thể đọc đơn hàng của người khác") và đâu là hướng đã CHỨNG MINH là ngõ cụt, thay vì mỗi vòng lại dò lại
+từ đầu hoặc thử lại một hướng đã biết là vô dụng.
+
+**Khác biệt cố ý so với ARTEX, không phải thiếu sót:** ARTEX để chính AGENT tự gọi tool `record_capability` và
+tự xác nhận trạng thái "held" (đã chiếm được) bằng văn bản evidence/confidence TỰ VIẾT — agent là nguồn sự
+thật duy nhất cho sổ của chính nó. secai KHÔNG để model tự xác nhận sự thật ở bất kỳ đâu khác trong dự án này
+(`scan_gate`, `keep_cited`, toàn bộ cách `run_oracle` được thiết kế) nên ở đây cũng vậy: một năng lực chỉ được
+ghi "held, verified=True" khi CHÍNH ORCHESTRATOR (`agent_scan_planned`, không phải planner hay worker) thấy
+tầng oracle đã CONFIRMED cái finding chứng minh cho nó — `Intent.gains` chỉ là một chú thích kế hoạch của
+planner, không phải lời tự nhận được tin ngay. Việc ĐÓNG một năng lực (status=closed, chứng minh là ngõ cụt)
+thì vẫn để planner quyết — đây là việc xét đoán trên dữ kiện đã có trong vòng, không phải một tuyên bố sự
+thật mới, nên không cần qua tầng oracle.
+
+**Không port:** trạng thái "required" (ARTEX ghi riêng một dòng cho "đang cần X cho mục tiêu Y", hữu ích cho
+một chiến dịch nhiều task kéo dài — planner của secai đã tự nhiên thể hiện điều đó mỗi vòng qua `consumes`,
+không cần dòng riêng tồn tại lâu dài để rồi lỗi thời). Cơ chế strict/shadow của ARTEX chặn một LỆNH GỌI TOOL;
+planner của secai không có tool nào cả (chỉ xuất JSON có cấu trúc), nên tương đương ở đây là có DỊCH ĐI MỘT
+INTENT hay không — mặc định (shadow) vẫn chạy kèm cảnh báo ghi vào todolist; `--capability-strict` (hoặc
+`SECAI_CAPABILITY_STRICT=1`) bỏ qua hẳn.
+
+Test: 11 test thuần (`tests/test_capability_ledger.py`, không cần Docker) + 3 test Docker thật trong
+`tests/test_agent_scan_planned.py` (một năng lực chỉ được ghi nhận sau một lệnh `run_oracle` THẬT xác nhận
+IDOR trên samples/vuln_shop qua `cross_identity_read`; đóng một năng lực rồi tiêu thụ nó ở cả hai chế độ
+shadow/strict) + 1 test markdown. Suite đầy đủ xanh: 1336 passed/1 skipped (nhanh) + Docker đầy đủ (xem
+docs/changelog.md). Chưa đo được gì (chưa chạy với model thật) — giống mọi port trước trong đợt này.
