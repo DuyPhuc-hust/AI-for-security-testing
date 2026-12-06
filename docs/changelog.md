@@ -3099,3 +3099,64 @@ hơi khác chữ mỗi lần — "IDOR via invoice_id" so với "IDOR via invoic
 Không được viết là "`--planner`/`--worker-concurrency` cải thiện hay làm xấu đi khả năng tìm lỗi" cho tới khi
 có N lớn hơn nhiều, hoặc một thống kê đủ sức mạnh. Nhánh vẫn giữ `--planner` là opt-in, `--agent` một vòng lặp
 vẫn là đường mặc định/khuyến nghị.
+
+## 2026-12-07: sửa thật thay vì chỉ ghi nhận — chặn lặp intent bằng code, cứu bằng chứng oracle bị trích sai, đo lại K=3
+
+Người dùng chỉnh hướng rõ: việc hôm qua mới chỉ *ghi nhận* một số hạn chế (planner lặp lại risk area dù prompt
+đã cấm; worker không tự liên kết lại oracle đã xác nhận khi viết finding) mà chưa thực sự sửa. Hôm nay sửa cả
+hai bằng CODE (không chỉ thêm chữ vào prompt), có test, rồi đo lại bằng model thật để xác nhận.
+
+**1. Chặn lặp intent bằng code (`secai/agents.py`, vòng lặp planner trong `agent_scan_planned`).**
+`PLANNER_SYSTEM` đã nói rõ "đừng lặp lại một intent đã có trong todolist", nhưng đo thực tế cho thấy
+`gemini-3.5-flash-lite` không tuân theo ngay cả với một cặp (entry_point, risk_area) **giống hệt nhau từng
+chữ** - ba lần đo riêng biệt hôm 2026-12-06 đều có một risk_area bị gửi lặp 3-5 lần (ví dụ "Command Injection"
+ở `/tools/ping` gửi cho worker 5 lần). Mỗi lần lặp tốn nguyên một lượt worker (gọi LLM + request HTTP thật) mà
+không học thêm gì. Giờ code tự so khớp (entry_point, risk_area) đã chuẩn hoá (bỏ khoảng trắng thừa, không phân
+biệt hoa/thường) với mọi mục đã có trong todolist, ở MỌI vòng trước đó; một intent trùng không bao giờ được
+gửi tới worker nữa - ghi `status: skipped_duplicate_intent` thay vào đó, vẫn hiển thị cho planner ở vòng sau
+(không âm thầm biến mất) để nó biết hướng đó đã bị từ chối. 1 test mới dựng lại đúng kiểu lặp bằng risk_area
+viết khác khoảng trắng/hoa thường ("IDOR" so với " idor ") để xác nhận so khớp không bị qua mặt bởi khác biệt
+bề mặt.
+
+**2. Cứu bằng chứng khi CHÍNH worker đó có oracle xác nhận thật nhưng viết finding trích sai** (lỗi đã ghi
+nhận hôm 2026-12-06, nay sửa): thêm `_confirmed_oracle_ids_in_trace()`, đọc lại `AgentRun.trace` của **đúng
+worker đang gộp kết quả** (không phải `http.oracle_results` toàn cục, vốn có cả oracle call của MỌI worker
+khác ở MỌI entry point khác - dễ gán nhầm bằng chứng cho finding sai chỗ), tìm bước gọi `run_oracle` có
+`verdict: confirmed`, rồi **thêm** (không thay) các request id oracle đã dùng vào `evidence_probe_ids` của
+finding worker đó vừa nộp. Phần code "oracle quyết định, không phải lời model tự khai" đã có từ trước
+(`confirmed = {...}`/`f.oracle = kinds[0] if kinds else ""`) không đổi gì - chỉ cần bằng chứng đúng xuất hiện
+trong `evidence_probe_ids` thì nó tự nhận ra. 1 test mới dùng đúng oracle thật (`trusted_header_bypass` trên
+`/admin/dashboard`, đúng lỗ hổng V14 của `vuln_shop`) và request thật, không bịa nội dung phản hồi: worker gọi
+oracle thật, oracle xác nhận thật, nhưng submit_result cố tình trích một response khác (có thật, nhưng không
+liên quan) - xác nhận finding cuối cùng vẫn được gắn đúng `f.oracle` và giữ nguyên câu trích gốc của model
+(không xoá, chỉ bổ sung).
+
+Cả hai sửa: 17 test của `test_agent_scan_planned.py` (Docker thật) xanh, suite đầy đủ **1452 passed, 1
+skipped**.
+
+**Đo lại bằng model thật sau khi sửa, K=3 mỗi cấu hình (cùng `vuln_shop`, cùng Gemini `gemini-3.5-flash-lite`):**
+
+| Cấu hình | Lần 1 | Lần 2 | Lần 3 | Trung bình | Intent lặp bị chặn/lần |
+|---|---|---|---|---|---|
+| `--planner` (tuần tự) | 2/18 | 0/18 | 1/18 | **1,0/18** | 8, 10, 8 |
+| `--planner --worker-concurrency 3` | 1/18 | 1/18 | 2/18 | **1,33/18** | 0, 0, 0 |
+
+(Đếm lại nghiêm ngặt hơn K=3 cũ 2026-12-06 cùng cách: loại bỏ 2 finding mà bản thân model tự ghi `poe_level: 0`/
+severity `info`/`low` kèm lý do rõ ràng "truy cập bị chặn đúng" - nghĩa là model tự nhận đây KHÔNG phải lỗ
+hổng dù `status` vẫn là `exploited` theo đúng nghĩa "câu trích có thật", không phải "đây là một lỗ hổng". Áp
+lại đúng cách đếm này cho K=3 cũ 2026-12-06 thì mốc trước khi sửa là tuần tự **1,0/18** (không đổi, không có
+finding loại này), concurrency **1,67/18** (không đổi).)
+
+**Đọc kết quả, trung thực:** cơ chế chặn lặp HOẠT ĐỘNG ĐÚNG như đo được - cả 3 lần tuần tự đều chặn 8-10 intent
+lặp thật sự (không phải lý thuyết), giữ số risk_area/entry_point KHÁC NHAU thực sự được thử ổn định ở ~6-7 mỗi
+lần (trước khi sửa, con số này dao động 4-8, có lần chỉ 4/16 ý là thật sự khác nhau). Đây là cải thiện thật,
+đo được, về **hiệu quả dùng ngân sách** - không còn đốt lượt worker vào việc lặp lại. Nhưng **số lỗi được xác
+nhận cuối cùng không tăng rõ** so với trước khi sửa (tuần tự giữ nguyên ~1,0/18; concurrency giảm nhẹ từ 1,67
+xuống 1,33/18, trong phạm vi nhiễu của N=3) - cho thấy nút thắt thật sự không nằm ở việc planner lãng phí ngân
+sách vào lặp lại (đã sửa xong), mà ở **chất lượng thực thi từng giả thuyết của chính model nhỏ** (vd. worker tự
+viết header sai định dạng 3 lần liền khi thử bypass, hay tự đánh giá một request bị chặn đúng là "finding").
+Không viết là "2 sửa này cải thiện recall" - chỉ viết đúng điều đo được: sửa đúng 2 lỗi thật, xác nhận chạy
+đúng trên cả test lẫn 6 lần chạy thật, hiệu quả ngân sách tăng rõ, recall cuối cùng chưa đổi có ý nghĩa trên
+N=3. Nút thắt kế tiếp đáng thử (chưa làm): chấm điểm model mạnh hơn, hoặc code-level kiểm tra tham số
+`http_request`/`run_oracle` trước khi gửi (vd. header key không hợp lệ) để chặn một lớp lỗi thực thi cụ thể
+đã thấy lặp lại ("X-Forwarded-For" bị đặt sai key 3 lần liền ở lần đo 2026-12-06).

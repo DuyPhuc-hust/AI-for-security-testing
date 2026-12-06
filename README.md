@@ -191,12 +191,17 @@ hơn nhiều**, vì đây là đồ án về công cụ phòng thủ:
   cùng `run_oracle`/`http_request`) thực thi độc lập. Todolist (`report.todolist`) do code giữ, không phải
   planner tự khai lại. Dùng chung đúng cơ chế `Budget`/`BudgetExhausted` đã có cho `secai all --agent`; một
   worker bị kẹt không còn làm sập cả scan (bắt `LLMError`, dừng dispatch, giữ kết quả các worker trước). **Đã
-  đo bằng model thật 2026-12-06, K=3 lần/cấu hình** (chi tiết ở `docs/changelog.md`/`docs/tong_ket_ket_qua.md`):
-  lộ và sửa 2 lỗi code/prompt thật (planner không tự dò route khi `attack_surface` rỗng; hai worker độc lập có
-  thể tự đặt cùng id `"D01"` cho hai finding thật khác nhau — nay được đổi id khi trùng trước khi gộp vào báo
-  cáo). Trên `vuln_shop`: `--planner` tuần tự ra 1/18 cả 3 lần; `--planner --worker-concurrency 3` ra 1, 1, rồi
-  3/18 — phương sai quá lớn trên N=3 để kết luận hơn hay kém mốc `--agent` một vòng lặp (2/18, chỉ 1 lần đo cũ).
-  Những gì cố tình KHÔNG lấy từ ARTEX, và vì sao: xem [docs/related_work.md](docs/related_work.md) §25.
+  đo bằng model thật 2026-12-06/07, K=3 lần/cấu hình, 4 lỗi thật tìm và SỬA** (chi tiết ở
+  `docs/changelog.md`/`docs/tong_ket_ket_qua.md`): planner không tự dò route khi `attack_surface` rỗng; hai
+  worker độc lập có thể tự đặt cùng id `"D01"` cho hai finding khác nhau (nay đổi id khi trùng); planner (mô
+  hình nhỏ) lặp lại cùng một (entry_point, risk_area) 3-5 lần dù prompt đã cấm — nay code chặn cứng, ghi
+  `skipped_duplicate_intent`; một worker có oracle xác nhận thật nhưng viết finding trích nhầm bằng chứng — nay
+  code tự đọc lại trace của đúng worker đó và bổ sung đúng bằng chứng. Đo lại sau khi sửa: chặn lặp hoạt động
+  đúng (8-10 intent lặp/lần bị chặn thật, giữ ~6-7 risk_area khác nhau được thử ổn định mỗi lần so với 4-8 dao
+  động trước đó) nhưng số lỗi xác nhận cuối cùng không tăng rõ (tuần tự ~1,0/18 cả trước/sau; concurrency 1,67
+  → 1,33/18, trong nhiễu N=3) — nút thắt còn lại là chất lượng thực thi từng giả thuyết của model nhỏ, không
+  phải lãng phí ngân sách (đã đóng). Những gì cố tình KHÔNG lấy từ ARTEX, và vì sao: xem
+  [docs/related_work.md](docs/related_work.md) §25.
   **Lần đầu port code thật, không chỉ ý tưởng** (2026-11-29, sau khi secai chuyển sang AGPL-3.0 — xem mục
   "Giấy phép" cuối README): [secai/argv_rules.py](secai/argv_rules.py) ← `intercept/argv.go` của ARTEX — suy ra
   "argv-prefix" (chương trình + subcommand) của một lệnh Bash đơn giản, từ chối list/pipeline/subshell/chạy

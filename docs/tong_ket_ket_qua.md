@@ -139,6 +139,28 @@ lỗi đều có test, suite đầy đủ xanh: 1450 passed, 1 skipped.
 | `--agent --planner --worker-concurrency 3` | 1/18 (V07) | 1/18 (trùng id "D01", đã sửa) | **3/18** (V05, V07, V04/V18) | **1,67/18** |
 
 **Chưa có bằng chứng (thêm vào mục ở trên):** `--planner`/`--worker-concurrency` giúp tìm thêm lỗi — N=3 mỗi
-bên, phương sai rất lớn (1,1,3 cho concurrency), không đủ ý nghĩa thống kê để kết luận hơn hay kém mốc `--agent`
-một vòng lặp cũ (vốn cũng chỉ có 1 lần đo). Mẫu hình đáng chú ý: planner (mô hình nhỏ) hay lặp lại gần như
-cùng một risk_area nhiều lần liên tiếp dù prompt đã cấm rõ, lãng phí ngân sách lẽ ra để thử hướng khác.
+bên, phương sai rất lớn, không đủ ý nghĩa thống kê để kết luận hơn hay kém mốc `--agent` một vòng lặp cũ (vốn
+cũng chỉ có 1 lần đo). Mẫu hình đáng chú ý: planner (mô hình nhỏ) hay lặp lại gần như cùng một risk_area nhiều
+lần liên tiếp dù prompt đã cấm rõ, lãng phí ngân sách lẽ ra để thử hướng khác.
+
+## Cập nhật 2026-12-07: sửa thật (không chỉ ghi nhận) — chặn lặp intent bằng code, cứu bằng chứng oracle, đo lại K=3
+
+Theo đúng yêu cầu "làm cho hoàn thiện hơn chứ không phải thấy sai rồi ghi vào": 2 hạn chế ghi nhận hôm trước
+nay được SỬA bằng code (không chỉ thêm dòng vào prompt) — (1) chặn cứng một intent lặp đúng (entry_point,
+risk_area) đã có trong todolist, không cho gửi tới worker lần hai; (2) khi chính worker đó có `run_oracle` xác
+nhận thật nhưng viết finding trích nhầm bằng chứng, code tự đọc lại trace của ĐÚNG worker đó và bổ sung đúng
+bằng chứng oracle vào finding. Cả hai có test riêng (HTTP/oracle thật), suite đầy đủ xanh (1452 passed, 1
+skipped).
+
+| Cấu hình | Trước sửa (K=3, 2026-12-06) | Sau sửa (K=3, 2026-12-07) | Intent lặp bị chặn/lần (sau sửa) |
+|---|---|---|---|
+| `--planner` (tuần tự) | 1,0/18 (1,1,1) | 1,0/18 (2,0,1) | 8, 10, 8 |
+| `--planner --worker-concurrency 3` | 1,67/18 (1,1,3) | 1,33/18 (1,1,2) | 0, 0, 0 |
+
+**Đọc kết quả, trung thực:** cơ chế chặn lặp hoạt động đúng như đo được trên cả 3 lần chạy tuần tự (8-10 intent
+lặp bị chặn mỗi lần, số risk_area thực sự khác nhau được thử ổn định ~6-7/lần thay vì dao động 4-8 như trước) —
+**cải thiện thật về hiệu quả dùng ngân sách**, không còn đốt lượt worker vào việc lặp lại vô ích. Nhưng số lỗi
+được xác nhận cuối cùng **không tăng rõ** (tuần tự giữ nguyên, concurrency giảm nhẹ trong phạm vi nhiễu N=3) —
+nút thắt thật nằm ở chất lượng thực thi từng giả thuyết của chính model nhỏ (vd. tự đặt sai key header 3 lần
+liền, hoặc tự đánh giá một request bị chặn đúng là "finding"), không phải ở việc planner lãng phí ngân sách
+(đã đóng). Không viết là "2 sửa này cải thiện recall" — chỉ đúng điều đo được.

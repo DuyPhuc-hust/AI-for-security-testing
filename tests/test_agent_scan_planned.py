@@ -158,6 +158,78 @@ def test_agent_scan_planned_dispatches_an_intent_merges_its_finding_and_stops_wh
 
 @needs_docker
 @pytest.mark.slow
+def test_agent_scan_planned_skips_a_later_intent_that_exactly_repeats_an_earlier_entry_point_and_risk_area(tmp_path):
+    """Real-model regression, found while measuring --planner against samples/vuln_shop 2026-12-06:
+    PLANNER_SYSTEM already says "never repeat an intent already in the todolist", but across 6 real runs the
+    model sent the SAME (entry_point, risk_area) pair to a worker 3-5 times in more than one run (one example:
+    "Command Injection" at /tools/ping dispatched 5 separate times across rounds) - each repeat burns a real
+    worker's own request/token budget on ground the todolist already shows was covered, instead of trying
+    something new. A prompt reminder alone was not enough for this model; code now enforces the ban the
+    prompt already states for an EXACT (case/space-insensitive) repeat of a pair already on the todolist,
+    whatever round it came from - the second copy is skipped before a worker is ever started, recorded on its
+    own todolist entry (status skipped_duplicate_intent) so the NEXT planner round still sees it was proposed
+    and rejected, not silently dropped."""
+    i01 = Intent(id="I01", entry_point="/orders/<id>", risk_area="IDOR", hypothesis="alice can read bob's order via /orders/2")
+    i02 = Intent(id="I02", entry_point="/orders/<id>", risk_area=" idor ",   # same pair, different case/spacing - must still be caught
+                hypothesis="a differently-worded repeat of the exact same (entry_point, risk_area)")
+    llm = PlannerWorkerLLM(
+        plans=[PlannerOutput(intents=[i01], done=False),
+              PlannerOutput(intents=[i02], done=False),
+              PlannerOutput(intents=[], done=True)],
+        worker_script=[[("http_request", {"method": "GET", "path": "/orders/2", "identity": "alice"})],
+                      [("submit_result", {"findings": [], "coverage": [
+                          {"entry_point": "/orders/<id>", "risk_area": "IDOR", "outcome": "no_issue_found", "evidence_probe_ids": ["R02"]}]})]])
+    report, runs = agent_scan_planned(SAMPLE, llm, [{"route": "/orders/<id>"}], tmp_path / "scan",
+                                      max_requests=10, run_id="planner-test-dup-intent")
+
+    assert len(runs) == 1                              # I02 never reached a worker
+    assert len(llm.structured_calls) == 3              # the planner was still asked every round (I02 cost a round, not a worker)
+    i02_entry = next(t for t in report.todolist if t["id"] == "I02")
+    assert i02_entry["status"] == "skipped_duplicate_intent"
+    assert report.todolist[0]["status"] == "done"      # I01 ran normally
+
+
+@needs_docker
+@pytest.mark.slow
+def test_agent_scan_planned_rescues_a_findings_evidence_when_its_own_worker_really_got_an_oracle_confirmation(tmp_path):
+    """Real-model regression, found while measuring --planner against samples/vuln_shop 2026-12-06: a worker's
+    intent at /admin/dashboard genuinely called `run_oracle` (trusted_header_bypass - the real oracle for the
+    real V14 weakness this sample app has: it trusts a client-settable X-Forwarded-For header), got a real
+    verdict=confirmed back, but then - in the SAME turn - wrote its finding citing an unrelated EARLIER
+    response instead of the oracle's own request ids. f.oracle stayed empty (the existing probe-id-overlap
+    check never saw an overlap) and the written reproduction/remediation read like generic "add
+    authentication" advice rather than naming the real header-trust bug the oracle had just proven. This test
+    reproduces exactly that shape with REAL requests/REAL oracle logic against the real sample app (only the
+    MODEL's tool choices are scripted, every tool call itself runs for real) and checks the fix: evidence is
+    now rescued from the worker's OWN trace, so the finding ends up oracle-confirmed and citing real proof
+    regardless of what the model wrote in evidence_probe_ids."""
+    intent = Intent(id="I01", entry_point="/admin/dashboard", risk_area="broken access control",
+                    hypothesis="the dashboard trusts a client-settable X-Forwarded-For header instead of a real session")
+    wrong_but_real_finding = {"id": "D01", "title": "Admin dashboard reachable without a session", "cwe": "CWE-290",
+                             "severity": "high", "entry_point": "/admin/dashboard", "evidence_probe_ids": ["R01"],
+                             "evidence_quote": "application/json",      # real (a /products response header), but IRRELEVANT to the bug
+                             "reproduction": "GET /admin/dashboard without logging in", "remediation": "add authentication",
+                             "confidence": 0.8}
+    llm = PlannerWorkerLLM(
+        plans=[PlannerOutput(intents=[intent], done=False), PlannerOutput(intents=[], done=True)],
+        worker_script=[[("http_request", {"method": "GET", "path": "/products", "identity": "none"})],   # R01: unrelated, real
+                      [("run_oracle", {"kind": "trusted_header_bypass", "identity": "none", "method": "GET",
+                                       "path": "/admin/dashboard", "header": "X-Forwarded-For", "header_value": "127.0.0.1"})],
+                      [("submit_result", {"findings": [wrong_but_real_finding], "coverage": []})]])
+    report, runs = agent_scan_planned(SAMPLE, llm, [{"route": "/admin/dashboard"}], tmp_path / "scan",
+                                      max_requests=10, run_id="planner-test-oracle-rescue")
+
+    assert len(runs) == 1
+    assert len(report.findings) == 1
+    f = report.findings[0]
+    assert f.oracle == "trusted_header_bypass"        # the real oracle confirmation is now credited
+    assert f.status == "exploited"
+    assert "R01" in f.evidence_probe_ids              # the model's own (wrong) citation is kept, not replaced
+    assert len(f.evidence_probe_ids) > 1              # the oracle's own request ids were added alongside it
+
+
+@needs_docker
+@pytest.mark.slow
 def test_agent_scan_planned_renumbers_two_genuinely_different_findings_that_collide_on_worker_local_id(tmp_path):
     """Real-model regression, found while measuring --planner --worker-concurrency 3 against samples/vuln_shop
     2026-12-06: two DIFFERENT workers each write their OWN WorkerResult in total isolation from one another, so

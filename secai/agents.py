@@ -1147,6 +1147,38 @@ def _planner_state(entry_points: list[dict], findings: list[ScanFinding], covera
     }, default=str, separators=(",", ":"))
 
 
+_ORACLE_ARTIFACT_RE = re.compile(r'<artifact name="oracle [^"]*">\n(.*?)\n</artifact>', re.DOTALL)
+
+
+def _confirmed_oracle_ids_in_trace(trace: list) -> list[str]:
+    """Request ids from every CONFIRMED `run_oracle` call in one worker's own trace (`AgentRun.trace`, a plain
+    list of TraceStep - never the scan-wide `http.oracle_results`, which also holds every OTHER worker's oracle
+    calls at every OTHER entry point). Used to rescue a finding whose `evidence_probe_ids` cites the wrong
+    thing even though its OWN worker really did get a real oracle confirmation this same turn - see
+    2026-12-06's measured pattern (docs/changelog.md): a worker called `run_oracle` (trusted_header_bypass),
+    got verdict=confirmed, then wrote submit_result citing an unrelated earlier response instead of the
+    oracle's own request ids - f.oracle stayed empty and the finding's reproduction/remediation read nothing
+    like what the oracle actually proved, despite the proof existing right there in the same run. Parses the
+    tool's own wrapped JSON output (oracle_tool's `wrap_artifact("oracle "+kind, json.dumps(res.as_dict()))`)
+    rather than trusting the model's prose about what it found - a parse failure (format drift, truncated
+    output) is swallowed, never raised: this only ever ADDS evidence a finding is missing, so skipping a
+    malformed one costs nothing a human could not already see by reading the trace."""
+    ids: list[str] = []
+    for step in trace:
+        if step.tool != "run_oracle" or step.error:
+            continue
+        m = _ORACLE_ARTIFACT_RE.search(step.output)
+        if not m:
+            continue
+        try:
+            parsed = json.loads(m.group(1))
+        except (ValueError, TypeError):
+            continue
+        if parsed.get("verdict") == "confirmed":
+            ids.extend(str(i) for i in parsed.get("request_ids") or [])
+    return ids
+
+
 def _worker_task(intent: Intent, budget: int) -> str:
     return (f"# Intent {intent.id}\nEntry point: {intent.entry_point}\nRisk area: {intent.risk_area}\n"
            f"Hypothesis to test - test exactly this, nothing broader: {intent.hypothesis}\n\n"
@@ -1244,6 +1276,30 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
             new_intents = plan.intents[:max_intents_per_round]
             if plan.done or not new_intents:
                 break
+            # PLANNER_SYSTEM already tells the planner "never repeat an intent already in the todolist" - but
+            # a small model does not reliably follow its own instruction even on an EXACT repeat: measured
+            # 2026-12-06 (docs/changelog.md), the same (entry_point, risk_area) pair was dispatched 3-5 times
+            # across rounds in more than one real run (e.g. "Command Injection" at /tools/ping sent to a
+            # worker 5 separate times), each one burning a real worker's own request/token budget on ground
+            # already covered rather than trying something new - a real, measured waste, not a hypothetical
+            # one. Code, not another prompt reminder, now enforces the ban the prompt already states: an
+            # intent whose (entry_point, risk_area) exactly matches one already on the todolist (case/space
+            # insensitive - a model's paraphrasing of the SAME pair, e.g. "IDOR" vs "idor ", must not slip
+            # past a strict string check written only for lab-perfect input) is never dispatched to a worker a
+            # second time; it is recorded with status skipped_duplicate_intent instead, still visible to the
+            # NEXT planner round the same way every other todolist entry is, so the planner is nudged toward a
+            # genuinely different pair rather than silently losing its intent count for nothing.
+            seen_pairs = {(t["entry_point"].strip().lower(), t["risk_area"].strip().lower()) for t in todolist}
+            deduped_intents = []
+            for intent in new_intents:
+                key = (intent.entry_point.strip().lower(), intent.risk_area.strip().lower())
+                if key in seen_pairs:
+                    todolist.append({"id": intent.id, "entry_point": intent.entry_point, "risk_area": intent.risk_area,
+                                     "hypothesis": intent.hypothesis, "status": "skipped_duplicate_intent"})
+                else:
+                    deduped_intents.append(intent)
+                    seen_pairs.add(key)
+            new_intents = deduped_intents
             for intent in new_intents:
                 todolist.append({"id": intent.id, "entry_point": intent.entry_point, "risk_area": intent.risk_area,
                                  "hypothesis": intent.hypothesis, "status": "pending"})
@@ -1296,6 +1352,23 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
                             n += 1
                         f.id = f"D{n:02d}"
                     used_ids.add(f.id)
+                # Rescue a finding's evidence when ITS OWN worker really did get a real oracle confirmation
+                # this turn but then cited something else in submit_result (measured 2026-12-06: a worker
+                # called run_oracle, got verdict=confirmed, then wrote a finding citing an unrelated earlier
+                # response - f.oracle below never set, remediation read nothing like what was actually
+                # proven). Scoped to THIS worker's own trace, never the scan-wide http.oracle_results (which
+                # holds every OTHER worker's oracle calls at every OTHER entry point too) - a worker tests
+                # exactly one intent/entry_point (WORKER_SYSTEM_PLANNED), so anything it confirmed by oracle
+                # this turn is its own proof, whatever it ends up citing in words. Extends, never replaces,
+                # evidence_probe_ids - a model citation that was already correct stays exactly as it was; this
+                # only ever adds ids the finding was missing. The downstream oracle-confirmed check (just
+                # below, and the identical one in this function's post-loop block) is unchanged: it still
+                # only credits an id it finds in http.oracle_results itself, never anything this function
+                # invents - so a made-up id here could not fake a confirmation even if this parsing were buggy.
+                for f in new_findings:
+                    rescued = [i for i in _confirmed_oracle_ids_in_trace(run.trace) if i not in f.evidence_probe_ids]
+                    if rescued:
+                        f.evidence_probe_ids = [*f.evidence_probe_ids, *rescued]
                 findings.extend(new_findings)
                 coverage.extend(run.result.coverage)
                 # Oracle-confirmed now, same check agent_scan_planned's own post-loop block repeats at the end
