@@ -3038,3 +3038,64 @@ hưởng tới finding, nhưng cho thấy quota/phút đang sát giới hạn �
 hết việc thật) chưa được xác minh thêm, cần log chi tiết hơn nếu muốn kết luận.
 
 Test, suite: xem commit.
+
+## 2026-12-06 (tiếp): K=3 lần chạy mỗi cấu hình — một lỗi code thật thứ hai (trùng id finding khi 2 worker khác nhau), rồi đo đủ 3 lần/cấu hình
+
+Người dùng yêu cầu đo thêm trước khi merge nhánh. Chạy thêm 2 lần nữa mỗi cấu hình (tổng K=3 mỗi bên, cùng
+`samples/vuln_shop`, cùng Gemini `gemini-3.5-flash-lite`, cùng ngân sách như lần đo đầu).
+
+**Lỗi code thật thứ hai, lộ ra ở lần `--worker-concurrency 3` thứ hai:** report cuối cùng có **hai finding khác
+nhau cùng mang id `"D01"`** — một `exploited` CWE-78 (command injection thật ở `/tools/ping`) và một
+`hypothesis` CWE-862 (thiếu kiểm quyền ở `/admin/users/<id>/delete`, trùng V05). Nguyên nhân: mỗi worker viết
+`WorkerResult` của riêng mình trong một cuộc hội thoại hoàn toàn tách biệt, không biết tới finding của worker
+khác, nên hầu như luôn tự đặt id là `"D01"` (phần lớn các worker chỉ có 0 hoặc 1 finding).
+`finding_fingerprint()`-dedup có sẵn (2026-11-29) chỉ bắt đúng trường hợp HAI intent tìm lại CÙNG MỘT lỗ hổng
+(fingerprint trùng) — đây là HAI lỗ hổng THẬT KHÁC NHAU, nên dedup để yên cả hai (đúng), nhưng không có bước
+nào đổi lại id để tránh trùng. Hậu quả: bất kỳ chỗ nào tra finding theo id (retester's `--fixed` replay,
+`secai scan-diff`) sẽ không biết "D01" đang nói tới finding nào trong hai cái. Lỗi này tồn tại từ khi planner
+được viết (2026-11-29), **không chỉ riêng `--worker-concurrency`** — tuần tự cũng có thể gặp nếu đủ may rủi 2
+intent liên tiếp đều ra finding thật — chỉ là 6 lần đo tuần tự trước giờ chưa lần nào ra 2 finding thật cùng lúc
+nên chưa lộ.
+
+**Sửa** (`secai/agents.py`'s `_merge_result`): trước khi gộp finding mới vào `report.findings`, đổi id của bất
+kỳ finding nào trùng với id đã dùng sang một id trống kế tiếp (`D{n:02d}`) — giữ nguyên nội dung, chỉ đổi id;
+việc mutate `f.id` tại chỗ (không copy) cũng tự động cập nhật đúng cho sổ ghi năng lực
+(`capability_ledger`/`exploited_ids` đọc CÙNG đối tượng ngay sau đó). 1 test mới
+(`test_agent_scan_planned_renumbers_two_genuinely_different_findings_that_collide_on_worker_local_id`), dựng
+lại đúng kiểu va chạm bằng 2 intent thật cùng cite một response HTTP thật (`/orders/2`, alice) nhưng kết luận
+khác CWE — toàn bộ 15 test của file (Docker thật) xanh; suite đầy đủ: **1450 passed, 1 skipped**.
+
+**Một quan sát khác, chưa sửa code (so khớp đúng mẫu hình đã ghi 2026-11-14 "agent tìm đúng hướng nhưng không
+tự xác nhận bằng oracle để chốt"):** ở lần chạy tuần tự thứ hai, worker cho intent "broken access control" ở
+`/admin/dashboard` **đã gọi đúng oracle `trusted_header_bypass` và oracle trả `verdict: confirmed`** (tự gửi
+có/không header `X-Forwarded-For`, tự so sánh — đúng cơ chế V14), nhưng khi viết `submit_result` lại cite một
+response KHÔNG liên quan (`R10`, một câu từ chối 403 bình thường, không phải response mà oracle dùng để xác
+nhận) làm `evidence_quote`. Vì `evidence_probe_ids` không trùng với request id oracle đã xác nhận,
+`f.oracle` của code cuối cùng vẫn để trống (`f.oracle = kinds[0] if kinds else ""` không khớp được) — finding
+vẫn qua được gate nhờ quote-verification thông thường (câu trích có thật), nhưng với bằng chứng sai lệch
+(trích một câu từ chối thay vì bằng chứng bypass thật) và remediation sai hướng ("implement proper
+session-based authentication" thay vì "đừng tin header client gửi"). Không sửa ngay vì đây là lỗi MÔ HÌNH
+không tự liên kết lại oracle call của chính nó khi viết báo cáo, không phải lỗi orchestration — ghi lại làm
+một ví dụ cụ thể thêm cho mẫu hình đã biết, không phải phát hiện mới.
+
+**Bảng K=3 đầy đủ (18 lỗi có nhãn, `eval/ground_truth.yaml`):**
+
+| Cấu hình | Lần 1 | Lần 2 | Lần 3 | Trung bình |
+|---|---|---|---|---|
+| `--agent` (mốc cũ, 1 lần/cấu hình, 2026-11-14) | 2/18 | 2/18 (khác lỗi) | — | ~2/18 |
+| `--planner` (tuần tự) | 1/18 (V07) | 1/18 (CWE-284 ở `/admin/dashboard` — khớp mơ hồ V05/V14, bằng chứng trích sai như trên) | 1/18 (V07, lần này oracle xác nhận đúng) | **1,0/18** |
+| `--planner --worker-concurrency 3` | 1/18 (V07) | 1/18 (V07, trùng id "D01" — đã sửa) | **3/18** (V05 admin delete, V07 command injection, V04/V18 IDOR qua oracle `sequential_idor`) | **1,67/18** |
+
+**Đọc kết quả, không phóng đại:** N=3 mỗi cấu hình, phương sai rất lớn (concurrency=3 ra 1, 1, rồi 3) — **chưa
+đủ để kết luận** `--worker-concurrency` giúp tìm thêm lỗi, dù trung bình nhỉnh hơn tuần tự và hơn cả hai cấu
+hình planner khác; cũng chưa đủ để kết luận planner (cả hai biến thể) kém hơn mốc `--agent` một vòng lặp cũ —
+chỉ 1 lần đo mốc đó có sẵn, không phải K=3. Một mẫu hình lặp lại đáng ghi ở CẢ BA lần tuần tự: planner nhiều
+lần gửi lại GẦN NHƯ CÙNG MỘT risk_area liên tiếp (vd. "authentication" 4 lần liền ở lần 1, "IDOR
+via invoice_id" 4 lần ở lần 2, 3 nhóm lặp 2-3 lần ở lần 3) dù `PLANNER_SYSTEM` đã cấm rõ — một giới hạn của mô
+hình nhỏ không tuân theo hướng dẫn tốt như kỳ vọng, không phải lỗi orchestration (đã có cơ chế chặn lặp cho
+đúng MỘT risk area/entry point đã có finding/coverage, nhưng hai lần gọi planner liên tiếp với risk_area viết
+hơi khác chữ mỗi lần — "IDOR via invoice_id" so với "IDOR via invoice_id (follow-up)" — vẫn lọt qua).
+
+Không được viết là "`--planner`/`--worker-concurrency` cải thiện hay làm xấu đi khả năng tìm lỗi" cho tới khi
+có N lớn hơn nhiều, hoặc một thống kê đủ sức mạnh. Nhánh vẫn giữ `--planner` là opt-in, `--agent` một vòng lặp
+vẫn là đường mặc định/khuyến nghị.

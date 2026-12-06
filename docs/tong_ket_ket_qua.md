@@ -121,20 +121,24 @@ Chín ngày giữa hai lần cập nhật đã làm: 15 oracle module 5 (2026-11
 
 Sửa lỗi nhỏ: `pr_scoring.cwe_ok` đọc `328` và `CWE-328` là một (chấm lại 10 ca còn báo cáo gốc: không đổi); `eval/xbow_kit.py prepare --user` ghi danh tính vào manifest.
 
-## Cập nhật 2026-12-06: lần đầu đo `secai scan --agent --planner` bằng model thật (chi tiết ở `docs/changelog.md`)
+## Cập nhật 2026-12-06: lần đầu đo `secai scan --agent --planner` bằng model thật, K=3 mỗi cấu hình (chi tiết ở `docs/changelog.md`)
 
 Nhánh `feat/module5-attack-chain-credential-reuse` (ARTEX port, 2026-11-28/29) thêm `--planner`/
 `--worker-concurrency` nhưng chưa đo bằng model thật. Lần chạy đầu tiên lộ một **lỗi prompt thật**: planner
 (không như `--agent` một vòng lặp) chưa bao giờ được dạy phải tự dò route khi không có `--review` — thấy
-`attack_surface` rỗng là khai `done=true` ngay, 0 finding. Đã sửa (`PLANNER_SYSTEM` trong `secai/agents.py`),
-có test, suite xanh.
+`attack_surface` rỗng là khai `done=true` ngay, 0 finding. Đã sửa (`PLANNER_SYSTEM` trong `secai/agents.py`).
+Đo thêm (K=3/cấu hình theo yêu cầu) lộ **lỗi code thật thứ hai**: hai worker độc lập có thể tự đặt cùng id
+`"D01"` cho hai finding THẬT KHÁC NHAU — `finding_fingerprint()`-dedup chỉ bắt đúng "cùng một lỗ hổng tìm lại
+2 lần", không bắt "2 lỗ hổng khác nhau trùng id". Đã sửa (đổi id khi trùng, trước khi gộp vào báo cáo). Cả hai
+lỗi đều có test, suite đầy đủ xanh: 1450 passed, 1 skipped.
 
-| Cấu hình | Số đo (1 lần chạy mỗi cấu hình, `vuln_shop`, 18 lỗi có nhãn) | Đọc kết quả |
-|---|---|---|
-| `--agent` (một vòng lặp, mốc cũ 2026-11-14) | 2/18 mỗi lần (`--skills`/`--no-skills`, 2 lỗi khác nhau) | Mốc so sánh |
-| `--agent --planner` (tuần tự) | **1/18** (V07, command injection) | 4 intent cuối cùng đều là "thử đăng nhập" không thành, ăn hết ngân sách |
-| `--agent --planner --worker-concurrency 3` | **1/18** (cùng V07) | Chỉ 1 vòng (4 intent) rồi tự khai `done=true`, dùng chưa tới 1/3 ngân sách |
+| Cấu hình | Lần 1 | Lần 2 | Lần 3 | Trung bình |
+|---|---|---|---|---|
+| `--agent` (một vòng lặp, mốc cũ 2026-11-14, chỉ 1 lần/cấu hình) | 2/18 | 2/18 (khác lỗi) | — | ~2/18 |
+| `--agent --planner` (tuần tự) | 1/18 (V07) | 1/18 (bằng chứng trích sai, xem changelog) | 1/18 (V07) | **1,0/18** |
+| `--agent --planner --worker-concurrency 3` | 1/18 (V07) | 1/18 (trùng id "D01", đã sửa) | **3/18** (V05, V07, V04/V18) | **1,67/18** |
 
-**Chưa có bằng chứng (thêm vào mục ở trên):** `--planner`/`--worker-concurrency` giúp tìm thêm lỗi — 1 lần chạy
-mỗi bên, cả hai đều **kém hơn** mốc `--agent` một vòng lặp. Hạn chế: 1 lần/cấu hình, gặp rate-limit 429 (tự thử
-lại được), không dùng `--review`, chưa rõ vì sao concurrency=3 dừng sớm khi còn ngân sách.
+**Chưa có bằng chứng (thêm vào mục ở trên):** `--planner`/`--worker-concurrency` giúp tìm thêm lỗi — N=3 mỗi
+bên, phương sai rất lớn (1,1,3 cho concurrency), không đủ ý nghĩa thống kê để kết luận hơn hay kém mốc `--agent`
+một vòng lặp cũ (vốn cũng chỉ có 1 lần đo). Mẫu hình đáng chú ý: planner (mô hình nhỏ) hay lặp lại gần như
+cùng một risk_area nhiều lần liên tiếp dù prompt đã cấm rõ, lãng phí ngân sách lẽ ra để thử hướng khác.

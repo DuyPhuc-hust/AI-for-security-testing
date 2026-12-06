@@ -191,12 +191,12 @@ hơn nhiều**, vì đây là đồ án về công cụ phòng thủ:
   cùng `run_oracle`/`http_request`) thực thi độc lập. Todolist (`report.todolist`) do code giữ, không phải
   planner tự khai lại. Dùng chung đúng cơ chế `Budget`/`BudgetExhausted` đã có cho `secai all --agent`; một
   worker bị kẹt không còn làm sập cả scan (bắt `LLMError`, dừng dispatch, giữ kết quả các worker trước). **Đã
-  đo bằng model thật 2026-12-06** (chi tiết ở `docs/changelog.md`/`docs/tong_ket_ket_qua.md`): lần chạy đầu
-  tiên lộ một lỗi prompt thật (planner không tự dò route khi `attack_surface` rỗng, khai `done=true` ngay, đã
-  sửa trong `PLANNER_SYSTEM`); sau khi sửa, 1 lần chạy mỗi cấu hình trên `vuln_shop` cho `--planner` (tuần tự)
-  và `--planner --worker-concurrency 3` đều **1/18**, kém hơn mốc `--agent` một vòng lặp (2/18) — **chưa có
-  bằng chứng** `--planner`/`--worker-concurrency` tìm thêm lỗi, mẫu quá nhỏ (1 lần/cấu hình) để kết luận hơn
-  thế. Những gì cố tình KHÔNG lấy từ ARTEX, và vì sao: xem [docs/related_work.md](docs/related_work.md) §25.
+  đo bằng model thật 2026-12-06, K=3 lần/cấu hình** (chi tiết ở `docs/changelog.md`/`docs/tong_ket_ket_qua.md`):
+  lộ và sửa 2 lỗi code/prompt thật (planner không tự dò route khi `attack_surface` rỗng; hai worker độc lập có
+  thể tự đặt cùng id `"D01"` cho hai finding thật khác nhau — nay được đổi id khi trùng trước khi gộp vào báo
+  cáo). Trên `vuln_shop`: `--planner` tuần tự ra 1/18 cả 3 lần; `--planner --worker-concurrency 3` ra 1, 1, rồi
+  3/18 — phương sai quá lớn trên N=3 để kết luận hơn hay kém mốc `--agent` một vòng lặp (2/18, chỉ 1 lần đo cũ).
+  Những gì cố tình KHÔNG lấy từ ARTEX, và vì sao: xem [docs/related_work.md](docs/related_work.md) §25.
   **Lần đầu port code thật, không chỉ ý tưởng** (2026-11-29, sau khi secai chuyển sang AGPL-3.0 — xem mục
   "Giấy phép" cuối README): [secai/argv_rules.py](secai/argv_rules.py) ← `intercept/argv.go` của ARTEX — suy ra
   "argv-prefix" (chương trình + subcommand) của một lệnh Bash đơn giản, từ chối list/pipeline/subshell/chạy

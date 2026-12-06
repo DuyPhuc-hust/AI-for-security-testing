@@ -158,6 +158,57 @@ def test_agent_scan_planned_dispatches_an_intent_merges_its_finding_and_stops_wh
 
 @needs_docker
 @pytest.mark.slow
+def test_agent_scan_planned_renumbers_two_genuinely_different_findings_that_collide_on_worker_local_id(tmp_path):
+    """Real-model regression, found while measuring --planner --worker-concurrency 3 against samples/vuln_shop
+    2026-12-06: two DIFFERENT workers each write their OWN WorkerResult in total isolation from one another, so
+    both naturally picked "D01" for their one (and only) finding - command injection at /tools/ping and an
+    access-control finding at an unrelated entry point, with different CWEs (simulated here, for a test that
+    needs real HTTP traffic either way, by two intents that reach different conclusions about the SAME real
+    /orders/<id> response). finding_fingerprint()-based
+    dedup (see the test above) correctly left both alone, since they are not the same vulnerability - but
+    nothing renumbered the id collision, so the merged report.findings carried TWO entries both named "D01",
+    silently ambiguous for anything that looks a finding up by id (the retester's --fixed replay, secai
+    scan-diff). The second one arriving must be renumbered to a fresh id, never dropped and never left
+    colliding."""
+    # Both intents probe the SAME real entry point/identity (so both cite a response genuinely returned by the
+    # sandboxed target, the same way every other test in this file does - no guessed/invented response text),
+    # but reach two unrelated conclusions (different cwe/title) the way two separate intents genuinely could
+    # (e.g. one worker reads the IDOR angle, a later one re-examines the same response for a different class).
+    # What this test is really about is the id COLLISION, not the content - finding_fingerprint() keys on
+    # cwe+entry_point, so two different cwes here are correctly never treated as the same finding.
+    i01 = Intent(id="I01", entry_point="/orders/<id>", risk_area="IDOR", hypothesis="alice can read bob's order via /orders/2",
+                gains=["read:bobs_order_as_alice"])
+    i02 = Intent(id="I02", entry_point="/orders/<id>", risk_area="information disclosure",
+                hypothesis="the same response over-shares internal fields")
+    first_finding = {"id": "D01", "title": "Order details readable by another customer", "cwe": "CWE-200",
+                     "severity": "high", "entry_point": "/orders/<id>", "evidence_probe_ids": ["R02"],
+                     "evidence_quote": "[2,2,", "reproduction": "alice GETs /orders/2", "remediation": "check ownership",
+                     "confidence": 0.9}
+    second_finding = {"id": "D01", "title": "Order response over-shares internal fields", "cwe": "CWE-213",
+                      "severity": "medium", "entry_point": "/orders/<id>", "evidence_probe_ids": ["R03"],
+                      "evidence_quote": "[2,2,", "reproduction": "alice re-GETs /orders/2, same response inspected again",
+                      "remediation": "trim the response to what the client needs", "confidence": 0.7}
+    llm = PlannerWorkerLLM(
+        plans=[PlannerOutput(intents=[i01, i02], done=False), PlannerOutput(intents=[], done=True)],
+        worker_script=[[("http_request", {"method": "GET", "path": "/orders/2", "identity": "alice"})],
+                      [("submit_result", {"findings": [first_finding], "coverage": []})],
+                      [("http_request", {"method": "GET", "path": "/orders/2", "identity": "alice"})],   # alice already
+                      [("submit_result", {"findings": [second_finding], "coverage": []})]])              # logged in: R03 only
+    report, runs = agent_scan_planned(SAMPLE, llm, [{"route": "/orders/<id>"}], tmp_path / "scan",
+                                      max_requests=10, run_id="planner-test-id-collision")
+
+    assert len(runs) == 2
+    ids = [f.id for f in report.findings]
+    assert len(ids) == len(set(ids)) == 2             # no collision, neither finding was dropped
+    assert ids[0] == "D01"                            # the first finding keeps its id
+    by_cwe = {f.cwe: f for f in report.findings}
+    assert by_cwe["CWE-200"].id != by_cwe["CWE-213"].id
+    assert by_cwe["CWE-200"].title == "Order details readable by another customer"
+    assert by_cwe["CWE-213"].title == "Order response over-shares internal fields"
+
+
+@needs_docker
+@pytest.mark.slow
 def test_agent_scan_planned_dedups_two_intents_that_independently_rediscover_the_same_finding(tmp_path):
     """ARTEX idea (agent/tools.go's addFinding advisory dedup, adapted: secai already has a deterministic
     identity for this - finding_fingerprint() - so no LLM judgment call is needed). I02 re-confirms the exact

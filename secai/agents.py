@@ -1276,6 +1276,26 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
                         new_findings.append(f)
                         if fp:
                             existing_fps[fp] = f
+                # Each worker writes its OWN WorkerResult in an isolated conversation, with no view of any
+                # other worker's findings - so it has no way to avoid reusing an id (almost always "D01", its
+                # first and usually only finding) another worker already used for a DIFFERENT, real finding.
+                # finding_fingerprint() above only catches the SAME vulnerability rediscovered twice; two
+                # genuinely different findings that merely happen to share a worker-local id are not
+                # duplicates and must not collide in the merged report.findings (two entries with ScanFinding
+                # id "D01", one real IDOR and one real command injection, is not a cosmetic glitch - anything
+                # that looks a finding up by id, e.g. the retester's --fixed replay or secai scan-diff's
+                # fingerprint-to-id mapping, would then be ambiguous about which "D01" it means). Mutating
+                # `f.id` here (not a copy) also updates it inside `run.result.findings`, which
+                # `exploited_ids`/the capability ledger below read from - so they always see the id this
+                # finding ends up under in the merged report, never the stale worker-local one.
+                used_ids = {f.id for f in findings}
+                for f in new_findings:
+                    if f.id in used_ids:
+                        n = len(findings) + 1
+                        while f"D{n:02d}" in used_ids:
+                            n += 1
+                        f.id = f"D{n:02d}"
+                    used_ids.add(f.id)
                 findings.extend(new_findings)
                 coverage.extend(run.result.coverage)
                 # Oracle-confirmed now, same check agent_scan_planned's own post-loop block repeats at the end
