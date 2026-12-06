@@ -656,6 +656,44 @@ EVIDENCE_HEADERS = {"content-type", "location", "set-cookie", "www-authenticate"
                     "strict-transport-security", "x-content-type-options", "retry-after", "allow"}
 BODY_CHARS = 1000
 
+# RFC 7230 token charset (a header field NAME): letters, digits, and !#$%&'*+-.^_`|~ - no whitespace, no ':'.
+_HEADER_TOKEN_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
+# A VALUE that itself looks like "Name: rest" - the whole header line pasted into one field instead of split
+# into name/value, e.g. {"r": "X-Forwarded-For: 127.0.0.1"} instead of {"X-Forwarded-For": "127.0.0.1"}.
+_HEADER_LIKE_VALUE_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+:\s*\S")
+
+
+def validate_header_name(name: str) -> None:
+    """Measured live, 2026-12-06 (docs/changelog.md): a worker trying `trusted_header_bypass`'s own real
+    header/value by hand via `http_request` sent `{"r": "X-Forwarded-For: 127.0.0.1"}` once, then
+    `{"'X-Forwarded-For'": "127.0.0.1"}` twice more - a bogus key with the whole line stuffed into the value,
+    then the real name wrapped in its own literal quote characters. All three are schema-valid (any
+    string-keyed, string-valued object), so nothing caught them before they were sent to the real sandboxed
+    target - three wasted requests in one worker's own budget, trying and failing to reproduce proof its own
+    oracle call had already established moments earlier. Raises, with a concrete example of the fix, rather
+    than silently sending a header no real HTTP server would recognise either."""
+    # Checked against the RAW name, never name.strip() - a leading/trailing space is itself part of what makes
+    # a name invalid (RFC 7230's token charset already excludes whitespace, so _HEADER_TOKEN_RE's own ^...$
+    # anchors reject it), not something to silently tolerate by stripping it away first. The apostrophe IS a
+    # legal token character per spec, so the quote-wrap check below is needed IN ADDITION to the charset regex,
+    # not replaced by it - "'X-Forwarded-For'" would otherwise pass the regex alone.
+    if not name or name[0] in "'\"" or name[-1] in "'\"" or ":" in name or not _HEADER_TOKEN_RE.match(name):
+        raise ValueError(f"invalid header name {name!r}: a header name is the bare field name only, e.g. "
+                         '"X-Forwarded-For" - never wrapped in quote characters (not "\'X-Forwarded-For\'"), '
+                         "and it never contains ':' or a space (the value goes in this same pair's own value, "
+                         'not appended to the name - {"X-Forwarded-For": "127.0.0.1"}, not '
+                         '{"X-Forwarded-For: 127.0.0.1": ""})')
+
+
+def validate_headers(headers: dict) -> None:
+    for k, v in headers.items():
+        validate_header_name(str(k))
+        if _HEADER_LIKE_VALUE_RE.match(str(v)):
+            raise ValueError(f"header {str(k)!r}'s value {str(v)!r} looks like a whole 'Name: value' line "
+                             "pasted into the value - split it: the header name goes in this pair's KEY, only "
+                             'the part after \':\' goes in its VALUE, e.g. {"X-Forwarded-For": "127.0.0.1"}, '
+                             'not {"' + str(k) + '": "' + str(v) + '"}')
+
 
 class TargetHTTP:
     """Request budget + log in front of one sandboxed target. The model supplies a path only: scheme, host and
@@ -787,6 +825,7 @@ class TargetHTTP:
             identity = str(args.get("identity", "none"))
             if identity not in users:
                 raise ValueError(f"identity must be one of {users}")
+            validate_headers(args.get("headers") or {})
             self._login(identity)
             path = str(args.get("path", ""))
             login = self.seed.get("login", {})

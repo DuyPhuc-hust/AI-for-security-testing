@@ -12,7 +12,7 @@ import pytest
 from pydantic import BaseModel
 
 from secai.agent import (KEEP_RECENT_RESULTS, AgentError, AgentLoop, TargetHTTP, ToolCall, Turn, file_tools,
-                         policy_tools, shell_tool)
+                         policy_tools, shell_tool, validate_header_name, validate_headers)
 from secai.agents import agent_design, agent_pr, agent_review, agent_threats
 from secai.library import load_catalog
 from secai.llm import _anthropic_messages
@@ -345,6 +345,48 @@ def test_http_request_form_flag_lets_the_agent_send_form_encoded_bodies(tmp_path
 
     http.tool().handler({"method": "POST", "path": "/token", "body": {"username": "a", "password": "b"}, "form": True})
     assert sent["headers"]["Content-Type"] == "application/x-www-form-urlencoded" and sent["body"] == "username=a&password=b"
+
+
+def test_validate_header_name_rejects_the_three_malformations_measured_live_2026_12_06():
+    """docs/changelog.md, 2026-12-06: a worker hand-crafting the real header/value a `trusted_header_bypass`
+    oracle call had already confirmed moments earlier got it wrong three separate times in one real run, each
+    one schema-valid (any string-keyed, string-valued object) and so none of them caught before now."""
+    validate_header_name("X-Forwarded-For")           # a normal header name must still pass
+    for bad in ("X-Forwarded-For: 127.0.0.1",          # the whole line, not just the name
+               "'X-Forwarded-For'",                   # the real name wrapped in literal quote characters
+               "'X-Forwarded-For",                    # only the leading quote
+               "X-Forwarded-For ",                    # trailing space
+               " X-Forwarded-For",                    # leading space
+               ""):
+        with pytest.raises(ValueError, match="invalid header name"):
+            validate_header_name(bad)
+
+
+def test_validate_headers_also_catches_a_header_line_stuffed_into_the_value():
+    """The first of the three real malformations was {"r": "X-Forwarded-For: 127.0.0.1"} - a syntactically
+    fine key ("r") paired with a value that is itself a whole "Name: value" line. validate_header_name alone
+    cannot see this (the key "r" is a perfectly valid token); validate_headers checks the pairing."""
+    validate_headers({"X-Forwarded-For": "127.0.0.1"})     # a normal header must still pass
+    with pytest.raises(ValueError, match="looks like a whole"):
+        validate_headers({"r": "X-Forwarded-For: 127.0.0.1"})
+
+
+def test_http_request_tool_rejects_a_malformed_header_before_sending_anything(tmp_path):
+    """End-to-end through the real tool handler (not just the pure validator): a malformed headers dict must
+    be refused before TargetHTTP ever calls the transport or spends a request from the budget - the model gets
+    an error it can act on, not a real request sent with a header no server would recognise, silently
+    counted against max_requests like every other call."""
+    sent = {}
+
+    def transport(req):
+        sent["called"] = True
+        return {"status": 200, "headers": [], "body": "ok"}
+    http = TargetHTTP(transport, {}, budget=5, log_path=tmp_path / "r.log")
+    for bad_headers in ({"r": "X-Forwarded-For: 127.0.0.1"}, {"'X-Forwarded-For'": "127.0.0.1"}):
+        with pytest.raises(ValueError):
+            http.tool().handler({"method": "GET", "path": "/admin", "headers": bad_headers})
+    assert "called" not in sent          # the transport (a real request to the sandboxed target) never ran
+    assert http.count == 0               # and the request budget was never touched
 
 
 def test_target_http_identity_budget_log_and_scope(server, tmp_path):

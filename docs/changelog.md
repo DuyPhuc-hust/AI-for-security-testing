@@ -3160,3 +3160,35 @@ Không viết là "2 sửa này cải thiện recall" - chỉ viết đúng đi�
 N=3. Nút thắt kế tiếp đáng thử (chưa làm): chấm điểm model mạnh hơn, hoặc code-level kiểm tra tham số
 `http_request`/`run_oracle` trước khi gửi (vd. header key không hợp lệ) để chặn một lớp lỗi thực thi cụ thể
 đã thấy lặp lại ("X-Forwarded-For" bị đặt sai key 3 lần liền ở lần đo 2026-12-06).
+
+## 2026-12-07 (tiếp): validate tham số `http_request`/`run_oracle` trước khi gửi - đóng đúng lớp lỗi đã nêu ở trên
+
+Người dùng yêu cầu làm đúng việc đã đề xuất ở mục trên: chặn lớp lỗi "model tự viết sai định dạng tham số"
+trước khi gửi, không chỉ ghi nhận. Đã khảo sát: schema JSON hiện tại (`additionalProperties: {type: string}`
+cho `headers`) chấp nhận bất kỳ cặp key/value kiểu chuỗi nào - không bắt được việc key bị bọc dấu nháy thừa
+hay toàn bộ dòng header bị nhét vào value, đúng ba kiểu lỗi đã đo được 2026-12-06. Không có tham số nào khác
+của `http_request`/`run_oracle` (method, path, query, body...) có cùng kiểu lỗi "tự do định dạng" này trong các
+lần chạy đã đo - `method`/`path` được validate chặt sẵn, `query`/`body` là dict tùy ý hợp lệ với mọi nội dung -
+nên chỉ thêm validate cho header, đúng phạm vi lỗi đã đo, không mở rộng quá tay.
+
+**`secai/agent.py`:** thêm `validate_header_name()` (so một tên header với bảng ký tự token RFC 7230, cộng
+kiểm riêng việc bị bọc nháy ở đầu/cuối - vì dấu nháy đơn vốn là ký tự hợp lệ theo RFC nên riêng bảng ký tự
+không bắt được dạng bị bọc nháy) và `validate_headers()` (bắt thêm kiểu "cả dòng header nhét vào value", vd.
+`{"r": "X-Forwarded-For: 127.0.0.1"}`). Gọi `validate_headers()` ngay đầu `TargetHTTP.tool()`'s handler, trước
+`_send()` - một header sai định dạng giờ bị từ chối trước khi chạm transport thật, **không tốn một request
+nào trong ngân sách** (khác với trước: dù sai định dạng, request vẫn được gửi thật và tính vào `max_requests`).
+
+**`secai/oracles.py`:** gọi `validate_header_name()` cho 4 kind có tham số tên header do model tự gõ:
+`trusted_header_bypass`, `host_header_poisoning`, `jwt_signature_not_verified`, `jwt_weak_key_forgery` (các
+kind khác tự xây header nội bộ từ chuỗi cố định, không nhận tên header tự do từ model nên không cần).
+
+**Test:** 2 test thuần hàm dựng lại đúng ba kiểu lỗi đã đo được, cộng biến thể trắng đầu/cuối; 1 test qua đúng
+tool handler thật xác nhận transport không được gọi và `http.count` không tăng khi header sai định dạng. Toàn
+bộ `tests/test_agent.py` + `tests/test_oracles.py` (126 test) và `tests/test_agent_scan_planned.py` (17 test,
+Docker thật) xanh; suite đầy đủ **1455 passed, 1 skipped**.
+
+Đo lại 1 lần bằng model thật (`vuln_shop`, cùng cấu hình `--planner` tuần tự): **2/18** (V07 command injection
++ một IDOR), không có lần nào hit kiểu lỗi header sai định dạng trong lần chạy này (không đoán trước được khi
+model sẽ thử lại kiểu đó) - không viết là "đã đo được tiết kiệm ngân sách thật trên model thật ở lần này", chỉ
+viết đúng điều chắc chắn: cơ chế chặn đã có, đã kiểm bằng test tái hiện đúng 3 ca lỗi thật đã ghi nhận, và
+không làm hỏng gì (suite xanh, kết quả lần đo này vẫn tốt).

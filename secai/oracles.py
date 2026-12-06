@@ -1198,7 +1198,7 @@ KINDS = ("reflection", "sql_boolean", "cross_identity_read", "cross_identity_wri
 def oracle_tool(http):
     """`run_oracle`: the agent names the hypothesis and the request template; code sends payload and control through the same budgeted, logged,
     scope-fixed transport as `http_request` (each request gets an id the finding can cite). Returns the verdict and the ids."""
-    from .agent import Tool, _schema
+    from .agent import Tool, _schema, validate_header_name
     from .llm import wrap_artifact
 
     def call(identity: str, method: str, path: str, params: dict, ids: list[str], headers: dict | None = None, as_form: bool = False,
@@ -1270,12 +1270,14 @@ def oracle_tool(http):
             if not token:
                 raise ValueError("jwt_signature_not_verified needs token (a JWT you got from a login response) and path (an endpoint that needs it)")
             header, scheme = str(args.get("header", "Authorization")), str(args.get("scheme", "Bearer"))
+            validate_header_name(header)
             res = jwt_signature_not_verified(lambda t: call(who, method, path, {}, ids, {header: f"{scheme} {t}".strip()}), token)
         elif kind == "jwt_weak_key_forgery":
             token, claims = str(args.get("token", "")), args.get("claims")
             if not token or not isinstance(claims, dict) or not claims:
                 raise ValueError("jwt_weak_key_forgery needs token (a JWT you got from a login response), path, and claims (a JSON object, e.g. {\"sub\": \"admin\"})")
             header, scheme = str(args.get("header", "Authorization")), str(args.get("scheme", "Bearer"))
+            validate_header_name(header)
             res = jwt_weak_key_forgery(lambda t: call(who, method, path, {}, ids, {header: f"{scheme} {t}".strip()}), token, claims)
         elif kind in ("missing_role_check", "csrf_missing"):
             verify_path = str(args.get("verify_path", ""))
@@ -1350,10 +1352,12 @@ def oracle_tool(http):
             if not header_name or not header_value:
                 raise ValueError("trusted_header_bypass needs header and header_value (the header name and value a hypothesis says the "
                                   "backend trusts instead of checking who is actually calling)")
+            validate_header_name(header_name)
             res = trusted_header_bypass(lambda: call(who, method, path, {}, ids, {header_name: header_value}),
                                         lambda: call(who, method, path, {}, ids))
         elif kind == "host_header_poisoning":
             header_name = str(args.get("header", "X-Forwarded-Host"))
+            validate_header_name(header_name)
             res = host_header_poisoning(lambda host: call(who, method, path, {}, ids, {header_name: host}),
                                         lambda: call(who, method, path, {}, ids))
         elif kind == "mass_assignment":
