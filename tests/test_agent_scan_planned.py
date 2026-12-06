@@ -415,6 +415,22 @@ def test_planner_system_tells_the_planner_not_to_repeat_an_already_found_risk_ar
     assert "findings_so_far" in PLANNER_SYSTEM and "already shows a finding" in PLANNER_SYSTEM
 
 
+def test_planner_system_tells_the_planner_to_discover_routes_first_on_an_empty_attack_surface():
+    """Real-model regression, found by actually running `secai scan --agent --planner` against samples/vuln_shop
+    with NO --review (so entry_points=[]): the planner, shown attack_surface=[] and nothing else, declared
+    done=true (or emitted no intents) on round 1 without a single worker ever running - the scan found 3 header
+    findings from the external tool suite and nothing else, unlike plain `--agent` (one continuous loop), which
+    has always had its own explicit "discover it yourself" fallback text for this exact case (agent_scan's
+    `surface` variable above, "None was provided - discover it yourself..."). The planner never had the
+    equivalent: PLANNER_SYSTEM only ever told it what NOT to repeat, never what to do when there is nothing yet
+    to repeat. Root cause was prompt guidance, not orchestration - agent_scan_planned already supports a
+    route_discovery intent/coverage row end to end (WORKER_SYSTEM_PLANNED has handled risk_area
+    'route_discovery' since the planner/worker split was first built); the planner just never reached for it."""
+    assert "attack_surface" in PLANNER_SYSTEM and "route_discovery" in PLANNER_SYSTEM
+    assert "EMPTY" in PLANNER_SYSTEM
+    assert "never do that" in PLANNER_SYSTEM  # the explicit ban on done=true/no-intents before trying it
+
+
 def test_scan_markdown_renders_the_capability_ledger_only_when_present():
     """No Docker needed: scan_markdown is a pure function over an already-built ScanReport."""
     from secai import report as report_mod

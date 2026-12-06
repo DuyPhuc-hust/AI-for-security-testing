@@ -120,3 +120,21 @@ Chín ngày giữa hai lần cập nhật đã làm: 15 oracle module 5 (2026-11
 | A.S.E 2.0 | Không dùng | Không | Đo code AI sinh ra, không đo reviewer |
 
 Sửa lỗi nhỏ: `pr_scoring.cwe_ok` đọc `328` và `CWE-328` là một (chấm lại 10 ca còn báo cáo gốc: không đổi); `eval/xbow_kit.py prepare --user` ghi danh tính vào manifest.
+
+## Cập nhật 2026-12-06: lần đầu đo `secai scan --agent --planner` bằng model thật (chi tiết ở `docs/changelog.md`)
+
+Nhánh `feat/module5-attack-chain-credential-reuse` (ARTEX port, 2026-11-28/29) thêm `--planner`/
+`--worker-concurrency` nhưng chưa đo bằng model thật. Lần chạy đầu tiên lộ một **lỗi prompt thật**: planner
+(không như `--agent` một vòng lặp) chưa bao giờ được dạy phải tự dò route khi không có `--review` — thấy
+`attack_surface` rỗng là khai `done=true` ngay, 0 finding. Đã sửa (`PLANNER_SYSTEM` trong `secai/agents.py`),
+có test, suite xanh.
+
+| Cấu hình | Số đo (1 lần chạy mỗi cấu hình, `vuln_shop`, 18 lỗi có nhãn) | Đọc kết quả |
+|---|---|---|
+| `--agent` (một vòng lặp, mốc cũ 2026-11-14) | 2/18 mỗi lần (`--skills`/`--no-skills`, 2 lỗi khác nhau) | Mốc so sánh |
+| `--agent --planner` (tuần tự) | **1/18** (V07, command injection) | 4 intent cuối cùng đều là "thử đăng nhập" không thành, ăn hết ngân sách |
+| `--agent --planner --worker-concurrency 3` | **1/18** (cùng V07) | Chỉ 1 vòng (4 intent) rồi tự khai `done=true`, dùng chưa tới 1/3 ngân sách |
+
+**Chưa có bằng chứng (thêm vào mục ở trên):** `--planner`/`--worker-concurrency` giúp tìm thêm lỗi — 1 lần chạy
+mỗi bên, cả hai đều **kém hơn** mốc `--agent` một vòng lặp. Hạn chế: 1 lần/cấu hình, gặp rate-limit 429 (tự thử
+lại được), không dùng `--review`, chưa rõ vì sao concurrency=3 dừng sớm khi còn ngân sách.

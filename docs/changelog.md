@@ -2986,3 +2986,55 @@ bypass quyền, mọi CWE dạng so sánh — `COMPARISON_CWES` trong `secai/age
 này, và không cần phải port — một kết luận "không làm gì" có lý do rõ ràng, không phải bỏ sót.
 
 Suite đầy đủ xanh sau cả 3 việc: xem commit.
+
+## 2026-12-06: lần đầu đo `--planner` bằng model thật — phát hiện và sửa một lỗi prompt thật (planner không tự dò route), rồi đo lại
+
+Tiếp tục đúng quy tắc "xong module" đã chốt (audited + measured + docs honest + labels adopted + suite green):
+mọi thứ thêm vào module 5 từ 2026-11-28/29 (planner/worker, `--worker-concurrency`, PoE level, 5 ý tưởng ARTEX)
+đều ghi "chưa đo bằng model thật". Việc hôm nay: đo `secai scan samples/vuln_shop --agent --planner` (không có
+`--review`, giống cách `--agent` một vòng lặp vẫn luôn được đo) bằng Gemini `gemini-3.5-flash-lite` thật, Docker
+thật.
+
+**Lần chạy đầu tiên lộ một lỗi thật, không phải chuyện quota:** `secai scan --agent --planner` không có
+`--review` chạy xong trong đúng **1 lệnh gọi LLM**, 0 finding thật (chỉ 3 cảnh báo header do công cụ ngoài
+wapiti sinh ra) — planner thấy `attack_surface` rỗng và lập tức `done=true` mà không gửi worker nào. So sánh:
+`agent_scan` (một vòng lặp, không `--planner`) đã luôn có một đoạn fallback rõ ràng trong prompt cho đúng
+trường hợp này — "None was provided - discover it yourself: read the source..." (`secai/agents.py`'s biến
+`surface` khi `entry_points` rỗng) — nhưng `PLANNER_SYSTEM`/`_planner_state` (hai hàm điều khiển lượt gọi của
+riêng planner) chưa bao giờ có đoạn tương đương: planner chỉ được dạy "đừng lặp lại ý đã làm", chưa bao giờ
+được dạy "phải làm gì khi chưa có gì để lặp lại". Đáng chú ý: cơ chế để sửa đã có sẵn từ trước — worker
+(`WORKER_SYSTEM_PLANNED`) đã hiểu `risk_area` `'route_discovery'` và có tool đọc mã nguồn — chỉ riêng planner
+chưa bao giờ được dạy phải gọi tới nó khi `attack_surface` rỗng. Đây là lỗi prompt, không phải lỗi orchestration
+(class `PlannerWorkerLLM`/`ConcurrentWorkerLLM` trong `tests/test_agent_scan_planned.py` không bắt được vì
+chúng luôn script sẵn kế hoạch của planner, không bao giờ để model thật tự quyết định round đầu).
+
+**Sửa:** thêm một đoạn vào `PLANNER_SYSTEM` (`secai/agents.py`): khi `attack_surface` rỗng VÀ chưa có coverage
+row `route_discovery` nào, round đầu BẮT BUỘC phải là (các) intent `route_discovery` trước khi thử bất kỳ giả
+thuyết lỗ hổng cụ thể nào; cấm rõ ràng việc trả `done=true`/không intent nào trên một attack surface còn rỗng
+("Emitting done=true or no intents on an empty attack_surface before route_discovery has even been tried ends
+the scan having tested nothing - never do that."). 2 test mới trong `tests/test_agent_scan_planned.py`: một
+test nội dung prompt (cùng kiểu với test đã có cho "đừng lặp ý cũ"), và toàn bộ 14 test có sẵn của file này (cần
+Docker thật) chạy lại xanh sau khi sửa.
+
+**Đo lại sau khi sửa, 2 lần chạy thật (mỗi cấu hình 1 lần — mẫu nhỏ, không đủ ý nghĩa thống kê, đúng hạn chế đã
+ghi từ 2026-11-03):**
+
+| Cấu hình | Lệnh gọi LLM | Finding xác nhận (trên 18 lỗi có nhãn `eval/ground_truth.yaml`) | Đọc kết quả |
+|---|---|---|---|
+| `--agent --planner --worker-concurrency 1` (tuần tự), ngân sách 60 bước | 36 | **1/18** (V07 — command injection ở `/tools/ping`, CWE-78, status `exploited`) | 8 intent được gửi qua 8 vòng: route_discovery xong, injection/IDOR/path-traversal mỗi cái một intent, rồi **4 intent liên tiếp đều là "authentication"** (cố đăng nhập) ăn hết phần ngân sách còn lại mà không bao giờ giữ được session — ngân sách cạn trước khi quay lại thử các giả thuyết khác |
+| `--agent --planner --worker-concurrency 3`, ngân sách 90 bước | 27 | **1/18** (cùng V07) | Chỉ **1 vòng duy nhất** (4 intent: route_discovery, admin/dashboard không auth → `no_issue_found`, IDOR → `needs_follow_up` không ra finding, command injection → xác nhận) rồi planner tự khai `done=true` dù ngân sách còn nhiều (chỉ dùng 27/90 bước) — dừng sớm hơn nhiều so với bản tuần tự, không rõ do 3 worker chạy song song "trông như" đã phủ đủ diện hay do model tự đánh giá thấp |
+
+So với mốc đã có (`--agent` một vòng lặp, không `--planner`, đo 2026-11-14: **2/18** mỗi lần, 2 lỗi khác nhau
+giữa `--skills`/`--no-skills`): **`--planner` ở cả hai cấu hình đều KHÔNG hơn, và còn kém hơn** `--agent` một
+vòng lặp trên chính phép đo nhỏ này — đúng mẫu hình "chế độ agent/ý tưởng mới chưa chứng minh được lợi ích đo
+được" đã lặp lại nhiều lần ở module 3 và module 4. Không được viết là "`--planner`/`--worker-concurrency` cải
+thiện khả năng tìm lỗi" cho tới khi có nhiều lần chạy hơn trên nhiều target hơn.
+
+**Hạn chế của phép đo này, nói rõ để không phóng đại:** 1 lần chạy mỗi cấu hình (flash-lite không tất định);
+không dùng `--review` (cùng điều kiện với mốc `--agent` cũ, nhưng vẫn là cách khó hơn cho planner vì phải tự dò
+route trước); gặp `429 Provider rate limit` nhiều lần trong cả hai lần chạy (tự thử lại thành công, không ảnh
+hưởng tới finding, nhưng cho thấy quota/phút đang sát giới hạn — không chạy thêm K≥3 lần như khuyến nghị
+2026-11-14 để tránh dùng hết quota ngày); nguyên nhân planner dừng sớm ở cấu hình concurrency=3 (hết hứng hay
+hết việc thật) chưa được xác minh thêm, cần log chi tiết hơn nếu muốn kết luận.
+
+Test, suite: xem commit.

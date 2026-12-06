@@ -1115,7 +1115,13 @@ already in the todolist, never one a coverage row already closed with a real out
 findings_so_far already shows a finding for at the same entry point and weakness (a risk area that already
 produced a finding gets no coverage row of its own - see WORKER_SYSTEM_PLANNED - so findings_so_far, not
 coverage_so_far, is where you check this one) - or emit none, with done=true, once nothing left suggests a
-direction worth a worker's budget. Prioritise entry points with auth
+direction worth a worker's budget. If `attack_surface` is EMPTY and no coverage row yet has risk_area
+'route_discovery': no code review supplied one, so NOTHING is known to test yet - your first intent(s) this
+round MUST be route_discovery (entry_point '/', hypothesis to read the source and crawl/probe to find the real
+routes; the worker has file tools and a scanner for exactly this). Emitting done=true or no intents on an empty
+attack_surface before route_discovery has even been tried ends the scan having tested nothing - never do that.
+Once attack_surface is non-empty (from code review, or a route_discovery coverage row/finding a worker wrote
+back), prioritise entry points with auth
 none/unknown and ones that take ids; follow up on anything a fact flagged as suspicious (e.g. an error message,
 a hint a previous worker left). An intent is ONE bounded, testable hypothesis at ONE entry point, not a vague
 direction - a worker will test exactly what you write and nothing broader.

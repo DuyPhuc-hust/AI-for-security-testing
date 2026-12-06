@@ -190,8 +190,13 @@ hơn nhiều**, vì đây là đồ án về công cụ phòng thủ:
   todolist) quyết định intent nào thử tiếp theo mỗi round; mỗi intent được một **worker** (vòng lặp tool riêng,
   cùng `run_oracle`/`http_request`) thực thi độc lập. Todolist (`report.todolist`) do code giữ, không phải
   planner tự khai lại. Dùng chung đúng cơ chế `Budget`/`BudgetExhausted` đã có cho `secai all --agent`; một
-  worker bị kẹt không còn làm sập cả scan (bắt `LLMError`, dừng dispatch, giữ kết quả các worker trước). Những
-  gì cố tình KHÔNG lấy từ ARTEX, và vì sao: xem [docs/related_work.md](docs/related_work.md) §25.
+  worker bị kẹt không còn làm sập cả scan (bắt `LLMError`, dừng dispatch, giữ kết quả các worker trước). **Đã
+  đo bằng model thật 2026-12-06** (chi tiết ở `docs/changelog.md`/`docs/tong_ket_ket_qua.md`): lần chạy đầu
+  tiên lộ một lỗi prompt thật (planner không tự dò route khi `attack_surface` rỗng, khai `done=true` ngay, đã
+  sửa trong `PLANNER_SYSTEM`); sau khi sửa, 1 lần chạy mỗi cấu hình trên `vuln_shop` cho `--planner` (tuần tự)
+  và `--planner --worker-concurrency 3` đều **1/18**, kém hơn mốc `--agent` một vòng lặp (2/18) — **chưa có
+  bằng chứng** `--planner`/`--worker-concurrency` tìm thêm lỗi, mẫu quá nhỏ (1 lần/cấu hình) để kết luận hơn
+  thế. Những gì cố tình KHÔNG lấy từ ARTEX, và vì sao: xem [docs/related_work.md](docs/related_work.md) §25.
   **Lần đầu port code thật, không chỉ ý tưởng** (2026-11-29, sau khi secai chuyển sang AGPL-3.0 — xem mục
   "Giấy phép" cuối README): [secai/argv_rules.py](secai/argv_rules.py) ← `intercept/argv.go` của ARTEX — suy ra
   "argv-prefix" (chương trình + subcommand) của một lệnh Bash đơn giản, từ chối list/pipeline/subshell/chạy
