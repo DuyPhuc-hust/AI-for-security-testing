@@ -10,11 +10,13 @@ import json
 import re
 from typing import TypeVar
 
+import httpx
 import openai
 from pydantic import BaseModel, ValidationError
 
 from .llm import (DEFENSIVE_CONTEXT, LLMBadToolCall, LLMError, LLMRefusal, LLMTransient, LLMTruncated, rate_limit_error, retry_after,
                   with_retry, TOTAL_WAIT)
+from .network_guard import PinnedTransport
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -33,7 +35,12 @@ class OpenAICompatLLM:
                  client: openai.OpenAI | None = None):
         self.model = model
         # Local servers (Ollama, vLLM) ignore the key but the SDK insists on a non-empty one.
-        self.client = client or openai.OpenAI(api_key=api_key or "not-needed", base_url=base_url, max_retries=2)
+        # A custom base_url is a DNS name the server does not control and may stay configured for the
+        # life of a long-running process; PinnedTransport re-resolves and re-validates it immediately
+        # before every real connection instead of trusting a one-time check made at Settings-save time
+        # (see secai/network_guard.py - idea from BaaRai/ARTEX's "pin at dial time", AGPL-3.0, idea only).
+        self.client = client or openai.OpenAI(api_key=api_key or "not-needed", base_url=base_url, max_retries=2,
+                                              http_client=httpx.Client(transport=PinnedTransport()) if base_url else None)
         self.null_content_ok = not base_url or any(h in base_url for h in _NULL_CONTENT_OK)
         self.usage = {"input_tokens": 0, "output_tokens": 0, "calls": 0}
         self.on_wait = None   # optional callback(str) told when a call is waiting out a provider limit

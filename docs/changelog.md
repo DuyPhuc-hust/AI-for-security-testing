@@ -3074,3 +3074,68 @@ nếu muốn đo tiếp, nên đo xem câu uncertain này có THỰC SỰ đư�
 không (có thể model đã thấy câu này nhưng vẫn chọn báo "missing" thay vì "uncertain" - cần đọc lại review
 JSON của 18 ca để xác nhận). Đề xuất #3 và #4 (đồng bộ cơ chế đo, de-dup theo file+CWE) vẫn còn nguyên giá
 trị, chưa làm.
+
+## 2026-12-07: `secai/network_guard.py` - pin-at-dial-time cho base URL của provider tuỳ chỉnh (ý tưởng từ ARTEX ADR-002)
+
+Đọc trực tiếp `BaaRai/ARTEX` (xem mục 24 ở `docs/related_work.md`) và áp dụng ADR-002 ("pin at dial time"): một
+quyết định scope/DNS kiểm tra một lần là chưa đủ vì DNS có thể đổi giữa lúc kiểm tra và lúc kết nối thật
+(DNS rebinding). `settings.check_base_url` chỉ kiểm tra base URL tuỳ chỉnh MỘT LẦN khi người dùng lưu ở
+Settings, nhưng tiến trình server có thể chạy rất lâu sau đó mà không kiểm tra lại - một hostname (không
+phải IP literal) có thể trỏ sang địa chỉ link-local/metadata cloud bất kỳ lúc nào sau đó. Đã xác nhận module 5
+(target HTTP client) KHÔNG cần kỹ thuật này (API chỉ dùng path cố định trên base_url cố định, mạng Docker
+`--internal` không có đường ra, chưa bao giờ resolve hostname do kẻ tấn công kiểm soát) - chỉ áp dụng cho
+endpoint LLM provider tuỳ chỉnh trong `secai/settings.py`.
+
+Thêm mới: `secai/network_guard.py` (`is_unsafe_endpoint()`, `resolve_checked()`, `PinnedTransport` - subclass
+`httpx.HTTPTransport` override `handle_request()`, resolve lại host ngay trước khi dial thật, rồi ghim đúng địa
+chỉ vừa kiểm tra bằng cách viết lại `request.url` sang IP đó, giữ hostname gốc ở header `Host` và
+`extensions["sni_hostname"]` cho TLS SNI). `secai/providers.py`: `OpenAICompatLLM` dùng `PinnedTransport` làm
+`http_client` khi có `base_url` tuỳ chỉnh. `secai/settings.py`: `check_base_url` dùng chung
+`is_unsafe_endpoint()` để chặn thêm 3 địa chỉ metadata cloud mà `ipaddress` chuẩn không tự phát hiện được
+(Alibaba Cloud 100.100.100.200 - nằm trong dải CGNAT chứ không phải link-local; Azure wire server
+168.63.129.16; AWS IMDSv2 IPv6 alias fd00:ec2::254 - unique-local chứ không phải link-local).
+
+**Bug thật tìm được khi chạy thử nghiệm quorum round-2 (xem mục dưới)**: lần đầu viết, `PinnedTransport` raise
+thẳng `DialBlocked` (subclass `RuntimeError` riêng) mỗi khi DNS lỗi hoặc chỉ trả về địa chỉ không an toàn.
+Khi chạy thật với endpoint Gemini, một lần DNS tạm thời lỗi (`[Errno -3] Temporary failure in name
+resolution` - không phải tấn công, chỉ là trục trặc mạng thoáng qua) làm review crash thẳng thay vì được retry
+như một lỗi kết nối bình thường, vì `DialBlocked` không khớp bất kỳ `except openai.*Error` nào có sẵn trong
+`providers.py`. **Sửa**: `PinnedTransport.handle_request()` bắt `DialBlocked` nội bộ và raise lại thành
+`httpx.ConnectError`, để lọt đúng vào đường retry/translate sẵn có của `openai.OpenAI(max_retries=2)` →
+`openai.APIConnectionError`. Cũng gỡ `ip.is_reserved` khỏi `is_unsafe_endpoint()` - cờ này sai dương với IPv6
+loopback `::1` (cả khối `::/8` được IANA đánh dấu reserved, kể cả `::1`), làm fail
+`test_good_base_urls[http://[::1]:11434/v1]`.
+
+Test mới: `tests/test_network_guard.py` (19 test, toàn bộ offline - monkeypatch `socket.getaddrinfo`, không có
+I/O mạng thật). Toàn bộ test suite sau khi sửa: **1209 passed, 21 skipped** (trước đó 1208 passed - +1 test mới
+thêm sau khi sửa bug, 0 regression).
+
+Đã đọc nhưng KHÔNG áp dụng ADR-001 của ARTEX ("nonce-tagged untrusted output" - gắn nonce ngẫu nhiên mỗi lần
+chạy quanh output chưa tin cậy để model phân biệt ranh giới thật/giả): `wrap_artifact()` sẵn có của secai đã
+trung hoà mọi chuỗi `<artifact`/`</artifact>` literal bằng zero-width-space ở tầng code (quyết định chắc chắn,
+không phụ thuộc model có "nhận ra" nonce hay không) - đổi sang cơ chế nonce không thêm biên an toàn thực sự
+nào, lại phá 5 file test hiện có. Chi tiết đầy đủ ở `docs/related_work.md` mục 24.
+
+## 2026-12-07: Thu thập điểm đo thứ 2 cho quorum (round-2) - mới 1/40 ca, dừng vì hết quota Gemini
+
+Tiếp tục thí nghiệm quorum đa số vs đồng thuận tuyệt đối (lần đầu đo 2026-11-25, xem mục tương ứng): cần điểm
+đo thứ hai, độc lập, trên cùng mẫu 40 ca/seed 7, để giảm nhiễu mẫu trước khi kết luận gì về quorum mặc định
+("một điểm đo... không đủ"). Dùng một API key Gemini mới do người dùng cung cấp (đã xác nhận hoạt động thật
+qua `curl` tới endpoint OpenAI-compatible, HTTP 200). Driver một-lần, không commit (cùng quy ước
+`resume_vote_full.py`/`quorum_raw_pilot` các phiên trước): resumable, bỏ qua ca đã có đủ 3 `pass_*.json`,
+dừng ngay khi gặp tín hiệu quota/rate-limit.
+
+**Kết quả**: chỉ 1/40 ca (`vuln-shop-introduces`) thu được đủ 3 pass hợp lệ trước khi gặp bug `DialBlocked`
+ở trên (ca thứ 2 trở đi lỗi DNS tạm thời bị coi nhầm là crash). Sau khi sửa bug, quota Gemini của key mới
+cũng đã cạn trong lúc thử (500 request/ngày, báo còn ~3h cho tới khi reset). Dữ liệu thô ở
+`eval/results/2026-12-07/quorum_raw_round2/` (xoá 1 file rác `vuln-shop-fixes_eval.known.json` - chỉ là cache
+ground-truth ghi dở từ lần chạy bị crash trước khi sửa bug, không phải pass data thật, ca này sẽ chạy lại từ
+đầu).
+
+Re-chạy `eval/quorum_experiment.py` trên dữ liệu round-1 cũ (`eval/results/2026-11-25/quorum_raw_pilot`) để xác
+nhận số liệu không trôi: ra lại đúng 38 ca, cùng precision/recall/F1/clean-PR false-alarm (0,55/0,61/0,58/0,58 ở
+majority; 0,64/0,50/0,56/0,42 ở unanimous) như đã ghi ngày 2026-11-25 - khớp 100%.
+
+**Việc còn tồn đọng**: tiếp tục thu thập 39/40 ca round-2 còn lại khi quota reset (script resumable, đã sửa
+bug), rồi chạy `eval/quorum_experiment.py` trên dữ liệu round-2 và so sánh với round-1 để có hai điểm đo độc
+lập thật sự trước khi kết luận về quorum mặc định.
