@@ -115,10 +115,15 @@ def _level_to_sev(level) -> str:
 
 
 def parse_sqlmap(stdout: str) -> list[dict]:
-    """sqlmap has no clean JSON of findings on stdout; detect the lines where it confirms an injectable
-    parameter. Conservative: only report a finding when sqlmap states a parameter is injectable/vulnerable."""
+    """sqlmap has no clean JSON of findings on stdout; detect where it CONFIRMS an injectable parameter: its
+    "parameter 'x' is vulnerable" line, or the "Parameter: x (GET)" entries of its final injection-point summary.
+    Its heuristic "parameter 'x' appears to be ... injectable" lines are not confirmations - sqlmap tests them
+    further and often reports "false positive or unexploitable" afterwards - so they no longer count (found
+    2026-12-07)."""
     out = []
-    for m in re.finditer(r"(?im)^.*parameter '([^']+)'.*(?:is vulnerable|appears to be|is injectable).*$", stdout):
+    confirmed = [*re.finditer(r"(?im)^.*parameter '([^']+)' is vulnerable.*$", stdout),
+                 *re.finditer(r"(?m)^\s*Parameter: (\S+) \(.*$", stdout)]
+    for m in confirmed:
         out.append({"title": f"SQL injection in parameter '{m.group(1)}'", "severity": "high",
                     "cwe": "CWE-89", "entry_point": "", "reproduction": m.group(0).strip()[:400],
                     "ref": m.group(1)})
@@ -194,13 +199,16 @@ class Scanner:
     name: str
     argv: Callable[[str], list[str]]      # given the target base URL inside the network, the command to run
     parse: Callable[[str], list[dict]]
+    memory: str = "1g"                    # container memory limit
 
 
 TOOLS: list[Scanner] = [
     Scanner("nuclei",
             lambda base: ["nuclei", "-u", base, "-jsonl", "-disable-update-check", "-silent",
                           "-timeout", "10", "-retries", "1"],
-            parse_nuclei),
+            parse_nuclei,
+            # with its full template set (~14k) loaded, nuclei was OOM-killed (exit 137) at 1g (measured 2026-12-07)
+            memory="2g"),
     Scanner("nikto",
             lambda base: ["nikto", "-h", base, "-Format", "json", "-o", "/dev/stdout", "-nointeractive",
                           "-maxtime", "600s"],
@@ -278,15 +286,25 @@ def _ensure_scanner_image() -> None:
 
 def _run_tool(scanner: Scanner, net: str, base_url: str, timeout: int) -> tuple[str, str | None]:
     """Run ONE scanner in a container on the target's isolated network; return (stdout, error-or-None)."""
-    cmd = ["docker", "run", "--rm", "--network", net, "--cap-drop", "ALL", "--security-opt",
-           "no-new-privileges", "--memory", "1g", "--cpus", "2", "--pids-limit", "512",
+    import uuid
+    name = f"secai-scanner-{scanner.name}-{uuid.uuid4().hex[:8]}"
+    cmd = ["docker", "run", "--rm", "--name", name, "--network", net, "--cap-drop", "ALL", "--security-opt",
+           "no-new-privileges", "--memory", scanner.memory, "--cpus", "2", "--pids-limit", "512",
            SCANNER_IMAGE, *scanner.argv(base_url)]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired as e:
+        # Killing the docker CLI does not stop the container: it kept scanning, stayed attached to the target's
+        # network, and the network could then not be removed (found 2026-12-07). Remove it by name.
+        subprocess.run(["docker", "rm", "-f", name], capture_output=True)
         return (e.stdout.decode() if isinstance(e.stdout, bytes) else (e.stdout or "")), f"{scanner.name} timed out after {timeout}s"
     except FileNotFoundError:
         return "", "docker not found"
+    # A tool that crashed or is missing from the image (e.g. a binary for the wrong CPU architecture) printed
+    # nothing and its non-zero exit was ignored, reading as "0 findings" (found 2026-12-07). Several scanners exit
+    # non-zero when they DO find something, so only an exit with no output at all is reported as a failure.
+    if proc.returncode != 0 and not proc.stdout.strip():
+        return proc.stdout, f"{scanner.name} exited with status {proc.returncode} and no output: {(proc.stderr or '').strip()[-300:]}"
     return proc.stdout, None
 
 

@@ -642,6 +642,7 @@ def shell_tool(container: str, budget: int = DEFAULT_SHELL_BUDGET, timeout: int 
     checks SHAPE (is this a simple command matching a prefix), not content (does this look dangerous). When
     `max_risk` is given, a command scoring strictly more severe is refused before it ever runs."""
     state = {"used": 0}
+    budget_lock = threading.Lock()    # concurrent planner workers share this tool: check-then-count must be atomic
 
     def handler(args: dict) -> str:
         cmd = str(args.get("command", "")).strip()
@@ -658,9 +659,10 @@ def shell_tool(container: str, budget: int = DEFAULT_SHELL_BUDGET, timeout: int 
         if max_risk is not None and exceeds(risk, max_risk):
             raise ValueError(f"refused: risk level {risk.level} ({risk.score}/100) exceeds the configured max_risk="
                              f"{max_risk!r} - reasons: {'; '.join(risk.reasons) or '(none - base score alone exceeds it)'}")
-        if state["used"] >= budget:
-            raise RuntimeError(f"shell budget of {budget} commands used up - submit your result")
-        state["used"] += 1
+        with budget_lock:
+            if state["used"] >= budget:
+                raise RuntimeError(f"shell budget of {budget} commands used up - submit your result")
+            state["used"] += 1
         code, text, cut = run_bounded(exec_argv(container, cmd, timeout), timeout)
         body = text.strip() or "(no output)"
         risk_line = f"risk={risk.level} ({risk.score}/100)" + (f": {'; '.join(risk.reasons)}" if risk.reasons else "")
@@ -861,6 +863,13 @@ class TargetHTTP:
             if identity not in users:
                 raise ValueError(f"identity must be one of {users}")
             validate_headers(args.get("headers") or {})
+            # The transport always sends its own Host (the target is fixed) and the identity's own Cookie; a model-set
+            # one used to be dropped silently, so the model believed it had sent a forged cookie/host (found 2026-12-07).
+            fixed = [k for k in (args.get("headers") or {}) if str(k).lower() in ("host", "cookie")]
+            if fixed:
+                raise ValueError(f"header(s) {fixed} cannot be set: Host is fixed to the sandboxed target and Cookie is the "
+                                 "identity's own session (pick the identity instead). To test a host override use "
+                                 "X-Forwarded-Host; to send a forged JWT kept in a cookie use run_oracle with cookie_name")
             self._login(identity)
             path = str(args.get("path", ""))
             login = self.seed.get("login", {})

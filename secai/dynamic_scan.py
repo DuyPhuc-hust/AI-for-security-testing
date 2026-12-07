@@ -215,6 +215,17 @@ def _cap_probes(probes: list[Probe], max_per_entry: int, max_total: int) -> list
             continue
         per_entry[p.entry_point] = per_entry.get(p.entry_point, 0) + 1
         kept.append(p)
+    # Probe ids are the model's, and every specialised call (`--specialize`, one per category) starts its own P01...:
+    # run_probes and the evidence texts key by id, so two probes sharing one got each other's response and a quote
+    # was checked against the wrong request (found 2026-12-07). Re-id a repeat; a unique id stays as the model wrote it.
+    seen: set[str] = set()
+    for i, p in enumerate(kept):
+        if p.id in seen:
+            n = i + 1
+            while f"P{n:02d}" in seen or any(q.id == f"P{n:02d}" for q in kept):
+                n += 1
+            kept[i] = p = p.model_copy(update={"id": f"P{n:02d}"})
+        seen.add(p.id)
     return kept
 
 
@@ -448,18 +459,26 @@ for sc in scenarios:
     used = sum(1 for _ in open(log_path)) if os.path.exists(log_path) else 0
     client = BudgetedClient(base_url, max(1, total_budget - used), log_path)
     logged_in = set()
+    sessions = {}
 
-    def login(identity, client=client, logged_in=logged_in):
+    def client_for(identity, client=client, sessions=sessions):
+        # one cookie session per identity ("none" too, so an anonymous step carries nobody's cookies),
+        # all drawing on this scenario's one request budget and log
+        if identity not in sessions:
+            sessions[identity] = client.sibling()
+        return sessions[identity]
+
+    def login(identity, client_for=client_for, logged_in=logged_in):
         if identity in logged_in or identity not in users:
             return
-        lm = getattr(client, login_spec.get("method", "POST").lower())
+        lm = getattr(client_for(identity), login_spec.get("method", "POST").lower())
         lr = lm(login_spec.get("path", "/login"), **({"json": users[identity]} if not login_spec.get("form", True)
                                                      else {"data": users[identity]}))
         if lr.status_code >= 400:
             raise RuntimeError(f"login as {identity} failed with status {lr.status_code}")
         logged_in.add(identity)
 
-    results.append(run_scenario(sc, client, login=login))
+    results.append(run_scenario(sc, client, login=login, client_for=client_for))
 
 with open(os.path.join(OUT, "scenario_results.json"), "w") as fh:
     json.dump(results, fh)
@@ -544,14 +563,29 @@ def _squash(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip().lower()
 
 
+def reset_tool_fields(report: ScanReport) -> None:
+    """Clear every field the schema marks "Set by the tool" before the tool sets them. The model can fill them in its
+    own output, and a check that does not apply to a finding (replay skips oracle findings, the baseline has no replay
+    at all) used to leave the model's value standing - e.g. a hypothesis printed as "(reproduced)" (found 2026-12-07)."""
+    for f in report.findings:
+        f.oracle, f.reproduced, f.quote_specific, f.poe_note = "", None, None, ""
+        f.fixed_status, f.fixed_note = None, ""
+    report.replay, report.specificity, report.graph, report.retest = {}, {}, {}, {}
+    report.todolist, report.capabilities = [], []
+
+
 def keep_traceable(report: ScanReport, runs: list[ProbeRun], scenario_runs: list[dict]) -> None:
     """Drop what the model cites that never happened: an id it invented, or a probe or step that got no response (status None or an
     error) is no evidence, and a finding left with no evidence is removed. A quote the model gives as evidence is marked verified only
     if it appears in what a cited probe or step really returned (idea from PentestGPT's exact-receipt rule and Strix's check that
     cited request ids exist); an unverified quote does not remove the finding but is shown as unverified."""
     texts = _evidence_texts(runs, scenario_runs)
+    reset_tool_fields(report)
     keep_cited(report, texts)
     keep_coverage_cited(report, texts)
+    # The agent path has run this since 2026-11-24; the baseline did not, so a baseline finding quoting boilerplate
+    # (`<!DOCTYPE html>`) found in every response still came out `exploited` (found 2026-12-07).
+    report.specificity = specificity_check(report, texts)
     keep_discovery_coverage_honest(report)
     keep_coverage_consistent(report)
     keep_secure_entry_points_consistent(report)

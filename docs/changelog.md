@@ -3228,3 +3228,75 @@ nhận làm giá trị header.
 trong cùng lần đọc code (retester không đăng nhập, oracle JWT "damaged signature" đổi `A`→`B` chỉ khác bit đệm
 base64 nên có thể báo sai, `Host`/`Cookie` do model gửi bị bỏ âm thầm, `--capability-strict` bỏ qua intent có
 `gains` rỗng, trùng id probe khi `--specialize`…) **chưa sửa**.
+
+## 2026-12-08: sửa nốt các lỗi module 5 tìm được khi đọc code ngày 2026-12-07
+
+Mỗi lỗi dưới đây đều được kiểm chứng trên code trước khi sửa. Mỗi lỗi có test hồi quy; các test trong
+`tests/test_oracles_2026_12_07.py` đã được chạy trên code cũ và fail đúng như mô tả (7/7), sau khi sửa thì pass.
+Không lỗi nào được đo bằng model thật.
+
+**Oracle (`secai/oracles.py`):**
+- `jwt_signature_not_verified`: biến thể "damaged signature" đổi ký tự CUỐI của chữ ký `A`→`B`, nhưng ký tự cuối
+  của chữ ký 32 byte chỉ mang bit đệm base64, nên chữ ký giải mã ra y hệt và một server kiểm chữ ký đúng vẫn chấp
+  nhận → `confirmed` sai (khoảng 1/16 token HS256). Nay đổi ký tự ĐẦU.
+- `template_injection`: xác nhận ngay ở lần trúng đầu, không lặp lại như docstring nói. Nay phải trúng lại lần hai.
+- `open_redirect`: đọc `Location` bằng `urlparse().hostname`, nên 5/9 dạng payload (`https:/h`, `/\h`, `\/h`,
+  `https:h`, `https://trusted.example.h`) không bao giờ xác nhận được dù trình duyệt vẫn chuyển hướng ra ngoài. Nay
+  đọc như trình duyệt (`_redirect_host`, chấp nhận cả subdomain của host kẻ tấn công).
+- `race_condition`: phản hồi 5xx/429 (quá tải, rate limit) khác control nên từng bị đếm là "thành công". Nay chỉ
+  đếm phản hồi < 400.
+- `sequential_idor`: không có control, nên tài nguyên công khai (`/products/{id}`) cũng bị báo IDOR. Nay khi
+  identity không phải `none`, đọc lại từng id ẩn danh; ai cũng đọc được thì `not_confirmed`.
+- `path_traversal_known_file`: thêm control gọi thẳng `target_path` không kèm `../`. File trả về trực tiếp thì nằm
+  trong thư mục được phục vụ, không chứng minh traversal (server lọc `../` biến mọi payload thành chính request
+  này). Sửa 2 test cũ có server giả trả file cả khi gọi trực tiếp.
+- `host_header_poisoning(header="Host")` và JWT qua `header="Cookie"`: transport luôn thay Host/Cookie, nên hai cách
+  gọi này không bao giờ xác nhận được. Nay báo lỗi rõ ràng. Thêm `cookie_name` cho hai oracle JWT để gửi token đặt
+  trong cookie (cạnh các cookie phiên khác của identity), trước đây hoàn toàn không làm được.
+- `padding_oracle`: kiểm `block_size` ∈ {8, 16}. Sửa mô tả tool (`insecure_deserialization` chỉ thử pickle, không
+  YAML; chi phí request thật từ khoảng 4 tới vài trăm, không phải "4 to 25").
+
+**Agent / planner (`secai/agents.py`, `secai/agent.py`, `secai/capability_ledger.py`, `secai/llm_pool.py`):**
+- `http_request` bỏ âm thầm header `Host`/`Cookie` do model đặt; model tưởng đã gửi. Nay báo lỗi kèm cách làm đúng.
+- Dedup finding theo fingerprint chạy TRƯỚC `keep_cited`/oracle: bản chưa chứng minh đến trước có thể loại bản đã
+  được oracle xác nhận đến sau; nếu bản đầu sau đó bị `keep_cited` loại thì mất cả hai. Nay dedup chạy một lần sau
+  mọi cổng (`_dedupe_findings`), giữ bản có bằng chứng tốt nhất, trỏ lại capability về bản được giữ.
+- Lỗi LLM ở lượt planner làm mất toàn bộ finding các vòng trước. Nay dừng lập kế hoạch, giữ kết quả, ghi lý do.
+- Intent id do model đặt có thể lặp ("I01" ở vòng sau) và ghi đè trạng thái intent cũ. Nay đánh lại id trùng.
+  Intent chưa chạy khi dừng giờ có trạng thái `not_run` thay vì treo ở `pending`.
+- `--capability-strict` bỏ qua MỌI intent có `gains` rỗng (kể cả `route_discovery`). Nay chỉ bỏ qua khi intent tiêu
+  thụ năng lực chưa biết/đã đóng/chưa xác minh (`CapabilityLedger.blocking`).
+- `LLMPool` bắt mọi `LLMError` và ném `LLMPoolExhausted`, nên nhánh xử lý `LLMBadToolCall`/`LLMRefusal` của
+  AgentLoop và `with_retry` không còn chạy khi bật `SECAI_LLM_FALLBACK`; một tool call sai còn làm member bị tắt.
+  Nay lỗi do output của model được trả nguyên, refusal được chuyển member nhưng không làm tắt member, lỗi tạm thời
+  của member cuối được ném lại dạng `LLMTransient`.
+- Planner không xoá `responses.jsonl` của lần chạy trước. Bộ đếm lệnh của `--shell` giờ có khoá (worker song song).
+- Retester (`secai/retester.py`) gửi lại request của identity lên bản vá mới mà KHÔNG đăng nhập, nên request bị từ
+  chối và finding bị ghi `fixed` sai. Nay đăng nhập trước; câu trích được kiểm trong mọi response của chuỗi (đúng
+  quy tắc `keep_cited` đã chấp nhận nó), không chỉ response cuối, vì id oracle được cứu bằng chứng nối vào cuối.
+
+**Baseline và scenario (`secai/dynamic_scan.py`, `secai/_scenario_runner.py`, `secai/_http_client.py`):**
+- Các trường "Set by the tool" (`reproduced`, `quote_specific`, `oracle`, `fixed_status`...) do model tự điền không
+  bị xoá khi kiểm tra tương ứng không chạy, nên có thể in "(reproduced)" cho một hypothesis. Nay
+  `reset_tool_fields()` xoá chúng trước mọi cổng, ở cả ba đường scan.
+- Baseline chưa từng chạy `specificity_check`, nên trích `<!DOCTYPE html>` vẫn ra `exploited`. Nay có.
+- `--specialize`: mỗi lượt gọi theo nhóm tự đánh id P01..., probe trùng id nhận nhầm response của nhau. Nay đánh
+  lại id trùng trong `_cap_probes`.
+- Scenario dùng chung MỘT session cho mọi identity: đăng nhập bob xong thì bước khai là alice thực chất gửi dưới
+  quyền bob. Nay mỗi identity một session (`BudgetedClient.sibling()`), chung ngân sách request và log.
+
+**Công cụ quét ngoài (`secai/external_scanners.py`, `docker/scanner.Dockerfile`) — phát hiện lớn nhất của đợt này:**
+- `_run_tool` bỏ qua mã thoát. Khi bắt đầu báo lỗi cho tool thoát ≠ 0 mà không in gì, test Docker thật lộ ra
+  **nuclei chưa bao giờ quét được gì**: image không có template nào ("no templates provided for scan"), vì trong
+  nuclei 3.3.x `-update-templates` đi kèm `-disable-update-check` là lệnh không làm gì, còn `|| true` nuốt lỗi.
+  Nay build cài template (14 633 tệp) và build thất bại nếu thiếu. Tải binary theo kiến trúc máy (`amd64`/`arm64`).
+- Có template rồi thì nuclei bị kill vì hết RAM (exit 137) ở giới hạn 1g. Nay nuclei có 2g (`Scanner.memory`).
+- Tool quá thời gian: chỉ docker CLI bị kill, container vẫn chạy và bám mạng của target. Nay xoá container theo tên.
+- `parse_sqlmap` đếm cả dòng heuristic "appears to be ... injectable", mà sqlmap thường tự bác bỏ sau đó. Nay chỉ
+  đếm "is vulnerable" và mục tóm tắt "Parameter: x (...)". Sửa test cũ vốn mã hoá đúng hành vi sai này.
+- Hệ quả cho các số đo cũ: mọi lần `secai scan` trước đây chỉ có 4/5 công cụ ngoài thực sự chạy (nikto, sqlmap,
+  wapiti, graphql-cop); các phát hiện "từ bộ công cụ ngoài" đã ghi trong changelog không có nuclei.
+
+**Cố ý chưa làm:** target phải có `python3` (transport và health check chạy bằng nó), `--sandbox none` ở chế độ http
+không tới được target, và một số nghi vấn chưa chứng minh (oracle so trạng thái trước/sau bị nhiễu khi worker
+chạy song song, `run_oracle` không nằm trong `STATEFUL_TOOLS`).

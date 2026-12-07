@@ -1019,9 +1019,10 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
         run = _loop(llm, tools, limits).run(AGENT_SCAN_SYSTEM, task, ScanReport, gate=lambda result, _run: scan_gate(result, http))
         report = run.result
         # an id the agent invented cannot be traced to a real response, and a quote must be in what that response showed
-        from .dynamic_scan import (enforce_entry_point_coverage, keep_cited, keep_coverage_cited, keep_coverage_consistent,
+        from .dynamic_scan import (enforce_entry_point_coverage, keep_cited, keep_coverage_cited, keep_coverage_consistent, reset_tool_fields,
                                     keep_discovery_coverage_honest, keep_poe_honest, keep_secure_entry_points_consistent,
                                     replay_check, specificity_check)
+        reset_tool_fields(report)
         keep_cited(report, http.texts)
         keep_coverage_cited(report, http.texts)
         keep_discovery_coverage_honest(report)
@@ -1060,10 +1061,10 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
 # intents; a worker claims one, executes it with real tools, writes back, stops; most wake-ups dispatch zero -
 # nothing new to try means done) and its durable todolist (retained per task across wake-ups, the next step
 # dispatched only once its prerequisites are satisfied by facts). Not ARTEX's code or its multi-goroutine,
-# Postgres-backed engine - this is one process, one shared TargetHTTP, planner and workers called in sequence,
-# a todolist that is a plain list carried in Python, no concurrency (nothing here needs it: the whole scan is
-# already under one hard request budget, so parallel workers would only race for the same budget, not add
-# real throughput). See THIRD_PARTY_NOTICES.md and docs/related_work.md.
+# Postgres-backed engine - this is one process, one shared TargetHTTP, a todolist that is a plain list carried in
+# Python. Workers run one at a time by default; `--worker-concurrency N>1` (added 2026-11-29) runs a round's
+# workers in threads, merging their results on the main thread (see agent_scan_planned's docstring for what had
+# to become thread-safe). See THIRD_PARTY_NOTICES.md and docs/related_work.md.
 # --------------------------------------------------------------------------
 
 class Intent(BaseModel):
@@ -1152,6 +1153,34 @@ def _planner_state(entry_points: list[dict], findings: list[ScanFinding], covera
 _ORACLE_ARTIFACT_RE = re.compile(r'<artifact name="oracle [^"]*">\n(.*?)\n</artifact>', re.DOTALL)
 
 
+def _dedupe_findings(report: ScanReport, todolist: list[dict], finding_intent: dict[str, str], ledger) -> None:
+    """Fold findings that are the SAME weakness (equal finding_fingerprint) into one, AFTER every evidence gate has
+    run, keeping the best-proven copy: exploited before hypothesis, then oracle-confirmed, then a verified quote,
+    then higher confidence, then the earliest. Each folded copy is noted on its own intent's todolist entry as
+    `duplicate_findings` ({id, same_as}) and any capability it proved is re-pointed at the kept copy. A finding
+    whose fingerprint cannot be computed is never treated as a duplicate of anything."""
+    from .finding_fingerprint import finding_fingerprint
+    rank = lambda f: (f.status == "exploited", bool(f.oracle), f.quote_verified is True, f.confidence)  # noqa: E731
+    best: dict[str, ScanFinding] = {}
+    for f in report.findings:
+        fp = finding_fingerprint(f)
+        if fp and (fp not in best or rank(f) > rank(best[fp])):
+            best[fp] = f
+    kept, renamed = [], {}
+    for f in report.findings:
+        fp = finding_fingerprint(f)
+        if not fp or best[fp] is f:
+            kept.append(f)
+            continue
+        renamed[f.id] = best[fp].id
+        for t in todolist:
+            if t["id"] == finding_intent.get(f.id):
+                t.setdefault("duplicate_findings", []).append({"id": f.id, "same_as": best[fp].id})
+    report.findings = kept
+    if renamed:
+        ledger.rename_findings(renamed)
+
+
 def _confirmed_oracle_ids_in_trace(trace: list) -> list[str]:
     """Request ids from every CONFIRMED `run_oracle` call in one worker's own trace (`AgentRun.trace`, a plain
     list of TraceStep - never the scan-wide `http.oracle_results`, which also holds every OTHER worker's oracle
@@ -1238,10 +1267,12 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
     work_dir = Path(work_dir)
     work_dir.mkdir(parents=True, exist_ok=True)
     (work_dir / "requests.log").unlink(missing_ok=True)
+    (work_dir / "responses.jsonl").unlink(missing_ok=True)   # else a rerun appends to the last run's responses
     shared_budget = Budget(limits.get("max_steps", DEFAULT_MAX_STEPS), limits.get("max_tokens", DEFAULT_MAX_TOKENS),
                           limits.get("timeout", DEFAULT_TIMEOUT), parent=limits.get("budget"))
     todolist: list[dict] = []
     findings: list[ScanFinding] = []
+    finding_intent: dict[str, str] = {}      # merged finding id -> the intent whose worker reported it
     coverage: list[CoverageEntry] = []
     runs: list[AgentRun] = []
     ledger = CapabilityLedger()
@@ -1271,6 +1302,12 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
                 plan = llm.structured(PLANNER_SYSTEM,
                                       _planner_state(entry_points, findings, coverage, todolist, ledger.overview()),
                                       PlannerOutput)
+            except LLMError as e:
+                # A planner call that fails (refusal, quota, schema retries exhausted) used to propagate and throw
+                # away every finding earlier rounds' workers had already proven (found 2026-12-07). Stop
+                # planning and keep them, the same way a stuck worker is contained below.
+                stopped_early = f"planner error: {str(e)[:200]}"
+                break
             finally:
                 shared_budget.charge(steps=1, tokens=llm.usage["input_tokens"] + llm.usage["output_tokens"] - spent0)
             for c in plan.closed_capabilities:
@@ -1291,6 +1328,17 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
             # second time; it is recorded with status skipped_duplicate_intent instead, still visible to the
             # NEXT planner round the same way every other todolist entry is, so the planner is nudged toward a
             # genuinely different pair rather than silently losing its intent count for nothing.
+            # Intent ids come from the model, which may reuse one ("I01" again in a later round); _merge_result/
+            # _mark_failed update todolist rows BY id, so a reused id overwrote an earlier intent's status
+            # (found 2026-12-07). Renumber a reused id, as finding ids already are.
+            used_intent_ids = {t["id"] for t in todolist}
+            for intent in new_intents:
+                if intent.id in used_intent_ids:
+                    n = len(todolist) + 1
+                    while f"I{n:02d}" in used_intent_ids:
+                        n += 1
+                    intent.id = f"I{n:02d}"
+                used_intent_ids.add(intent.id)
             seen_pairs = {(t["entry_point"].strip().lower(), t["risk_area"].strip().lower()) for t in todolist}
             deduped_intents = []
             for intent in new_intents:
@@ -1311,29 +1359,13 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
             # todolist/ledger: there is never more than one caller in flight for either at a time.
             def _merge_result(intent: Intent, run: AgentRun, cap_warnings: list[str]) -> None:
                 runs.append(run)
-                # Cross-intent dedup, within this ONE scan: two different intents (this round or an earlier
-                # one) can independently rediscover the SAME underlying weakness - without this, the report
-                # would carry it twice under two different D0x ids, inflating finding counts and severity
-                # totals. finding_fingerprint() already exists for exactly this identity question (previously
-                # wired only into the standalone `secai scan-diff` CLI command, comparing two SEPARATE runs);
-                # using it here too closes the one place within a single run it was not yet applied (ARTEX
-                # idea: agent/tools.go's addFinding has its own advisory, LLM-judged dedup for this same
-                # case - secai's is unconditional and fingerprint-based instead, since a deterministic
-                # identity already exists here, not an LLM call to add). A finding whose fingerprint cannot
-                # be computed (ambiguous cwe/entry_point - finding_fingerprint's own documented "" case) is
-                # never treated as a duplicate of anything, including another ambiguous one.
-                from .finding_fingerprint import finding_fingerprint
-                existing_fps = {finding_fingerprint(f): f for f in findings if finding_fingerprint(f)}
-                new_findings, duplicates = [], []
-                for f in run.result.findings:
-                    fp = finding_fingerprint(f)
-                    original = existing_fps.get(fp) if fp else None
-                    if original is not None:
-                        duplicates.append((f.id, original.id))
-                    else:
-                        new_findings.append(f)
-                        if fp:
-                            existing_fps[fp] = f
+                # Cross-intent dedup by finding_fingerprint() (two intents rediscovering the SAME weakness) used to
+                # run HERE, on the raw worker claims, before keep_cited/the oracle check had decided which copy
+                # was actually proven: an unproven first copy could make a later oracle-confirmed one be dropped,
+                # and if keep_cited then removed the first copy for lack of evidence, both were lost (found
+                # 2026-12-07). It now runs once after every gate (_dedupe_findings below), keeping the
+                # best-proven copy; here every finding is kept, under a unique id, and its intent remembered.
+                new_findings = list(run.result.findings)
                 # Each worker writes its OWN WorkerResult in an isolated conversation, with no view of any
                 # other worker's findings - so it has no way to avoid reusing an id (almost always "D01", its
                 # first and usually only finding) another worker already used for a DIFFERENT, real finding.
@@ -1354,6 +1386,7 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
                             n += 1
                         f.id = f"D{n:02d}"
                     used_ids.add(f.id)
+                    finding_intent[f.id] = intent.id
                 # Rescue a finding's evidence when ITS OWN worker really did get a real oracle confirmation
                 # this turn but then cited something else in submit_result (measured 2026-12-06: a worker
                 # called run_oracle, got verdict=confirmed, then wrote a finding citing an unrelated earlier
@@ -1388,8 +1421,6 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
                         t["status"] = "done"
                         if cap_warnings:
                             t["capability_warning"] = "; ".join(cap_warnings)
-                        if duplicates:
-                            t["duplicate_findings"] = [{"id": dup_id, "same_as": original_id} for dup_id, original_id in duplicates]
 
             def _mark_failed(intent: Intent, status: str, cap_warnings: list[str]) -> None:
                 for t in todolist:
@@ -1427,7 +1458,7 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
                         stopped_early = "budget"
                         break
                     cap_warnings = ledger.check_intent(intent.consumes, intent.gains)
-                    if cap_warnings and strict_capabilities:
+                    if strict_capabilities and ledger.blocking(intent.consumes):
                         _mark_failed(intent, "skipped_capability", cap_warnings)
                         continue
                     try:
@@ -1452,7 +1483,7 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
                         stopped_early = "budget"
                         break
                     cap_warnings = ledger.check_intent(intent.consumes, intent.gains)
-                    if cap_warnings and strict_capabilities:
+                    if strict_capabilities and ledger.blocking(intent.consumes):
                         _mark_failed(intent, "skipped_capability", cap_warnings)
                         continue
                     dispatchable.append((intent, cap_warnings))
@@ -1474,11 +1505,12 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
                     shared_budget.charge(seconds=time.monotonic() - batch_started)
             if stopped_early:
                 break
-        from .dynamic_scan import (enforce_entry_point_coverage, keep_cited, keep_coverage_cited, keep_coverage_consistent,
+        from .dynamic_scan import (enforce_entry_point_coverage, keep_cited, keep_coverage_cited, keep_coverage_consistent, reset_tool_fields,
                                     keep_discovery_coverage_honest, keep_poe_honest, keep_secure_entry_points_consistent,
                                     replay_check, specificity_check)
         report = ScanReport(findings=findings, secure_entry_points=[], coverage=coverage, not_probed=(
             [f"planner stopped early ({stopped_early}) - entry points past this point were never planned for"] if stopped_early else []))
+        reset_tool_fields(report)
         keep_cited(report, http.texts)
         keep_coverage_cited(report, http.texts)
         keep_discovery_coverage_honest(report)
@@ -1493,9 +1525,13 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
         keep_coverage_consistent(report)
         keep_secure_entry_points_consistent(report)
         keep_poe_honest(report)
+        _dedupe_findings(report, todolist, finding_intent, ledger)
         enforce_entry_point_coverage(report, entry_points)
         from .exploration_graph import build_from_scan
         report.graph = build_from_scan(report, http, entry_points).to_dict()
+        for t in todolist:
+            if t["status"] == "pending":     # dispatch stopped (budget, planner error) before this one ran
+                t["status"] = "not_run"
         report.todolist = todolist
         report.capabilities = ledger.to_list()
         specs = dict(http.specs)

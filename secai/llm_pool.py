@@ -20,7 +20,8 @@ Not ported, and why:
     `structured()`/`agent_turn()` calls are atomic from the caller's point of view (like ARTEX's own
     `Complete`, not its `Stream`), so only that simpler half of `pool.go` applies here.
   - Load-spreading rotation across equal-priority members - ARTEX rotates to spread THROUGHPUT across many
-    concurrent tasks sharing one pool; a one-shot, sequential CLI scan has no concurrent calls to spread.
+    concurrent tasks sharing one pool; secai's only concurrency (`--worker-concurrency`, a handful of planner
+    workers) is too small to need it. The breaker itself is locked for that case.
   - The hard/soft failure split's EXACT signal: ARTEX reads an HTTP status code the SDK's error text carries.
     secai's own `quota_exhausted()` (secai/llm.py) already classifies "daily/billing quota gone" from the
     error message text more precisely than a bare status code could (a 429 is also what an ordinary per-
@@ -37,7 +38,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-from .llm import LLMError, quota_exhausted
+from .llm import LLMBadToolCall, LLMError, LLMRefusal, LLMTransient, LLMTruncated, quota_exhausted
 
 _BACKOFF = (60.0, 300.0, 1800.0)   # 1 / 5 / 30 minutes, last rung repeats - ARTEX's own ladder
 _SOFT_TRIP_AFTER = 3               # consecutive non-hard failures before a member's breaker opens
@@ -159,11 +160,26 @@ class LLMPool:
         return open_ids or [0]   # last resort: probe the head rather than refuse to even try
 
     def _call(self, name: str, *args):
+        """Errors are not all provider failures (found 2026-12-07; before, every LLMError tripped the breaker and
+        surfaced as LLMPoolExhausted, so AgentLoop's own handling never saw what really happened):
+        - LLMBadToolCall / LLMTruncated describe the MODEL's last output; the caller feeds them back to the model.
+          Re-raised as they are, no failover, no trip - a healthy member is not taken out for a malformed call.
+        - LLMRefusal: the next member may answer; no trip. If every member refuses, the refusal itself is
+          raised, so AgentLoop can salvage what the run gathered.
+        - Anything else (rate limit, 5xx, quota, auth) trips the breaker and fails over. If the last member's
+          failure was transient it is re-raised as LLMTransient, so with_retry can still wait and retry."""
         last: Exception | None = None
         order = self._order()
+        refusals = 0
         for pos, i in enumerate(order):
             try:
                 result = getattr(self.members[i], name)(*args)
+            except (LLMBadToolCall, LLMTruncated):
+                self._last_used = i
+                raise
+            except LLMRefusal as e:
+                last, refusals = e, refusals + 1
+                continue
             except LLMError as e:
                 last = e
                 self.breaker.record_trip(i, str(e)[:300], hard=quota_exhausted(str(e)))
@@ -171,6 +187,8 @@ class LLMPool:
             self.breaker.record_pass(i)
             self._last_used = i
             return result
+        if isinstance(last, (LLMRefusal, LLMTransient)) and (refusals == len(order) or isinstance(last, LLMTransient)):
+            raise last
         raise LLMPoolExhausted(f"every LLM profile in the failover chain failed ({len(order)} tried): {last}") from last
 
     def structured(self, system: str, user: str, schema):

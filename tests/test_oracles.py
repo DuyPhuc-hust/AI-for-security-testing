@@ -358,10 +358,21 @@ def test_path_traversal_known_file_proves_a_traversal_confined_to_the_apps_own_t
     from secai.oracles import path_traversal_known_file
     marker = "db_password_placeholder_xyz"
 
-    def vuln(value):
-        return Resp(200, f"host: localhost\npassword: {marker}\n") if value.endswith("config/database.yml") else Resp(404, "not found")
+    def vuln(value):                     # reachable only by climbing out of the served directory
+        escapes = value != "config/database.yml" and value.endswith("config/database.yml")
+        return Resp(200, f"host: localhost\npassword: {marker}\n") if escapes else Resp(404, "not found")
     got = path_traversal_known_file(vuln, "config/database.yml", marker)
     assert got.verdict == "confirmed" and got.kind == "file_content_outside_the_base_directory"
+
+
+def test_path_traversal_known_file_abstains_when_the_file_is_served_without_any_traversal():
+    """2026-12-07: a file the endpoint returns when named directly is inside what it serves; a server that strips
+    "../" turns every payload into that same request, so the marker coming back proves no traversal."""
+    from secai.oracles import path_traversal_known_file
+    marker = "db_password_placeholder_xyz"
+    strips = lambda v: Resp(200, marker) if v.replace("../", "").endswith("config/database.yml") else Resp(404, "nf")  # noqa: E731
+    r = path_traversal_known_file(strips, "config/database.yml", marker)
+    assert r.verdict == "not_confirmed" and "named directly" in r.detail
 
 
 def test_path_traversal_known_file_abstains_when_nothing_ever_returns_the_marker():
@@ -384,7 +395,7 @@ def test_oracle_tool_wires_path_traversal_known_file_end_to_end(tmp_path):
     def transport(req):
         u = urllib.parse.urlparse(req["path"])
         value = urllib.parse.parse_qs(u.query).get("name", [""])[0]
-        if value.endswith("config/secrets.yml"):
+        if value != "config/secrets.yml" and value.endswith("config/secrets.yml"):     # only by climbing out
             return {"status": 200, "headers": [], "body": f"key: {marker}\n"}
         return {"status": 404, "headers": [], "body": "not found"}
     http = TargetHTTP(transport, {}, budget=300, log_path=tmp_path / "r.log")

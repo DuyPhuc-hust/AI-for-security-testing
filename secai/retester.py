@@ -11,7 +11,8 @@ effect (mass_assignment, cross_identity_write, a stored XSS payload...) - a bran
 saw the original run's writes, so replaying only the final read would prove nothing. This replays every
 request a finding cites, IN ORDER, with the exact method/body/form-encoding/cookie-override/raw-bytes it was
 originally sent with (TargetHTTP.record keeps these on each request's spec precisely so this is possible),
-then checks the finding's own evidence_quote in the LAST cited response.
+then checks the finding's own evidence_quote in the replayed responses - in any of them, matched the way the
+original scan's keep_cited accepted it (whitespace- and case-insensitive).
 
 Scope, stated plainly: only findings with a non-empty evidence_quote can be rechecked this way. A finding
 confirmed purely by an oracle with no supporting quote (run_oracle's own tool description says one is not
@@ -27,12 +28,17 @@ from pathlib import Path
 
 from .agent import TargetHTTP, docker_transport
 from .http_target import load_manifest, running_target
+from .dynamic_scan import _squash
 from .models import ScanReport
 
 RetestCounts = dict[str, int]
 
 
 def _resend(http: TargetHTTP, spec: dict) -> dict:
+    # Log in first, as every original request did through http_request/run_oracle: the fixed build is a brand-new
+    # instance with no session, so sending straight through _send went out unauthenticated under an identity label,
+    # and a denied request then read as "fixed" (found 2026-12-07).
+    http._login(spec["identity"])
     raw = base64.b64decode(spec["raw"]) if spec.get("raw") else None
     return http._send(spec["identity"], spec["method"], spec["path"], spec.get("headers") or {}, spec.get("query") or {},
                       spec.get("body"), as_form=bool(spec.get("as_form")), raw=raw, content_type=spec.get("content_type"),
@@ -63,19 +69,22 @@ def retest_against_fixed(report: ScanReport, specs: dict[str, dict], fixed_targe
                 continue
             http = TargetHTTP(docker_transport(f"secai-target-{run_id}", port), manifest.seed, max_requests,
                               work_dir / f"{f.id}.requests.log")
-            last, replayable = None, True
+            replies, replayable = [], True
             for rid in f.evidence_probe_ids:
                 spec = specs.get(rid)
                 if spec is None:
                     replayable = False
                     break
-                last = _resend(http, spec)
-            if not replayable or last is None:
+                replies.append(_resend(http, spec))
+            if not replayable or not replies:
                 f.fixed_status, f.fixed_note = "cannot_confirm", "one of this finding's original requests has no recorded spec to replay"
                 counts["cannot_confirm"] += 1
                 continue
-            text = json.dumps(last.get("headers") or {}, ensure_ascii=False) + "\n" + str(last.get("body", ""))
-            if quote in text:
+            # The original scan verified the quote in ANY cited response (keep_cited), and the cited ids are not
+            # necessarily in "proof last" order (evidence rescue appends oracle ids at the end), so the recheck uses
+            # the same rule and the same text shape (TargetHTTP.texts) rather than the last response's raw text.
+            texts = [json.dumps(r.get("headers") or []) + "\n" + str(r.get("body", "")) for r in replies]
+            if any(_squash(quote) in _squash(t) for t in texts):
                 f.fixed_status = "still_reproducible"
                 counts["still_reproducible"] += 1
             else:

@@ -25,11 +25,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && chmod +x /usr/local/bin/nikto
 
 # nuclei: install the pinned release binary, then bake its templates for offline use.
-RUN wget -q "https://github.com/projectdiscovery/nuclei/releases/download/v${NUCLEI_VERSION}/nuclei_${NUCLEI_VERSION}_linux_amd64.zip" \
+# The binary must match the image's CPU architecture (amd64 or arm64, e.g. an Apple Silicon Mac): a hard-coded
+# linux_amd64 download could not run on arm64, and the trailing `|| true` hid that, so nuclei silently never ran.
+# Templates: `-update-templates` together with `-disable-update-check` is a silent no-op in nuclei 3.3.x - the image
+# was built with NO templates and every scan exited "no templates provided for scan", unnoticed until secai began
+# reporting a tool's non-zero exit (2026-12-07). Install them without that flag and fail the build if none landed.
+RUN ARCH="$(dpkg --print-architecture)" \
+    && wget -q "https://github.com/projectdiscovery/nuclei/releases/download/v${NUCLEI_VERSION}/nuclei_${NUCLEI_VERSION}_linux_${ARCH}.zip" \
         -O /tmp/nuclei.zip \
     && unzip -q /tmp/nuclei.zip -d /usr/local/bin nuclei \
     && rm /tmp/nuclei.zip \
-    && nuclei -update-templates -disable-update-check || true
+    && nuclei -version \
+    && nuclei -update-templates \
+    && test "$(find /root/nuclei-templates -name '*.yaml' | wc -l)" -gt 1000
 
 # wapiti (web application vulnerability scanner).
 RUN pip install --no-cache-dir wapiti3==3.2.4

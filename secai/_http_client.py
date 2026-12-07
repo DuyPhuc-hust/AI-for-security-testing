@@ -29,7 +29,7 @@ class BudgetedClient:
         self.base_url = base_url.rstrip("/")
         self.budget = budget
         self.timeout = timeout
-        self.count = 0
+        self._shared = {"count": 0}      # one request budget for this client and every sibling() of it
         self.current_test: str | None = None  # set by the conftest's autouse fixture before each test; tags every
         # logged request with the test that made it, so "did a request happen" can be asked per test, not just
         # for the whole (session-scoped, shared) run
@@ -58,6 +58,22 @@ class BudgetedClient:
         except self._requests.RequestException as e:
             self._log({"n": self.count, "method": method.upper(), "url": url, "error": str(e)[:200]})
             raise
+
+    @property
+    def count(self) -> int:
+        return self._shared["count"]
+
+    @count.setter
+    def count(self, value: int) -> None:
+        self._shared["count"] = value
+
+    def sibling(self) -> "BudgetedClient":
+        """A client with its OWN cookie session but the SAME request budget and log - one per identity, so
+        logging in as bob cannot overwrite the session alice's later steps are sent with."""
+        twin = object.__new__(BudgetedClient)
+        twin.__dict__.update(self.__dict__)
+        twin._session = self._requests.Session()
+        return twin
 
     def _log(self, entry: dict) -> None:
         with open(self._log_path, "a", encoding="utf-8") as fh:

@@ -115,6 +115,20 @@ class CapabilityLedger:
             warnings.append("intent declares no capability gain")
         return warnings
 
+    def blocking(self, consumes: list[str]) -> list[str]:
+        """The warnings `--capability-strict` skips an intent for: it consumes a capability that is unknown,
+        closed, or not oracle-verified. "Declares no capability gain" is advisory only - Intent.gains is meant to
+        be left empty when nothing applies (route discovery, a first probe), and strict mode used to skip every
+        such intent, ending a strict scan before it had tested anything (found 2026-12-07)."""
+        return self.check_intent(consumes, ["(gain not considered)"])
+
+    def rename_findings(self, renamed: dict[str, str]) -> None:
+        """A finding folded into another (agent_scan_planned's dedup): its capabilities now cite the kept copy."""
+        for cap in self._by_id.values():
+            cap.proving_finding_ids = list(dict.fromkeys(renamed.get(i, i) for i in cap.proving_finding_ids))
+            if cap.evidence.startswith("established by finding(s) ") and cap.proving_finding_ids:
+                cap.evidence = f"established by finding(s) {', '.join(cap.proving_finding_ids)}"
+
     def overview(self) -> dict[str, list[dict]]:
         """Shown to the planner each round so it can reference existing ids in `consumes`/`closed_capabilities`."""
         held = [c.to_dict() for c in self._by_id.values() if c.status == "held"]

@@ -124,12 +124,15 @@ def _evaluate_assert(a: dict, variables: dict[str, str], results: dict[str, dict
     return False
 
 
-def run_scenario(scenario: dict, client, login=None, max_body_chars: int = 2000) -> dict:
+def run_scenario(scenario: dict, client, login=None, max_body_chars: int = 2000, client_for=None) -> dict:
     """`client`: an object exposing get/post/put/patch/delete/head/options(path, **requests-kwargs) -
     ONLY real HTTP kwargs ever reach it, e.g. secai._http_client.BudgetedClient. `login`, if given, is
     called as `login(identity)` before a step whose identity isn't "none" - kept separate from `client`
-    so identity never leaks into the HTTP client as an unexpected kwarg. Returns a dict matching
-    models.ScenarioRun."""
+    so identity never leaks into the HTTP client as an unexpected kwarg. `client_for(identity)`, if given,
+    returns the client to send that identity's steps with (its own cookie session); without it every step
+    shares `client`'s one session, so the last login decides who EVERY later step is sent as - an IDOR chain
+    "log in as alice, then bob, then read as alice" really read as bob (found 2026-12-07). Returns a dict
+    matching models.ScenarioRun."""
     reason = validate_scenario(scenario)
     if reason:
         return {"scenario": scenario, "steps": [], "aborted_reason": reason}
@@ -157,7 +160,8 @@ def run_scenario(scenario: dict, client, login=None, max_body_chars: int = 2000)
         if body is not None:
             kwargs["json"] = body
         try:
-            r = getattr(client, step["method"].lower())(path, **kwargs)
+            sender = client_for(identity) if client_for else client
+            r = getattr(sender, step["method"].lower())(path, **kwargs)
             result = {"status": r.status_code, "headers": dict(r.headers), "body": r.text[:max_body_chars]}
             entry = {"step_id": record_as, "op": "send", "method": step["method"], "path": path,
                      "status": result["status"], "headers": result["headers"], "body_snippet": result["body"][:800]}

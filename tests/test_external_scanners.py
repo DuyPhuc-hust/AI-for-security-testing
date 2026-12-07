@@ -39,12 +39,18 @@ def test_parse_wapiti_json():
 
 def test_parse_sqlmap_confirms_once_per_parameter():
     out = ("[INFO] testing connection\n"
-           "[CRITICAL] parameter 'id' is vulnerable to boolean-based blind SQL injection\n"
-           "[INFO] parameter 'id' is injectable again (duplicate)\n"
-           "[INFO] parameter 'q' appears to be reflected\n")
+           "[INFO] GET parameter 'q' appears to be 'AND boolean-based blind' injectable\n"     # heuristic only ...
+           "[WARNING] false positive or unexploitable injection point detected\n"            # ... and sqlmap drops it
+           "[WARNING] GET parameter 'q' does not seem to be injectable\n"
+           "[INFO] GET parameter 'id' appears to be 'AND boolean-based blind' injectable\n"
+           "GET parameter 'id' is vulnerable. Do you want to keep testing the others (if any)? [y/N] N\n"
+           "sqlmap identified the following injection point(s) with a total of 40 HTTP(s) requests:\n"
+           "---\n"
+           "Parameter: id (GET)\n"
+           "    Type: boolean-based blind\n")
     findings = es.parse_sqlmap(out)
     refs = sorted(f["ref"] for f in findings)
-    assert refs == ["id", "q"]  # each parameter reported once
+    assert refs == ["id"]  # confirmed once; a heuristic "appears to be" that sqlmap later rejected is not a finding
     assert all(f["cwe"] == "CWE-89" for f in findings)
 
 
