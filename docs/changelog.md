@@ -3139,3 +3139,27 @@ majority; 0,64/0,50/0,56/0,42 ở unanimous) như đã ghi ngày 2026-11-25 - kh
 **Việc còn tồn đọng**: tiếp tục thu thập 39/40 ca round-2 còn lại khi quota reset (script resumable, đã sửa
 bug), rồi chạy `eval/quorum_experiment.py` trên dữ liệu round-2 và so sánh với round-1 để có hai điểm đo độc
 lập thật sự trước khi kết luận về quorum mặc định.
+
+## 2026-12-07: Rà lại đề xuất #3 và #4 còn tồn đọng cho Java (mục 2026-11-26) - không tốn quota
+
+Tiếp tục mục "Đóng lại đề xuất sửa `AUTHZ_CHECK` cho Java" (2026-11-26), lúc đó để ngỏ đề xuất #3 và #4.
+
+**Đề xuất #3** (khi đo full-176 Java sau này, dùng CÙNG cơ chế `--tiered` một lượt cho cả baseline và sau khi
+sửa; nếu so với Python 0,66-0,73 phải chạy lại Python baseline đúng `--vote 3`/`--verify-rounds 3`, không dùng
+số cũ đo ở cấu hình khác): kiểm tra lại thấy **chưa có lần đo full-176 Java nào được chạy** (track Java mới chỉ
+có mẫu 18/176 ở 2026-11-25) - nên chưa có gì để áp dụng hay vi phạm điều kiện này cả. Vẫn còn nguyên giá trị,
+**để lại nguyên, chưa đến lúc làm** (cần quota thật cho 176 ca); chỉ ghi lại đây để không quên khi tới lúc đo
+full-176 thật.
+
+**Đề xuất #4** (cân nhắc bước de-dup theo file+CWE để 2 comment gần trùng của cùng một lỗi thật không bị tính
+là báo nhầm): đọc lại `eval/pr_scoring.py::match()` thì phát hiện đây **không phải chỗ cần sửa** - cơ chế khớp
+một-đối-một (`match()`, greedy theo khoảng cách gần nhất trước) là thiết kế **cố ý**, port nguyên văn từ
+`KyleSau/reviewbench` (MIT, xem `THIRD_PARTY_NOTICES.md`): *"one-to-one greedy assignment by distance with
+duplicates counted against the reviewer"*. Một comment thứ hai trùng lặp về cùng một lỗi thật bị tính là báo
+nhầm đúng theo chủ ý gốc của benchmark - lý do hợp lý: với reviewer thật, 2 comment chồng chéo về cùng 1 lỗi là
+nhiễu gây khó chịu cho người đọc PR, nên bị trừ precision là đúng tinh thần đo lường, không phải lỗi chấm điểm.
+Case `BenchmarkTest00207`/`BenchmarkTest00869` (2 comment gần trùng cho cùng 1 lỗi thật, phát hiện hôm
+2026-11-25) tính đúng theo luật đã chọn.
+
+**Kết luận: đóng đề xuất #4 (không làm - đi ngược chủ ý thiết kế đã port có căn cứ rõ ràng)**; đề xuất #3 giữ
+nguyên, không đóng, chỉ chưa tới lúc áp dụng.
