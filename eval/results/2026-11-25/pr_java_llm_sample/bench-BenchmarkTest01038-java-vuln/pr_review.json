@@ -1,0 +1,78 @@
+{
+  "summary": "The PR adds a benchmark servlet (BenchmarkTest01038) which implements a test case using MD5 for hashing and lacks authentication or authorization checks. However, this is part of the OWASP Benchmark project test suite, and the servlet does not handle passwords or sensitive production authentication.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest01038.java",
+      "line": 27,
+      "severity": "high",
+      "cwe": "CWE-306",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "The servlet endpoint /hash-01/BenchmarkTest01038 performs operations (hashing and writing to passwordFile.txt) without verifying authentication or authorization.",
+      "suggestion": "Add authentication and authorization checks or filters before executing servlet logic.",
+      "evidence": "@WebServlet(value = \"/hash-01/BenchmarkTest01038\")",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "testcode/BenchmarkTest01038.java",
+      "line": 54,
+      "severity": "medium",
+      "cwe": "328",
+      "policy_ids": [
+        "POL-01"
+      ],
+      "comment": "MD5 is a cryptographically broken and fast hash algorithm, making it unsuitable for hashing passwords or sensitive data.",
+      "suggestion": "java.security.MessageDigest md = java.security.MessageDigest.getInstance(\"SHA-256\");",
+      "evidence": "java.security.MessageDigest md = java.security.MessageDigest.getInstance(\"MD5\");",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {},
+  "review_state": {
+    "schema_version": 1,
+    "findings": [
+      {
+        "finding_id": "19685a344e72",
+        "state": "ACTIVE",
+        "path": "testcode/BenchmarkTest01038.java",
+        "line": 54,
+        "severity": "medium",
+        "cwe": "328",
+        "title": "MD5 is a cryptographically broken and fast hash algorithm, making it unsuitable for hashing passwords or sensitive data.",
+        "evidence": "java.security.MessageDigest md = java.security.MessageDigest.getInstance(\"MD5\");",
+        "reopened_count": 0,
+        "first_seen": "2026-11-25T09:56:49.587802Z",
+        "last_seen": "2026-11-25T09:56:49.587802Z"
+      },
+      {
+        "finding_id": "f853264d76d2",
+        "state": "ACTIVE",
+        "path": "testcode/BenchmarkTest01038.java",
+        "line": 27,
+        "severity": "high",
+        "cwe": "CWE-306",
+        "title": "The servlet endpoint /hash-01/BenchmarkTest01038 performs operations (hashing and writing to passwordFile.txt) without verifying authentication or authorization.",
+        "evidence": "@WebServlet(value = \"/hash-01/BenchmarkTest01038\")",
+        "reopened_count": 0,
+        "first_seen": "2026-11-25T09:56:49.587802Z",
+        "last_seen": "2026-11-25T09:56:49.587802Z"
+      }
+    ],
+    "last_run": {
+      "head_sha": "9d5599eac2257385f7e4c42aa943e12487eb79d2",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

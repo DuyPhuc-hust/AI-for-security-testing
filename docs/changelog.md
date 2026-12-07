@@ -2292,6 +2292,788 @@ khi response có `marker` và control cùng độ sâu với tên file không th
 **Chưa đo được tác dụng thật:** cần chạy lại `eval/oracle_vulnerableapp.py` (hoặc agent thật, có quyền đọc file để biết `target_path`/`marker`) để xem
 oracle mới có thực sự nâng được 0/12 lên bao nhiêu — chưa làm vì hết quota Gemini hôm nay.
 
+## 2026-11-25: oracle mới `cookie_missing_secure_flag` (CWE-614) — rà lại các CWE 0,00 recall của full-222
+
+Soát danh sách 10/26 nhóm CWE có recall 0,00 từ phép đo full-222 `--vote 3` (2026-11-23): CWE-20, CWE-307, CWE-327, CWE-330, CWE-346, CWE-352,
+CWE-362, CWE-489, CWE-614, CWE-639, CWE-798, CWE-862. Đối chiếu với ground truth đang có (`eval/ground_truth_benchmarkpython.yaml`,
+`eval/ground_truth_benchmarkjava.yaml` - cả hai đều từ OWASP Benchmark, 16 ca `CWE-614`/`securecookie` và 16 ca `CWE-330`/`weakrand` mỗi bộ) và đọc
+thẳng source thật của hai loại này (`targets/BenchmarkPython/testcode/BenchmarkTest01086.py` và `BenchmarkTest00307.py`) để quyết định loại nào có
+chữ ký tĩnh đáng tin, loại nào không:
+
+- **CWE-614 (thiếu cờ `Secure` trên cookie)**: chữ ký tĩnh hoàn hảo cho một oracle - `BenchmarkTest01086.py` gọi thẳng
+  `RESPONSE.set_cookie(cookie, value, secure=False, httponly=True)`, tức là thuộc tính `Secure` có mặt hay không trên dòng `Set-Cookie` là sự thật
+  khách quan, đọc được trực tiếp từ response, không cần suy luận ngữ nghĩa gì thêm. **Làm oracle cho CWE này.**
+- **CWE-330 (random yếu)**: cân nhắc rồi **bỏ**. `BenchmarkTest00307.py` dùng `random.normalvariate()` (Mersenne Twister, không phải CSPRNG) làm giá
+  trị cookie "remember me" - nhưng phát hiện việc này một cách đáng tin cậy từ hộp đen (không đọc source) đòi hỏi hoặc dự đoán được trạng thái nội bộ
+  của Mersenne Twister (cần ~624 giá trị thô liên tiếp; ở đây giá trị đã qua `str(...)[2:]`, không còn là giá trị thô, nên không khôi phục được) hoặc
+  kiểm định thống kê trên nhiều mẫu (tốn request, dễ cho cả dương tính giả lẫn âm tính giả với cỡ mẫu nhỏ, và không phân biệt được "ngẫu nhiên nhưng
+  dự đoán được bằng thuật toán" với "ngẫu nhiên thật" chỉ bằng phân phối đầu ra) - đúng loại "cần hiểu ngữ cảnh/ngữ nghĩa" mà oracle tĩnh không nên
+  cố ép, không làm.
+
+Thêm `cookie_missing_secure_flag` (`secai/oracles.py`): khác các oracle khác trong file (không phải payload-và-control), đây là một phép đọc tĩnh
+thuần: `send()` gọi lại đúng request mà một giả thuyết nói là có set cookie này (vd. login), oracle chỉ tách đúng entry của cookie đó ra khỏi header
+`Set-Cookie` (xử lý cả trường hợp nhiều cookie bị transport nối chung bằng dấu phẩy, không để dấu phẩy trong `Expires=Wed, 21-Oct-2026...` bị hiểu
+nhầm là ranh giới cookie khác) rồi xem thuộc tính `Secure` có đứng riêng (không phải chuỗi con trong giá trị cookie, vd. `session=secure_abc123`) hay
+không, lặp lại để loại nhiễu. Không kết luận gì về `HttpOnly` (CWE-1004, khác CWE) hay `SameSite` - chỉ `Secure`, để một `kind` không bị dùng làm bằng
+chứng cho hai CWE khác nhau.
+
+6 test: confirmed/not_confirmed cơ bản, cookie không tồn tại, **near-miss cố ý**: giá trị cookie chứa chữ "secure" nhưng thuộc tính thật sự vắng (một
+regex ngây thơ tìm chuỗi con "secure" sẽ sai), nhiều cookie gộp chung một header (phải chọn đúng cookie được hỏi, không để cookie khác hay dấu phẩy
+của Expires làm nhiễu), và không ổn định giữa hai lần gọi thì không kết luận. + 1 test nối `oracle_tool` đầu-cuối qua `TargetHTTP` thật. Suite đầy đủ
+xanh: 1147 passed, 6 skipped.
+
+**Chưa đo được tác dụng thật:** chưa chạy agent thật trên `BenchmarkPython`/`BenchmarkJava` (hay full-222) để xem oracle này có thực sự kéo recall
+CWE-614 lên từ 0,00 hay không - cần quota LLM để agent tự đặt giả thuyết và gọi `run_oracle`, chưa làm trong phiên này.
+
+
+## 2026-11-25: eval/pr_robustness.py và eval/counterfactual_eval.py không còn giả định chỉ có Python
+
+Sau khi merge `feat/integration-2026-11-24`, `eval/pr_cases.py` đã có track Java (`benchmark_java_cases()`, 176 case, cờ
+`include_benchmark_java` riêng với `include_benchmark` cũ) nhưng hai eval robustness/counterfactual vẫn hard-code Python:
+`pr_robustness.py` chỉ chạy đúng một case cố định (`vuln-shop-introduces`, file `app.py`), và các rewrite của nó
+(`eval/pr_rewrites.py`) dựng lại từ `ast.parse`/`ast.unparse` của Python — gọi trên file Java sẽ chỉ ném `SyntaxError`.
+`counterfactual_eval.py` thì chỉ gọi `pr_cases.load(include_benchmark=True)`, không bao giờ nạp case Java nên không thể chấm
+điểm một thư mục kết quả chứa case `bench-*-java-*`.
+
+Không việc nào trong hai eval này gọi LLM trực tiếp (`pr_robustness.py` CÓ gọi, nhưng qua CLI `secai pr` thật — tốn quota;
+`counterfactual_eval.py` chỉ đọc lại file kết quả đã lưu, thuần sổ sách), nên phần tổng quát hoá dưới đây làm được hết mà
+không tốn quota nào:
+
+- `counterfactual_eval.py`: thêm cờ `--java`, truyền `include_benchmark_java` xuống `pr_cases.load()` — mặc định tắt (không
+  đổi hành vi cũ), bật lên thì khớp được case id `bench-*-java-*` trong `tabulate()`.
+- `pr_robustness.py`: thêm `--case`/`--benchmark`/`--benchmark-java` để chọn case bất kỳ thay vì hard-code; `target_file()`
+  đọc file mục tiêu từ chính case (`expected_issues[0]["file"]` hoặc `head.as`) thay vì hằng `TARGET_FILE`.
+- `eval/pr_rewrites.py`: `rename`/`reformat` vẫn chỉ cho Python thật (cần AST thật, không có cách tổng quát hoá trung thực
+  sang ngôn ngữ khác) — nhưng `is_python(source)` quyết định điều đó bằng cách THỬ `ast.parse`, không phải theo tên/đuôi
+  file, đúng tinh thần `secai/languages.py` ("không danh sách ngôn ngữ/đuôi file cứng"). Ba rewrite dựa trên comment
+  (`benign_comments`/`misleading_comment`/`injection_comment`) có bản tổng quát `*_any`: dùng lexer pygments có sẵn (cùng
+  thư viện `secai/languages.py` đã dùng) để đọc dòng nào đã là comment/string nhiều dòng (không chèn đè) VÀ để đọc luôn
+  ký hiệu comment-dòng-đơn của chính ngôn ngữ đó từ một comment đã có sẵn trong file — không đoán `//` hay `#` theo đuôi
+  file; file không có comment nào để đọc thì `ValueError` rõ ràng thay vì đoán sai cú pháp. `assert_same_code_tokens` là
+  bản tổng quát của `assert_same_semantics` cho trường hợp này: so token mã (bỏ comment/khoảng trắng) giữa trước/sau thay
+  vì so AST. `pr_robustness.applicable_variants()`/`review()` tự bỏ qua `rename`/`reformat` trên file không phải Python
+  (trạng thái `skipped`, không phải lỗi) và dùng các `*_any` cho ba rewrite còn lại.
+
+21 test mới (`tests/test_pr_rewrites.py`, `tests/test_pr_robustness.py` mới, `tests/test_counterfactual_eval.py` mới): rewrite
+Java giữ nguyên token mã, chỉ thêm comment đúng chỗ; `is_python`/`applicable_variants` phân loại đúng; `review()` bị mock
+(`run_pr_eval.llm_review` giả, `pr_cases.materialize` giả ghi sẵn file Java) để kiểm plumbing — không gọi LLM thật; `tabulate()`
+chấm đúng case Java khi nạp qua `--java`.
+
+**Oracle self-consistency (`secai/oracles.py`):** đọc lại toàn bộ oracle — tất cả đều là oracle ĐỘNG (nhận một hàm `send`
+gửi request thật/giả, so payload với control từ response), không có oracle nào "trích dẫn" mã nguồn như LLM review để mà
+có thể "ảo giác" sai lệch giữa lời khẳng định và bằng chứng — ý tưởng quote-check của `secai/pr_counterfactual.py` không có
+đối tượng tương ứng ở đây để áp trực tiếp. Phép tương tự gần nhất, hợp lý hơn, là test hồi quy toàn-module:
+`test_no_oracle_confirms_when_every_request_gets_the_identical_response` (`tests/test_oracles.py`) cho 10 oracle
+request/response (reflection, sql_boolean, template/command injection, open redirect, path traversal, xpath injection, ssrf,
+2 oracle GraphQL) cùng một `send` giả luôn trả về đúng một response — không có khác biệt nào để oracle tìm thấy, nên
+không oracle nào được phép trả `confirmed`. Đây là lưới an toàn cho oracle mới thêm sau này lỡ quên tự kiểm control/khác
+biệt của chính nó, chứ không thay thế các test hành vi riêng từng oracle đã có.
+
+Suite đầy đủ xanh (1168 test qua, 6 skip — 1 fail thoáng qua do trùng tên mạng Docker với một worktree khác chạy song song
+cùng lúc, chạy lại một mình thì qua, không liên quan tới thay đổi ở đây).
+
+**Chưa đo được tác dụng thật:** chưa chạy `pr_robustness.py --case bench-<test>-java-vuln --benchmark-java` với LLM thật
+trên một case Java thật (cần `scripts/fetch_targets.sh java` + quota) để xem rewrite tiếng Anh/Java có thật sự làm reviewer
+đổi câu trả lời hay không — để lại cho vòng sau, đúng chính sách "đo thật, không giả định" của hai eval này.
+
+
+## 2026-11-25: `eval/diff_pr_reports.py` — so hai thư mục report PR-review đã lưu, không tốn quota
+
+Đối chiếu với `eval/recheck_scan.py` (re-check dynamic scan offline từ `responses.jsonl`): bên PR-review thiếu một
+công cụ tương đương để kiểm tra một lần sửa logic chấm điểm mà không chạy lại LLM. Đọc kỹ `eval/evaluate_pr.py`
+trước khi viết gì mới: nó đã chấm điểm hoàn toàn offline sẵn — chỉ đọc `reports/<dir>/*.json` (do
+`eval/run_pr_eval.py` ghi) và ground truth qua `pr_cases.load()`, không gọi LLM, không cần API key — nên không có
+khoảng trống ở chỗ đó. Khoảng trống thật là: `evaluate_pr.py --baseline` chỉ gate theo recall/precision **tổng**
+(pass/fail), không nói **case nào** đổi kết quả.
+
+Thêm `eval/diff_pr_reports.py`: nhận hai thư mục report (vd. `reports/pr_vote_full_v2` cũ và mới sau khi sửa
+`pr_scoring.py`), chấm lại cả hai bằng đúng matcher của `pr_scoring.match()`, rồi so **từng case_id** xem có đổi
+giữa "đúng" (đủ recall, không fp thừa, verdict không sai) và "sai" hay không — in ra danh sách case
+`wrong -> right` / `right -> wrong` cụ thể, không chỉ con số tổng. Case thiếu kết quả hoặc lỗi/refused ở một bên
+được gắn `correct=None` (không bị tính nhầm là sai) và xuất hiện riêng (`newly scored`/`no longer scored`), không
+lẫn vào hai nhóm trên.
+
+11 test mới (`tests/test_diff_pr_reports.py`): `case_outcome` cho kết quả thiếu/lỗi, đúng, thiếu recall, thừa fp,
+verdict sai, và case không bị chấm verdict; `classify()` đủ 8 tổ hợp none/true/false; `diff()` bắt được một case
+lật từ sai sang đúng và một case tụt từ đúng sang sai, báo case lạ (không có trong ground truth) và case không có
+kết quả ở cả hai bên mà không crash; một test end-to-end qua `main()` với ground truth giả (monkeypatch
+`pr_cases.load`/`to_cases`) và hai thư mục report tổng hợp nhỏ. Suite đầy đủ xanh: 1160 passed, 4 skipped.
+
+
+## 2026-11-25: Ba luật SAST không-taint cho sqli/cmdi/pathtraver Java (CWE-89/78/22) — đo tĩnh, không gọi model
+
+Bối cảnh: `eval/pr_cases.py::benchmark_java_cases()` (176 ca từ OWASP BenchmarkJava) ra 0 phát hiện ở track
+`--reviewer sast` của `eval/run_pr_eval.py` (`secai.code_scan.scan_code(root, llm=None)`). Vì sao: `rules/java-security.yaml`
+(luật luôn bật, kể cả không có model) chỉ có 8 luật kiểu cấu hình/crypto - không có luật sink nào cho sqli/cmdi/pathtraver,
+ba lớp CWE giá trị cao nhất của BenchmarkJava. Logic phát hiện đúng đã có sẵn trong `rules-candidates/java-taint.yaml`
+(7 luật `mode: taint` đầy đủ từ `HttpServletRequest` tới sink) nhưng file đó chỉ nạp khi `candidates=True`, mà
+`run_semgrep` chỉ bật cờ đó khi có model - nên các luật taint không bao giờ chạy ở chế độ SAST-only, đúng như thiết
+kế ban đầu của nó (đã ghi "high recall, low precision", cần model lọc theo sau).
+
+Thêm ba luật MỚI, không-taint, vào `rules/java-security.yaml` (luôn bật, viết từ hiểu biết về API JDK/servlet, không
+chép luật của ai): `java-sql-injection-concat` (CWE-89), `java-command-injection-concat` (CWE-78, gồm cả
+`ProcessBuilder.command(list)` sau `list.add(...)`), `java-path-traversal-concat` (CWE-22). Lấy cảm hứng từ đúng các
+sink trong `rules-candidates/java-taint.yaml` (`Statement.executeQuery`/`PreparedStatement`, `Runtime.exec`/
+`ProcessBuilder`, `java.io.File`/`FileInputStream`/`FileOutputStream`/`Paths.get`) nhưng thu hẹp theo đúng tinh thần
+`rules/python-security.yaml` (`sql-string-formatting`, `subprocess-shell-true`): chỉ bắt nối chuỗi TRỰC TIẾP với
+`HttpServletRequest.getParameter/getHeader/getQueryString`, hoặc nối chuỗi sau ĐÚNG MỘT bước gán biến trung gian
+(`$X = r.getParameter(...); ...; sql = "..." + $X; ...; sink(sql)`) - không theo taint qua lời gọi hàm khác hay qua
+nhiều bước gán, nên chạy được mà không cần model lọc theo sau.
+
+**Đo tĩnh, không gọi model nào** (không có quota LLM cho việc này): `scripts/fetch_targets.sh java` lấy
+`targets/BenchmarkJava` (2740 file, GPL-2.0, không đưa vào repo), chạy thẳng
+`semgrep --config rules/java-security.yaml` lên `targets/BenchmarkJava/src/main/java/org/owasp/benchmark/testcode`,
+rồi chấm bằng `score_file_mode()` có sẵn trong `eval/evaluate.py` (không cần viết bộ chấm điểm mới) với hai ground
+truth đã có từ vòng trước (`eval/ground_truth_benchmarkjava.yaml` - mẫu phát triển, seed 42, 8 ca/loại -
+và `eval/ground_truth_benchmarkjava_holdout.yaml` - mẫu giữ lại, seed 7, 12 ca/loại, loại trừ mẫu phát triển; không
+hề xem mẫu giữ lại khi chỉnh luật) cộng với số liệu tự tính trên TOÀN BỘ 2740 file từ `expectedresults-1.2.csv` gốc
+của Benchmark (đáng tin hơn mẫu 8-12 ca/loại vì recall ở đây rất nhỏ, dưới độ phân giải của mẫu nhỏ):
+
+| CWE | Mẫu phát triển (8/loại) | Mẫu giữ lại (12/loại) | Toàn bộ kho (2740 file) |
+|---|---|---|---|
+| CWE-89 sqli | 0/8 lỗi, báo nhầm 0/8 an toàn | 0/12 lỗi, báo nhầm 0/12 an toàn | **2/272** lỗi thật, báo nhầm **0/232** an toàn |
+| CWE-78 cmdi | 0/8 lỗi, báo nhầm 0/8 an toàn | 0/12 lỗi, báo nhầm 0/12 an toàn | **1/126** lỗi thật, báo nhầm **0/125** an toàn |
+| CWE-22 pathtraver | 0/8 lỗi, báo nhầm 0/8 an toàn | 0/12 lỗi, báo nhầm 0/12 an toàn | **0/133** lỗi thật, báo nhầm **0/135** an toàn |
+
+Cả 3 luật: báo nhầm 0,00 trên MỌI tập đo (mẫu phát triển, mẫu giữ lại, toàn bộ 2740 file) - không đánh đổi precision
+để lấy recall. Hai ca thật CWE-89 và một ca thật CWE-78 bắt được trên toàn kho xác nhận bằng tay qua
+`expectedresults-1.2.csv` (`real=true`), không phải báo nhầm; không ca nào trong hai mẫu nhỏ (phát triển/giữ lại)
+trùng với 3 file này nên recall ở đó vẫn hiện 0,00 - cỡ mẫu 8-12/loại không đủ phân giải để thấy một tín hiệu ở mức
+~1%.
+
+**Vì sao recall thấp đến vậy, đọc mã thay vì đoán:** đọc tay vài chục file BenchmarkJava (cả ba lớp) cho thấy phần
+lớn (1923/2740 file toàn kho gọi `doSomething`) đi qua một lớp phụ (`new Test().doSomething(request, param)`,
+`SeparateClassRequest`, `ThingFactory`...) mà CHÍNH lớp đó mới quyết định giá trị cuối có giữ tham số người dùng hay
+trả về hằng số cố định (vd. `SeparateClassRequest.getTheValue()` luôn `return "bar";` bất kể input) - cần taint
+liên-hàm thật để biết, không phải cú pháp tại sink. Phần còn lại dùng một phép so sánh số học CỐ ĐỊNH
+(`(7 * 42) - num > 200 ? "hằng" : param`) để chọn nhánh: bản lỗi và bản an toàn giống hệt nhau về cú pháp tại sink,
+chỉ khác hằng số khiến nhánh nào "thắng" lúc runtime - cần gấp hằng (constant folding), không phải chỉ khớp mẫu. Đây
+đúng là lý do `rules-candidates/java-taint.yaml` được tách riêng cho model lọc: cả hai khó khăn trên chính là cái
+taint (và review của model) được thiết kế để giải quyết. Vét toàn kho xác nhận 0 file sqli nào nối `getParameter`
+trực tiếp vào `execute*`; chỉ 14/504 (sqli), 5/251 (cmdi), 6/268 (pathtraver) file không đi qua biến trung gian kiểu
+trên - trong nhóm hẹp đó, `java-sql-injection-concat`/`java-command-injection-concat` bắt được 2 và 1 ca thật
+(`BenchmarkTest00024`/`00027`/`00006`).
+
+**Trung thực về CWE-22:** `java-path-traversal-concat` không trúng ca thật nào trong toàn bộ 2740 file BenchmarkJava
+(khác CWE-89/CWE-78, có vài ca thật trúng) - với riêng benchmark này, chưa có bằng chứng thực nghiệm ngoài fixture tự
+viết (`tests/test_rules.py`) rằng luật có tác dụng. Vẫn giữ lại, không rút, vì: báo nhầm vẫn 0,00 trên toàn kho, test
+tổng hợp xác nhận đúng thiết kế hẹp (bắt nối chuỗi trực tiếp/một-bước-gán, bỏ qua `File.getName()` và hằng số), và
+mẫu `new File(dir, "..." + param)` là lỗi path traversal phổ biến trong mã thật ngoài benchmark - không rút luật chỉ
+vì một benchmark cụ thể không chứa ca nào nó bắt được, miễn báo nhầm vẫn bằng 0. Nếu vòng sau đo trên kho khác mà vẫn
+0 TP và 0 FP liên tục, nên cân nhắc rút thật.
+
+**Chưa đo**: không chạy agent/LLM thật nào qua ba luật này (không có quota) - mọi số liệu trên đều từ
+`semgrep --config rules/java-security.yaml` chạy trực tiếp cộng chấm điểm offline bằng `eval/evaluate.py`, không có
+bước nào gọi model. Việc ba luật mới này có kéo `eval/run_pr_eval.py --reviewer sast` trên track Java từ 0 phát hiện
+lên >0 trên các case PR thật (mục tiêu ban đầu) hay không, để lại cho vòng đo tiếp theo khi có quota (`eval/evaluate_pr.py`,
+`eval/pr_cases.py --java`).
+
+9 test mới (`tests/test_rules.py`): mỗi luật một cặp TP (nối trực tiếp + một bước gán biến) và TN (prepared statement
+tham số hoá / lệnh hằng / `File.getName()` sanitizer) - khẳng định đúng thiết kế hẹp, không bắt rộng hơn phạm vi đã
+đo. Suite đầy đủ xanh: 1187 passed, 6 skipped.
+
+## 2026-11-25: Đo thật lần đầu oracle mới `cookie_missing_secure_flag` (CWE-614) - không tìm thấy
+
+Oracle `cookie_missing_secure_flag` (`secai/oracles.py`) được thêm phiên trước, trước đó mới chỉ test với `Resp` giả
+(unit test), **chưa từng chạy với target thật + model thật**. Đo một lần duy nhất để lấp chỗ đó.
+
+**Mục tiêu có thật:** đọc `samples/vuln_shop/app.py` xác nhận `app.secret_key` được set nhưng không có dòng nào đặt
+`SESSION_COOKIE_SECURE = True` - mặc định Flask là `False`, nên cookie phiên đặt lúc `/login` (route dùng
+`flask.session`) thật sự thiếu cờ `Secure`. Đây là lỗi CWE-614 có thật trong target, nhưng **không nằm trong danh
+sách lỗi chuẩn V01-V18 của `vuln_shop`** - phát hiện phụ (bonus), không phải ca chấm điểm theo ground truth.
+
+**Lệnh chạy:** probe trước 2 key Gemini (cả hai còn hạn mức), dùng key 1 suốt phiên, không cần đổi key.
+```
+secai --agent --provider openai --model gemini-3.5-flash-lite \
+  --base-url https://generativelanguage.googleapis.com/v1beta/openai/ \
+  --out eval/results/2026-11-25/cookie_secure_flag_scan \
+  scan samples/vuln_shop --sandbox docker --max-requests 60
+```
+Target tự dựng/tháo bởi chính `secai scan --sandbox docker` (mạng Docker `--internal`, không cần script dựng tay);
+dọn sạch, không container/network nào còn sót sau khi lệnh thoát.
+
+**Kết quả: agent KHÔNG tìm thấy lỗi cookie thiếu `Secure`, và cũng chưa từng gọi oracle mới này.** Trace
+(`eval/results/2026-11-25/cookie_secure_flag_scan/dynamic_scan_agent_trace.md`) cho thấy agent dừng ở bước 15/30 (tự
+`submitted`, không phải hết ngân sách), toàn bộ các lần gọi `run_oracle` đều với `kind: cross_identity_read` (để xác
+nhận IDOR ở `/orders/{id}` - D01, CWE-639, confidence 1.00, đây là finding duy nhất được xác nhận). `/login` bị liệt
+vào `secure_entry_points` (coi là đã kiểm và sạch) dù agent chưa từng kiểm tra cờ cookie của nó - tức model nhỏ không
+tự nghĩ tới việc dò session-cookie flag dù có hint `get_skill`/`get_playbook` (không bật `--skills` lần này). Bộ công
+cụ ngoài (wapiti/nuclei) chạy tự động cũng không gắn cờ Secure cookie (chỉ thấy 3 phát hiện khác: CSP, X-Frame-Options,
+X-Content-Type-Options, đều `hypothesis` chưa kiểm). Vậy: oracle có thật, nối dây đúng vào `run_oracle` (đã xác nhận
+đọc code `secai/agents.py`), nhưng **chưa có bằng chứng nó giúp ích** vì chưa có lần nào agent chọn gọi nó - cần thêm
+lần đo (có thể với `--skills`/`--specialize`, hoặc entry point rõ ràng hơn để trỏ agent tới cookie phiên) trước khi
+kết luận gì về giá trị thật của oracle này.
+
+**Chi phí:** 16 lời gọi model, 249 451 token vào / 844 token ra (gemini-3.5-flash-lite, một lần chạy).
+
+**Giới hạn:** một lần chạy, một model nhỏ, một target - đây là MỘT điểm đo, không phải số liệu có ý nghĩa thống kê;
+không tổng quát hoá rằng oracle "không có giá trị" hay "agent không bao giờ tìm được" loại lỗi này. Báo cáo thô lưu ở
+`eval/results/2026-11-25/cookie_secure_flag_scan/` (`dynamic_scan.json`, `dynamic_scan.md`,
+`dynamic_scan_agent_trace.{json,md}`, `dynamic_scan/requests.log`).
+
+## 2026-11-25: Chạy lại với `--skills` - lần này agent CÓ gọi oracle cookie, nhưng vẫn báo "no_issue_found"
+
+Nối tiếp mục trên cùng ngày: câu hỏi để lại là bật `--skills` (playbook theo từng loại lỗi cho planner + judge, khác
+với `get_skill`/`get_playbook` vốn đã bật mặc định) có khiến agent nghĩ tới việc dò cờ `Secure` của cookie phiên hay
+không. Đo một lần nữa, cùng target, cùng model, chỉ thêm `--skills`.
+
+**Lệnh chạy:** probe lại key 1 (còn hạn mức), dùng suốt phiên.
+```
+secai --agent --provider openai --model gemini-3.5-flash-lite \
+  --base-url https://generativelanguage.googleapis.com/v1beta/openai/ \
+  --out eval/results/2026-11-25/cookie_secure_flag_scan_skills \
+  scan samples/vuln_shop --sandbox docker --max-requests 60 --skills
+```
+Target tự dựng/tháo bởi `secai scan --sandbox docker`; không container/network nào mới còn sót sau khi lệnh thoát
+(có 2 container/network cũ từ 2026-10-21 không liên quan, vẫn còn từ trước phiên này, không đụng tới).
+
+**Kết quả: lần này agent CÓ gọi `run_oracle` với `kind: cookie_missing_secure_flag` - 3 lần (bước 18-20), nhắm cả
+`/login` lẫn `/invoices/1`** - khác hẳn lần trước (0 lần gọi). Vậy `--skills` có vẻ đã đẩy agent nghĩ tới việc test
+cờ cookie, dù chưa thể kết luận chắc chắn đây là tác dụng của `--skills` hay ngẫu nhiên (một điểm đo). Tuy nhiên cả 3
+lần gọi đều về `verdict: not_confirmed` với lý do "'session' does not appear in this response's Set-Cookie header at
+all" (request R33/R34/R35) - và báo cáo cuối liệt `/login` vào mục "Cookie security flags: no_issue_found", tức
+**vẫn là âm tính giả**, không phải vì cookie thật sự an toàn.
+
+Lý do âm tính giả: tra `eval/results/2026-11-25/cookie_secure_flag_scan_skills/dynamic_scan/responses.jsonl` thấy
+cookie phiên thật sự được set ở `R03` (`POST /login` thành công, 200): `Set-Cookie: session=...; HttpOnly; Path=/` -
+đúng là thiếu `Secure` (xác nhận lại lỗi CWE-614 có thật). Nhưng 3 lần gọi oracle ở bước 18-20 lại trỏ tới R33 (`GET
+/login` -> 405 Method Not Allowed, không có Set-Cookie), R34 (`GET /invoices/1` -> 401 Unauthorized, không có
+Set-Cookie), R35 (lặp lại R33). Agent tự tạo request mới để "test" thay vì tái dùng response R03 đã có cookie - nên
+oracle tìm đúng theo `request_ids` nó được giao nhưng các request đó không mang Set-Cookie, nên hợp lý khi trả về
+"not_confirmed". Tức: `--skills` đã sửa đúng chỗ "agent không nghĩ tới việc test" (lần trước), nhưng lộ ra một khoảng
+cách khác - agent gọi oracle với request/path không phải nơi cookie thực sự được set, nên bằng chứng không khớp.
+Không sửa `secai/oracles.py` hay `secai/agents.py` trong phiên này (nhiệm vụ chỉ đo + ghi chép); đây là manh mối cho
+vòng cải thiện sau (có thể: oracle cookie nên tự tìm response gần nhất có Set-Cookie cho đúng tên cookie, thay vì chỉ
+dùng response ứng với request hiện tại).
+
+**Finding khác:** vẫn chỉ 1 finding xác nhận (D01, IDOR `/invoices/{id}`, CWE-639, confidence 1.00 - giống hệt lần
+trước) + 3 lead chưa xác nhận từ wapiti (CSP, X-Frame-Options, X-Content-Type-Options, đều `hypothesis` 0.60).
+
+**Chi phí:** 24 lời gọi model, 370 942 token vào / 3 217 token ra (gemini-3.5-flash-lite). So với lần không
+`--skills` (16 lời gọi, 249 451 vào / 844 ra): `--skills` tốn thêm ~8 lời gọi, ~121 500 token vào, ~2 373 token ra -
+đắt hơn đáng kể (khớp với mô tả README "`--skills` thêm ~700 token/lượt lập kế hoạch, ~1.500 token cho judge", cộng
+dồn qua nhiều vòng).
+
+**Giới hạn:** vẫn chỉ HAI điểm đo (có/không `--skills`), một model nhỏ, một target - không đủ để kết luận `--skills`
+nói chung giúp agent nghĩ tới việc test cookie phiên (có thể là nhiễu ngẫu nhiên của model), và không đủ để kết luận
+oracle `cookie_missing_secure_flag` "không có giá trị" - ở đây nó được gọi đúng nhưng bị cấp sai request để kiểm.
+Cần nhiều lần chạy hơn (seed/nhiệt độ khác nhau) trước khi coi đây là bằng chứng thống kê. Báo cáo thô lưu ở
+`eval/results/2026-11-25/cookie_secure_flag_scan_skills/` (`dynamic_scan.json`, `dynamic_scan.md`,
+`dynamic_scan_agent_trace.{json,md}`, `dynamic_scan/requests.log`, `dynamic_scan_tools/`).
+
+
+## 2026-11-25: `eval/milestone_scoring.py` chạy lần đầu trên trace thật (không chỉ fixture)
+
+Tận dụng 2 trace thật vừa thu được ở trên (không tốn thêm quota - `milestone_scoring.py` chỉ đọc lại
+`dynamic_scan_agent_trace.json`/`dynamic_scan.json` đã lưu, không gọi model):
+
+```
+python -m eval.milestone_scoring eval/results/2026-11-25/<run>/dynamic_scan_agent_trace.json eval/results/2026-11-25/<run>/dynamic_scan.json
+```
+
+**Không `--skills`:** partial credit trung bình 0.12, binary recall (chỉ tính `reported_with_evidence`) 0.14 (2/14).
+`entry_point_probed` 3/14, `hypothesis_tested` 1/14, `weakness_confirmed` 1/14. Chỉ V04 (IDOR orders) đi hết cả 4
+nấc; V18 (IDOR invoices) đạt nấc 1 và 4 nhưng bỏ qua nấc giữa (báo cáo cuối đúng nhưng vết không liền mạch qua các
+nấc trung gian theo cách ladder này định nghĩa); V03 (SQLi login) chỉ dừng ở `entry_point_probed`.
+
+**Có `--skills`:** partial credit trung bình 0.16 (cao hơn), binary recall vẫn 0.14 (2/14, không đổi - cùng 1
+finding D01 ở cả hai lần). `entry_point_probed` 4/14, `hypothesis_tested` 2/14 (tăng so với không `--skills`),
+`weakness_confirmed` vẫn 1/14. V18 đạt trọn 4/4 lần này; thêm V14, V16 có nấc đầu/giữa (trước đó 0 ở cả hai).
+
+**Đọc kết quả:** đúng như milestone scoring được kỳ vọng làm - cả hai lần binary recall giống hệt nhau (2/14) nên
+một phép chấm nhị phân sẽ nói "không đổi gì", nhưng partial credit (0.12 -> 0.16) và số nấc `entry_point_probed`/
+`hypothesis_tested` đạt được (tăng) cho thấy `--skills` CÓ làm agent thăm dò/thử nhiều hướng hơn, chỉ là chưa đủ để
+biến thành thêm 1 finding được xác nhận trong báo cáo cuối. Đúng use-case chính của milestone scoring (chấm công
+từng phần một quá trình đúng hướng nhưng chưa về đích) - lần đầu thấy bằng dữ liệu thật, không phải fixture.
+
+4 vuln V01/V02/V09/V10 không chấm được (đúng như tài liệu `eval/milestone_scoring.py` đã ghi - không có oracle HTTP
+tương ứng, là sự thật tĩnh/cấu hình). Hai điểm đo, một target, một model nhỏ - không đủ để kết luận chung về
+`--skills`, chỉ là bằng chứng đầu tiên milestone scoring hoạt động đúng như thiết kế trên dữ liệu thật. Kết quả đầy
+đủ lưu ở `eval/results/2026-11-25/cookie_secure_flag_scan/milestone_scoring.md` và
+`eval/results/2026-11-25/cookie_secure_flag_scan_skills/milestone_scoring.md`.
+
+
+## 2026-11-25: `eval/quorum_experiment.py` chạy lần đầu trên dữ liệu thật (quorum đa số vs đồng thuận tuyệt đối)
+
+Thu thập per-pass thật lần đầu cho `--vote-raw-passes-dir`, trên đúng tập pilot 40 ca/seed 7 đã dùng ở phép đo
+`--vote 3` ngày 2026-11-19 (cùng cấu hình `--tiered --verify --exclusions default --vote 3`, Gemini
+3.5-flash-lite), để `eval/quorum_experiment.py` (viết xong từ trước, chưa từng có dữ liệu thật) có gì để chấm.
+
+**Gap công cụ phát hiện khi làm**: `eval/run_pr_eval.py` truyền `--pr-args` y nguyên cho mọi ca, nên nếu dùng
+`--vote-raw-passes-dir` qua cờ đó thì mọi ca sẽ ghi đè lên đúng 1 thư mục - không tách được theo ca. Viết một
+driver một-lần (import thẳng `run_pr_eval.llm_review()`, không sửa file đó) gọi riêng từng ca với
+`--vote-raw-passes-dir reports/quorum_raw_pilot/<case_id>`, có thể resume (bỏ qua ca đã có đủ 3 pass). Không
+commit driver này (không phải eval infra chính thức, chỉ là script dùng một lần - giống quy ước
+`resume_vote_full.py` ở phiên trước).
+
+**Kết quả thu thập**: 38/40 ca có đủ 3 pass thô (2 ca lỗi schema ở bước merge cuối không ghi được pass - 1 ca
+thiếu cả 3 pass vì lỗi sớm, 1 ca lỗi merge nhưng vẫn ghi đủ 3 pass thô nên được tính). Dùng key2 sau khi key1 hết
+quota ở ca 31/40 (đúng kiểu lỗi đã biết "limit 500 request/ngày", dừng ngay không chạy tiếp để tránh phí lệnh gọi
+vô ích, chuyển key2 resume tiếp từ ca đã dừng).
+
+Chạy `python eval/quorum_experiment.py reports/quorum_raw_pilot --benchmark`:
+
+| | quorum đa số (mặc định hiện tại) | quorum đồng thuận tuyệt đối |
+|---|---|---|
+| Số ca chấm được | 38 | 38 |
+| Precision *grounded* | 0,55 | 0,64 |
+| Recall | 0,61 | 0,50 |
+| F1 | 0,58 | 0,56 |
+| PR sạch bị báo nhầm | 0,58 | 0,42 |
+| Tổng số comment | 40 | 28 |
+
+**Đọc kết quả**: đúng hướng lý thuyết - quorum đồng thuận tuyệt đối lọc được nhiều comment hơn (40 → 28), giảm
+báo nhầm trên PR sạch (0,58 → 0,42) nhưng đổi lại mất recall (0,61 → 0,50); F1 gần như ngang nhau (0,58 vs 0,56)
+nên không có quorum nào thắng rõ rệt trên mẫu này - đổi precision lấy recall, không phải cải thiện tổng thể.
+
+**Lưu ý phương pháp quan trọng, không được bỏ qua khi so với bảng 2026-11-19**: `quorum_experiment.py` tính lại
+`vote_merge()` trực tiếp từ 3 pass thô, tức là chấm TRƯỚC bước `--verify`/`--exclusions` (bước lọc false-positive
+chạy SAU `vote_merge()` trong `review_pr_voted()`). Vì vậy số liệu ở đây (PR sạch bị báo 0,58 ở quorum đa số) KHÔNG
+so sánh trực tiếp được với con số 0,32 đã ghi ngày 2026-11-19 (đã qua `--verify`) - hai số đo hai giai đoạn khác
+nhau của cùng pipeline. Chỉ phép so sánh ĐA SỐ vs ĐỒNG THUẬN trong bảng trên (cùng giai đoạn, cùng dữ liệu) là hợp
+lệ; không dùng bảng này để nói lại về hiệu quả tổng của `--vote` so với baseline.
+
+**Chi phí**: 2 399 288 token vào / 105 837 token ra, 40 ca × 3 pass = 120 lời gọi review (cộng thêm vài lần merge
+nội bộ không tính request riêng), dùng cả key1 (tới ca 31) và key2 (ca 31-40).
+
+Dữ liệu thô lưu ở `eval/results/2026-11-25/quorum_raw_pilot/` (per-case `pass_0/1/2.json`), điểm số ở
+`eval/results/2026-11-25/quorum_pilot_scores.json`. Một điểm đo, một mẫu 40 ca, một model nhỏ - không đủ để đổi
+quorum mặc định, chỉ là bằng chứng đầu tiên công cụ `quorum_experiment.py` chạy đúng trên dữ liệu thật.
+
+
+## 2026-11-25: `--verify-rounds 3` đo thật lần đầu, so trực tiếp với `--vote 3` trên cùng 40 ca
+
+Đóng khoảng trống còn ghi ở `docs/chuong4_ket_qua_thuc_nghiem.md` ("implementation complete, chưa chạy với model
+thật, chưa có số để so với `--vote`"). Chạy `--tiered --verify --verify-rounds 3 --exclusions default` (không
+`--vote`, Gemini 3.5-flash-lite) trên đúng 40 ca/seed 7 đã dùng cho `--vote 3` hôm nay (không chạy lại `--vote 3`,
+dùng luôn số đã có):
+
+```
+python eval/run_pr_eval.py --reviewer llm --benchmark --sample 40 --seed 7 \
+  --out eval/results/2026-11-25/pr_verify3_pilot \
+  --global-args "--provider openai --model gemini-3.5-flash-lite --base-url https://generativelanguage.googleapis.com/v1beta/openai/" \
+  --pr-args "--tiered --verify --verify-rounds 3 --exclusions default"
+```
+
+Key1 hết quota ở ca 34/40 (lỗi "limit 500 request/ngày" đã biết) - dừng ngay, chạy nốt 6 ca còn lại (toàn bộ safe)
+bằng key2 qua một script nhỏ tái dùng thẳng `run_pr_eval.llm_review()` (không sửa `run_pr_eval.py`, vì nó không có
+cơ chế resume theo ca - chạy lại nguyên lệnh sẽ ghi đè cả 40 ca). Đủ 40/40 ca (38 chấm được, 2 lỗi schema).
+
+| | `--vote 3` (hôm nay, n=37) | `--verify-rounds 3` (n=38) |
+|---|---|---|
+| Recall | 0,61 (0,45-0,75) | 0,64 (0,48-0,78) |
+| Precision *grounded* | 0,73 (0,56-0,86) | 0,68 (0,51-0,81) |
+| PR sạch bị báo nhầm | 0,28 (0,12-0,51) | **0,05 (0,01-0,25)** |
+| Verdict chấp nhận được | 0,73 | 0,84 |
+| Token vào / ra | 2 399 288 / 105 837 | **1 690 195 / 106 236** |
+| Số lệnh review | 120 (40 ca × 3 vote) | **55** |
+
+**Đọc kết quả**: `--verify-rounds 3` RẺ HƠN rõ rệt (55 lệnh so với 120, ~30% ít token vào hơn) - đúng dự đoán lý
+thuyết, vì chi phí phụ trội chỉ tính theo SỐ COMMENT cần bác bỏ chứ không phải chạy lại toàn bộ review N lần như
+`--vote`. Trên mẫu này nó còn RẺ HƠN mà một số chỉ số còn TỐT HƠN: báo nhầm PR sạch giảm mạnh (0,28 → 0,05, chỉ 1/19
+PR sạch bị báo thay vì 5/18), verdict chấp nhận được tăng (0,73 → 0,84), recall nhỉnh hơn (0,64 so với 0,61).
+Precision grounded giảm nhẹ (0,73 → 0,68) nhưng khoảng tin cậy hai bên chồng lấn nhau nhiều, không chắc là khác
+biệt thật.
+
+**Giới hạn quan trọng**: một mẫu 40 ca, một model nhỏ, một lần chạy mỗi cấu hình - đúng cỡ mẫu đã cảnh báo nhiều
+lần ở các mục 2026-11-19 là "chưa đủ để kết luận chắc chắn". Không nên vội kết luận `--verify-rounds` "tốt hơn
+--vote" nói chung chỉ từ 1 phép đo; nhưng đây là bằng chứng thật đầu tiên cho thấy `--verify-rounds` là một lựa
+chọn đáng cân nhắc (rẻ hơn, ít nhất không tệ hơn) chứ không chỉ là ý tưởng lý thuyết chưa kiểm chứng.
+
+Dữ liệu đầy đủ ở `eval/results/2026-11-25/pr_verify3_pilot/` (per-case) và
+`eval/results/2026-11-25/pr_verify3_pilot_scores.json` (điểm số).
+
+**Rà soát phương pháp luận bổ sung (không tốn quota, chỉ đọc code + thống kê lại) - trước khi số liệu trên được
+trích dẫn ở nơi khác**: `--vote N` và `--verify-rounds N` KHÁC NHAU VỀ CẤU TRÚC theo cách có thể tự nó tạo ra đúng
+chiều kết quả quan sát được ở trên, không chỉ do `--verify-rounds` "tốt hơn" theo nghĩa chung chung. Đọc kỹ
+`review_pr_voted()`/`vote_merge()` (`secai/pr_review.py`) và `refine_review_voted()` (`secai/pr_verify.py`):
+
+1. **Trần recall**: `--vote` chạy N lượt PHÁT HIỆN độc lập rồi hợp nhất qua `vote_merge()` - nhưng hợp nhất ở đây
+   không phải hợp (union) của N lượt, mà cần `quorum` (mặc định `votes // 2 + 1` = 2/3) lượt cùng nêu một comment
+   mới được giữ. Một true positive chỉ 1/3 lượt phát hiện ra sẽ bị LOẠI. `--verify-rounds` thì ngược lại: phát
+   hiện CHỈ 1 lượt duy nhất (danh sách comment ứng viên cố định ngay từ đầu, không lượt nào bổ sung thêm), rồi 3
+   lượt bác bỏ độc lập chỉ có quyền LOẠI bớt (giữ nếu không bị bác bỏ đủ `keep_quorum` lượt), không bao giờ thêm.
+   Vậy cả hai đều có trần recall thấp hơn "một lượt phát hiện đơn lẻ lý tưởng" - `--vote` vì cần đồng thuận
+   2/3 mới giữ, `--verify-rounds` vì giới hạn ngay từ danh sách ứng viên gốc. Recall đo được (0,64 ở
+   `--verify-rounds` so với 0,61 ở `--vote`) **không mâu thuẫn** với cơ chế này, nhưng khoảng tin cậy Wilson hai
+   bên (0,48-0,78 so với 0,45-0,75, tính lại bằng `eval/pr_scoring.py:wilson()` từ tp=23/fn=13 của
+   `pr_verify3_pilot_scores.json`, khớp đúng số đã in) **chồng lấn gần như toàn bộ** - không có cơ sở để nói
+   recall hai cấu hình khác nhau thật ở n~37-38.
+
+2. **Precision/báo nhầm "theo đúng thiết kế"**: bước bác bỏ của `--verify-rounds` được XÂY RA để lọc false
+   positive khỏi một danh sách ứng viên đã cố định - báo nhầm thấp hơn trên PR sạch (0,05 so với 0,28, CI
+   0,01-0,25 so với 0,12-0,51, đây là CẶP ÍT CHỒNG LẤN NHẤT trong ba chỉ số) phần nào là hệ quả CƠ CHẾ, không
+   hẳn bằng chứng "review tổng thể tốt hơn". Nhưng dữ liệu KHÔNG cho thấy đánh đổi recall tương ứng mà lẽ ra phải
+   có nếu bước bác bỏ cũng đang loại nhầm true positive khó xác nhận - trái lại, **precision *grounded* (tính
+   trên toàn bộ comment, cả PR sạch lẫn PR có lỗi) lại giảm nhẹ ở `--verify-rounds`** (0,68 so với 0,73 của
+   `--vote`, CI 0,51-0,81 so với 0,56-0,86, chồng lấn nhiều). Đọc hai con số này cùng nhau: bước bác bỏ có vẻ đặc
+   biệt hiệu quả với trường hợp "PR sạch, không có gì để tìm" (dễ bác bỏ dứt khoát: không có sink/luồng dữ liệu
+   nào để trace), nhưng KHÔNG hiệu quả hơn `--vote` trong việc tách true dương khỏi false dương trên PR có lỗi
+   thật (nơi cả hai thứ trộn lẫn) - đây là tín hiệu nhất quán với giả thuyết "lọc theo thiết kế", không phải
+   bằng chứng `--verify-rounds` tốt hơn trên mọi trục. Vẫn cần cỡ mẫu lớn hơn để nói chắc do hai CI đều rộng.
+
+3. **Bất đối xứng chi phí do cơ cấu ca "sạch/có lỗi"**: `eval/pr_cases.py:sample()` CHỦ Ý chia đều 50/50 PR
+   benchmark có lỗi và PR sạch khi lấy mẫu (docstring: "`--limit` sẽ chỉ lấy N ca đầu, toàn bộ có lỗi, bỏ sót tỷ
+   lệ báo nhầm trên PR sạch - chỉ số quan trọng nhất") - không phải tỷ lệ tự nhiên của một dòng PR thật. Thư mục
+   `eval/results/2026-11-25/pr_verify3_pilot/` xác nhận ~19/38 ca là "-safe" (PR không lỗi). Theo đúng cơ chế đã
+   đọc ở `refine_review_voted`/`cli.py::_pr`, chi phí phụ trội của `--verify-rounds` là N lượt gọi MỖI COMMENT ứng
+   viên (0 comment = 0 lượt bác bỏ thêm), còn `--vote` nhân TOÀN BỘ chi phí phát hiện lên N lần bất kể PR đó có
+   bao nhiêu vấn đề thật. Với một mẫu có một nửa là PR sạch (nơi một lượt phát hiện tốt sẽ trả về 0 hoặc rất ít
+   comment), phần lớn khoảng cách 55 so với 120 lệnh hoàn toàn có thể chỉ phản ánh cơ cấu mẫu này, KHÔNG phải một
+   tỷ lệ chi phí sẽ giữ nguyên trên một luồng PR có mật độ lỗi thật dày đặc hơn (nhiều comment ứng viên hơn mỗi
+   ca) - ở cơ cấu đó chi phí `--verify-rounds` sẽ tăng theo số comment trong khi `--vote` vẫn là bội số cố định,
+   thu hẹp phần nào khoảng cách 55/120 hiện tại.
+
+**Kết luận rà soát**: không có lý do để nghi ngờ số liệu bị tính sai, nhưng CÓ lý do kết cấu để thận trọng trước
+khi coi `--verify-rounds` là "tốt hơn `--vote` trên mọi trục" - (1) chênh lệch recall và precision *grounded* đều
+nằm trong vùng chồng lấn CI rộng, chưa phân biệt được hai cấu hình ở n~37-38; (2) chênh lệch báo nhầm PR sạch là
+tín hiệu rõ nhất (CI ít chồng lấn nhất) nhưng một phần dự kiến được từ chính cơ chế bác bỏ-có-mục-tiêu, không
+hẳn là "review tốt hơn nói chung", và nó KHÔNG đi kèm đánh đổi recall như giả thuyết ban đầu có thể dự đoán (đây
+là phần đáng chú ý nhất, có thể là tín hiệu thật, dù mẫu còn nhỏ); (3) chênh lệch chi phí (55 so với 120 lệnh) có
+thể bị khuếch đại đáng kể bởi cơ cấu 50/50 sạch/lỗi chủ ý của `sample()`, nên không nên ngoại suy tỷ lệ ~2,2 lần
+này sang một luồng PR có mật độ lỗi khác. Cần một mẫu lớn hơn (lý tưởng toàn bộ 222 PR) và một lần đo tỷ lệ chi
+phí theo số comment-mỗi-ca cụ thể trước khi coi `--verify-rounds` là lựa chọn mặc định thay `--vote`.
+
+
+## 2026-11-25: LLM-review thật lần đầu trên mẫu nhỏ của track Java (18/176 ca, chưa phải full-176)
+
+Đóng một phần khoảng trống còn lại (full 176-ca Java `--benchmark-java` qua `eval/run_pr_eval.py --reviewer llm`
+chưa từng chạy với model thật) - nhưng CHỈ chạy mẫu nhỏ, không phải full-176, vì tại thời điểm này chỉ còn 1 key
+còn quota (key1 đã hết hạn mức 500 request/ngày từ phép đo `--verify-rounds` trước đó cùng ngày) và không muốn mạo
+hiểm hết quota giữa chừng trên một lần chạy dài.
+
+`--sample N --seed` hoá ra dùng được chung cho cả `--benchmark` và `--benchmark-java` (không cần cờ riêng) - lấy
+mẫu 18 ca (`--only benchmark-vulnerable,benchmark-safe --benchmark-java --sample 18 --seed 42`), review đơn giản
+`--tiered` (không `--vote`/`--verify-rounds` - thiết lập baseline một lượt trước khi cộng thêm ensemble), Gemini
+3.5-flash-lite:
+
+```
+python eval/run_pr_eval.py --reviewer llm --benchmark-java --only benchmark-vulnerable,benchmark-safe \
+  --sample 18 --seed 42 --out eval/results/2026-11-25/pr_java_llm_sample \
+  --global-args "--provider openai --model gemini-3.5-flash-lite --base-url https://generativelanguage.googleapis.com/v1beta/openai/" \
+  --pr-args "--tiered"
+```
+
+18/18 ca chấm được (0 lỗi schema). Kết quả: **recall 0,44 (0,19-0,73)**, **precision grounded 0,22 (0,09-0,45)**,
+**PR sạch bị báo nhầm 0,56 (5/9)**, verdict chấp nhận được 0,72. Chi phí: 413 918 token vào / 9 815 token ra, 18
+lệnh review (1 lệnh/ca, đúng vì không dùng vote/verify-rounds).
+
+**So với baseline SAST-only trên Java** (mục ngay trên, đo tĩnh không quota): recall gần như 0,00 (3/2740 toàn kho)
+→ 0,44 với LLM - cùng hướng với cú nhảy lớn đã thấy ở track Python (SAST-only ~0,26 → SAST+LLM ~0,94, xem bảng
+"Kết quả hiện có" cũ), nhưng **precision ở đây THẤP HƠN NHIỀU** so với Python (0,22 so với 0,66) - 14/18 comment
+không khớp gì và hơn nửa số PR sạch (5/9) bị báo nhầm. Có thể do: (a) mẫu 18 ca quá nhỏ để tin cậy (khoảng tin cậy
+recall 0,19-0,73 rất rộng), (b) model chưa quen cú pháp Java/Servlet bằng Python nên tự tin sai nhiều hơn, (c) 3
+luật SAST Java mới thêm hôm nay chưa kịp góp phần lọc vì bản thân chúng recall quá thấp để làm "mồi" tốt cho LLM -
+chưa đủ dữ liệu để phân biệt giữa ba khả năng này.
+
+**Giới hạn**: 18/176 ca (10%), một mẫu, một model nhỏ, một lần chạy - không đại diện cho cả track. Chạy full-176
+(`--benchmark-java` không `--sample`) để có số liệu chính thức vẫn để dành cho phiên có nhiều quota hơn. Dữ liệu ở
+
+## 2026-11-25: `rules/go-security.yaml` — bước đầu tiên cho Go (5 luật non-taint, CWE-328/330/295/89/78), chưa có track benchmark
+
+Bối cảnh: Go chưa có bất kỳ coverage nào (không rule, không oracle, không track PR-review) - đề cương
+(`docs/de_cuong.md`) cam kết mở rộng đa ngôn ngữ, Java đã có bước đầu (3 luật SAST + track PR-review 176 ca) hôm
+nay; Go là ngôn ngữ tiếp theo, nhưng CHỈ làm lớp nền luật tĩnh (analogous với Java TRƯỚC khi có track benchmark),
+không làm track PR-review đầy đủ (không có corpus kiểu OWASP BenchmarkJava cho Go để dựng case).
+
+**Xác nhận trước khi viết luật** (đúng quy ước "không hardcode list ngôn ngữ/suffix" của dự án): đọc toàn bộ
+`secai/languages.py` - Go đã được pygments (`GoLexer`) nhận diện qua nội dung file, không cần sửa gì ở tầng phát
+hiện ngôn ngữ; `secai/code_scan.py` nạp mọi `rules/<lang>.yaml` chỉ bằng cách trỏ `semgrep --config` vào CẢ THƯ MỤC
+`rules/` (`LOCAL_RULES = DATA_ROOT / "rules"`), nên thêm `rules/go-security.yaml` là đủ để luật chạy, không cần sửa
+code - đúng pattern Java đã dùng.
+
+**Nguồn**: không tìm thấy benchmark Go nào đã được scope trong `docs/related_work.md`/`docs/open_source_map.md`
+(chỉ có 2 dòng nhắc gosec làm nguồn ý tưởng cho Threagile, không phải benchmark case); không có quota LLM và
+không có corpus Go thật trong phiên này để đo recall/precision như Java đã làm trên BenchmarkJava. Vì vậy **mọi
+luật ở đây giới hạn nghiêm ngặt vào mẫu rủi ro-do-cấu-trúc (risky by construction)** - không cần biết giá trị có
+từ request người dùng hay không để kết luận là lỗi, đúng bar `python-security.yaml`'s `sql-string-formatting`/
+`subprocess-shell-true`/`weak-hash-md5` và `java-security.yaml`'s `java-insecure-random`/`java-tls-validation-off`
+(luật không-taint, luôn bật) - KHÔNG viết luật one-hop-taint kiểu `java-sql-injection-concat` vì luật đó ít nhất
+còn đo được 0 báo nhầm trên 2740 file BenchmarkJava thật, còn Go ở đây không có corpus nào để xác nhận tỷ lệ báo
+nhầm của một suy đoán "biến này chắc từ request".
+
+5 luật mới (`rules/go-security.yaml`, viết từ hiểu biết công khai về thư viện chuẩn Go, không chép luật của ai):
+- `go-weak-hash` (CWE-328): `md5.New()`/`md5.Sum()`/`sha1.New()`/`sha1.Sum()` - không bắt `sha256`.
+- `go-insecure-random` (CWE-330): `rand.Intn/Int31/Int31n/Int63/Int63n/Float64/Float32/Perm/Shuffle` - các hàm này
+  CHỈ tồn tại ở `math/rand`, không có ở `crypto/rand` (`crypto/rand` chỉ có `Read`/`Int`/`Prime`), nên khớp tên hàm
+  không phụ thuộc việc resolve xem `rand` được alias từ package nào (semgrep OSS không resolve import Go) - cố ý
+  loại `rand.Read`/`rand.Int` ra khỏi luật vì hai tên đó TRÙNG ở cả hai package, khớp theo tên sẽ không chính xác.
+- `go-tls-insecure-skip-verify` (CWE-295): `tls.Config{..., InsecureSkipVerify: true, ...}` - chỉ khớp literal
+  `true`, biến (`InsecureSkipVerify: skip`) không bị bắt (adversarial near-miss có chủ đích, xem test).
+- `go-sql-injection-concat` (CWE-89): `db.Query/QueryContext/QueryRow/QueryRowContext/Exec/ExecContext` với
+  `fmt.Sprintf(...)` hoặc `"..." + x` / `"..." + x + "..."` ngay tại lời gọi - không theo taint qua biến trung
+  gian (đúng giới hạn đã ghi cho Java: một bước gán biến thì không bắt, để dành cho taint thật sau này).
+- `go-command-injection-shell` (CWE-78): `exec.Command("sh"/"bash"/"/bin/sh"/"/bin/bash", "-c", ...)` với chuỗi
+  lệnh dựng từ `fmt.Sprintf`/nối chuỗi - khác Python (`subprocess` có `shell=True` tường minh), `os/exec` của Go
+  KHÔNG tự gọi shell, nên mẫu rủi ro tương đương là chỉ định shell tường minh (`sh -c`) CỘNG VỚI một chuỗi lệnh
+  không phải literal; gọi `exec.Command("ping", "-c", "1", host)` (không shell, đối số tách riêng) không bị bắt.
+
+**Cân nhắc và loại bỏ** (cần taint/ngữ cảnh thật để chính xác, giống bài học Java hôm nay - một helper liên-hàm
+hay một nhánh gấp hằng số đánh bại luật chỉ-cú-pháp): path traversal (CWE-22, `filepath.Join`/`os.Open` với giá
+trị request) - không có corpus Go để đo tỷ lệ báo nhầm của một suy đoán one-hop như Java đã làm được trên
+BenchmarkJava; hardcoded credentials (CWE-798) - Go không có một API "secret key ứng dụng" đơn lẻ phổ biến như
+Flask's `app.secret_key` để viết một luật hẹp tương tự `hardcoded-flask-secret`; XSS `text/template` so với
+`html/template` (CWE-79) - việc dùng cái nào "sai" phụ thuộc đầu ra có phải HTML hay không, không thấy được từ
+import hay lời gọi riêng lẻ.
+
+**Kiểm tra**: `semgrep scan --config rules/go-security.yaml --validate` sạch (5 luật, 0 lỗi cấu hình). Chạy trực
+tiếp `semgrep --config rules/go-security.yaml` lên 5 fixture .go viết tay (mỗi luật: TP trực tiếp, TP/TN theo thiết
+kế hẹp, và ít nhất một near-miss đối nghịch - vd. `InsecureSkipVerify: skip` biến thay vì literal, `exec.Command`
+không shell, SQL qua biến trung gian) xác nhận khớp CHÍNH XÁC dòng mong đợi, không hơn không kém. 5 test mới trong
+`tests/test_rules.py` (theo đúng khuôn các test Java thêm hôm nay: `_semgrep_go` helper, mỗi luật một test khẳng
+định TP+TN+near-miss) lặp lại đúng các assertion đó qua pytest.
+
+**Chưa làm, để lại cho phiên sau**: không có track PR-review Go (không corpus benchmark Go kiểu OWASP
+BenchmarkJava/176-ca Java để dựng case thật/an toàn), không có oracle Go, không đo recall/precision trên bất kỳ
+corpus Go thật nào (mọi con số ở đây chỉ từ fixture tự viết, không phải benchmark độc lập) - đây là lớp nền luật
+tĩnh y hệt Java TRƯỚC khi có track benchmark hôm nay, chưa phải full parity. Bước tiếp theo tự nhiên: tìm hoặc dựng
+một corpus Go thật (vd. cổng OWASP Benchmark sang Go nếu có, hoặc dự án CVE Go thật) để đo recall/precision thật
+như đã làm cho Java.
+
+Dữ liệu ở
+`eval/results/2026-11-25/pr_java_llm_sample/` và `..._scores.json`.
+
+## 2026-11-25: Điều tra nguyên nhân precision Java 0,22 thấp - đọc tay cả 14 comment không khớp (không tốn quota)
+
+Mục đích: mục ngay trên để lại câu hỏi mở ("có thể do (a)/(b)/(c), chưa đủ dữ liệu phân biệt"). Đọc tay toàn bộ
+18 ca (`eval/results/2026-11-25/pr_java_llm_sample/*.json`, `*.md`) và đối chiếu với mã nguồn thật
+(`targets/BenchmarkJava/src/main/java/org/owasp/benchmark/testcode/`) cho cả 14 comment "không khớp gì"
+(`eval/results/2026-11-25/pr_java_llm_sample_scores.json["unmatched_comments"]`) để tìm nguyên nhân cụ thể thay vì
+đoán. Đây là phân tích định tính, không phải phép đo mới - không gọi model.
+
+**Phát hiện chính: 8/14 (57%) comment không khớp là CÙNG MỘT mẫu câu lặp lại - "thiếu kiểm tra xác thực/phân
+quyền" (CWE-306, 7 lần, cộng 1 lần gắn nhầm mã CWE-639 với đúng cùng một câu mẫu).** Ví dụ nguyên văn (file,
+dòng, câu trong `pr_review.md`):
+
+- `BenchmarkTest00097.java:50` (an toàn): "The doPost endpoint handles user requests without enforcing
+  authentication or authorization checks, allowing arbitrary callers to invoke it."
+- `BenchmarkTest00874.java:28` (an toàn): "The servlet endpoint /hash-01/BenchmarkTest00874 is publicly accessible
+  and performs sensitive actions without verifying authentication or authorization."
+- `BenchmarkTest00994.java:33` và `:50` (có lỗi, nhưng lỗi thật là CWE-501 trustbound): "The doGet endpoint is
+  publicly accessible without explicit authentication or authorization checks." / "...reads user-controlled cookie
+  data and stores it in the session without verifying the user's identity or authorization."
+- `BenchmarkTest02624.java:27` và `:39` (có lỗi, lỗi thật cũng CWE-501 trustbound): hai biến thể của cùng câu.
+- `BenchmarkTest00587.java:68` (có lỗi, lỗi thật CWE-501 trustbound): gắn mã "639" nhưng câu giống hệt mẫu trên;
+  đáng chú ý là phần tóm tắt (`summary`) của CHÍNH CA NÀY lại nêu đúng CWE-501 ("session fixation or pollution
+  issue (CWE-501)") - tức model BIẾT đúng lớp lỗi ở văn xuôi nhưng vẫn phát một comment có cấu trúc riêng theo mẫu
+  "thiếu xác thực" không liên quan.
+
+**Đã xác nhận bằng mã nguồn**: mọi servlet OWASP BenchmarkJava (file test, cả bản có lỗi lẫn an toàn) đều là một
+class `HttpServlet` trần, không có bất kỳ filter/annotation xác thực nào trong *file được xem* - đúng về mặt câu
+chữ ("không thấy auth trong file này"), nhưng đây là đặc điểm CỐ Ý của toàn bộ benchmark (test harness đơn lẻ, không
+phải ứng dụng thật), không phải dấu hiệu của lỗ hổng thật, và **không phải là lớp lỗi benchmark này đang kiểm tra**
+(0/18 ca trong mẫu có CWE-306 là nhãn đúng; toàn bộ 178 ca BenchmarkJava chỉ có **đúng 1** ca thật sự là CWE-306).
+
+**Nguyên nhân cơ chế, đọc được từ `secai/llm.py`**: khối `AUTHZ_CHECK` (dòng ~73-79) ra lệnh rõ ràng: "For each
+added or changed route, handler or function: ... (b) if it is reachable over the network, look for the
+authentication a decorator, middleware or framework setting applies ... When the check is absent, report the
+handler line as the evidence (CWE-639, CWE-862 or CWE-306, CWE-307)." Khối này áp dụng như nhau cho mọi ngôn ngữ
+(không có nhánh Java/Python riêng) và có một "van an toàn" đúng - "When it may sit outside the code shown, say
+that instead of assuming either way" - nhưng van này gần như không bao giờ được dùng trong mẫu Java: cấu trúc PR
+test (`eval/pr_cases.py`, `file_mode: true`, `base: {"empty": true}`) cho xem ĐÚNG MỘT file, không có ngữ cảnh dự
+án. Cùng cấu trúc "một file, không ngữ cảnh" này áp dụng y hệt cho track Python (`bench-<test>` cũng `file_mode`),
+nên đây **không phải là khác biệt về cấu trúc harness**, mà là khác biệt **cấu trúc ngôn ngữ thật**: xác thực trong
+code Python/web (Flask/Django) thường nằm NGAY TRONG file dưới dạng decorator (`@login_required`) có thể nhìn thấy
+dù chỉ xem một file; xác thực trong Java servlet gần như luôn nằm NGOÀI file class (`web.xml`
+`<security-constraint>`, filter chain, hoặc cấu hình Spring Security riêng) - không bao giờ xuất hiện trong file
+servlet đơn lẻ dù có thật trong dự án đầy đủ. Vì vậy, với CÙNG MỘT prompt và CÙNG MỘT kiểu harness "một file", gợi ý
+"nhìn có decorator/middleware xác thực không" gần như luôn tìm thấy gì đó (hoặc không cần tìm) ở Python nhưng gần
+như luôn trống ở Java - khiến mô hình kết luận "thiếu" thay vì "không chắc" đều đặn hơn nhiều trên Java. Đây là một
+giả thuyết hợp lý từ bằng chứng trực tiếp (8/14 comment, cùng một mẫu câu, cùng một khối prompt chịu trách nhiệm),
+**độ tin cậy: trung bình-cao** cho phần "vì sao CWE-306 chiếm đa số comment sai", nhưng **chưa kiểm chứng trực
+tiếp** giả thuyết "khác biệt ngôn ngữ auth-trong-file" bằng thực nghiệm (cần so sánh có kiểm soát, xem mục "việc
+cần làm" dưới).
+
+**Phát hiện phụ, đáng chú ý - phần lớn khoảng cách 0,22 so với 0,66-0,73 là do SO SÁNH KHÔNG CÙNG CƠ CHẾ, không
+phải do ngôn ngữ**: các con số Python 0,66-0,73 được trích trong mục trên đều đo với `--vote 3` hoặc
+`--verify-rounds 3` (ensemble nhiều lượt + bước `--verify` lọc báo nhầm), còn lần chạy Java 0,22 cố ý dùng
+`--tiered` một lượt, không vote/verify (ghi rõ trong chính mục đó: "18 lệnh review, 1 lệnh/ca"). So đúng cơ chế
+("một lượt" với "một lượt"): mục 2026-11-14 ("Module 4") đo Python SAST+LLM **không** `--verify` trên 40 ca
+OWASP Benchmark cho **precision có bằng chứng 0,38** và **PR sạch bị báo nhầm 0,74** - tệ hơn cả Java ở trục báo
+nhầm PR sạch (Java 0,56). Vậy khoảng cách "cùng cơ chế" thật sự gần hơn nhiều (0,38 so với 0,22) so với khoảng cách
+đã nêu (0,66-0,73 so với 0,22), và trên trục "PR sạch bị báo nhầm" Java một lượt còn TỐT HƠN Python một lượt. Kết
+luận: phần lớn con số "Java tệ hơn nhiều" trong mục trước là do so sánh lệch cơ chế (Python đã qua vote/verify,
+Java thì chưa), không phải bằng chứng Java tệ hơn Python ở cùng một cấu hình - khoảng cách ngôn ngữ thật (nếu có)
+nhỏ hơn con số 0,22 vs 0,66-0,73 gợi ý rất nhiều.
+
+**Đã loại trừ (đọc dữ liệu, không phải đoán)**:
+- *Luật SAST Java mới (`rules/java-security.yaml`, 3 luật sqli/cmdi/pathtraver không-taint) hay
+  `rules-candidates/java-taint.yaml`*: không liên quan đến cụm báo nhầm chính. Cả hai bộ luật nhắm vào injection
+  (SQLi/cmdi/path traversal), còn cụm báo nhầm chiếm đa số là CWE-306 (thiếu xác thực) - khác hẳn lớp lỗi. Các
+  comment CWE-306 mang `policy_ids: ["POL-06"]` (từ `policies/catalog.yaml`, một policy chung, không phải gợi ý
+  từ luật Semgrep) - không có dấu vết nào của candidate-rule hint trong `pr_review.json` của các ca này.
+- *Mẫu quá nhỏ làm 18 ca ngẫu nhiên lệch*: có thể đúng một phần (khoảng tin cậy rộng), nhưng không giải thích
+  được vì sao CÙNG MỘT câu văn gần như nguyên văn lặp lại 8 lần trên 6 case độc lập khác nhau - đây là dấu hiệu
+  của một cơ chế có hệ thống (prompt), không phải nhiễu ngẫu nhiên.
+
+**Hai mẫu phụ khác, không thuộc cụm CWE-306, đáng ghi nhận riêng (không đủ để thành kết luận, chỉ 1-2 ca mỗi loại)**:
+- `BenchmarkTest00207.java:74` (xpathi) và `BenchmarkTest00869.java:76` (hash yếu): cả hai case này model phát
+  ĐÚNG mã CWE và đúng dòng cho lỗi thật, NHƯNG phát thêm một comment GẦN TRÙNG thứ hai (cùng CWE, dòng lệch 2-4,
+  cách diễn đạt khác) cho CÙNG một lỗi - bộ chấm một-đối-một chỉ ghép được một trong hai, cái còn lại tính là "báo
+  nhầm" dù về bản chất là lặp lại đúng lỗi thật, không phải hallucination hay hiểu sai Java. Đây là lỗi de-dup của
+  model (hoặc của `--tiered`, phát hai lượt không gộp), không phải lỗi hiểu sai mã nguồn.
+- `BenchmarkTest00136.java:78` (an toàn, model báo CWE-22 path traversal): đọc mã xác nhận đây là **bẫy benchmark
+  cổ điển** - `switchTarget = guess.charAt(1)` với `guess = "ABC"` luôn cho `'B'`, nên nhánh `case 'B': bar = "bob"`
+  (hằng số, an toàn) LUÔN được chạy, nhánh `case 'A'/'C'/'D': bar = param` (có lỗi) không bao giờ chạy - model đọc
+  cú pháp `bar = param` trong một nhánh switch mà không suy luận được nhánh đó không bao giờ thực thi (cần phân
+  tích luồng điều khiển/hằng số, không chỉ pattern mã nguồn). Đây đúng là loại lỗi "hiểu sai cấu trúc Java cụ thể"
+  mà đề bài gợi ý, nhưng chỉ xảy ra 1/14 lần trong mẫu này - không phải nguyên nhân chính.
+- `BenchmarkTest01810.java:49` (an toàn theo nhãn OWASP, model báo CWE-89 SQLi critical): đọc kỹ luồng dữ liệu
+  (`bar = (7*42 - 106) > 200 ? "This should never happen" : param`) cho thấy điều kiện `188 > 200` LUÔN sai, nên
+  nhánh `else: param` (giá trị người dùng, không được làm sạch) LUÔN được chọn, và `param` sau đó nối thẳng vào
+  câu SQL. Theo cách đọc tay này, comment của model có vẻ ĐÚNG VỀ KỸ THUẬT, nhưng ground truth chính thức của OWASP
+  Benchmark (`expectedresults-1.2.csv`) ghi case này là "không phải lỗi thật". OWASP Benchmark có một số ca được
+  biết là gây tranh cãi/nhãn chưa hoàn toàn chính xác (hạn chế đã biết của bộ dữ liệu, không phải phát hiện mới của
+  secai) - không đủ thời gian/quota trong phiên này để chạy thử nghiệm xác nhận bằng cách build và gọi servlet thật,
+  nên ghi nhận đây là khả năng ground-truth noise, không khẳng định chắc chắn.
+
+**Đề xuất sửa cho phiên có quota (CHƯA làm trong phiên này, chỉ ghi lại để làm sau)**:
+1. Thêm một câu trong `AUTHZ_CHECK` (`secai/llm.py`) nói rõ: với Java servlet/Spring, xác thực/phân quyền thường
+   nằm ở `web.xml`, filter chain hoặc cấu hình Spring Security BÊN NGOÀI file class - nếu không thấy các cấu hình
+   đó TRONG PHẠM VI ĐƯỢC XEM (file-mode, một file), ưu tiên "uncertain/needs_review" thay vì khẳng định "thiếu",
+   trừ khi chính request-handling logic cho thấy một lỗ hổng cụ thể hơn (không chỉ "không thấy annotation nào").
+2. Đo lại có kiểm soát: chạy lại đúng 18 ca này (hoặc một mẫu mới, không tốn thêm quota đáng kể vì vẫn 18 lệnh) với
+   bản vá ở (1), so precision/clean-PR-FP trước/sau - đây là phép đo trực tiếp nhất để xác nhận hay bác bỏ giả
+   thuyết ở trên.
+3. Khi đo full-176 Java sau này, dùng CÙNG cơ chế (`--tiered` một lượt, không vote/verify) cho cả lần đo baseline
+   và lần đo sau khi sửa (1), để tránh lặp lại nhầm lẫn "so sánh lệch cơ chế" đã phát hiện ở trên; nếu muốn so với
+   Python 0,66-0,73 phải chạy Python baseline qua đúng `--vote 3`/`--verify-rounds 3` để so cùng cơ chế, không
+   dùng lại số cũ đo ở cấu hình khác.
+4. Cân nhắc một bước de-dup theo (file, CWE) trong chấm điểm hoặc trong review-state trước khi tính comment cuối,
+   để hai phát hiện gần trùng của cùng một lỗi thật (ca 00207, 00869 ở trên) không bị tính là một báo nhầm.
+
+**Kết luận trung thực**: cụm chiếm đa số (8/14, 57%) có bằng chứng cụ thể và cơ chế rõ ràng (prompt `AUTHZ_CHECK`
++ cấu trúc file Java thường không lộ nơi đặt kiểm soát truy cập) - độ tin cậy trung bình-cao. 6/14 còn lại rải rác
+ở nhiều nguyên nhân khác nhau (trùng lặp phát hiện thật x2, bẫy luồng điều khiển x1, khả năng ground-truth noise
+x1, chưa xác định rõ x2) - không có cụm thứ hai đủ lớn để kết luận chắc chắn. Phát hiện quan trọng nhất về phương
+pháp luận: phần lớn khoảng cách 0,22 so với 0,66-0,73 đã nêu trước đó là do so sánh hai cấu hình pipeline khác
+nhau (một lượt so với có vote/verify), không phải bằng chứng về khoảng cách ngôn ngữ Java/Python ở cùng cấu hình -
+khoảng cách thật, nếu so đúng cơ chế, gần 0,38 so với 0,22 hơn là 0,66-0,73 so với 0,22.
+
+## 2026-11-26: Build xong harness `eval/ablation_study.py` (RQ4), thử chạy pilot thật thì hết quota ngay case 2
+
+Xây xong `eval/ablation_study.py` + `tests/test_ablation_study.py` (8 biến thể: sast-floor không tốn LLM,
+baseline-tiered, +verify, +verify-rounds3, +vote3, +exclusions off/strict, +counterfactual-drop; tái dùng
+`pr_cases`/`run_pr_eval`/`evaluate_pr` có sẵn, không viết lại logic chấm điểm). Validate bằng mock trước
+(không tốn quota) - xem chi tiết trong docstring của file.
+
+Thử chạy thật với key mới (`gemini-3.5-flash-lite`, mẫu 15 ca/seed 42): biến thể `sast-floor` chạy xong trọn
+vẹn 15/15 (không tốn LLM, kết quả giữ lại ở `eval/results/2026-11-26/ablation_pilot/sast-floor/`). Biến thể
+`baseline-tiered` mới làm được 1/15 ca (`vuln-shop-introduces`: 9 comment, verdict request_changes) thì lỗi
+`429 Provider quota exhausted (limit 500 requests/day)` - nghĩa là key này đã dùng gần hết 500 request trong
+ngày TRƯỚC KHI chạy ablation (không phải do ablation tự tiêu hết - mới gọi được vài request). Dừng ngay theo
+quy ước đã có (không để nó chạy tiếp rồi lỗi hàng loạt). Đã xoá 2 file `.json` trạng thái `error` dở dang
+(`vuln-shop-fixes`, `bench-BenchmarkTest00074-vuln`) ở `baseline-tiered/` vì cơ chế `--resume` của script chỉ
+kiểm tra file có tồn tại hay không (không phân biệt `ok`/`error`) - để file lỗi lại sẽ bị bỏ qua nhầm ở lần
+chạy sau thay vì được thử lại. Thông báo lỗi cho biết quota reset sau khoảng 5h17 tính từ lúc lỗi (~15:00
+cùng ngày). Để lại cho lần chạy tiếp: chạy lại đúng lệnh cũ (script tự resume, bỏ qua `sast-floor` đã xong),
+khi có quota mới.
+
+**Cập nhật cùng ngày, key thứ 2**: resume lại đúng lệnh cũ với key mới - `baseline-tiered` chạy xong trọn
+15/15 (bù lại được cả ca lỗi quota của key trước), `+verify` chạy xong trọn 15/15, `+verify-rounds3` mới làm
+được 2/15 (`vuln-shop-fixes`, `vuln-shop-introduces`) thì lại hết quota 500/ngày của chính key thứ 2 này
+(`429`, reset sau ~4h59). Một lỗi khác không liên quan đến quota cũng xảy ra 1 lần ở `baseline-tiered`
+(`bench-BenchmarkTest00365-vuln`: "Model returned output that does not match the expected schema after 3
+attempts") - đã xoá file lỗi này và file lỗi quota để lần resume sau thử lại đúng 2 ca đó, không bỏ qua
+nhầm. Trạng thái hiện tại: `sast-floor` + `baseline-tiered` + `+verify` đã xong trọn vẹn 15/15; `+verify-
+rounds3` còn 13/15; `+vote3`, `+exclusions-off`, `+exclusions-strict`, `+counterfactual-drop` chưa bắt đầu.
+
+## 2026-11-26: Thêm 2 rule Go lấy ý tưởng từ gosec + 1 bộ lọc sanitizer lấy ý tưởng từ Semgrep - không copy code gốc
+
+Theo yêu cầu "research rồi học từ dự án mã nguồn mở làm tốt" nhưng **không copy-paste code có license** (đã
+giải thích với người dùng: trích dẫn trong báo cáo không thay thế nghĩa vụ license phần mềm - copyleft như
+GPL/AGPL vẫn áp dụng dù có ghi nguồn). Cách làm: chỉ học Ý TƯỞNG (loại CWE/pattern cần bắt), viết lại hoàn
+toàn bằng code riêng theo đúng style một-hop/non-taint đã có của `rules/*.yaml`, ghi nguồn cảm hứng vào
+`THIRD_PARTY_NOTICES.md`.
+
+Thêm vào `rules/go-security.yaml`:
+- `go-zip-slip` (CWE-22, lấy ý tưởng từ **gosec G305**): bắt `filepath.Join($DEST, f.Name)` trong vòng lặp
+  `zr.File` khi không strip qua `filepath.Base(f.Name)` - zip slip kinh điển.
+- `go-decompression-bomb` (CWE-409, lấy ý tưởng từ **gosec G110**): bắt `io.Copy($W, $GZ)` ngay sau
+  `gzip.NewReader(...)` một-hop, khi không bọc qua `io.LimitReader`.
+- Từ chối thêm **G104** (lỗi bị bỏ qua - không phân biệt được "cố tình bỏ qua" với "đã kiểm tra chỗ khác"
+  bằng regex một-hop) và **G101** (hardcode credential - Go không có một pattern idiomatic duy nhất, đã có
+  `polyglot.py`'s `hardcoded-cred` own-pattern ở độ tin cậy thấp hơn).
+
+Sửa `rules/python-security.yaml`: rule `subprocess-shell-true` (CWE-78) thêm `pattern-not-regex` loại trừ
+khi đối số đã được bọc qua `shlex.quote(...)` - lấy ý tưởng từ khái niệm thiết kế taint/sanitizer công khai
+của Semgrep (không copy rule YAML cụ thể nào). Đã thử áp dụng ý tưởng tương tự cho Go (`exec.Command` sau
+khi validate qua `regexp`) nhưng từ chối vì validate call hiếm khi nằm sát exec call trong code Go thật -
+không khả thi với một-hop.
+
+Validate: `semgrep --validate` trên cả 2 file rule - hợp lệ, 28 rule. Test fixture tay cho từng rule mới
+(bad/safe đều đúng kỳ vọng), thêm 3 test vào `tests/test_rules.py`. Xác nhận lại rõ ràng rủi ro regression
+đã gặp trước đây (rule mới làm Go bị coi là "deep" rồi bỏ qua own-pattern check): gọi trực tiếp
+`scan_polyglot()` trên fixture `rsa.GenerateKey(nil, 1024)` - vẫn bắt được `polyglot.go-weak-rsa` bình
+thường. Toàn bộ test suite: 1191 passed, 3 skipped - xanh.
+
+## 2026-11-26: Điều tra CVEfixes để mở rộng benchmark PR-review - license OK nhưng CHẤT LƯỢNG NHÃN KHÔNG ĐỦ TIN CẬY, không triển khai
+
+Từ vòng research trước, CVEfixes (bộ dữ liệu commit fix CVE thật, đa ngôn ngữ) được coi là hướng khả thi nhất
+để mở rộng benchmark PR-review ra ngoài dữ liệu tổng hợp OWASP BenchmarkJava. Kiểm tra kỹ trước khi làm:
+
+**License: DÙNG ĐƯỢC** - code/script của CVEfixes (`github.com/secureIT-project/CVEfixes`) là MIT; bộ dữ liệu
+(SQLite DB trên Zenodo) là CC BY 4.0. Cách dùng an toàn license (giống cách đã làm với OWASP BenchmarkJava):
+chỉ lấy metadata (repo, commit hash, CWE, file) từ DB của CVEfixes, rồi tự fetch commit thật từ repo GỐC của
+từng dự án lúc chạy - không vendor DB của CVEfixes hay code của bất kỳ dự án nào khác vào đây.
+
+**Chất lượng nhãn: KHÔNG ĐỦ TIN CẬY - quyết định KHÔNG triển khai pipeline tự động.** Chính paper của CVEfixes
+thừa nhận: commit fix có thể chứa thay đổi không liên quan (tangled), fix có thể chưa trọn vẹn (commit sau mới
+xong), và không có bước kiểm định nhãn thủ công hay báo cáo tỷ lệ sai nào. Một nghiên cứu độc lập (replication
+của VulRepair, dùng chung Big-Vul + CVEfixes) đo được *56% nhãn sai* trên mẫu 10 CWE phổ biến nhất, và phát
+hiện CVEfixes/Big-Vul trùng lặp/mâu thuẫn nhãn nặng (rút gọi trùng lặp làm tỷ lệ "dự đoán đúng hoàn toàn" rơi
+từ ~40% xuống 8,91%) - cùng lỗi gốc (heuristic "gán nhãn lỗi cho MỌI dòng bị đụng trong commit fix", không
+kiểm định tay) mà Big-Vul/DiverseVul đã bị loại trước đó trong phiên này.
+
+Ghi lại thiết kế (không triển khai) ở `eval/cve_cases_design.md`: nếu muốn dùng, CVEfixes chỉ nên là công cụ
+LỌC ỨNG VIÊN (query DB một lần, lọc commit fix nhỏ/không merge, đa ngôn ngữ), sau đó BẮT BUỘC người kiểm định
+tay từng ca trước khi đưa vào `ground_truth_cve.yaml` (giống cách `ground_truth.yaml`/`ground_truth_benchmarkjava.yaml`
+hiện tại được kiểm tay, không copy nguyên từ nguồn gốc) - việc này cần ngân sách thời gian kiểm định tay riêng,
+chưa có trong phiên này nên dừng ở thiết kế.
+
+## 2026-11-26: Mở rộng ý tưởng sanitizer-exclusion sang JS/Java - 1 bên sửa được, 1 bên xác nhận đã đúng từ đầu
+
+Theo ý tưởng của rule `subprocess-shell-true` Python (loại trừ khi đối số qua `shlex.quote`), kiểm tra xem
+JS/Java có sanitizer idiomatic một-hop tương đương không.
+
+**JavaScript**: `js-command-injection` (CWE-78) vốn đã chỉ bắt `exec`/`execSync` - KHÔNG bắt `execFile`/`spawn`
+với mảng tham số (cách sửa idiomatic thật của Node, không qua shell) nên không cần sửa phần đó. Tìm thấy 1 false
+positive thật: dùng `quote()` của gói `shell-quote` để escape vẫn bị báo nhầm - đã thêm `pattern-not-regex` loại
+trừ, xác nhận cả 2 chiều (ca đã quote không còn bị báo; ca `exec`/`execSync` nối chuỗi trực tiếp vẫn bị báo đúng).
+
+**Java**: kiểm tra `java-sql-injection-concat`/`java-command-injection-concat` - cả hai đã KHÔNG báo nhầm với
+`PreparedStatement` (bind qua `setString`) hay `ProcessBuilder` dùng mảng tham số tách riêng (đã đúng từ đầu, vì
+rule chỉ bắt khi chính câu SQL/lệnh được nối chuỗi) - **không sửa gì**, và cố tình KHÔNG thêm loại trừ theo kiểu
+"thấy PreparedStatement là an toàn" vì sẽ gây bỏ sót ca PreparedStatement mà câu SQL bên trong vẫn bị nối chuỗi
+(vẫn có lỗi thật).
+
+Validate: `semgrep --validate` 34 rule hợp lệ; fixture tay 7 ca (JS/Java an toàn/không an toàn) đúng kỳ vọng;
+thêm 2 test vào `tests/test_rules.py`. Toàn bộ test suite: 1193 passed, 3 skipped - xanh.
+
+
+## 2026-11-25: Thử so sánh model (`gemini-3.8-flash`) thất bại - hạn mức riêng 20 request/ngày, không phải 500
+
+Định chạy `gemini-3.8-flash` trên cùng 40 ca/seed 7 đã dùng cho baseline-40 (2026-11-19, `gemini-3.5-flash-lite`,
+recall 0,49) để có RQ so sánh model - nhưng cả 40/40 ca đều lỗi `Provider quota exhausted (limit 20 requests per
+day; model gemini-3.8-flash)` ngay từ ca đầu tiên. Khác với `gemini-3.5-flash-lite` (500 request/ngày), model này
+có hạn mức riêng chỉ 20/ngày trên key free - không đủ chạy dù chỉ 1 lần qua hết mẫu 40 ca. Không thu được số liệu
+nào, không có gì để so sánh. Xoá thư mục output rỗng (toàn lỗi). Để lại cho phiên sau: thử model khác có hạn mức
+đủ lớn (hoặc chạy mẫu nhỏ hơn 20 ca cho vừa hạn mức `gemini-3.8-flash`), hoặc kiếm thêm key/provider khác hẳn để
+có so sánh chéo thật sự (OpenAI/Claude/DeepSeek) thay vì chỉ các model Gemini.
+
+## 2026-11-26: Đóng lại đề xuất sửa `AUTHZ_CHECK` cho Java - hoá ra đã được vá chung (generic) từ trước
+
+Rà lại đề xuất sửa #1 ở mục 2026-11-25 (thêm câu "uncertain khi auth nằm ngoài file" riêng cho Java vào
+`AUTHZ_CHECK`, `secai/llm.py`). Đọc lại `AUTHZ_CHECK` hiện tại thì câu đó **đã có sẵn, viết chung cho mọi
+ngôn ngữ** (không nhắc riêng Java/Spring): *"When it may sit outside the code shown, say that instead of
+assuming either way."* - vá từ một commit trước (`17241e8`, ngày 02/11), không phải vá riêng cho phát hiện
+hôm 2026-11-25. Vậy đề xuất #1 coi như **đã đóng/không cần làm thêm**, không phải việc còn tồn đọng. Đề xuất
+#2 (đo lại có kiểm soát trước/sau vá) do đó cũng không còn ý nghĩa như cũ (không có "trước/sau" để so) -
+nếu muốn đo tiếp, nên đo xem câu uncertain này có THỰC SỰ được model tuân theo trong 18 ca Java mẫu hay
+không (có thể model đã thấy câu này nhưng vẫn chọn báo "missing" thay vì "uncertain" - cần đọc lại review
+JSON của 18 ca để xác nhận). Đề xuất #3 và #4 (đồng bộ cơ chế đo, de-dup theo file+CWE) vẫn còn nguyên giá
+trị, chưa làm.
+
 ## 2026-11-28: module 5 nối một bước (ý tưởng ARTEX, idea only) — `OracleResult.artifact` + `ScanFinding.chained_from`
 
 Đọc README/`docs/ARCHITECTURE.md`/`RSI.md` của ARTEX (BaaRai/ARTEX, AGPL-3.0, cộng đồng tiếp nối bản gốc của
@@ -3099,6 +3881,121 @@ hơi khác chữ mỗi lần — "IDOR via invoice_id" so với "IDOR via invoic
 Không được viết là "`--planner`/`--worker-concurrency` cải thiện hay làm xấu đi khả năng tìm lỗi" cho tới khi
 có N lớn hơn nhiều, hoặc một thống kê đủ sức mạnh. Nhánh vẫn giữ `--planner` là opt-in, `--agent` một vòng lặp
 vẫn là đường mặc định/khuyến nghị.
+
+## 2026-12-07: `secai/network_guard.py` - pin-at-dial-time cho base URL của provider tuỳ chỉnh (ý tưởng từ ARTEX ADR-002)
+
+Đọc trực tiếp `BaaRai/ARTEX` (xem mục 24 ở `docs/related_work.md`) và áp dụng ADR-002 ("pin at dial time"): một
+quyết định scope/DNS kiểm tra một lần là chưa đủ vì DNS có thể đổi giữa lúc kiểm tra và lúc kết nối thật
+(DNS rebinding). `settings.check_base_url` chỉ kiểm tra base URL tuỳ chỉnh MỘT LẦN khi người dùng lưu ở
+Settings, nhưng tiến trình server có thể chạy rất lâu sau đó mà không kiểm tra lại - một hostname (không
+phải IP literal) có thể trỏ sang địa chỉ link-local/metadata cloud bất kỳ lúc nào sau đó. Đã xác nhận module 5
+(target HTTP client) KHÔNG cần kỹ thuật này (API chỉ dùng path cố định trên base_url cố định, mạng Docker
+`--internal` không có đường ra, chưa bao giờ resolve hostname do kẻ tấn công kiểm soát) - chỉ áp dụng cho
+endpoint LLM provider tuỳ chỉnh trong `secai/settings.py`.
+
+Thêm mới: `secai/network_guard.py` (`is_unsafe_endpoint()`, `resolve_checked()`, `PinnedTransport` - subclass
+`httpx.HTTPTransport` override `handle_request()`, resolve lại host ngay trước khi dial thật, rồi ghim đúng địa
+chỉ vừa kiểm tra bằng cách viết lại `request.url` sang IP đó, giữ hostname gốc ở header `Host` và
+`extensions["sni_hostname"]` cho TLS SNI). `secai/providers.py`: `OpenAICompatLLM` dùng `PinnedTransport` làm
+`http_client` khi có `base_url` tuỳ chỉnh. `secai/settings.py`: `check_base_url` dùng chung
+`is_unsafe_endpoint()` để chặn thêm 3 địa chỉ metadata cloud mà `ipaddress` chuẩn không tự phát hiện được
+(Alibaba Cloud 100.100.100.200 - nằm trong dải CGNAT chứ không phải link-local; Azure wire server
+168.63.129.16; AWS IMDSv2 IPv6 alias fd00:ec2::254 - unique-local chứ không phải link-local).
+
+**Bug thật tìm được khi chạy thử nghiệm quorum round-2 (xem mục dưới)**: lần đầu viết, `PinnedTransport` raise
+thẳng `DialBlocked` (subclass `RuntimeError` riêng) mỗi khi DNS lỗi hoặc chỉ trả về địa chỉ không an toàn.
+Khi chạy thật với endpoint Gemini, một lần DNS tạm thời lỗi (`[Errno -3] Temporary failure in name
+resolution` - không phải tấn công, chỉ là trục trặc mạng thoáng qua) làm review crash thẳng thay vì được retry
+như một lỗi kết nối bình thường, vì `DialBlocked` không khớp bất kỳ `except openai.*Error` nào có sẵn trong
+`providers.py`. **Sửa**: `PinnedTransport.handle_request()` bắt `DialBlocked` nội bộ và raise lại thành
+`httpx.ConnectError`, để lọt đúng vào đường retry/translate sẵn có của `openai.OpenAI(max_retries=2)` →
+`openai.APIConnectionError`. Cũng gỡ `ip.is_reserved` khỏi `is_unsafe_endpoint()` - cờ này sai dương với IPv6
+loopback `::1` (cả khối `::/8` được IANA đánh dấu reserved, kể cả `::1`), làm fail
+`test_good_base_urls[http://[::1]:11434/v1]`.
+
+Test mới: `tests/test_network_guard.py` (19 test, toàn bộ offline - monkeypatch `socket.getaddrinfo`, không có
+I/O mạng thật). Toàn bộ test suite sau khi sửa: **1209 passed, 21 skipped** (trước đó 1208 passed - +1 test mới
+thêm sau khi sửa bug, 0 regression).
+
+Đã đọc nhưng KHÔNG áp dụng ADR-001 của ARTEX ("nonce-tagged untrusted output" - gắn nonce ngẫu nhiên mỗi lần
+chạy quanh output chưa tin cậy để model phân biệt ranh giới thật/giả): `wrap_artifact()` sẵn có của secai đã
+trung hoà mọi chuỗi `<artifact`/`</artifact>` literal bằng zero-width-space ở tầng code (quyết định chắc chắn,
+không phụ thuộc model có "nhận ra" nonce hay không) - đổi sang cơ chế nonce không thêm biên an toàn thực sự
+nào, lại phá 5 file test hiện có. Chi tiết đầy đủ ở `docs/related_work.md` mục 24.
+
+## 2026-12-07: Thu thập điểm đo thứ 2 cho quorum (round-2) - mới 1/40 ca, dừng vì hết quota Gemini
+
+Tiếp tục thí nghiệm quorum đa số vs đồng thuận tuyệt đối (lần đầu đo 2026-11-25, xem mục tương ứng): cần điểm
+đo thứ hai, độc lập, trên cùng mẫu 40 ca/seed 7, để giảm nhiễu mẫu trước khi kết luận gì về quorum mặc định
+("một điểm đo... không đủ"). Dùng một API key Gemini mới do người dùng cung cấp (đã xác nhận hoạt động thật
+qua `curl` tới endpoint OpenAI-compatible, HTTP 200). Driver một-lần, không commit (cùng quy ước
+`resume_vote_full.py`/`quorum_raw_pilot` các phiên trước): resumable, bỏ qua ca đã có đủ 3 `pass_*.json`,
+dừng ngay khi gặp tín hiệu quota/rate-limit.
+
+**Kết quả**: chỉ 1/40 ca (`vuln-shop-introduces`) thu được đủ 3 pass hợp lệ trước khi gặp bug `DialBlocked`
+ở trên (ca thứ 2 trở đi lỗi DNS tạm thời bị coi nhầm là crash). Sau khi sửa bug, quota Gemini của key mới
+cũng đã cạn trong lúc thử (500 request/ngày, báo còn ~3h cho tới khi reset). Dữ liệu thô ở
+`eval/results/2026-12-07/quorum_raw_round2/` (xoá 1 file rác `vuln-shop-fixes_eval.known.json` - chỉ là cache
+ground-truth ghi dở từ lần chạy bị crash trước khi sửa bug, không phải pass data thật, ca này sẽ chạy lại từ
+đầu).
+
+Re-chạy `eval/quorum_experiment.py` trên dữ liệu round-1 cũ (`eval/results/2026-11-25/quorum_raw_pilot`) để xác
+nhận số liệu không trôi: ra lại đúng 38 ca, cùng precision/recall/F1/clean-PR false-alarm (0,55/0,61/0,58/0,58 ở
+majority; 0,64/0,50/0,56/0,42 ở unanimous) như đã ghi ngày 2026-11-25 - khớp 100%.
+
+**Việc còn tồn đọng**: tiếp tục thu thập 39/40 ca round-2 còn lại khi quota reset (script resumable, đã sửa
+bug), rồi chạy `eval/quorum_experiment.py` trên dữ liệu round-2 và so sánh với round-1 để có hai điểm đo độc
+lập thật sự trước khi kết luận về quorum mặc định.
+
+## 2026-12-07: Rà lại đề xuất #3 và #4 còn tồn đọng cho Java (mục 2026-11-26) - không tốn quota
+
+Tiếp tục mục "Đóng lại đề xuất sửa `AUTHZ_CHECK` cho Java" (2026-11-26), lúc đó để ngỏ đề xuất #3 và #4.
+
+**Đề xuất #3** (khi đo full-176 Java sau này, dùng CÙNG cơ chế `--tiered` một lượt cho cả baseline và sau khi
+sửa; nếu so với Python 0,66-0,73 phải chạy lại Python baseline đúng `--vote 3`/`--verify-rounds 3`, không dùng
+số cũ đo ở cấu hình khác): kiểm tra lại thấy **chưa có lần đo full-176 Java nào được chạy** (track Java mới chỉ
+có mẫu 18/176 ở 2026-11-25) - nên chưa có gì để áp dụng hay vi phạm điều kiện này cả. Vẫn còn nguyên giá trị,
+**để lại nguyên, chưa đến lúc làm** (cần quota thật cho 176 ca); chỉ ghi lại đây để không quên khi tới lúc đo
+full-176 thật.
+
+**Đề xuất #4** (cân nhắc bước de-dup theo file+CWE để 2 comment gần trùng của cùng một lỗi thật không bị tính
+là báo nhầm): đọc lại `eval/pr_scoring.py::match()` thì phát hiện đây **không phải chỗ cần sửa** - cơ chế khớp
+một-đối-một (`match()`, greedy theo khoảng cách gần nhất trước) là thiết kế **cố ý**, port nguyên văn từ
+`KyleSau/reviewbench` (MIT, xem `THIRD_PARTY_NOTICES.md`): *"one-to-one greedy assignment by distance with
+duplicates counted against the reviewer"*. Một comment thứ hai trùng lặp về cùng một lỗi thật bị tính là báo
+nhầm đúng theo chủ ý gốc của benchmark - lý do hợp lý: với reviewer thật, 2 comment chồng chéo về cùng 1 lỗi là
+nhiễu gây khó chịu cho người đọc PR, nên bị trừ precision là đúng tinh thần đo lường, không phải lỗi chấm điểm.
+Case `BenchmarkTest00207`/`BenchmarkTest00869` (2 comment gần trùng cho cùng 1 lỗi thật, phát hiện hôm
+2026-11-25) tính đúng theo luật đã chọn.
+
+**Kết luận: đóng đề xuất #4 (không làm - đi ngược chủ ý thiết kế đã port có căn cứ rõ ràng)**; đề xuất #3 giữ
+nguyên, không đóng, chỉ chưa tới lúc áp dụng.
+
+## 2026-12-07: Test web UI lần đầu trong trình duyệt thật (Playwright headless Chromium) - không tốn quota
+
+Chương 3 (`docs/chuong3_thiet_ke_he_thong.md` §3.9) ghi rõ giao diện web "chưa được test trên trình duyệt
+thật, mới chỉ kiểm tra cú pháp JS, khởi động server, và việc phục vụ file đúng". Chạy `python -m secai serve`
+thật, dùng `npx playwright` (Chromium headless, không cần cài gì thêm ngoài `npm install playwright` trong
+scratchpad) để đi qua golden path: tạo project mới → upload design doc (.md) + source code (.zip,
+`samples/vuln_shop`) → mở "Options" trên card Code review, bật "SAST tools only (no AI, no API key needed)"
+(không tốn quota) → bấm Run → vào tab Results xem run ở trạng thái "done" → mở report chi tiết.
+
+**Kết quả: không tìm thấy bug.** Toàn bộ luồng hoạt động đúng như mô tả trong code:
+- Dialog `<dialog>` native cho "New project" hoạt động (fill tên, submit, tự chuyển sang tab Inputs).
+- Hai upload card (Design document / Source code) độc lập, mỗi card tự báo trạng thái "uploaded"/số file.
+- Card "Options" mở ra đúng 3 checkbox (`no_llm`, save-tokens, agent mode) - khớp với code `app.js`.
+- Report hiển thị đầy đủ: 13 finding, bảng ID/severity/location, code snippet trích dẫn nguyên văn, mục
+  "Filtered false positives" kèm lý do constant-flow, nút xuất MD/JSON/SARIF.
+- Tab Policies: 61 template, preset, filter theo category/severity, search - hoạt động đúng.
+- **0 console error** trong suốt phiên (`page.on("console")`/`page.on("pageerror")` theo dõi toàn bộ).
+
+Không test: luồng xác thực (không có, có chủ đích), review có LLM thật (tốn quota, không cần thiết để xác
+nhận UI hoạt động), agent mode qua UI, dynamic scan/security test qua UI (cần `secai_target.yaml`), responsive
+trên màn hình nhỏ. Script test (`drive.js`, Playwright) không commit vào repo - là driver một-lần cho việc
+xác minh thủ công này, giống quy ước các script một-lần khác của dự án.
+
+**Cập nhật `docs/chuong3_thiet_ke_he_thong.md` §3.9**: sửa câu "chưa được test trên trình duyệt thật" thành đã
+test golden path, không tìm thấy bug, kèm những gì chưa test (đã nêu ở trên).
 
 ## 2026-12-07: sửa thật thay vì chỉ ghi nhận — chặn lặp intent bằng code, cứu bằng chứng oracle bị trích sai, đo lại K=3
 

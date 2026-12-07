@@ -1,0 +1,9 @@
+{
+  "summary": "The PR adds a test benchmark route setting a cookie with the `secure` flag explicitly set to False.",
+  "verdict": "approve",
+  "comments": [],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

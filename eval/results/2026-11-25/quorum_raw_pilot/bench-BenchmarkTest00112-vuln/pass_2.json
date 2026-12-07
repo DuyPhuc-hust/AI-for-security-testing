@@ -1,0 +1,56 @@
+{
+  "summary": "The PR introduces a new Flask route handling XPath queries using user-supplied input directly concatenated into the XPath expression, leading to XPath Injection (XPathI).",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00112.py",
+      "line": 52,
+      "severity": "high",
+      "cwe": "CWE-643",
+      "policy_ids": [],
+      "comment": "User input from request.form is directly concatenated into the XPath query string, which can allow an attacker to manipulate the query structure (XPath Injection). Use XPath variables or parameterization via lxml's XPath evaluation context instead of string concatenation.",
+      "suggestion": "query_expr = lxml.etree.XPath('/Employees/Employee[@emplid = $id]')\nnodes = query_expr(root, id=bar)",
+      "evidence": "\t\t\tquery = strIO.getvalue()",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "testcode/BenchmarkTest00112.py",
+      "line": 54,
+      "severity": "high",
+      "cwe": "643",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "User input from request.form is directly concatenated into the XPath query string, which can lead to XPath Injection. Use parameterized XPath queries with variables instead of string formatting.",
+      "suggestion": "nodes = root.xpath('/Employees/Employee[@emplid=$emplid]', emplid=bar)",
+      "evidence": "nodes = root.xpath(query)",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "testcode/BenchmarkTest00112.py",
+      "line": 23,
+      "severity": "medium",
+      "cwe": "CWE-306",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "The newly added route does not enforce authentication or authorization controls.",
+      "suggestion": "Add authentication and authorization decorators or checks to the route handlers.",
+      "evidence": "\t@app.route('/benchmark/xpathi-00/BenchmarkTest00112', methods=['GET'])",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

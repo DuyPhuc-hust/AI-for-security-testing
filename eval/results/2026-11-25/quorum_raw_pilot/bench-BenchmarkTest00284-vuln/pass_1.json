@@ -1,0 +1,42 @@
+{
+  "summary": "The pull request adds an endpoint that performs SQL injection by formatting user input directly into a SQL query string. Additionally, the new endpoints do not perform authentication or authorization checks.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00284.py",
+      "line": 44,
+      "severity": "critical",
+      "cwe": "CWE-89",
+      "policy_ids": [
+        "POL-03"
+      ],
+      "comment": "User input `bar` is directly formatted into a SQL query string, leading to SQL injection.",
+      "suggestion": "sql = \"SELECT username from USERS where password = ?\"\n\t\tcur.execute(sql, (bar,))",
+      "evidence": "\t\tsql = f'SELECT username from USERS where password = \\'{bar}\\''",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "testcode/BenchmarkTest00284.py",
+      "line": 23,
+      "severity": "high",
+      "cwe": "CWE-306",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "The newly added route does not enforce authentication or authorization.",
+      "suggestion": "# Add authentication and authorization decorators or checks",
+      "evidence": "\t@app.route('/benchmark/sqli-00/BenchmarkTest00284', methods=['GET'])",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

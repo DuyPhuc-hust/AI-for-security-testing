@@ -1,0 +1,9 @@
+{
+ "case_id": "bench-BenchmarkTest00831-vuln",
+ "status": "error",
+ "detail": "error: Model returned output that does not match the expected schema after 3 attempts: 1 errors",
+ "input_tokens": 0,
+ "output_tokens": 0,
+ "calls": 0,
+ "latency_s": 35.49
+}

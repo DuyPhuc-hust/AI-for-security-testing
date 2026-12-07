@@ -83,3 +83,252 @@ rules:
     message: CORS allows every origin ("*") - check it is not combined with credentials, which would let any website read a logged-in user's responses.
     metadata: {cwe: ["CWE-942"]}
     pattern: $R.allowedOrigins("*")
+
+  # --- added 2026-11-25 (module 4 research round): sink-focused, non-taint rules for the three highest-value OWASP
+  # BenchmarkJava CWE classes (sqli/cmdi/pathtraver), modeled on the real sinks in rules-candidates/java-taint.yaml but
+  # restricted to direct concatenation or a single variable hop so each fires without an LLM filtering pass afterward -
+  # same idea as python-security.yaml's sql-string-formatting/subprocess-shell-true. Measured on OWASP BenchmarkJava
+  # (GPL-2.0, not redistributed here; eval/ground_truth_benchmarkjava*.yaml, scripts/fetch_targets.sh java): across the
+  # full 2740-file corpus java-sql-injection-concat found 2/272 real sqli tests, java-command-injection-concat found
+  # 1/126 real cmdi tests, java-path-traversal-concat found 0/133 real pathtraver tests - all with 0 false positives on
+  # every safe twin (232/125/135 safe files respectively). Recall is low because BenchmarkJava deliberately routes
+  # almost every test (~70%) through an interprocedural helper method, and most of the rest through a branch whose
+  # outcome depends on folding fixed arithmetic - both need real dataflow to resolve, which is exactly why the
+  # semantically-correct version of these checks lives in rules-candidates/java-taint.yaml instead (candidates=True,
+  # loaded only when an LLM reviews the results). These three stay narrow enough to run unfiltered: write-up and exact
+  # numbers (including the dev/holdout split, both 0/0 because neither small sample happens to contain one of the rare
+  # files these rules reach) are in docs/changelog.md.
+  - id: java-sql-injection-concat
+    languages: [java]
+    severity: ERROR
+    message: SQL built by string concatenation with a servlet request value (direct, or one variable hop) - possible SQL injection.
+    metadata: {cwe: ["CWE-89"]}
+    pattern-either:
+      - pattern: $S.executeQuery("..." + $R.getParameter(...))
+      - pattern: $S.executeQuery("..." + $R.getParameter(...) + "...")
+      - pattern: $S.executeQuery("..." + $R.getHeader(...))
+      - pattern: $S.executeQuery("..." + $R.getQueryString(...))
+      - pattern: $S.executeUpdate("..." + $R.getParameter(...), ...)
+      - pattern: $S.executeUpdate("..." + $R.getParameter(...) + "...", ...)
+      - pattern: $S.executeUpdate("..." + $R.getHeader(...), ...)
+      - pattern: $S.execute("..." + $R.getParameter(...), ...)
+      - pattern: $S.execute("..." + $R.getParameter(...) + "...", ...)
+      - pattern: $S.execute("..." + $R.getHeader(...), ...)
+      - pattern: $S.addBatch("..." + $R.getParameter(...))
+      - pattern: $C.prepareStatement("..." + $R.getParameter(...), ...)
+      - pattern: $C.prepareStatement("..." + $R.getParameter(...) + "...", ...)
+      - pattern: $C.prepareStatement("..." + $R.getHeader(...), ...)
+      - pattern: $C.prepareCall("..." + $R.getParameter(...), ...)
+      - pattern: |
+          $X = $R.getParameter(...);
+          ...
+          $SQL = "..." + $X;
+          ...
+          $S.executeQuery($SQL);
+      - pattern: |
+          $X = $R.getParameter(...);
+          ...
+          $SQL = "..." + $X + "...";
+          ...
+          $S.executeQuery($SQL);
+      - pattern: |
+          $X = $R.getParameter(...);
+          ...
+          $SQL = "..." + $X;
+          ...
+          $S.executeUpdate($SQL, ...);
+      - pattern: |
+          $X = $R.getParameter(...);
+          ...
+          $SQL = "..." + $X + "...";
+          ...
+          $S.executeUpdate($SQL, ...);
+      - pattern: |
+          $X = $R.getParameter(...);
+          ...
+          $SQL = "..." + $X;
+          ...
+          $S.execute($SQL, ...);
+      - pattern: |
+          $X = $R.getParameter(...);
+          ...
+          $SQL = "..." + $X + "...";
+          ...
+          $S.execute($SQL, ...);
+      - pattern: |
+          $X = $R.getParameter(...);
+          ...
+          $SQL = "..." + $X;
+          ...
+          $C.prepareStatement($SQL, ...);
+      - pattern: |
+          $X = $R.getParameter(...);
+          ...
+          $SQL = "..." + $X + "...";
+          ...
+          $C.prepareStatement($SQL, ...);
+      - pattern: |
+          $X = $R.getHeader(...);
+          ...
+          $SQL = "..." + $X;
+          ...
+          $S.executeQuery($SQL);
+
+  - id: java-command-injection-concat
+    languages: [java]
+    severity: ERROR
+    message: OS command built by string concatenation with a servlet request value, or a request value appended to an argument list later passed to Runtime.exec/ProcessBuilder (direct, or one variable hop) - possible command injection.
+    metadata: {cwe: ["CWE-78"]}
+    pattern-either:
+      - pattern: $RT.exec("..." + $R.getParameter(...), ...)
+      - pattern: $RT.exec("..." + $R.getParameter(...) + "...", ...)
+      - pattern: $RT.exec("..." + $R.getHeader(...), ...)
+      - pattern: $RT.exec($CMD + $R.getParameter(...), ...)
+      - pattern: $RT.exec($CMD + $R.getHeader(...), ...)
+      - pattern: new ProcessBuilder("..." + $R.getParameter(...), ...)
+      - pattern: new ProcessBuilder("..." + $R.getParameter(...) + "...", ...)
+      - pattern: new ProcessBuilder("..." + $R.getHeader(...), ...)
+      - pattern: |
+          $X = $R.getParameter(...);
+          ...
+          $CMD = "..." + $X;
+          ...
+          $RT.exec($CMD, ...);
+      - pattern: |
+          $X = $R.getParameter(...);
+          ...
+          $CMD = "..." + $X + "...";
+          ...
+          $RT.exec($CMD, ...);
+      - pattern: |
+          $X = $R.getParameter(...);
+          ...
+          $CMD = "..." + $X;
+          ...
+          new ProcessBuilder($CMD, ...);
+      - pattern: |
+          $X = $R.getParameter(...);
+          ...
+          $CMD = "..." + $X + "...";
+          ...
+          new ProcessBuilder($CMD, ...);
+      - pattern: |
+          $X = $R.getHeader(...);
+          ...
+          $CMD = "..." + $X;
+          ...
+          $RT.exec($CMD, ...);
+      - pattern: |
+          $X = $R.getHeader(...);
+          ...
+          $CMD = $BASE + $X;
+          ...
+          $RT.exec($CMD, ...);
+      - pattern: |
+          $X = $R.getHeader(...);
+          ...
+          $LIST.add("..." + $X);
+          ...
+          $PB.command($LIST);
+      - pattern: |
+          $X = $R.getParameter(...);
+          ...
+          $LIST.add("..." + $X);
+          ...
+          $PB.command($LIST);
+      - pattern: |
+          $LIST.add("..." + $R.getHeader(...));
+          ...
+          $PB.command($LIST);
+      - pattern: |
+          $LIST.add("..." + $R.getParameter(...));
+          ...
+          $PB.command($LIST);
+      - pattern: |
+          if (...) {
+            ...
+            $X = $R.getHeader(...);
+            ...
+          }
+          ...
+          $LIST.add("..." + $X);
+          ...
+          $PB.command($LIST);
+      - pattern: |
+          if (...) {
+            ...
+            $X = $R.getParameter(...);
+            ...
+          }
+          ...
+          $LIST.add("..." + $X);
+          ...
+          $PB.command($LIST);
+      - pattern: |
+          if (...) {
+            ...
+            $X = $R.getHeader(...);
+            ...
+          }
+          ...
+          $CMD = "..." + $X;
+          ...
+          $RT.exec($CMD, ...);
+      - pattern: |
+          if (...) {
+            ...
+            $X = $R.getParameter(...);
+            ...
+          }
+          ...
+          $CMD = "..." + $X;
+          ...
+          $RT.exec($CMD, ...);
+
+  - id: java-path-traversal-concat
+    languages: [java]
+    severity: ERROR
+    message: File path built by string concatenation with a servlet request value (direct, or one variable hop) - possible path traversal.
+    metadata: {cwe: ["CWE-22"]}
+    pattern-either:
+      - pattern: new java.io.File("..." + $R.getParameter(...))
+      - pattern: new java.io.File("..." + $R.getParameter(...) + "...")
+      - pattern: new java.io.File("..." + $R.getHeader(...))
+      - pattern: new java.io.File($DIR, "..." + $R.getParameter(...))
+      - pattern: new java.io.File($DIR, "..." + $R.getParameter(...) + "...")
+      - pattern: new java.io.File($DIR, "..." + $R.getHeader(...))
+      - pattern: new java.io.FileInputStream("..." + $R.getParameter(...))
+      - pattern: new java.io.FileInputStream("..." + $R.getHeader(...))
+      - pattern: new java.io.FileOutputStream("..." + $R.getParameter(...))
+      - pattern: new java.io.FileOutputStream("..." + $R.getHeader(...))
+      - pattern: java.nio.file.Paths.get("..." + $R.getParameter(...))
+      - pattern: |
+          $X = $R.getParameter(...);
+          ...
+          $P = "..." + $X;
+          ...
+          new java.io.File($P);
+      - pattern: |
+          $X = $R.getParameter(...);
+          ...
+          $P = "..." + $X + "...";
+          ...
+          new java.io.File($P);
+      - pattern: |
+          $X = $R.getParameter(...);
+          ...
+          $P = "..." + $X;
+          ...
+          new java.io.File($DIR, $P);
+      - pattern: |
+          $X = $R.getParameter(...);
+          ...
+          $P = "..." + $X + "...";
+          ...
+          new java.io.File($DIR, $P);
+      - pattern: |
+          $X = $R.getHeader(...);
+          ...
+          $P = "..." + $X;
+          ...
+          new java.io.File($P);

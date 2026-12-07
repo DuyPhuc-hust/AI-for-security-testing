@@ -1,146 +1,158 @@
-# Đề cương Đồ án 3 — Ứng dụng AI trong kiểm thử bảo mật phần mềm
+# Project 3 Proposal — Applying AI to Software Security Testing
 
-**Tên đề tài (đề xuất):** Xây dựng quy trình kiểm thử bảo mật phần mềm có hỗ trợ mô hình ngôn ngữ lớn:
-yêu cầu bảo mật, rà soát thiết kế, threat model, rà soát mã nguồn/PR và xác nhận lỗ hổng bằng kiểm thử.
+**Proposed title:** Building an LLM-assisted software security testing pipeline:
+security requirements, design review, threat modeling, source code/PR review, and vulnerability confirmation via testing.
 
-**Liên hệ đồ án tốt nghiệp:** Đồ án 3 xây dựng nền tảng (công cụ, bộ dữ liệu, phương pháp đánh giá)
-trên một ứng dụng mẫu. Đồ án tốt nghiệp mở rộng sang dự án thực tế/nhiều ngôn ngữ, tích hợp CI/CD
-và đánh giá trên benchmark lớn hơn.
+**Relation to the graduation thesis:** Project 3 builds the foundation (tooling, dataset, evaluation method)
+on a sample application. The graduation thesis extends this to a real-world/multi-language project, integrates CI/CD,
+and evaluates on a larger benchmark.
 
-## 1. Đặt vấn đề
-- Threat modeling khi thiết kế chủ yếu làm thủ công, phụ thuộc chuyên gia, hay bị bỏ qua.
-- SAST truyền thống (Semgrep, Bandit) dựa trên luật: báo nhầm nhiều, không hiểu ngữ cảnh,
-  bỏ sót lỗi logic (thiếu phân quyền, IDOR, business logic).
-- Cảnh báo tĩnh chưa chứng minh lỗi khai thác được; viết test bảo mật thủ công tốn công.
-- Câu hỏi nghiên cứu:
-  - **RQ0 (Requirements):** Chính sách do AI sinh/đề xuất có kiểm chứng được và phù hợp với dự án không (so với bộ chọn tay của chuyên gia: precision/recall của việc chọn chính sách)?
-  - **RQ1 (Design review + threat model):** LLM tìm được bao nhiêu lỗi thiết kế và threat so với danh sách chuẩn do người lập?
-  - **RQ-M (Mô hình):** Kết quả thay đổi thế nào giữa các nhà cung cấp/mô hình (Claude, mô hình khác, mô hình cục bộ qua Ollama) về precision/recall, tỷ lệ từ chối và chi phí?
-  - **RQ2 (Code review):** LLM đọc mã nguồn có giảm false positive của SAST và tìm thêm lỗi SAST bỏ sót không? Review PR có nhận ra đúng lỗi đã được vá không?
-  - **RQ3 (Security testing):** Test do LLM sinh xác nhận được bao nhiêu lỗ hổng khi chạy thật,
-    và bao nhiêu test là hợp lệ (fail trên bản lỗi, pass trên bản đã vá)?
-  - **RQ4 (Kiểm chứng xác định):** Các cơ chế kiểm chứng không dùng LLM — kiểm tra bằng chứng, verifier đối nghịch kèm
-    trace nguồn→sink, loại trừ nhiễu, luật SAST bổ sung — giảm báo nhầm được bao nhiêu và mất bao nhiêu recall?
-  - **RQ5 (Chế độ agent):** Để mô hình tự chọn bước kế tiếp (thay vì một lượt gọi) có cho kết quả tốt hơn không,
-    với chi phí token và số bước bao nhiêu, trong khi vẫn giữ được các ràng buộc an toàn?
+## 1. Problem statement
+- Threat modeling at design time is mostly done manually, depends on experts, or is skipped altogether.
+- Traditional SAST (Semgrep, Bandit) is rule-based: many false positives, no context understanding,
+  and it misses logic flaws (missing authorization, IDOR, business logic).
+- Static warnings don't prove a vulnerability is exploitable; writing security tests by hand is labor-intensive.
+- Research questions:
+  - **RQ0 (Requirements):** Can AI-generated/suggested policies be verified and are they suited to the project (compared against an expert's manually chosen set: precision/recall of policy selection)?
+  - **RQ1 (Design review + threat model):** How many design flaws and threats does the LLM find compared to a human-authored ground-truth list?
+  - **RQ-M (Model):** How do results vary across providers/models (Claude, other models, local models via Ollama) in terms of precision/recall, refusal rate, and cost?
+  - **RQ2 (Code review):** Does LLM-based code reading reduce SAST false positives and find additional bugs SAST misses? Does PR review correctly recognize bugs that have already been patched?
+  - **RQ3 (Security testing):** How many vulnerabilities do LLM-generated tests confirm when actually run,
+    and how many tests are valid (fail on the vulnerable build, pass on the patched build)?
+  - **RQ4 (Deterministic verification):** Do non-LLM verification mechanisms — evidence checking, an adversarial verifier with a
+    source→sink trace, noise filtering, supplementary SAST rules — reduce false positives, and at what recall cost?
+  - **RQ5 (Agent mode):** Does letting the model choose its own next step (instead of a single pass) yield better results,
+    at what token cost and number of steps, while still preserving safety constraints?
 
-## 2. Mục tiêu và phạm vi
-- Xây dựng **ứng dụng web** `secai` theo mô hình AWS Security Agent, gồm 5 module: **1. Security requirements → 2. Design review → 3. Threat model (STRIDE) → 4. Code review (code base và pull request) → 5. Findings (sinh và chạy test xác nhận lỗi)**.
-- Chính sách quản lý theo **thư viện mẫu → chọn khi kiểm thử**: 49 mẫu có sẵn (OWASP ASVS 4.0, 16 category), AI sinh thêm hàng loạt (draft, duyệt trước khi dùng), chọn bằng preset / bộ lọc / AI đề xuất theo dự án; mỗi lần chạy lưu snapshot lựa chọn. Chính sách đã chọn là đầu vào cho module 2, 4 và quyết định finding nào được sinh test ở module 5.
-- Mỗi module có hai chế độ: **một lượt** (mặc định) và **agent** (`--agent`: vòng lặp công cụ có giới hạn cứng về bước,
-  token, thời gian; công cụ là danh sách cho phép; kết quả vẫn ép qua cùng schema). **Với module 5 (dò quét động),
-  agent là chế độ chính** (tự dò attack surface, tự đào sâu, tự cầm tool quét, tự xác nhận); chế độ một lượt được
-  giữ làm **baseline xác định, đo được** để đối chiếu, không bị thay thế.
-- Học từ các dự án mã nguồn mở có giấy phép cho phép (Cloudflare security-audit-skill, Anthropic
-  claude-code-security-review, PR-Agent, Gitleaks, OWASP pytm và ASVS) — phần nào chép nguyên, phần nào chuyển mã, phần
-  nào chỉ lấy ý tưởng được ghi ở `THIRD_PARTY_NOTICES.md` và `docs/related_work.md` §11; dự án copyleft hoặc giấy phép
-  không phải mã nguồn mở không được chép.
-- Phạm vi: ứng dụng web Python/Flask; phân loại lỗi theo CWE.
-- Kiểm thử động chỉ chạy trên ứng dụng mẫu trong sandbox Docker, không tấn công hệ thống thật.
+## 2. Objectives and scope
+- Build a **web application** called `secai` modeled on the AWS Security Agent, comprising 5 modules: **1. Security requirements → 2. Design review → 3. Threat model (STRIDE) → 4. Code review (codebase and pull request) → 5. Findings (generate and run tests to confirm vulnerabilities)**.
+- Policies are managed via a **template library → selection at test time** model: 49 built-in templates (OWASP ASVS 4.0, 16 categories), with the AI generating more in bulk (drafted, reviewed before use), selectable via preset / filter / AI suggestion per project; each run saves a snapshot of the selection. The selected policy is an input to modules 2, 4, and determines which findings get tests generated in module 5.
+- Each module has two modes: **single-pass** (default) and **agent** (`--agent`: a tool loop with hard limits on steps,
+  tokens, and time; tools are an allow-list; output is still coerced through the same schema). **For module 5 (dynamic scanning),
+  agent is the primary mode** (it autonomously probes the attack surface, digs deeper, drives scanning tools itself, and self-confirms); single-pass mode is
+  kept as a **deterministic, measurable baseline** for comparison, not replaced.
+- Learning from permissively licensed open-source projects (Cloudflare security-audit-skill, Anthropic
+  claude-code-security-review, PR-Agent, Gitleaks, OWASP pytm, and ASVS) — some parts copied verbatim, some ported, some
+  only borrowed as ideas, recorded in `THIRD_PARTY_NOTICES.md` and `docs/related_work.md` §11; copyleft or
+  non-open-source-licensed projects are not copied.
+- Scope: a Python/Flask web application; bugs classified by CWE.
+- Dynamic testing only runs against the sample application inside a Docker sandbox, never against a real system.
 
-## 3. Cơ sở lý thuyết (Chương 2)
-1. Kiểm thử bảo mật: SAST, DAST, security regression test; OWASP Top 10, CWE, OWASP ASVS.
-2. Threat modeling: STRIDE, DFD, trust boundary, attack surface; rủi ro = likelihood × impact.
-3. LLM: transformer, prompt engineering, structured output, giới hạn (hallucination, context window).
-4. Rủi ro khi dùng LLM: prompt injection (OWASP Top 10 for LLM), chạy code do AI sinh, rò rỉ dữ liệu.
-5. Nghiên cứu liên quan: LLM phát hiện lỗ hổng, LLM triage cảnh báo SAST, LLM sinh test.
+## 3. Theoretical foundation (Chapter 2)
+1. Security testing: SAST, DAST, security regression testing; OWASP Top 10, CWE, OWASP ASVS.
+2. Threat modeling: STRIDE, DFD, trust boundary, attack surface; risk = likelihood × impact.
+3. LLMs: transformer, prompt engineering, structured output, limitations (hallucination, context window).
+4. Risks of using LLMs: prompt injection (OWASP Top 10 for LLM), executing AI-generated code, data leakage.
+5. Related work: LLMs for vulnerability detection, LLM triage of SAST alerts, LLM-generated tests.
 
-## 4. Thiết kế hệ thống (Chương 3)
-**Kiến trúc:** trình duyệt (giao diện thuần JS) ⇄ FastAPI ⇄ SQLite (chính sách, project, kết quả) + thư mục project;
-module chạy nền, test sinh ra chạy trong Docker.
+## 4. System design (Chapter 3)
+**Architecture:** browser (plain-JS UI) ⇄ FastAPI ⇄ SQLite (policies, project, results) + project folder;
+modules run in the background, generated tests run in Docker.
 ```
- Thư viện chính sách (49 mẫu + AI sinh thêm, draft → duyệt)
-        │  preset / bộ lọc / AI recommend  →  chọn cho từng project (snapshot mỗi lần chạy)
+ Policy library (49 templates + AI-generated additions, draft → review)
+        │  preset / filter / AI recommend  →  selected per project (snapshot on every run)
         ▼
- design.md ─▶ [2] Design review ─▶ lỗi thiết kế + checklist theo chính sách đã chọn
-           └▶ [3] Threat model  ─▶ threat STRIDE
+ design.md ─▶ [2] Design review ─▶ design flaws + checklist against the selected policy
+           └▶ [3] Threat model  ─▶ STRIDE threats
  source.zip ▶ [4a] Code review: Semgrep+Bandit ─▶ LLM triage, attack surface
- patched.zip ▶ [4b] PR review: diff source↔patched, comment theo dòng, theo dõi lỗi đã vá
-        findings (CWE ∈ chính sách đã chọn) + threats ─▶ [5] LLM sinh test ─▶ kiểm tra AST ─▶ Docker (no network)
-                                                      └▶ chạy lại trên bản vá ─▶ độ hợp lệ của test
+ patched.zip ▶ [4b] PR review: diff source↔patched, line-level comments, tracking of fixed bugs
+        findings (CWE ∈ selected policy) + threats ─▶ [5] LLM-generated tests ─▶ AST check ─▶ Docker (no network)
+                                                      └▶ re-run against the patched build ─▶ test validity
 ```
-- Mọi phản hồi LLM bị ràng buộc bằng JSON schema (Pydantic) → luôn parse được.
-- Chống prompt injection: nội dung phân tích (code, thiết kế, mô tả PR) bọc trong thẻ `<artifact>`, prompt coi là dữ liệu;
-  thẻ đóng giả trong nội dung bị vô hiệu hóa.
-- Kết luận của mô hình luôn được kiểm bằng code xác định: dòng trích dẫn phải có thật, `confirmed` phải có trace khớp
-  file thật, "đã xét" phải có lượt đọc thật (coverage ledger), id bịa bị loại.
-- PR review: phân tầng rủi ro, PR lớn chia lô, và trạng thái finding qua các lần push (mới / còn mở / đã giải quyết).
-- Review PR: comment được gắn vào dòng thay đổi (kiểm tra bằng diff); id lỗi do AI bịa ra bị loại.
-- An toàn khi chạy code AI sinh: kiểm tra AST, container không mạng/không mount, user không phải root, giới hạn tài nguyên;
-  chỉ chạy trên ứng dụng mẫu có harness.
-- Test khẳng định hành vi an toàn → fail = lỗ hổng tồn tại; sau khi vá trở thành regression test.
+- Every LLM response is constrained by a JSON schema (Pydantic) → it is always parseable.
+- Prompt injection defense: content under analysis (code, design, PR description) is wrapped in `<artifact>` tags, and the prompt treats it as data;
+  fake closing tags inside the content are neutralized.
+- The model's conclusions are always checked by deterministic code: quoted lines must actually exist, `confirmed` must have a trace matching a
+  real file, "reviewed" requires an actual read pass (coverage ledger), and fabricated ids are discarded.
+- PR review: risk tiering, large PRs split into batches, and finding status tracked across pushes (new / still open / resolved).
+- PR review: comments are anchored to changed lines (checked against the diff); AI-fabricated bug ids are discarded.
+- Safety when running AI-generated code: AST checking, a container with no network/no mounts, non-root user, resource limits;
+  only run against the sample application with a harness.
+- Tests assert safe behavior → a failure means the vulnerability exists; after patching, the test becomes a regression test.
 
-## 5. Thực nghiệm và đánh giá (Chương 4)
-- **Dữ liệu:** `vuln_shop` (10 lỗ hổng gài sẵn + 3 decoy) và `vuln_shop_fixed` (bản đã vá);
-  tài liệu thiết kế mẫu có điểm yếu. Mở rộng: **OWASP Benchmark for Python đã chạy thật** (SAST only, 220
-  file/14 CWE — xem README "Kết quả hiện có"; hạ tầng `scripts/fetch_targets.sh` + `eval/make_benchmark_truth.py`
-  có sẵn từ đầu nhưng tới giờ mới chạy).
-- **RQ1 — đã chạy thật với Gemini 3.8-flash:** recall threat theo STRIDE so với danh sách chuẩn (10 design
-  flaw + 11 threat, người viết) — [eval/ground_truth_design.yaml](../eval/ground_truth_design.yaml),
-  [eval/evaluate_design.py](../eval/evaluate_design.py). Kết quả: design flaw recall 0.80 (8/10), threat
-  recall 0.82 (9/11) — chi tiết và các trường hợp đã đọc tay xem README "Kết quả hiện có".
-- **RQ2 — đã đo đủ cả hai phía, toàn bộ 222 PR (2026-11-17/18):** Precision / Recall / F1, số decoy bị báo nhầm — so sánh SAST
-  only và SAST + LLM, qua công cụ riêng (`eval/pr_cases.py`, `run_pr_eval.py`, `evaluate_pr.py`; 222 PR có đáp án chuẩn). SAST
-  không LLM (222/222 ca): recall 0,54 (0,45-0,62), precision grounded 0,53, PR sạch bị báo 0,21, verdict chấp nhận được 0,75.
-  SAST + LLM, Gemini `gemini-3.5-flash-lite` (219/222 ca; 3 ca lỗi schema thật của model, không phải hết hạn mức): recall
-  0,57 (0,48-0,65), precision grounded **0,49** (thấp hơn SAST không LLM), PR sạch bị báo **0,32** (cao hơn rõ rệt SAST
-  không LLM 0,21), verdict chấp nhận được 0,74. Chi tiết và lịch sử đo ở mẫu nhỏ hơn trước đó: README "Kết quả hiện có" và
+## 5. Experiments and evaluation (Chapter 4)
+- **Data:** `vuln_shop` (10 seeded vulnerabilities + 3 decoys) and `vuln_shop_fixed` (patched version);
+  a sample design document with built-in weaknesses. Extension: **OWASP Benchmark for Python, actually run** (SAST only, 220
+  files/14 CWEs — see README "Current results"; the infrastructure `scripts/fetch_targets.sh` + `eval/make_benchmark_truth.py`
+  has been ready from the start but was only just run). Two new PR-review datasets added (2026-11-23/24): the **OpenSSF CVE Benchmark**
+  (121 real CVE pairs from JS/TS projects, 242 PRs built from patched/unpatched commits — 31/40 cases already measured, see
+  [chuong4_ket_qua_thuc_nghiem.md](chuong4_ket_qua_thuc_nghiem.md) §4.4) and the **Java track** (OWASP BenchmarkJava,
+  176 cases, infrastructure done but not yet run because targets have not been fetched).
+- **RQ1 — actually run with Gemini 3.8-flash:** threat recall under STRIDE compared against a human-authored ground-truth list (10 design
+  flaws + 11 threats) — [eval/ground_truth_design.yaml](../eval/ground_truth_design.yaml),
+  [eval/evaluate_design.py](../eval/evaluate_design.py). Results: design flaw recall 0.80 (8/10), threat
+  recall 0.82 (9/11) — details and manually reviewed cases in README "Current results".
+- **RQ2 — fully measured on both sides, the complete set of 222 PRs (2026-11-17/18):** Precision / Recall / F1, number of decoys falsely flagged — comparing SAST
+  only against SAST + LLM, via a dedicated tool (`eval/pr_cases.py`, `run_pr_eval.py`, `evaluate_pr.py`; 222 PRs with ground truth). SAST
+  without LLM (222/222 cases): recall 0.54 (0.45-0.62), grounded precision 0.53, clean PRs falsely flagged 0.21, acceptable verdict rate 0.75.
+  SAST + LLM, Gemini `gemini-3.5-flash-lite` (219/222 cases; 3 cases were genuine model schema errors, not quota exhaustion): recall
+  0.57 (0.48-0.65), grounded precision **0.49** (lower than SAST without LLM), clean PRs falsely flagged **0.32** (markedly higher than SAST
+  without LLM's 0.21), acceptable verdict rate 0.74. Details and measurement history on earlier, smaller samples: README "Current results" and
   [docs/chuong4_ket_qua_thuc_nghiem.md](chuong4_ket_qua_thuc_nghiem.md) §4.4.3.
-- **RQ3 — đã đo lần đầu (2026-11-19, `vuln_shop`, Gemini 3.5-flash-lite, Docker thật):** module 4a (review) → module 5a
-  (sinh test): 8 test sinh ra, **4/8 hợp lệ** (fail trên bản gốc, pass trên bản đã vá: IDOR xóa user, auth bypass qua
-  header `X-Forwarded-For` giả, mass assignment tự thăng quyền, stored XSS); 1 không bắt được lỗi, 2 lỗi code, 1 bị
-  chặn vì không an toàn. Xác nhận thêm **2/18** lỗ hổng ground-truth bằng runtime so với 0/18 của module 4a đơn thuần.
-  Chi tiết: [docs/chuong4_ket_qua_thuc_nghiem.md](chuong4_ket_qua_thuc_nghiem.md) §4.5. Chưa so với bộ test tham chiếu
-  do người viết (`eval/reference_tests.py`), chưa lặp lại để biết phương sai.
-- **Ablation (từ công trình liên quan, xem related_work.md):** SAST only → + LLM → + kiểm tra bằng chứng → + lượt lọc thứ hai; chỉ số Youden và FPR trên mẫu an toàn; mỗi cấu hình chạy ≥ 3 lần, báo cáo trung bình ± độ lệch chuẩn.
-- **Chi phí:** token, thời gian; so sánh mức `effort` (low / medium / high).
-- **RQ4 — đã đo một phần (chỉ lớp SAST, không LLM)** trên OWASP Benchmark for Python, hai mẫu (phát triển 220 file, giữ
-  riêng 673 file): luật cookie CWE-614 thêm vào mặc định đạt TPR 1,0/FPR 0; 8 luật taint tăng recall (~0,45 lên ~0,7)
-  nhưng báo nhầm tăng gần bằng (Youden gần như không đổi), nên được đặt làm *ứng viên cho LLM lọc*; sửa nhãn CWE của
-  Bandit cho `eval`/`exec` làm báo cáo đúng hơn nhưng số đo xấu đi nhẹ. Chi tiết và cách tái hiện:
-  `docs/open_source_map.md` §2c. **Luật ứng viên khi có LLM — đã đo (2026-11-16, cùng mẫu 220 file, cùng ngày):** SAST
-  only Youden 0,30 → SAST + LLM Youden 0,47 (recall 0,94, DecoyFPR không giảm vì LLM giữ lại báo động trên CWE mà cú
-  pháp không phân biệt được sạch/bẩn). **Chưa đo**: giá trị riêng của verifier, loại trừ nhiễu, hunter, ledger khi có
-  LLM tách biệt khỏi nhau (candidate rules đo gộp chung các thành phần khác) — cần hạn mức API.
-- **RQ5 — chưa đo.** Đã chạy `--agent review` thật một lần trên `vuln_shop` (4 bước, ~22k token, tìm 3 lỗi logic có bằng
-  chứng xác minh đúng dòng); `--agent scan` đã chạy tới 21 bước nhưng chưa lần nào nộp được báo cáo đầy đủ vì hết hạn mức
-  API của gói miễn phí. Các sửa lỗi rút ra từ những lần chạy dở (retry, hết quota, schema sai, lịch sử phình) có test.
-- **Kết quả hiện có:**
-  - SAST only: P = 0.64, R = 0.70, F1 = 0.67, Youden = 0.03 (2/3 mẫu an toàn bị báo nhầm); bỏ sót IDOR, thiếu phân quyền, brute-force.
-  - Bộ test tham chiếu (người viết): 7/7 lỗ hổng xác nhận trên bản lỗi, 8/8 pass trên bản vá
-    → harness và sandbox hoạt động đúng, sẵn sàng đo test do AI sinh.
-- **Hướng tiếp theo cho vấn đề báo nhầm RQ2 (vòng nghiên cứu 2026-11-18, xem `related_work.md` §21):** báo nhầm của
-  SAST+LLM tệ hơn SAST thuần khi đo đủ 222 PR là vấn đề đã biết của review bằng LLM nói chung, không riêng secai
-  (SWR-Bench, arXiv:2509.01494). Hướng khả thi nhất secai chưa thử: **nhiều lượt phát hiện độc lập rồi vote đa số**
-  (Cursor Bugbot báo đây là cải tiến hiệu quả nhất của họ cho đúng vấn đề này), khác với cơ chế hiện có của secai
-  (một lượt phát hiện + một lượt phản chứng riêng cho mỗi comment, `--verify`). Chi phí ước tính ~N lần token cho N
-  lượt - cần đo thử ở quy mô nhỏ trước khi áp dụng toàn bộ 222 PR.
-- **Hướng tiếp theo cho `--vote` (vòng nghiên cứu 2026-11-20, xem `related_work.md` §22):** `--vote` hiện dùng
-  quorum đa số (`votes // 2 + 1`). Một bài 02/2026 (arXiv:2602.18492, thí nghiệm chính trên text-to-SQL, không
-  phải code review bảo mật - đọc kỹ trước khi trích) lập luận đồng thuận tuyệt đối hợp lý hơn đa số khi chi phí
-  chấp nhận nhầm cao hơn chi phí từ chối nhầm - đúng tình huống RQ2 đo được (báo nhầm PR sạch tăng khi thêm LLM ở
-  quy mô 222). `vote_merge()`/`review_pr_voted()` đã có tham số `quorum` tách biệt `votes`, chỉ chưa lộ ra CLI; so
-  sánh quorum đa số với quorum tuyệt đối trên cùng dữ liệu thô 3 lượt/ca (ghi riêng từng lượt rồi hợp nhất lại
-  ngoại tuyến) không tốn thêm lượt gọi LLM nào - ứng viên rẻ nhất để thử tiếp theo.
+- **RQ3 — first measured (2026-11-19, `vuln_shop`, Gemini 3.5-flash-lite, real Docker):** module 4a (review) → module 5a
+  (test generation): 8 tests generated, **4/8 valid** (fail on the original build, pass on the patched build: IDOR user deletion, auth bypass via a spoofed
+  `X-Forwarded-For` header, mass-assignment privilege self-escalation, stored XSS); 1 failed to catch the bug, 2 had code errors, 1 was
+  blocked as unsafe. This confirmed an additional **2/18** ground-truth vulnerabilities via runtime testing, versus 0/18 for module 4a alone.
+  Details: [docs/chuong4_ket_qua_thuc_nghiem.md](chuong4_ket_qua_thuc_nghiem.md) §4.5. Not yet compared against the human-authored
+  reference test suite (`eval/reference_tests.py`), nor repeated to determine variance.
+- **Ablation (from related work, see related_work.md):** SAST only → + LLM → + evidence checking → + a second filtering pass; Youden's index and FPR on safe samples; each configuration run ≥ 3 times, reporting mean ± standard deviation.
+- **Cost:** tokens, time; comparison across `effort` levels (low / medium / high).
+- **RQ4 — partially measured (SAST layer only, no LLM)** on OWASP Benchmark for Python, two samples (development 220 files, held-out
+  673 files): the added default CWE-614 cookie rule achieves TPR 1.0/FPR 0; 8 taint rules raise recall (~0.45 to ~0.7)
+  but false positives rise nearly as much (Youden's index barely changes), so this is set as a *candidate for LLM filtering*; correcting Bandit's CWE labels for
+  `eval`/`exec` makes reporting more accurate but slightly worsens the metrics. Details and how to reproduce:
+  `docs/open_source_map.md` §2c. **Candidate rules with LLM added — measured (2026-11-16, same 220-file sample, same day):** SAST
+  only Youden's index 0.30 → SAST + LLM Youden's index 0.47 (recall 0.94, decoy FPR unchanged because the LLM retains alerts on CWEs where
+  syntax cannot distinguish clean from tainted). **Not yet measured**: the individual value of the verifier, noise filtering, hunter, and ledger with
+  LLM in isolation from each other (candidate-rules measurement lumps the other components together) — requires more API quota.
+- **RQ5 — not yet measured.** `--agent review` was actually run once on `vuln_shop` (4 steps, ~22k tokens, found 3 logic bugs with
+  evidence verified against the correct line); `--agent scan` has run up to 21 steps but has never once managed to submit a complete report before exhausting
+  the free tier's API quota. Fixes derived from these incomplete runs (retry, quota exhaustion, bad schema, bloated history) have tests.
+  **Milestone scoring framework** (`eval/milestone_scoring.py`, 2026-11-23): 4 milestones entry_point_probed → hypothesis_tested
+  → weakness_confirmed → reported_with_evidence for 14/18 `vuln_shop` bugs with a confirmable oracle, layered on top of (not replacing)
+  the old binary scoring to better reflect cases where the agent confirms a vulnerability but runs out of steps before
+  it can be written into the report. So far only checked against synthetic fixtures, **not yet run on a real agent trace**.
+- **Current results:**
+  - SAST only: P = 0.64, R = 0.70, F1 = 0.67, Youden's index = 0.03 (2/3 safe samples falsely flagged); missed IDOR, missing authorization, brute-force.
+  - Human-authored reference test suite: 7/7 vulnerabilities confirmed on the vulnerable build, 8/8 pass on the patched build
+    → the harness and sandbox work correctly, ready to measure AI-generated tests.
+- **RQ2 false-positive problem — the majority-vote direction already tried and measured at full scale (research cycle 2026-11-18 → 2026-11-23, see
+  `related_work.md` §21-22):** SAST+LLM having worse false positives than plain SAST, when measured on the full 222 PRs, is a known problem of LLM-based
+  review in general, not specific to secai (SWR-Bench, arXiv:2509.01494). The most promising direction at the time — **multiple independent detection
+  passes followed by majority voting** (Cursor Bugbot reports this as their most effective improvement for exactly this problem, different
+  from secai's earlier mechanism: one detection pass plus one separate counter-argument pass per comment, `--verify`) — has now been
+  implemented as `--vote N` and measured on the **full 222 PRs** (`--vote 3 --tiered --verify`, 199/222 cases, 2026-11-23):
+  recall 0.63 (0.54-0.71) versus 0.57 (0.48-0.65) without voting; grounded precision 0.56 (0.47-0.64) versus 0.49; clean PRs
+  falsely flagged 0.23 (0.16-0.32) versus 0.32 — all three metrics improve together at full scale, at the cost of roughly 2.3x the
+  token cost (11.6 million in / 539 thousand out, ~55s/case). `vote_merge()`/`review_pr_voted()` already have a `quorum` parameter separate
+  from `votes` (a 02/2026 paper, arXiv:2602.18492, whose main experiment is on text-to-SQL rather than security code review,
+  argues that unanimous consensus is more reasonable than majority when the cost of a false accept is higher than a false reject — exactly
+  the RQ2 situation), but **a custom `quorum` is still not exposed on the CLI**; the per-pass logging infrastructure
+  (`--vote-raw-passes-dir` + `eval/quorum_experiment.py`, re-merging majority/unanimous offline without extra
+  LLM calls) is done but **data has not yet been collected to compare the two quorum resolution methods**. Details:
+  [chuong4_ket_qua_thuc_nghiem.md](chuong4_ket_qua_thuc_nghiem.md) §4.4.3.
+- **A second ensemble, independent of `--vote` (2026-11-24):** `--verify-rounds`/`--verify-quorum` vote on the
+  *counter-argument* step (`--verify`) rather than the detection step — the "Refute-or-Promote" idea (arXiv:2604.19049, not yet verified
+  independently beyond its abstract). Written, with unit tests, **not yet measured with a real model**.
 
-## 6. Kế hoạch 8 tuần
+## 6. 8-week plan
 
-| Tuần | Công việc | Sản phẩm |
+| Week | Work | Deliverable |
 |---|---|---|
-| 1 | Chốt đề tài với GVHD; đọc tài liệu (STRIDE, ASVS, LLM cho bảo mật) | Đề cương duyệt |
-| 2 | Chạy 3 giai đoạn với API key, sửa lỗi | Bản chạy đầu tiên (khung đã có ✅) |
-| 3 | Lập danh sách threat chuẩn cho thiết kế; thêm 1–2 ứng dụng mẫu + bản vá | Bộ dữ liệu đánh giá |
-| 4 | Thực nghiệm RQ1 + RQ2, tinh chỉnh prompt | Bảng kết quả design + code review |
-| 5 | Thực nghiệm RQ3, so với test người viết; đo chi phí theo effort | Bảng kết quả security testing |
-| 6 | Hoàn thiện giao diện web (đã có điều khiển cho các tùy chọn mới, chưa kiểm trong trình duyệt thật), chạy thử workflow review PR trên GitHub (workflow đã viết lại để cập nhật tại chỗ, chưa chạy thật); chuẩn bị demo | Web app + kịch bản demo |
-| 7 | Viết báo cáo chương 1–4 | Bản nháp báo cáo |
-| 8 | Hoàn thiện báo cáo, slide, quay video demo dự phòng | Nộp |
+| 1 | Finalize the topic with the advisor; read background material (STRIDE, ASVS, LLM for security) | Approved proposal |
+| 2 | Run the 3 stages with an API key, fix bugs | First working run (framework already in place ✅) |
+| 3 | Compile a ground-truth threat list for the design; add 1–2 sample apps + patched versions | Evaluation dataset |
+| 4 | Run RQ1 + RQ2 experiments, tune prompts | Design + code review results table |
+| 5 | Run RQ3 experiments, compare against human-authored tests; measure cost by effort | Security testing results table |
+| 6 | Finish the web UI (controls for the new options already added, not yet checked in a real browser), trial the PR review workflow on GitHub (the workflow has been rewritten for in-place updates but not yet actually run); prepare the demo | Web app + demo script |
+| 7 | Write chapters 1–4 of the report | Draft report |
+| 8 | Finalize the report, slides, record a backup demo video | Submission |
 
-## 7. Cấu trúc báo cáo dự kiến
-1. Mở đầu: lý do chọn đề tài, mục tiêu, phạm vi, phương pháp
-2. Cơ sở lý thuyết
-3. Phân tích và thiết kế hệ thống
-4. Cài đặt và thực nghiệm
-5. Kết luận và hướng phát triển (→ đồ án tốt nghiệp)
+## 7. Proposed report structure
+1. Introduction: rationale for the topic, objectives, scope, methodology
+2. Theoretical foundation
+3. System analysis and design
+4. Implementation and experiments
+5. Conclusion and future work (→ graduation thesis)
 
-Tài liệu tham khảo · Phụ lục: prompt, checklist, ground truth, test sinh ra
+References · Appendices: prompts, checklists, ground truth, generated tests

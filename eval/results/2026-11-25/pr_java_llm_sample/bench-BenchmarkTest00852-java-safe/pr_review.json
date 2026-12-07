@@ -1,0 +1,18 @@
+{
+  "summary": "The PR adds an OWASP Benchmark test servlet which evaluates an XPath expression. The value assigned to 'bar' is safely overwritten by a hardcoded safe value ('a_Value') from the map before being concatenated into the XPath expression, preventing XPath injection.",
+  "verdict": "approve",
+  "comments": [],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {},
+  "review_state": {
+    "schema_version": 1,
+    "findings": [],
+    "last_run": {
+      "head_sha": "a463240ceaf637e84a2b87fd1a3b92831936241d",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "summary": "The PR adds a test servlet from the OWASP Benchmark project. The servlet takes untrusted request parameter names and stores them as session attribute keys, which introduces an insecure session management / potential session fixation or pollution issue (CWE-501). However, since this is a test case from the OWASP Benchmark suite, it has no authentication or authorization checks, but it is not a real production service.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00587.java",
+      "line": 68,
+      "severity": "high",
+      "cwe": "639",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "The servlet endpoint accepts HTTP requests without authentication or authorization checks, and uses request-derived data as a session attribute key, which can lead to session pollution or unauthorized manipulation of session state.",
+      "suggestion": "Add proper authentication and authorization checks at the beginning of the servlet methods to verify the user's identity and permissions.",
+      "evidence": "request.getSession().setAttribute(bar, \"10340\");",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {},
+  "review_state": {
+    "schema_version": 1,
+    "findings": [
+      {
+        "finding_id": "a78870319ba8",
+        "state": "ACTIVE",
+        "path": "testcode/BenchmarkTest00587.java",
+        "line": 68,
+        "severity": "high",
+        "cwe": "639",
+        "title": "The servlet endpoint accepts HTTP requests without authentication or authorization checks, and uses request-derived data as a session attribute key, which can lead to session pollution or unauthorized",
+        "evidence": "request.getSession().setAttribute(bar, \"10340\");",
+        "reopened_count": 0,
+        "first_seen": "2026-11-25T09:55:15.443054Z",
+        "last_seen": "2026-11-25T09:55:15.443054Z"
+      }
+    ],
+    "last_run": {
+      "head_sha": "8eb7c1d29597bb9def7993ddae66d1dd83bc6312",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "summary": "The PR introduces a new benchmark endpoint that hashes inputs using SHA-1 (a fast, insecure hash function) and stores them to a file, violating password-hashing requirements.",
+  "verdict": "comment",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00484.py",
+      "line": 57,
+      "severity": "medium",
+      "cwe": "CWE-328",
+      "policy_ids": [
+        "POL-01"
+      ],
+      "comment": "SHA-1 is a fast, non-adaptive cryptographic hash function and must not be used for hashing passwords or sensitive credentials.",
+      "suggestion": "import bcrypt\nhash_val = bcrypt.hashpw(input, bcrypt.gensalt())",
+      "evidence": "\t\thash = hashlib.new('sha1')",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

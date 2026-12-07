@@ -1,0 +1,43 @@
+{
+  "summary": "The PR introduces a new route handling user input that is concatenated directly into an XPath query, leading to XPath Injection. Furthermore, the endpoint lacks authentication and authorization controls.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00112.py",
+      "line": 54,
+      "severity": "high",
+      "cwe": "643",
+      "policy_ids": [
+        "POL-03",
+        "POL-06"
+      ],
+      "comment": "User input from request.form is concatenated directly into an XPath query string without parameterization or escaping, resulting in XPath Injection.",
+      "suggestion": "Use XPath variables or lxml parameter binding instead of string concatenation, e.g. root.xpath('/Employees/Employee[@emplid=$id]', id=bar)",
+      "evidence": "nodes = root.xpath(query)",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "testcode/BenchmarkTest00112.py",
+      "line": 27,
+      "severity": "medium",
+      "cwe": "862",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "The newly added route performs data retrieval based on user-supplied input without enforcing authentication or authorization checks.",
+      "suggestion": "Add authentication decorators and ensure the requested record is authorized for the current user.",
+      "evidence": "\t@app.route('/benchmark/xpathi-00/BenchmarkTest00112', methods=['POST'])",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

@@ -1,0 +1,80 @@
+{
+  "summary": "The PR adds a test file containing Flask endpoints that reflect the Referer header into the HTTP response without HTML escaping, potentially leading to Reflected Cross-Site Scripting (XSS).",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00453.py",
+      "line": 41,
+      "severity": "medium",
+      "cwe": "79",
+      "policy_ids": [],
+      "comment": "User-controlled input from the Referer header is reflected directly into the response without HTML escaping, which may lead to Reflected XSS if rendered in a browser context.",
+      "suggestion": "RESPONSE += \"bar is '%s' and otherarg is '%s'\" % (escape_for_html(bar), escape_for_html(otherarg))",
+      "evidence": "\t\tRESPONSE += (",
+      "evidence_verified": true,
+      "verification": "confirmed",
+      "verification_reason": "The Referer header is retrieved, base64 encoded and decoded, and then formatted directly into the RESPONSE string without HTML escaping, leading to Reflected XSS.",
+      "counterfactual": null
+    },
+    {
+      "file": "testcode/BenchmarkTest00453.py",
+      "line": 41,
+      "severity": "high",
+      "cwe": "CWE-79",
+      "policy_ids": [],
+      "comment": "User-controlled input from the Referer header is reflected directly into the HTTP response body without HTML escaping, leading to Reflected Cross-Site Scripting (XSS).",
+      "suggestion": "RESPONSE += \"bar is '%s' and otherarg is '%s'\" % (escape_for_html(bar), otherarg)",
+      "evidence": "RESPONSE += ('bar is \\'%s\\' and otherarg is \\'%s\\'' % (bar, otherarg))",
+      "evidence_verified": false,
+      "verification": "confirmed",
+      "verification_reason": "The Referer header is retrieved without sanitization, roundtripped via base64 encoding/decoding, and then formatted directly into an HTML response string using string formatting without HTML escaping, leading to Reflected Cross-Site Scripting.",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {
+    "excluded": 0,
+    "confirmed": 2,
+    "needs_validation": 0,
+    "rejected": 0,
+    "unverified": 0
+  },
+  "review_state": {
+    "schema_version": 1,
+    "findings": [
+      {
+        "finding_id": "05fcdd48c501",
+        "state": "ACTIVE",
+        "path": "testcode/BenchmarkTest00453.py",
+        "line": 41,
+        "severity": "medium",
+        "cwe": "79",
+        "title": "User-controlled input from the Referer header is reflected directly into the response without HTML escaping, which may lead to Reflected XSS if rendered in a browser context.",
+        "evidence": "RESPONSE += (",
+        "reopened_count": 0,
+        "first_seen": "2026-11-25T08:55:54.517461Z",
+        "last_seen": "2026-11-25T08:55:54.517461Z"
+      },
+      {
+        "finding_id": "38d9ab9faaa1",
+        "state": "ACTIVE",
+        "path": "testcode/BenchmarkTest00453.py",
+        "line": 41,
+        "severity": "high",
+        "cwe": "CWE-79",
+        "title": "User-controlled input from the Referer header is reflected directly into the HTTP response body without HTML escaping, leading to Reflected Cross-Site Scripting (XSS).",
+        "evidence": "RESPONSE += ('bar is \\'%s\\' and otherarg is \\'%s\\'' % (bar, otherarg))",
+        "reopened_count": 0,
+        "first_seen": "2026-11-25T08:55:54.517461Z",
+        "last_seen": "2026-11-25T08:55:54.517461Z"
+      }
+    ],
+    "last_run": {
+      "head_sha": "63d7870d06b96ea8538bce338039350c66b6386f",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

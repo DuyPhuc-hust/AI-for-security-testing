@@ -1,0 +1,47 @@
+{
+  "summary": "The introduced endpoint parses user-supplied XML with external general entities explicitly enabled (`feature_external_ges, True`), exposing the application to XML External Entity (XXE) injection and Server-Side Request Forgery (SSRF) or local file disclosure.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00931.py",
+      "line": 63,
+      "severity": "high",
+      "cwe": "CWE-611",
+      "policy_ids": [],
+      "comment": "Parsing untrusted XML with external general entities enabled allows XXE attacks, enabling attackers to read local files or perform SSRF.",
+      "suggestion": "parser.setFeature(xml.sax.handler.feature_external_ges, False)",
+      "evidence": "\t\t\tparser.setFeature(xml.sax.handler.feature_external_ges, True)",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {},
+  "review_state": {
+    "schema_version": 1,
+    "findings": [
+      {
+        "finding_id": "06b7499a0320",
+        "state": "ACTIVE",
+        "path": "testcode/BenchmarkTest00931.py",
+        "line": 63,
+        "severity": "high",
+        "cwe": "CWE-611",
+        "title": "Parsing untrusted XML with external general entities enabled allows XXE attacks, enabling attackers to read local files or perform SSRF.",
+        "evidence": "parser.setFeature(xml.sax.handler.feature_external_ges, True)",
+        "reopened_count": 0,
+        "first_seen": "2026-11-26T02:49:04.056439Z",
+        "last_seen": "2026-11-26T02:49:04.056439Z"
+      }
+    ],
+    "last_run": {
+      "head_sha": "e0d5e076ae750bf3fa13940678faee8aced59159",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

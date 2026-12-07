@@ -1,0 +1,26 @@
+{
+  "summary": "The PR adds an OWASP benchmark test route that performs an LDAP search. The code extracts a parameter from the query string and uses a configparser object, ultimately assigning a hardcoded safe value to `bar`, making it safe from LDAP injection in this specific case.",
+  "verdict": "comment",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00990.py",
+      "line": 23,
+      "severity": "medium",
+      "cwe": "CWE-306",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "The endpoint /benchmark/ldapi-00/BenchmarkTest00990 lacks authentication and authorization controls, allowing unauthenticated network access to query directory records.",
+      "suggestion": "Add authentication and authorization decorators or middleware to protect the endpoint.",
+      "evidence": "\t@app.route('/benchmark/ldapi-00/BenchmarkTest00990', methods=['GET'])",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

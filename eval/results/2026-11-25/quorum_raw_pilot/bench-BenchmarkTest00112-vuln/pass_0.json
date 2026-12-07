@@ -1,0 +1,72 @@
+{
+  "summary": "The PR introduces a new route handling user input that is concatenated directly into an XPath query, leading to XPath Injection. Furthermore, the endpoint lacks authentication and authorization controls.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00112.py",
+      "line": 23,
+      "severity": "high",
+      "cwe": "862",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "The endpoint reads employee data based on request parameters without verifying whether the user is authenticated and authorized to access employee records.",
+      "suggestion": "Add authentication and authorization decorators or checks to the route handlers.",
+      "evidence": "\t@app.route('/benchmark/xpathi-00/BenchmarkTest00112', methods=['GET'])",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "testcode/BenchmarkTest00112.py",
+      "line": 27,
+      "severity": "high",
+      "cwe": "306",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "The endpoint processes input and queries employee records without any authentication or authorization checks.",
+      "suggestion": "@app.route('/benchmark/xpathi-00/BenchmarkTest00112', methods=['POST'])\n    @login_required\n    def BenchmarkTest00112_post():",
+      "evidence": "\t@app.route('/benchmark/xpathi-00/BenchmarkTest00112', methods=['POST'])",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "testcode/BenchmarkTest00112.py",
+      "line": 52,
+      "severity": "high",
+      "cwe": "643",
+      "policy_ids": [],
+      "comment": "User input from request.form is concatenated directly into the XPath query string without escaping or parameterisation, leading to XPath Injection.",
+      "suggestion": "Use XPath variables or lxmls parameter mechanism instead of string concatenation: nodes = root.xpath('/Employees/Employee[@emplid=$emplid]', emplid=bar)",
+      "evidence": "query = strIO.getvalue()",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "testcode/BenchmarkTest00112.py",
+      "line": 54,
+      "severity": "high",
+      "cwe": "643",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "User input is concatenated directly into an XPath query string without parameterization or escaping, allowing XPath Injection.",
+      "suggestion": "nodes = root.xpath('/Employees/Employee[@emplid=$emplid]', emplid=bar)",
+      "evidence": "nodes = root.xpath(query)",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

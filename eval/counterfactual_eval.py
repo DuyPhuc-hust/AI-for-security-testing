@@ -4,10 +4,19 @@
         --global-args "..." --pr-args="--counterfactual"
     python eval/counterfactual_eval.py reports/pr_cf --out eval/results/2026-11-24-counterfactual.json
 
+    # same, but also match result files against the Java OWASP BenchmarkJava cases (bench-*-java-vuln/-safe ids), run with
+    # `run_pr_eval.py --benchmark-java` instead of (or alongside) `--benchmark`:
+    python eval/counterfactual_eval.py reports/pr_cf_java --java --out eval/results/pr_cf_java.json
+
 Truth per comment, from the benchmark's own labels: a comment is REAL when it matches an expected issue of its PR (file + CWE-equivalent,
 one-to-one, as in pr_scoring) and a FALSE ALARM otherwise (every comment on a clean PR, plus a duplicate or off-target one on a vulnerable PR).
 Output: the label x truth table and what `--counterfactual-drop` would have done to recall and false alarms on exactly these comments.
 Comments are few, so the table is a first look with wide uncertainty, not an estimate of the check's quality.
+
+This is pure bookkeeping: it reads already-saved review result files (no LLM calls here, `secai/pr_counterfactual.py`'s own checks
+run earlier, inside `run_pr_eval.py --pr-args="--counterfactual"`) and matches `c["file"]`/`c["cwe"]` against ground truth, so it
+never cared what language the reviewed file was in; `--java` only changes which case ids `pr_cases.load()` knows about (opt-in, like
+`run_pr_eval.py --benchmark-java`, so a Python-only results directory is scored exactly as before without it).
 """
 
 from __future__ import annotations
@@ -68,8 +77,9 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("results", type=Path)
     ap.add_argument("--out", type=Path)
+    ap.add_argument("--java", action="store_true", help="also match against the Java OWASP BenchmarkJava case ids (bench-*-java-vuln/-safe)")
     args = ap.parse_args()
-    truth = pr_cases.load(include_benchmark=True)
+    truth = pr_cases.load(include_benchmark=True, include_benchmark_java=args.java)
     cases = {c.id: c for c in pr_cases.to_cases(truth["cases"])}
     results = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(args.results.glob("*.json"))]
     summary = tabulate(results, cases, truth.get("cwe_equivalents", {}))

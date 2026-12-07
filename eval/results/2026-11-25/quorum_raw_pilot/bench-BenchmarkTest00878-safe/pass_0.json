@@ -1,0 +1,26 @@
+{
+  "summary": "The PR introduces a new Flask route handling input and hashing it with SHA-384 without salting or using an adaptive hashing algorithm suitable for passwords, violating password storage requirements. Additionally, the endpoint lacks authentication and authorization controls.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00878.py",
+      "line": 62,
+      "severity": "high",
+      "cwe": "CWE-916",
+      "policy_ids": [
+        "POL-01"
+      ],
+      "comment": "Passwords or sensitive verification values must be hashed with an adaptive hash (bcrypt, scrypt, Argon2, or PBKDF2) with a per-user salt. SHA-384 is a fast cryptographic hash and is insecure for password/credential storage.",
+      "suggestion": "import bcrypt\\nresult = bcrypt.hashpw(input, bcrypt.gensalt())",
+      "evidence": "        hash = hashlib.sha384()",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

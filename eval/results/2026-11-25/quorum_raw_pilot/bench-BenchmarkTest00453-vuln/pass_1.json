@@ -1,0 +1,9 @@
+{
+  "summary": "The PR adds a benchmark route reflecting HTTP request headers (Referer) into the response without HTML escaping, potentially leading to XSS if rendered in a browser.",
+  "verdict": "approve",
+  "comments": [],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

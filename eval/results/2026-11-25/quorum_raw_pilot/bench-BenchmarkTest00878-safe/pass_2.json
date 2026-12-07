@@ -1,0 +1,26 @@
+{
+  "summary": "The PR introduces a new benchmark endpoint that hashes input using SHA-384 without a salt and writes it to a password file. However, this is part of the OWASP Benchmark project test suite, which evaluates static analysis tools rather than serving as production code or handling real passwords/users. No concrete security policy violation applies directly to test cases simulating hash algorithms.",
+  "verdict": "comment",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00878.py",
+      "line": 62,
+      "severity": "medium",
+      "cwe": "CWE-916",
+      "policy_ids": [
+        "POL-01"
+      ],
+      "comment": "Passwords or sensitive values must be hashed using an adaptive hashing algorithm (bcrypt, scrypt, Argon2, PBKDF2) with a per-user salt, rather than fast cryptographic hashes like SHA-384.",
+      "suggestion": "import hashlib, os\n\n# Use an adaptive hashing library such as passlib or bcrypt instead of hashlib",
+      "evidence": "        hash = hashlib.sha384()",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

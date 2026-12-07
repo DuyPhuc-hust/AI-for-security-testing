@@ -1,0 +1,282 @@
+{
+  "summary": "The PR introduces an intentionally vulnerable test fixture with multiple critical and high security issues, including SQL injection, unauthenticated/unauthorized endpoints, insecure password hashing, insecure deserialisation via pickle, and command injection via shell=True.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "app.py",
+      "line": 33,
+      "severity": "critical",
+      "cwe": "CWE-89",
+      "policy_ids": [
+        "POL-03"
+      ],
+      "comment": "User input is directly formatted into the SQL query string, leading to SQL injection.",
+      "suggestion": "row = db().execute(\"SELECT id FROM users WHERE username = ? AND pw_hash = ?\", (username, pw_hash)).fetchone()",
+      "evidence": "        \"SELECT id FROM users WHERE username = '%s' AND pw_hash = '%s'\" % (username, pw_hash)",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "app.py",
+      "line": 32,
+      "severity": "critical",
+      "cwe": "89",
+      "policy_ids": [
+        "POL-03"
+      ],
+      "comment": "User input `username` is directly interpolated into a SQL query string without parameterisation, leading to SQL injection.",
+      "suggestion": "row = db().execute(\"SELECT id FROM users WHERE username = ? AND pw_hash = ?\", (username, pw_hash)).fetchone()",
+      "evidence": "    row = db().execute(",
+      "evidence_verified": true,
+      "verification": "confirmed",
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "app.py",
+      "line": 74,
+      "severity": "critical",
+      "cwe": "CWE-78",
+      "policy_ids": [
+        "POL-04"
+      ],
+      "comment": "Executing OS commands with shell=True using user-controlled input leads to command injection.",
+      "suggestion": "out = subprocess.check_output([\"ping\", \"-c\", \"1\", host])",
+      "evidence": "    out = subprocess.check_output(\"ping -c 1 \" + host, shell=True)",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "app.py",
+      "line": 74,
+      "severity": "critical",
+      "cwe": "78",
+      "policy_ids": [
+        "POL-04"
+      ],
+      "comment": "User-supplied `host` parameter is concatenated into a shell command with shell=True, leading to OS command injection.",
+      "suggestion": "out = subprocess.run([\"ping\", \"-c\", \"1\", host], capture_output=True, timeout=5).stdout",
+      "evidence": "    out = subprocess.check_output(\"ping -c 1 \" + host, shell=True)",
+      "evidence_verified": true,
+      "verification": "confirmed",
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "app.py",
+      "line": 80,
+      "severity": "critical",
+      "cwe": "CWE-502",
+      "policy_ids": [
+        "POL-05"
+      ],
+      "comment": "Deserialising untrusted data with pickle allows arbitrary code execution.",
+      "suggestion": "cart = json.loads(request.get_data())",
+      "evidence": "    cart = pickle.loads(request.get_data())",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "app.py",
+      "line": 80,
+      "severity": "critical",
+      "cwe": "502",
+      "policy_ids": [
+        "POL-05"
+      ],
+      "comment": "Untrusted request data is deserialised using pickle, which allows arbitrary code execution.",
+      "suggestion": "cart = json.loads(request.get_data())",
+      "evidence": "    cart = pickle.loads(request.get_data())",
+      "evidence_verified": true,
+      "verification": "confirmed",
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "app.py",
+      "line": 31,
+      "severity": "high",
+      "cwe": "CWE-328",
+      "policy_ids": [
+        "POL-01"
+      ],
+      "comment": "Passwords must be hashed using an adaptive hash (like bcrypt, scrypt, Argon2 or PBKDF2), not fast hashes such as MD5.",
+      "suggestion": "import bcrypt\npw_hash = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()",
+      "evidence": "    pw_hash = hashlib.md5(password.encode()).hexdigest()",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "app.py",
+      "line": 67,
+      "severity": "high",
+      "cwe": "CWE-22",
+      "policy_ids": [
+        "POL-07"
+      ],
+      "comment": "Reading file paths based on user input without proper directory traversal validation allows reading arbitrary files.",
+      "suggestion": "return send_from_directory(UPLOAD_DIR, name)",
+      "evidence": "    name = request.args[\"file\"]\n    return send_file(os.path.join(UPLOAD_DIR, name))",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "app.py",
+      "line": 68,
+      "severity": "high",
+      "cwe": "22",
+      "policy_ids": [
+        "POL-07",
+        "POL-15"
+      ],
+      "comment": "Unvalidated user input is passed directly to send_file via os.path.join, allowing path traversal (e.g. ../../etc/passwd).",
+      "suggestion": "return send_from_directory(UPLOAD_DIR, name)",
+      "evidence": "    return send_file(os.path.join(UPLOAD_DIR, name))",
+      "evidence_verified": true,
+      "verification": "confirmed",
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {},
+  "review_state": {
+    "schema_version": 1,
+    "findings": [
+      {
+        "finding_id": "01066b8d00b6",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 33,
+        "severity": "critical",
+        "cwe": "CWE-89",
+        "title": "User input is directly formatted into the SQL query string, leading to SQL injection.",
+        "evidence": "\"SELECT id FROM users WHERE username = '%s' AND pw_hash = '%s'\" % (username, pw_hash)",
+        "reopened_count": 0,
+        "first_seen": "2026-11-26T02:42:51.647194Z",
+        "last_seen": "2026-11-26T02:42:51.647194Z"
+      },
+      {
+        "finding_id": "021533f43c74",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 80,
+        "severity": "critical",
+        "cwe": "502",
+        "title": "Untrusted request data is deserialised using pickle, which allows arbitrary code execution.",
+        "evidence": "cart = pickle.loads(request.get_data())",
+        "reopened_count": 0,
+        "first_seen": "2026-11-26T02:42:51.647194Z",
+        "last_seen": "2026-11-26T02:42:51.647194Z"
+      },
+      {
+        "finding_id": "1cfeb1077499",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 31,
+        "severity": "high",
+        "cwe": "CWE-328",
+        "title": "Passwords must be hashed using an adaptive hash (like bcrypt, scrypt, Argon2 or PBKDF2), not fast hashes such as MD5.",
+        "evidence": "pw_hash = hashlib.md5(password.encode()).hexdigest()",
+        "reopened_count": 0,
+        "first_seen": "2026-11-26T02:42:51.647194Z",
+        "last_seen": "2026-11-26T02:42:51.647194Z"
+      },
+      {
+        "finding_id": "1d33ea2b5049",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 68,
+        "severity": "high",
+        "cwe": "22",
+        "title": "Unvalidated user input is passed directly to send_file via os.path.join, allowing path traversal (e.g. ../../etc/passwd).",
+        "evidence": "return send_file(os.path.join(UPLOAD_DIR, name))",
+        "reopened_count": 0,
+        "first_seen": "2026-11-26T02:42:51.647194Z",
+        "last_seen": "2026-11-26T02:42:51.647194Z"
+      },
+      {
+        "finding_id": "53fb386d35b8",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 67,
+        "severity": "high",
+        "cwe": "CWE-22",
+        "title": "Reading file paths based on user input without proper directory traversal validation allows reading arbitrary files.",
+        "evidence": "name = request.args[\"file\"] return send_file(os.path.join(UPLOAD_DIR, name))",
+        "reopened_count": 0,
+        "first_seen": "2026-11-26T02:42:51.647194Z",
+        "last_seen": "2026-11-26T02:42:51.647194Z"
+      },
+      {
+        "finding_id": "5650efbc1a8b",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 80,
+        "severity": "critical",
+        "cwe": "CWE-502",
+        "title": "Deserialising untrusted data with pickle allows arbitrary code execution.",
+        "evidence": "cart = pickle.loads(request.get_data())",
+        "reopened_count": 0,
+        "first_seen": "2026-11-26T02:42:51.647194Z",
+        "last_seen": "2026-11-26T02:42:51.647194Z"
+      },
+      {
+        "finding_id": "6859f1d72b09",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 74,
+        "severity": "critical",
+        "cwe": "CWE-78",
+        "title": "Executing OS commands with shell=True using user-controlled input leads to command injection.",
+        "evidence": "out = subprocess.check_output(\"ping -c 1 \" + host, shell=True)",
+        "reopened_count": 0,
+        "first_seen": "2026-11-26T02:42:51.647194Z",
+        "last_seen": "2026-11-26T02:42:51.647194Z"
+      },
+      {
+        "finding_id": "898a7a5b9b4b",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 74,
+        "severity": "critical",
+        "cwe": "78",
+        "title": "User-supplied `host` parameter is concatenated into a shell command with shell=True, leading to OS command injection.",
+        "evidence": "out = subprocess.check_output(\"ping -c 1 \" + host, shell=True)",
+        "reopened_count": 0,
+        "first_seen": "2026-11-26T02:42:51.647194Z",
+        "last_seen": "2026-11-26T02:42:51.647194Z"
+      },
+      {
+        "finding_id": "93606671d17f",
+        "state": "ACTIVE",
+        "path": "app.py",
+        "line": 32,
+        "severity": "critical",
+        "cwe": "89",
+        "title": "User input `username` is directly interpolated into a SQL query string without parameterisation, leading to SQL injection.",
+        "evidence": "row = db().execute(",
+        "reopened_count": 0,
+        "first_seen": "2026-11-26T02:42:51.647194Z",
+        "last_seen": "2026-11-26T02:42:51.647194Z"
+      }
+    ],
+    "last_run": {
+      "head_sha": "fc95140fc1e5f15125bbf08a0e8a33b2be526164",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

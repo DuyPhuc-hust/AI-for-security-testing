@@ -1,0 +1,49 @@
+{
+  "summary": "The PR adds a test servlet BenchmarkTest00097 which reads a cookie value and stores it in the user's session without performing any security issues or policy violations.",
+  "verdict": "comment",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00097.java",
+      "line": 50,
+      "severity": "medium",
+      "cwe": "CWE-306",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "The doPost endpoint handles user requests without enforcing authentication or authorization checks, allowing arbitrary callers to invoke it.",
+      "suggestion": "Add authentication checks or middleware to verify the user before processing session operations.",
+      "evidence": "    public void doPost(HttpServletRequest request, HttpServletResponse response)",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {},
+  "review_state": {
+    "schema_version": 1,
+    "findings": [
+      {
+        "finding_id": "2ee5a9f9ee99",
+        "state": "ACTIVE",
+        "path": "testcode/BenchmarkTest00097.java",
+        "line": 50,
+        "severity": "medium",
+        "cwe": "CWE-306",
+        "title": "The doPost endpoint handles user requests without enforcing authentication or authorization checks, allowing arbitrary callers to invoke it.",
+        "evidence": "public void doPost(HttpServletRequest request, HttpServletResponse response)",
+        "reopened_count": 0,
+        "first_seen": "2026-11-25T09:57:32.276441Z",
+        "last_seen": "2026-11-25T09:57:32.276441Z"
+      }
+    ],
+    "last_run": {
+      "head_sha": "5309878a30de4b58284c7bb67594674409d5d856",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

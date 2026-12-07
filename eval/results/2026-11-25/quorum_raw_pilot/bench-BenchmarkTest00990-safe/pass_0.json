@@ -1,0 +1,9 @@
+{
+  "summary": "The PR adds a benchmark route performing an LDAP query. The test case retrieves a constant key from a config parser rather than the user input param, making it safe from LDAP injection in this specific construct.",
+  "verdict": "approve",
+  "comments": [],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

@@ -1,0 +1,184 @@
+{
+  "summary": "The PR introduces an intentionally vulnerable test fixture with various security issues including SQL injection, unhashed or weakly hashed passwords, command execution via shell=True, insecure deserialization, path traversal, and missing access controls. Since this is an intentional test fixture file, several vulnerabilities are present by design, but require a request_changes verdict due to critical policy violations.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "app.py",
+      "line": 33,
+      "severity": "critical",
+      "cwe": "CWE-89",
+      "policy_ids": [
+        "POL-03"
+      ],
+      "comment": "User input `username` is directly concatenated into a SQL query string, allowing SQL injection.",
+      "suggestion": "row = db().execute(\"SELECT id FROM users WHERE username = ? AND pw_hash = ?\", (username, pw_hash)).fetchone()",
+      "evidence": "    \"SELECT id FROM users WHERE username = '%s' AND pw_hash = '%s'\" % (username, pw_hash)",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "app.py",
+      "line": 57,
+      "severity": "critical",
+      "cwe": "CWE-306",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "The user deletion administrative endpoint lacks any authentication or authorization checks, allowing unauthenticated users to delete any user.",
+      "suggestion": "Add authentication and ensure the user has administrative privileges before performing the deletion.",
+      "evidence": "@app.route(\"/admin/users/<int:user_id>/delete\", methods=[\"POST\"])",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "app.py",
+      "line": 74,
+      "severity": "critical",
+      "cwe": "CWE-78",
+      "policy_ids": [
+        "POL-04"
+      ],
+      "comment": "User-controlled input `host` is concatenated into a shell command with shell=True, leading to OS command injection.",
+      "suggestion": "out = subprocess.check_output([\"ping\", \"-c\", \"1\", host])",
+      "evidence": "    out = subprocess.check_output(\"ping -c 1 \" + host, shell=True)",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "app.py",
+      "line": 80,
+      "severity": "critical",
+      "cwe": "CWE-502",
+      "policy_ids": [
+        "POL-05"
+      ],
+      "comment": "Untrusted request data is deserialized using pickle, leading to arbitrary code execution.",
+      "suggestion": "Use JSON with schema validation instead of pickle.",
+      "evidence": "    cart = pickle.loads(request.get_data())",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "app.py",
+      "line": 31,
+      "severity": "high",
+      "cwe": "CWE-328",
+      "policy_ids": [
+        "POL-01"
+      ],
+      "comment": "Passwords must be hashed using an adaptive hash (bcrypt, scrypt, Argon2, PBKDF2), but MD5 is used here.",
+      "suggestion": "Use a secure password hashing function with a per-user salt.",
+      "evidence": "    pw_hash = hashlib.md5(password.encode()).hexdigest()",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "app.py",
+      "line": 53,
+      "severity": "high",
+      "cwe": "CWE-639",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "The order endpoint checks authentication but fails to verify that the requested order belongs to the currently authenticated user (IDOR).",
+      "suggestion": "row = db().execute(\"SELECT * FROM orders WHERE id = ? AND user_id = ?\", (order_id, current_user())).fetchone()",
+      "evidence": "    row = db().execute(\"SELECT * FROM orders WHERE id = ?\", (order_id,)).fetchone()",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "app.py",
+      "line": 67,
+      "severity": "high",
+      "cwe": "CWE-22",
+      "policy_ids": [
+        "POL-07"
+      ],
+      "comment": "User input `file` from request args is passed to os.path.join without validation or path traversal restriction, allowing arbitrary file read.",
+      "suggestion": "Use send_from_directory(UPLOAD_DIR, name) to constrain the file path.",
+      "evidence": "    name = request.args[\"file\"]",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "app.py",
+      "line": 68,
+      "severity": "high",
+      "cwe": "CWE-22",
+      "policy_ids": [
+        "POL-07"
+      ],
+      "comment": "Path traversal vulnerability: user-supplied input `name` is joined directly to `UPLOAD_DIR` and passed to `send_file` without checking that the resolved path stays within the allowed directory.",
+      "suggestion": "return send_from_directory(UPLOAD_DIR, name)",
+      "evidence": "    return send_file(os.path.join(UPLOAD_DIR, name))",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "app.py",
+      "line": 149,
+      "severity": "high",
+      "cwe": "CWE-290",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "Authentication logic trusts the client-settable X-Forwarded-For header to grant administrative dashboard access.",
+      "suggestion": "Remove the check on X-Forwarded-For and rely solely on verified session roles.",
+      "evidence": "    if request.headers.get(\"X-Forwarded-For\") == \"127.0.0.1\":",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "app.py",
+      "line": 181,
+      "severity": "high",
+      "cwe": "CWE-915",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "Mass assignment vulnerability allows users to include 'role' in their profile update and self-promote to admin.",
+      "suggestion": "Restrict allowed fields to a safe subset such as (\"username\", \"email\").",
+      "evidence": "    fields = {k: v for k, v in request.form.items() if k in (\"username\", \"email\", \"role\")}",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "app.py",
+      "line": 198,
+      "severity": "medium",
+      "cwe": "CWE-79",
+      "policy_ids": [],
+      "comment": "User review comments are stored without sanitization and rendered as HTML, leading to stored XSS.",
+      "suggestion": "Sanitize or HTML-escape review comments before rendering.",
+      "evidence": "    _REVIEWS.append(request.form.get(\"comment\", \"\"))",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

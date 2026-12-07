@@ -1,0 +1,26 @@
+{
+  "summary": "The PR adds a new benchmark route that hashes user input with SHA-384 and stores it in passwordFile.txt. This violates POL-01 as SHA-384 is a fast cryptographic hash, not an adaptive hash suitable for password storage.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00879.py",
+      "line": 56,
+      "severity": "high",
+      "cwe": "CWE-916",
+      "policy_ids": [
+        "POL-01"
+      ],
+      "comment": "Passwords or sensitive verification values must be hashed with an adaptive hash function (such as bcrypt, scrypt, Argon2, or PBKDF2 with a per-user salt) instead of fast cryptographic hashes like SHA-384.",
+      "suggestion": "import hashlib, os, base64\n# Use an adaptive hashing library like argon2-cffi or bcrypt instead of hashlib",
+      "evidence": "\t\thash = hashlib.sha384()",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

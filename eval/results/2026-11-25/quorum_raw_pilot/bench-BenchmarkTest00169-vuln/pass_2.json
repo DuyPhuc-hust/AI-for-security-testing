@@ -1,0 +1,38 @@
+{
+  "summary": "The PR adds a benchmark test endpoint that reflects user input from form data directly into the HTTP response without HTML encoding, resulting in a Reflected Cross-Site Scripting (XSS) vulnerability.",
+  "verdict": "comment",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00169.py",
+      "line": 41,
+      "severity": "medium",
+      "cwe": "79",
+      "policy_ids": [],
+      "comment": "User input `bar` is directly included in the HTML response without escaping, leading to Reflected Cross-Site Scripting (XSS).",
+      "suggestion": "RESPONSE += f'Parameter value: {escape_for_html(bar)}'",
+      "evidence": "RESPONSE += f'Parameter value: {bar}'",
+      "evidence_verified": false,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "testcode/BenchmarkTest00169.py",
+      "line": 41,
+      "severity": "medium",
+      "cwe": "79",
+      "policy_ids": [],
+      "comment": "User input retrieved from request.form is directly interpolated into the HTML response string without escaping, resulting in potential Cross-Site Scripting (XSS).",
+      "suggestion": "RESPONSE += f'Parameter value: {escape_for_html(bar)}'",
+      "evidence": "\t\tRESPONSE += (",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

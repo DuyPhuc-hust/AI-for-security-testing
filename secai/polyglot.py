@@ -448,7 +448,7 @@ def scan_polyglot(root: Path, include_deep: bool = False) -> tuple[list[Finding]
         files_by_lang[lang] += 1
         own = has_own_rules(det)
         own_langs.setdefault(lang, own)
-        if is_deep(det) and not include_deep:
+        if is_deep(det) and not include_deep and not own:
             continue
         try:
             if path.stat().st_size > MAX_FILE_BYTES:

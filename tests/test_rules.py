@@ -230,6 +230,78 @@ def test_java_pattern_rules_flag_weak_algorithms_and_not_strong_ones(tmp_path):
 
 
 @needs_semgrep
+def test_java_sql_injection_concat_flags_direct_and_one_hop_only(tmp_path):
+    """java-sql-injection-concat (added after measuring on OWASP BenchmarkJava, see docs/changelog.md): a narrow,
+    non-taint sink rule so SQLi is caught without an LLM pass. It must fire on a direct concatenation and on one
+    variable hop, but not on a parameterised query or a query built from a constant - those are indistinguishable
+    from safe code without real dataflow, which is why the broader version stays in rules-candidates/java-taint.yaml."""
+    src = ("import javax.servlet.http.*;\nimport java.sql.*;\nclass A {\n"
+           "  void direct(HttpServletRequest r, Statement s) throws Exception {\n"
+           "    s.executeQuery(\"SELECT * FROM t WHERE id=\" + r.getParameter(\"id\"));\n  }\n"                 # 5
+           "  void onehop(HttpServletRequest r, Statement s) throws Exception {\n"
+           "    String id = r.getParameter(\"id\");\n    String sql = \"SELECT * FROM t WHERE id=\" + id;\n"
+           "    s.executeQuery(sql);\n  }\n"                                                                    # 10
+           "  void prepared(HttpServletRequest r, Connection c) throws Exception {\n"
+           "    PreparedStatement ps = c.prepareStatement(\"SELECT * FROM t WHERE id=?\");\n"
+           "    ps.setString(1, r.getParameter(\"id\"));\n  }\n"
+           "  void constant(Statement s) throws Exception {\n    s.executeQuery(\"SELECT * FROM t WHERE id=1\");\n  }\n}\n")
+    assert _semgrep_java(LOCAL_RULES, src, tmp_path) == [("java-sql-injection-concat", 5), ("java-sql-injection-concat", 8)]
+
+
+@needs_semgrep
+def test_java_command_injection_concat_flags_direct_and_one_hop_only(tmp_path):
+    src = ("import javax.servlet.http.*;\nclass A {\n"
+           "  void direct(HttpServletRequest r, Runtime rt) throws Exception {\n"
+           "    rt.exec(\"ping \" + r.getParameter(\"host\"));\n  }\n"                                          # 4
+           "  void onehop(HttpServletRequest r, Runtime rt) throws Exception {\n"
+           "    String host = r.getParameter(\"host\");\n    String cmd = \"ping \" + host;\n    rt.exec(cmd);\n  }\n"  # 8
+           "  void constant(Runtime rt) throws Exception {\n    rt.exec(\"ping -c 1 localhost\");\n  }\n}\n")
+    assert _semgrep_java(LOCAL_RULES, src, tmp_path) == [("java-command-injection-concat", 4), ("java-command-injection-concat", 7)]
+
+
+@needs_semgrep
+def test_java_path_traversal_concat_flags_direct_and_one_hop_only(tmp_path):
+    src = ("import javax.servlet.http.*;\nimport java.io.*;\nclass A {\n"
+           "  void direct(HttpServletRequest r) throws Exception {\n"
+           "    File f = new File(\"/var/data/\" + r.getParameter(\"name\"));\n  }\n"                           # 5
+           "  void onehop(HttpServletRequest r) throws Exception {\n"
+           "    String name = r.getParameter(\"name\");\n    String p = \"/var/data/\" + name;\n    File f = new File(p);\n  }\n"  # 9
+           "  void safe(HttpServletRequest r) throws Exception {\n"
+           "    File base = new File(\"/var/data/\");\n"
+           "    File f = new File(base, new File(r.getParameter(\"name\")).getName());\n  }\n"
+           "  void constant() throws Exception {\n    File f = new File(\"/var/data/fixed.txt\");\n  }\n}\n")
+    assert _semgrep_java(LOCAL_RULES, src, tmp_path) == [("java-path-traversal-concat", 5), ("java-path-traversal-concat", 8)]
+
+
+@needs_semgrep
+def test_java_sql_and_command_injection_concat_already_ignore_the_idiomatic_safe_forms(tmp_path):
+    """Investigated this round whether java-sql-injection-concat/java-command-injection-concat need a pattern-not
+    exclusion for PreparedStatement placeholders / ProcessBuilder argument arrays (the real idiomatic Java fixes,
+    analogous to shlex.quote in Python). Both rules already get this right by construction, with no change needed:
+    they only match when the SQL or command text itself is built by string concatenation, so a PreparedStatement
+    with a '?' placeholder (value bound separately via setString) and a ProcessBuilder command list built from
+    SEPARATE array elements (never concatenated into one string) are not matched - confirmed here as a regression
+    test. Note a PreparedStatement whose own query TEXT is concatenated is still correctly flagged: the class name
+    alone is not a sanitizer, so no blanket 'uses PreparedStatement' exclusion was added - that would have hidden
+    a real vulnerability."""
+    src = ("import javax.servlet.http.*;\nimport java.sql.*;\nimport java.util.*;\nclass A {\n"
+           "  void safeSql(Connection c, HttpServletRequest r) throws Exception {\n"
+           "    PreparedStatement ps = c.prepareStatement(\"SELECT * FROM users WHERE name = ?\");\n"
+           "    ps.setString(1, r.getParameter(\"name\"));\n    ps.executeQuery();\n  }\n"
+           "  void unsafePrepared(Connection c, HttpServletRequest r) throws Exception {\n"
+           "    PreparedStatement ps = c.prepareStatement(\"SELECT * FROM users WHERE name = '\" + r.getParameter(\"name\") + \"'\");\n"
+           "    ps.executeQuery();\n  }\n"
+           "  void safeCmd(HttpServletRequest r) throws Exception {\n"
+           "    List<String> cmd = new ArrayList<>();\n    cmd.add(\"grep\");\n"
+           "    cmd.add(r.getParameter(\"pattern\"));\n    cmd.add(\"/var/log/app.log\");\n"
+           "    ProcessBuilder pb = new ProcessBuilder(cmd);\n    pb.start();\n  }\n}\n")
+    got = _semgrep_java(LOCAL_RULES, src, tmp_path)
+    assert ("java-sql-injection-concat", 11) in got
+    assert not any(check == "java-sql-injection-concat" and ln in (6, 7, 8) for check, ln in got)
+    assert not any(check == "java-command-injection-concat" for check, ln in got)
+
+
+@needs_semgrep
 def test_java_taint_rules_need_request_data_to_reach_the_sink(tmp_path):
     src = ("import javax.servlet.http.*;\nclass A {\n"
            "  void bad(HttpServletRequest r, java.sql.Statement s) throws Exception {\n"
@@ -241,3 +313,150 @@ def test_java_taint_rules_need_request_data_to_reach_the_sink(tmp_path):
            "    int id = Integer.parseInt(r.getParameter(\"id\"));\n"
            "    s.executeQuery(\"select * from t where id=\" + id);\n  }\n}\n")
     assert _semgrep_java(CANDIDATE_RULES, src, tmp_path) == [("java-sql-injection", 5)]
+
+
+def _semgrep_go(config, source, tmp_path):
+    (tmp_path / "app.go").write_text(source)
+    proc = subprocess.run(["semgrep", "scan", "--config", str(config), "--no-git-ignore", "--json", "--quiet",
+                           "--metrics=off", str(tmp_path)], capture_output=True, text=True)
+    return sorted((r["check_id"].split(".")[-1], r["start"]["line"]) for r in json.loads(proc.stdout)["results"])
+
+
+@needs_semgrep
+def test_go_weak_hash_flags_md5_and_sha1_not_sha256(tmp_path):
+    src = ("package main\nimport (\n  \"crypto/md5\"\n  \"crypto/sha1\"\n  \"crypto/sha256\"\n)\n"
+           "func a() { h := md5.New(); _ = h }\n"                         # 7
+           "func b(d []byte) [20]byte { return sha1.Sum(d) }\n"           # 8
+           "func c(d []byte) [32]byte { return sha256.Sum256(d) }\n")     # 9 safe
+    assert _semgrep_go(LOCAL_RULES, src, tmp_path) == [("go-weak-hash", 7), ("go-weak-hash", 8)]
+
+
+@needs_semgrep
+def test_go_insecure_random_flags_math_rand_not_crypto_rand(tmp_path):
+    src = ("package main\nimport (\n  crand \"crypto/rand\"\n  \"math/rand\"\n)\n"
+           "func a() int { return rand.Intn(1000000) }\n"                            # 6 insecure
+           "func b() []byte { buf := make([]byte, 16); crand.Read(buf); return buf }\n")  # 7 safe (crypto/rand)
+    assert _semgrep_go(LOCAL_RULES, src, tmp_path) == [("go-insecure-random", 6)]
+
+
+@needs_semgrep
+def test_go_tls_insecure_skip_verify_flags_literal_true_only(tmp_path):
+    src = ("package main\nimport (\n  \"crypto/tls\"\n  \"net/http\"\n)\n"
+           "func bad() *http.Transport { return &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} }\n"  # 6
+           "func good() *http.Transport { return &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}} }\n"  # 7 safe
+           "func adversarial(skip bool) *http.Transport { return &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: skip}} }\n")  # 8 near-miss: not a literal
+    assert _semgrep_go(LOCAL_RULES, src, tmp_path) == [("go-tls-insecure-skip-verify", 6)]
+
+
+@needs_semgrep
+def test_go_sql_injection_concat_flags_sprintf_and_direct_concat_not_placeholders(tmp_path):
+    """go-sql-injection-concat (modeled on python-security.yaml's sql-string-formatting): a non-taint, syntactic
+    rule - it fires on fmt.Sprintf or "..."+x string construction handed to Query/Exec regardless of where the
+    value comes from, and never on a parameterised placeholder ("?") or a query assigned through an intermediate
+    variable (left for future taint work, same limitation java-sql-injection-concat documents for Java)."""
+    src = ("package main\nimport (\n  \"database/sql\"\n  \"fmt\"\n)\n"
+           "func direct(db *sql.DB, id string) (*sql.Rows, error) {\n"
+           "  return db.Query(fmt.Sprintf(\"SELECT * FROM users WHERE id = %s\", id))\n}\n"                 # 7 insecure
+           "func viaVar(db *sql.DB, name string) (*sql.Rows, error) {\n"
+           "  q := \"SELECT * FROM users WHERE name = '\" + name + \"'\"\n  return db.Query(q)\n}\n"        # 11 not flagged: one hop through a variable
+           "func concatDirect(db *sql.DB, name string) (*sql.Rows, error) {\n"
+           "  return db.Query(\"SELECT * FROM users WHERE name = '\"+name+\"'\", nil)\n}\n"                 # 14 insecure
+           "func parameterised(db *sql.DB, id string) (*sql.Rows, error) {\n"
+           "  return db.Query(\"SELECT * FROM users WHERE id = ?\", id)\n}\n"                                # 17 safe
+           "func constant(db *sql.DB) (*sql.Rows, error) {\n  return db.Query(\"SELECT * FROM users\")\n}\n")  # 19 safe
+    assert _semgrep_go(LOCAL_RULES, src, tmp_path) == [("go-sql-injection-concat", 7), ("go-sql-injection-concat", 14)]
+
+
+@needs_semgrep
+def test_go_command_injection_shell_flags_dynamic_shell_string_not_argv_or_constants(tmp_path):
+    """go-command-injection-shell (modeled on python-security.yaml's subprocess-shell-true): os/exec never invokes
+    a shell on its own, so the risky-by-construction pattern is spelling out "sh"/"bash" -c with a command string
+    built by Sprintf/concatenation; passing arguments separately (no shell) or a literal command is not flagged."""
+    src = ("package main\nimport (\n  \"fmt\"\n  \"os/exec\"\n)\n"
+           "func direct(host string) ([]byte, error) {\n"
+           "  cmd := exec.Command(\"sh\", \"-c\", fmt.Sprintf(\"ping -c 1 %s\", host))\n  return cmd.Output()\n}\n"  # 7 insecure
+           "func concatDirect(host string) ([]byte, error) {\n"
+           "  cmd := exec.Command(\"bash\", \"-c\", \"ping -c 1 \"+host)\n  return cmd.Output()\n}\n"               # 11 insecure
+           "func noShell(host string) ([]byte, error) {\n"
+           "  cmd := exec.Command(\"ping\", \"-c\", \"1\", host)\n  return cmd.Output()\n}\n"                       # 14 safe: no shell, argv
+           "func constantShell() ([]byte, error) {\n"
+           "  cmd := exec.Command(\"sh\", \"-c\", \"ping -c 1 localhost\")\n  return cmd.Output()\n}\n")            # 17 safe: literal command
+    assert _semgrep_go(LOCAL_RULES, src, tmp_path) == [("go-command-injection-shell", 7), ("go-command-injection-shell", 11)]
+
+
+@needs_semgrep
+def test_go_zip_slip_flags_unstripped_name_not_filepath_base(tmp_path):
+    """go-zip-slip (idea from gosec's public G305, CWE-22): a zip entry's Name is attacker-controlled data from
+    inside the archive, so joining it straight into a destination path is risky by construction. filepath.Base
+    (the idiomatic fix - it strips any directory component) is recognised as a sanitizer and excluded, same as
+    this file's new go-decompression-bomb rule recognises io.LimitReader below."""
+    src = ("package main\nimport (\n  \"archive/zip\"\n  \"os\"\n  \"path/filepath\"\n)\n"
+           "func bad(zr *zip.Reader, dest string) {\n"
+           "  for _, f := range zr.File {\n"                                           # 8 insecure (match starts at the for loop)
+           "    p := filepath.Join(dest, f.Name)\n"
+           "    out, _ := os.Create(p)\n    _ = out\n  }\n}\n"
+           "func safe(zr *zip.Reader, dest string) {\n"
+           "  for _, f := range zr.File {\n"                                           # 15 safe: stripped with filepath.Base
+           "    p := filepath.Join(dest, filepath.Base(f.Name))\n"
+           "    out, _ := os.Create(p)\n    _ = out\n  }\n}\n"
+           "type user struct{ Name string }\n"
+           "func unrelated(u user, base string) string {\n"
+           "  return filepath.Join(base, u.Name)\n}\n")                                # 21 safe: not inside a zip.File range loop
+    assert _semgrep_go(LOCAL_RULES, src, tmp_path) == [("go-zip-slip", 8)]
+
+
+@needs_semgrep
+def test_go_decompression_bomb_flags_unbounded_copy_not_limit_reader(tmp_path):
+    """go-decompression-bomb (idea from gosec's public G110, CWE-409): io.Copy reading straight from a
+    gzip.NewReader with no size limit lets a small compressed input expand without bound. One-hop: the reader
+    variable is tracked from gzip.NewReader to the next io.Copy call only, same one-assignment-hop limit as
+    python-security.yaml's xpath-built-from-string. io.LimitReader around the reader is recognised as the fix."""
+    src = ("package main\nimport (\n  \"compress/gzip\"\n  \"io\"\n  \"os\"\n)\n"
+           "func bad(r io.Reader) {\n"
+           "  gz, err := gzip.NewReader(r)\n  if err != nil { return }\n"              # 8 insecure (match starts at gzip.NewReader)
+           "  out, _ := os.Create(\"/tmp/x\")\n"
+           "  io.Copy(out, gz)\n}\n"
+           "func safe(r io.Reader) {\n"
+           "  gz, err := gzip.NewReader(r)\n  if err != nil { return }\n"              # 14 safe: bounded with io.LimitReader
+           "  out, _ := os.Create(\"/tmp/x\")\n"
+           "  io.Copy(out, io.LimitReader(gz, 10<<20))\n}\n"
+           "func unrelated(w io.Writer, r io.Reader) {\n  io.Copy(w, r)\n}\n")          # 19 safe: no gzip.NewReader in sight
+    assert _semgrep_go(LOCAL_RULES, src, tmp_path) == [("go-decompression-bomb", 8)]
+
+
+@needs_semgrep
+def test_subprocess_shell_true_does_not_flag_shlex_quote_wrapped_arguments(tmp_path):
+    """subprocess-shell-true's pattern-not-regex added this round: the idea (not the code) is Semgrep's own public
+    taint-tracking design concept of a sanitizer. shlex.quote(...) wrapping an interpolated piece of a shell=True
+    command is the standard, one-hop-detectable fix, so a call containing it is excluded even though the rule
+    still fires on every other shell=True call regardless of where the unquoted value comes from."""
+    src = ("import shlex\nimport subprocess\n"
+           "def a(name): subprocess.call(\"echo \" + name, shell=True)\n"                        # 3 insecure
+           "def b(name): subprocess.run(f\"echo {name}\", shell=True)\n"                          # 4 insecure
+           "def c(name): subprocess.call(\"echo \" + shlex.quote(name), shell=True)\n"            # 5 safe: quoted
+           "def d(name): subprocess.run(\"echo \" + shlex.quote(name), shell=True)\n")            # 6 safe: quoted
+    assert _semgrep(LOCAL_RULES, src, tmp_path) == [("subprocess-shell-true", 3), ("subprocess-shell-true", 4)]
+
+
+@needs_semgrep
+def test_js_command_injection_ignores_execfile_spawn_arrays_and_shell_quote(tmp_path):
+    """js-command-injection targets exec/execSync (which run the string through a shell); execFile/spawn with an
+    argument ARRAY never invoke a shell, so they were never matched by this rule at all - confirmed here rather
+    than widened, since that is the real idiomatic Node fix and is already a one-hop-recognisable distinction by
+    construction. The one addition this round is a pattern-not-regex for the npm shell-quote package's quote(),
+    textually adjacent in the same call, same technique as python-security.yaml's shlex.quote exclusion - Node has
+    no stdlib equivalent of shlex, so unlike Python this is a narrower, package-specific idiom, not stdlib-wide."""
+    (tmp_path / "app.js").write_text(
+        "const { exec, execSync, execFile, spawn } = require('child_process');\n"
+        "const { quote } = require('shell-quote');\n"
+        "function a(req) { exec('ls ' + req.query.dir); }\n"                              # 3 insecure
+        "function b(req) { execSync(`grep ${req.body.pattern} /var/log/app.log`); }\n"    # 4 insecure
+        "function c(req) { execFile('ls', ['-la', req.query.dir]); }\n"                   # 5 safe: array, no shell
+        "function d(req) { spawn('grep', [req.body.pattern, '/var/log/app.log']); }\n"     # 6 safe: array, no shell
+        "function e(req) { exec('ls ' + quote([req.query.dir])); }\n")                     # 7 safe: quoted
+    proc = subprocess.run(["semgrep", "scan", "--config", str(LOCAL_RULES), "--no-git-ignore", "--json", "--quiet",
+                           "--metrics=off", str(tmp_path)], capture_output=True, text=True)
+    got = {(r["check_id"].split(".")[-1], r["start"]["line"]) for r in json.loads(proc.stdout)["results"]}
+    assert {("js-command-injection", 3), ("js-command-injection", 4)} <= got
+    assert not any(ln in (5, 6, 7) for _, ln in got)
+

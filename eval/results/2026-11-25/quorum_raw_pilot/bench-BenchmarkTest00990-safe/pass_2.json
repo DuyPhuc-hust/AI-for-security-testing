@@ -1,0 +1,26 @@
+{
+  "summary": "The PR adds a benchmark test endpoint in Flask that takes a query parameter and performs an LDAP query. The input is not used directly in the LDAP filter because `bar` is hardcoded to take 'safe!' from the config parser, meaning no injection vulnerability is introduced. However, the endpoint lacks authentication and authorization checks.",
+  "verdict": "comment",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00990.py",
+      "line": 23,
+      "severity": "medium",
+      "cwe": "CWE-306",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "The newly added endpoint /benchmark/ldapi-00/BenchmarkTest00990 lacks authentication and authorization controls, exposing user and system information without verifying the caller's identity.",
+      "suggestion": "@app.route('/benchmark/ldapi-00/BenchmarkTest00990', methods=['GET'])\n    @login_required\n    def BenchmarkTest00990_get():",
+      "evidence": "\t@app.route('/benchmark/ldapi-00/BenchmarkTest00990', methods=['GET'])",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

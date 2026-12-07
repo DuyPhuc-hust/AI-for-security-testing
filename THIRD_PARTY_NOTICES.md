@@ -364,6 +364,62 @@ sequential invoice ids with no ownership check) and an `invoices` table in both 
 secai, not copied, to measure the new oracles the same way `eval/oracle_eval.py` already measures the first
 thirteen (recall 14/14 on the vulnerable build, 0/28 false confirmations on the fixed twin and the safe probes).
 
+### Two more gosec-inspired Go rules, and a Semgrep-taint-tracking-inspired sanitizer exclusion (2026-11-26)
+
+`rules/go-security.yaml` gained two rules from a fresh read of gosec's public G-code list (securego/gosec,
+Apache-2.0, https://github.com/securego/gosec#available-rules - idea only, no gosec source copied; gosec itself
+is AST/SSA based, these are hand-written Semgrep patterns): `go-zip-slip` (gosec **G305**, CWE-22 - a
+`archive/zip` entry's `Name` joined into a destination path with `filepath.Join` without stripping directory
+components lets a crafted archive entry such as `"../../etc/passwd"` write outside the destination directory)
+and `go-decompression-bomb` (gosec **G110**, CWE-409 - `io.Copy` reading straight from a `gzip.NewReader` with
+no size limit lets a small compressed input expand without bound). Both stay one-hop and non-taint, the same
+bar every other rule in this file uses: `go-zip-slip` matches the `for range $ZR.File { ... filepath.Join($DEST,
+$F.Name) ... }` shape directly (not proving `$ZR` came from an untrusted upload) and `go-decompression-bomb`
+tracks the reader variable from `gzip.NewReader(...)` to the very next `io.Copy` call only, the same single-
+variable-assignment hop `python-security.yaml`'s `xpath-built-from-string` already uses. Two gosec categories
+were looked at and rejected again this round, for the reasons already recorded at the top of
+`rules/go-security.yaml`: **G104** (unhandled error on a security-relevant call - a one-hop regex cannot tell an
+ignored `err` from one checked two lines later or by a helper) and **G101** (hardcoded credentials - Go still has
+no single idiomatic "the app secret" call; the existing `hardcoded-cred` name-based lead in
+[`secai/polyglot.py`](secai/polyglot.py) already covers this at lower confidence, no new Semgrep rule added).
+
+Separately, `subprocess-shell-true` in `rules/python-security.yaml` (CWE-78) gained a `pattern-not-regex` that
+excludes a `shell=True` call whose text also contains `shlex.quote(...)`. The idea - not any copied rule text -
+is Semgrep's own public design concept of a *sanitizer* (a function whose output is safe to use even though its
+input was not); `shlex.quote` wrapping an interpolated piece of a shell command is the one widely-idiomatic,
+one-hop-detectable sanitizer for this sink. A matching Go sanitizer was investigated for `go-command-injection-
+shell` (whether an argument had passed through `regexp.MustCompile(...).MatchString` validation) and rejected:
+unlike `shlex.quote`, that validation call is rarely adjacent to the `exec.Command` call it protects, so a
+one-hop textual check would mostly miss it or mismatch an unrelated regex check elsewhere in the function - no
+change was made to that rule this round.
+
+Validated with hand-written fixtures and `semgrep --validate` / `semgrep --config ... --json` directly (not just
+pytest): see `tests/test_rules.py::test_go_zip_slip_flags_unstripped_name_not_filepath_base`,
+`::test_go_decompression_bomb_flags_unbounded_copy_not_limit_reader` and
+`::test_subprocess_shell_true_does_not_flag_shlex_quote_wrapped_arguments`.
+
+### Same sanitizer-exclusion idea checked against JavaScript and Java, one added, one investigated and rejected (2026-11-26)
+
+Following on from `subprocess-shell-true`'s `shlex.quote` exclusion above, `js-command-injection` in
+`rules/javascript-security.yaml` (CWE-78) gained one small `pattern-not-regex` for the npm `shell-quote` package's
+`quote(...)`, textually adjacent in the same `exec`/`execSync` call - again Semgrep's own public *sanitizer*
+design concept, not any copied rule text or package source. Node has no stdlib equivalent of Python's `shlex`, so
+this is a narrower, package-specific idiom rather than a stdlib-wide one. The more impactful, more tractable
+distinction - using `execFile`/`spawn` with an argument array instead of `exec`/`execSync` with a shell string -
+needed no rule change at all: it was already there by construction, since the rule only ever matches
+`exec`/`execSync`, confirmed with a fixture (`tests/test_rules.py::test_js_command_injection_ignores_execfile_spawn_arrays_and_shell_quote`).
+
+For Java, `PreparedStatement` with a `?` placeholder (the real idiomatic SQL-injection fix) and a `ProcessBuilder`
+command list built from separate array elements (the real idiomatic command-injection fix) were checked against
+`java-sql-injection-concat` and `java-command-injection-concat` in `rules/java-security.yaml` and found to already
+not be false positives, because both rules only match when the query or command *text itself* is built by string
+concatenation - no rule change was needed, and no external idea is credited here since this is how the rules
+already worked from first principles, not something borrowed from outside. A blanket "PreparedStatement is safe"
+exclusion was deliberately NOT added: a `PreparedStatement` whose own SQL text is concatenated is still genuinely
+vulnerable (the class name is not a sanitizer), and the existing rule already catches that case correctly -
+adding such an exclusion would have introduced a false negative. See
+`tests/test_rules.py::test_java_sql_and_command_injection_concat_already_ignore_the_idiomatic_safe_forms`.
+
 ## Ideas from three 2026 PR-review papers (adopted AI review; no code, text or data copied)
 
 `secai/pr_counterfactual.py` takes the idea of an *intervention check* from CIVER (arXiv:2610.36010: a genuine defect responds to a targeted
@@ -414,7 +470,7 @@ secai's own `Budget`/`BudgetExhausted` (already built for `secai all --agent`) t
 shared, not duplicated) the existing single-loop `--agent` mode already uses.
 
 See docs/changelog.md (2026-11-28, all entries) and docs/related_work.md §24-25 (including what was deliberately NOT ported, with reasons)
-and README.md "Phạm vi của module 5" for the full account of this round of adoption.
+and README.md "Scope of module 5" for the full account of this round of adoption.
 
 ### ARTEX, first real code port (2026-11-29, under secai's own AGPL-3.0-or-later)
 

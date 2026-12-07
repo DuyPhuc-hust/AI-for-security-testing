@@ -1,0 +1,54 @@
+{
+  "summary": "The PR introduces a new benchmark endpoint that performs an LDAP query using unescaped user input from an HTTP header, leading to LDAP injection.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00506.py",
+      "line": 23,
+      "severity": "high",
+      "cwe": "CWE-306",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "The route /benchmark/ldapi-00/BenchmarkTest00506 lacks authentication and authorization controls, exposing user data retrieval to unauthenticated callers.",
+      "suggestion": "Add authentication and authorization decorators or middleware to protect the endpoint.",
+      "evidence": "\t@app.route('/benchmark/ldapi-00/BenchmarkTest00506', methods=['GET'])",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "testcode/BenchmarkTest00506.py",
+      "line": 48,
+      "severity": "high",
+      "cwe": "CWE-90",
+      "policy_ids": [],
+      "comment": "User input from request headers is directly interpolated into an LDAP filter without proper sanitization or escaping, leading to potential LDAP injection.",
+      "suggestion": "from ldap3.utils.conv import escape_filter_chars\nfilter = f'(&(objectclass=person)(uid={escape_filter_chars(bar)}))'",
+      "evidence": "filter = f'(&(objectclass=person)(uid={bar}))'",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "testcode/BenchmarkTest00506.py",
+      "line": 48,
+      "severity": "high",
+      "cwe": "90",
+      "policy_ids": [],
+      "comment": "User input from request headers is directly interpolated into an LDAP filter without escaping or sanitization, which can lead to LDAP injection.",
+      "suggestion": "filter = f'(&(objectclass=person)(uid={ldap3.utils.conv.escape_filter_chars(bar)}))'",
+      "evidence": "filter = f'(&(objectclass=person)(uid={bar}))'",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

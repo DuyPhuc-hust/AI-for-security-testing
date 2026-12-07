@@ -1,0 +1,24 @@
+{
+  "summary": "The PR adds a benchmark test endpoint that assigns user-supplied input directly into the session without validation or authentication checks.",
+  "verdict": "approve",
+  "comments": [],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {
+    "excluded": 0,
+    "confirmed": 0,
+    "needs_validation": 0,
+    "rejected": 0,
+    "unverified": 0
+  },
+  "review_state": {
+    "schema_version": 1,
+    "findings": [],
+    "last_run": {
+      "head_sha": "2c2a79563054a8d71732e83fd3aeedc4e03a91fa",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

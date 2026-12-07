@@ -1,0 +1,26 @@
+{
+  "summary": "The PR adds an LDAP query endpoint vulnerable to LDAP injection if user-controlled input reaches the query filter. However, in this specific code path, `guess` is hardcoded to 'B', so `bar` always takes the static value 'bob' rather than the cookie input. There are no authentication or authorization checks on the new endpoints, but since no sensitive data or user records are exposed beyond static strings, no exploitable vulnerability is present.",
+  "verdict": "comment",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00077.py",
+      "line": 34,
+      "severity": "medium",
+      "cwe": "306",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "The network-reachable endpoint lacks authentication, allowing unauthenticated users to perform LDAP queries.",
+      "suggestion": "Add an authentication decorator or middleware to verify user identity before processing the request.",
+      "evidence": "\t@app.route('/benchmark/ldapi-00/BenchmarkTest00077', methods=['POST'])",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

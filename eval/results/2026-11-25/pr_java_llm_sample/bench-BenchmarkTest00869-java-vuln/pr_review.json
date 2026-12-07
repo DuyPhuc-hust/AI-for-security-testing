@@ -1,0 +1,78 @@
+{
+  "summary": "The PR introduces a new test servlet that implements a hashing mechanism using SHA-1, which violates security policies regarding secure hashing algorithms.",
+  "verdict": "comment",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00869.java",
+      "line": 74,
+      "severity": "medium",
+      "cwe": "328",
+      "policy_ids": [
+        "POL-01"
+      ],
+      "comment": "SHA-1 is a weak, broken cryptographic hash function and is forbidden for sensitive operations.",
+      "suggestion": "md = java.security.MessageDigest.getInstance(\"SHA-256\", provider[0]);",
+      "evidence": "                md = java.security.MessageDigest.getInstance(\"SHA1\", provider[0]);",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "testcode/BenchmarkTest00869.java",
+      "line": 76,
+      "severity": "medium",
+      "cwe": "CWE-328",
+      "policy_ids": [
+        "POL-01"
+      ],
+      "comment": "SHA-1 is a weak cryptographic hash function and should not be used.",
+      "suggestion": "md = java.security.MessageDigest.getInstance(\"SHA-256\", provider[0]);",
+      "evidence": "md = java.security.MessageDigest.getInstance(\"SHA1\", \"SUN\");",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {},
+  "review_state": {
+    "schema_version": 1,
+    "findings": [
+      {
+        "finding_id": "20d98667742d",
+        "state": "ACTIVE",
+        "path": "testcode/BenchmarkTest00869.java",
+        "line": 74,
+        "severity": "medium",
+        "cwe": "328",
+        "title": "SHA-1 is a weak, broken cryptographic hash function and is forbidden for sensitive operations.",
+        "evidence": "md = java.security.MessageDigest.getInstance(\"SHA1\", provider[0]);",
+        "reopened_count": 0,
+        "first_seen": "2026-11-25T09:55:32.274380Z",
+        "last_seen": "2026-11-25T09:55:32.274380Z"
+      },
+      {
+        "finding_id": "6c5b8bae4264",
+        "state": "ACTIVE",
+        "path": "testcode/BenchmarkTest00869.java",
+        "line": 76,
+        "severity": "medium",
+        "cwe": "CWE-328",
+        "title": "SHA-1 is a weak cryptographic hash function and should not be used.",
+        "evidence": "md = java.security.MessageDigest.getInstance(\"SHA1\", \"SUN\");",
+        "reopened_count": 0,
+        "first_seen": "2026-11-25T09:55:32.274380Z",
+        "last_seen": "2026-11-25T09:55:32.274380Z"
+      }
+    ],
+    "last_run": {
+      "head_sha": "aec0bcafea7fa0439c6795ed72c215c2e8755d54",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "summary": "The PR adds a benchmark test endpoint in Flask. The database query uses parameterized queries correctly. However, the endpoint lacks authentication and authorization checks, which violates the security policy if it exposes sensitive data or user records.",
+  "verdict": "comment",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest01021.py",
+      "line": 23,
+      "severity": "medium",
+      "cwe": "CWE-306",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "The newly added route /benchmark/sqli-00/BenchmarkTest01021 lacks any authentication or authorization decorator/check, making it accessible to anyone over the network.",
+      "suggestion": "@app.route('/benchmark/sqli-00/BenchmarkTest01021', methods=['GET'])\n    @login_required\n    def BenchmarkTest01021_get():",
+      "evidence": "\t@app.route('/benchmark/sqli-00/BenchmarkTest01021', methods=['GET'])",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {},
+  "review_state": {
+    "schema_version": 1,
+    "findings": [
+      {
+        "finding_id": "88446cbd1f0d",
+        "state": "ACTIVE",
+        "path": "testcode/BenchmarkTest01021.py",
+        "line": 23,
+        "severity": "medium",
+        "cwe": "CWE-306",
+        "title": "The newly added route /benchmark/sqli-00/BenchmarkTest01021 lacks any authentication or authorization decorator/check, making it accessible to anyone over the network.",
+        "evidence": "@app.route('/benchmark/sqli-00/BenchmarkTest01021', methods=['GET'])",
+        "reopened_count": 0,
+        "first_seen": "2026-11-26T02:50:12.004832Z",
+        "last_seen": "2026-11-26T02:50:12.004832Z"
+      }
+    ],
+    "last_run": {
+      "head_sha": "e6a780817a3cc10cfc5272e3ca3dbc2b68096acf",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

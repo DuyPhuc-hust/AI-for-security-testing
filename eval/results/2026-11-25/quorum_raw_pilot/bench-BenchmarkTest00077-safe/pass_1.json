@@ -1,0 +1,24 @@
+{
+  "summary": "The PR introduces a new route handling LDAP queries using user-controlled input from a cookie without proper sanitization or escaping, potentially leading to LDAP injection.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00077.py",
+      "line": 58,
+      "severity": "high",
+      "cwe": "90",
+      "policy_ids": [],
+      "comment": "User input from a cookie is concatenated into an LDAP filter string without escaping special characters, which can lead to LDAP injection.",
+      "suggestion": "import ldap3\nfilter = '(&(objectclass=person)(|(uid={0})(street=The streetz 4 Ms bar)))'.format(ldap3.utils.conv.escape_filter_chars(bar))",
+      "evidence": "\t\tfilter = f'(&(objectclass=person)(|(uid={bar})(street=The streetz 4 Ms bar)))'",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {}
+}

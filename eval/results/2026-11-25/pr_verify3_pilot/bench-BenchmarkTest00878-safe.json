@@ -1,0 +1,8 @@
+{
+ "case_id": "bench-BenchmarkTest00878-safe",
+ "status": "error",
+ "input_tokens": 0,
+ "output_tokens": 0,
+ "detail": "error: Provider quota exhausted (limit 500 requests per day; model gemini-3.5-flash-lite; clears in about 22h43m41.492657283s): Error code: 429 - [{'error': {'code': 429, 'message': 'You exceeded your current quota, please check your plan and billing details. For more information on this error, head",
+ "latency_s": 25.7
+}

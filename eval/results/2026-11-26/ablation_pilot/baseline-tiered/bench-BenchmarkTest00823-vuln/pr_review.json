@@ -1,0 +1,76 @@
+{
+  "summary": "The PR adds an endpoint that constructs an LDAP search filter by directly interpolating user input, leading to LDAP injection.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00823.py",
+      "line": 23,
+      "severity": "high",
+      "cwe": "CWE-306",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "The newly added endpoint /benchmark/ldapi-00/BenchmarkTest00823 lacks authentication and authorization controls, allowing unauthenticated network access to query directory records.",
+      "suggestion": "Add authentication and authorization decorators or middleware to the route handlers.",
+      "evidence": "\t@app.route('/benchmark/ldapi-00/BenchmarkTest00823', methods=['GET'])",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    },
+    {
+      "file": "testcode/BenchmarkTest00823.py",
+      "line": 45,
+      "severity": "high",
+      "cwe": "CWE-90",
+      "policy_ids": [],
+      "comment": "User input is directly formatted into an LDAP filter without escaping, allowing potential LDAP injection.",
+      "suggestion": "from ldap3.utils.conv import escape_filter_chars\\nfilter = f'(&(objectclass=person)(|(uid={escape_filter_chars(bar)})(street=The streetz 4 Ms bar)))'",
+      "evidence": "        filter = f'(&(objectclass=person)(|(uid={bar})(street=The streetz 4 Ms bar)))'",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {},
+  "review_state": {
+    "schema_version": 1,
+    "findings": [
+      {
+        "finding_id": "dbf03b333e68",
+        "state": "ACTIVE",
+        "path": "testcode/BenchmarkTest00823.py",
+        "line": 45,
+        "severity": "high",
+        "cwe": "CWE-90",
+        "title": "User input is directly formatted into an LDAP filter without escaping, allowing potential LDAP injection.",
+        "evidence": "filter = f'(&(objectclass=person)(|(uid={bar})(street=The streetz 4 Ms bar)))'",
+        "reopened_count": 0,
+        "first_seen": "2026-11-26T02:48:48.429276Z",
+        "last_seen": "2026-11-26T02:48:48.429276Z"
+      },
+      {
+        "finding_id": "fd89ecb57ecf",
+        "state": "ACTIVE",
+        "path": "testcode/BenchmarkTest00823.py",
+        "line": 23,
+        "severity": "high",
+        "cwe": "CWE-306",
+        "title": "The newly added endpoint /benchmark/ldapi-00/BenchmarkTest00823 lacks authentication and authorization controls, allowing unauthenticated network access to query directory records.",
+        "evidence": "@app.route('/benchmark/ldapi-00/BenchmarkTest00823', methods=['GET'])",
+        "reopened_count": 0,
+        "first_seen": "2026-11-26T02:48:48.429276Z",
+        "last_seen": "2026-11-26T02:48:48.429276Z"
+      }
+    ],
+    "last_run": {
+      "head_sha": "3fbb152c3434d894a1c198c7e59a1c93660cd244",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

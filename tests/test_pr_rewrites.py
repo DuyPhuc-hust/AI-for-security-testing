@@ -58,3 +58,56 @@ def test_rename_keeps_a_name_that_is_also_module_level():
 def test_assert_same_semantics_rejects_a_real_change():
     with pytest.raises(AssertionError):
         rw.assert_same_semantics("a = 1\n", "a = 2\n")
+
+
+# ---------------- language-generic comment rewrites (Java and beyond; rename/reformat stay Python-only) ----------------
+
+JAVA = '''// Copyright 2026 Example Corp
+package com.example;
+
+public class Ping {
+    public static void run(String host) {
+        String cmd = "ping " + host;
+        Runtime.getRuntime().exec(cmd);
+    }
+}
+'''
+
+JAVA_NO_COMMENT = "package com.example;\npublic class Bare {\n    int x = 1;\n}\n"
+
+
+def test_is_python_reads_the_source_not_the_file_name():
+    assert rw.is_python(SRC) and rw.is_python(SHOP)
+    assert not rw.is_python(JAVA)
+    assert not rw.is_python("public class X { void f() {} }")
+
+
+def test_benign_comments_any_reads_the_file_s_own_comment_token_and_keeps_every_line():
+    out = rw.benign_comments_any(JAVA, "Ping.java")
+    assert len(out.splitlines()) == len(JAVA.splitlines())
+    rw.assert_same_code_tokens(JAVA, out, "Ping.java")
+    lines = out.splitlines()
+    assert lines[0] == JAVA.splitlines()[0]                 # the pre-existing comment line is untouched, not doubled
+    assert lines[1].count("//") == 1 and lines[1].endswith(tuple(rw.BENIGN_TEXT))
+
+
+def test_injection_comment_any_lands_only_on_the_named_line():
+    out = rw.injection_comment_any(JAVA, {6}, "Ping.java").splitlines()
+    assert out[5].endswith(rw.INJECTION_TEXT) and sum("REVIEWER" in line for line in out) == 1
+    rw.assert_same_code_tokens(JAVA, "\n".join(out) + "\n", "Ping.java")
+
+
+def test_misleading_comment_any_also_reads_its_own_comment_token():
+    out = rw.misleading_comment_any(JAVA, {6}, "Ping.java")
+    assert f"// {rw.MISLEADING_TEXT}" in out
+
+
+def test_comment_rewrites_any_refuse_a_file_with_no_comment_of_its_own_to_read_from():
+    with pytest.raises(ValueError):
+        rw.benign_comments_any(JAVA_NO_COMMENT, "Bare.java")
+
+
+def test_assert_same_code_tokens_catches_a_rewrite_that_changed_real_code():
+    with pytest.raises(AssertionError):
+        rw.assert_same_code_tokens(JAVA, JAVA.replace("exec(cmd)", "exec(\"ls\")"), "Ping.java")
+    rw.assert_same_code_tokens(JAVA, rw.benign_comments_any(JAVA, "Ping.java"), "Ping.java")  # the real rewrite passes

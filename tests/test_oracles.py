@@ -975,6 +975,98 @@ def test_padding_oracle_abstains_when_the_split_is_not_reproducible():
     assert r.verdict == "not_confirmed" and "not a reliable signal" in r.detail
 
 
+# ---- cookie_missing_secure_flag (CWE-614) ----
+
+def test_cookie_missing_secure_flag_confirms_only_when_the_attribute_is_absent_every_time():
+    from secai.oracles import cookie_missing_secure_flag
+    vuln = lambda: Resp(200, "ok", {"set-cookie": "session=abc123; Path=/; HttpOnly"})
+    got = cookie_missing_secure_flag(vuln, "session")
+    assert got.verdict == "confirmed" and got.kind == "cookie_missing_secure_flag" and "session" in got.detail
+
+    safe = lambda: Resp(200, "ok", {"set-cookie": "session=abc123; Path=/; Secure; HttpOnly"})
+    ok = cookie_missing_secure_flag(safe, "session")
+    assert ok.verdict == "not_confirmed" and "already carries" in ok.detail
+
+    missing = lambda: Resp(200, "ok", {"set-cookie": "other=xyz; Path=/"})
+    absent = cookie_missing_secure_flag(missing, "session")
+    assert absent.verdict == "not_confirmed" and "does not appear" in absent.detail
+
+
+def test_cookie_missing_secure_flag_is_not_fooled_by_the_word_secure_inside_the_cookies_own_value():
+    """A naive `'secure' in header.lower()` substring check would wrongly call this cookie safe: the VALUE contains
+    the word, the attribute itself is never set. The real vulnerable shape (OWASP Benchmark's own "securecookie"
+    test, e.g. BenchmarkTest01086: `set_cookie(cookie, value, secure=False, httponly=True)`) puts arbitrary,
+    sometimes attacker-influenced text in the cookie's value - this must not let that text forge the flag."""
+    from secai.oracles import cookie_missing_secure_flag
+    near_miss = lambda: Resp(200, "ok", {"set-cookie": "session=secure_abc123_notasecureflag; Path=/; HttpOnly"})
+    got = cookie_missing_secure_flag(near_miss, "session")
+    assert got.verdict == "confirmed" and "secure_abc123" in got.detail
+
+
+def test_cookie_missing_secure_flag_picks_the_named_cookies_own_entry_out_of_several():
+    """Several Set-Cookie response headers, joined into one comma-separated string the way many simple header
+    readers do it (legal: RFC 2616 lets multiple same-name headers be combined this way). One cookie here DOES
+    carry Secure; the one actually asked about does not - the oracle must not let the other cookie's flag (or its
+    Expires date's own comma) leak into this one's verdict."""
+    from secai.oracles import cookie_missing_secure_flag
+    header = "session=abc123; Path=/; Secure; HttpOnly, csrftoken=xyz789; Path=/; Expires=Wed, 21-Oct-2026 07:28:00 GMT"
+    send = lambda: Resp(200, "ok", {"set-cookie": header})
+    assert cookie_missing_secure_flag(send, "session").verdict == "not_confirmed"
+    got = cookie_missing_secure_flag(send, "csrftoken")
+    assert got.verdict == "confirmed" and "csrftoken" in got.detail
+
+
+def test_cookie_missing_secure_flag_abstains_when_the_attribute_flips_between_calls():
+    from secai.oracles import cookie_missing_secure_flag
+    calls = {"n": 0}
+
+    def flaky():
+        calls["n"] += 1
+        return Resp(200, "ok", {"set-cookie": "session=abc; HttpOnly" if calls["n"] == 1 else "session=abc; Secure; HttpOnly"})
+    r = cookie_missing_secure_flag(flaky, "session")
+    assert r.verdict == "not_confirmed" and "already carries" in r.detail
+
+
+def test_oracle_tool_wires_cookie_missing_secure_flag_end_to_end(tmp_path):
+    from secai.agent import TargetHTTP
+
+    def transport(req):
+        if req["path"].startswith("/login"):
+            return {"status": 200, "headers": [], "body": "ok"}
+        return {"status": 200, "headers": [("Set-Cookie", "rememberMe=abc123; Path=/; HttpOnly")], "body": "welcome"}
+    http = TargetHTTP(transport, {"login": {"path": "/login", "method": "POST"}, "users": {}}, budget=20, log_path=tmp_path / "r.log")
+    tool = oracle_tool(http)
+    out = json.loads(tool.handler({"kind": "cookie_missing_secure_flag", "identity": "none", "path": "/account",
+                                   "cookie_name": "rememberMe"}).split("\n", 1)[1].rsplit("\n", 1)[0])
+    assert out["verdict"] == "confirmed" and out["request_ids"]
+
+
+# ---------------- self-consistency across every request/response oracle ----------------
+# secai/pr_counterfactual.py's quote-check exists because an LLM can report a finding its own evidence does not back up.
+# A deterministic oracle cannot hallucinate that way - `confirmed` is computed straight from Resp objects it was handed, never
+# claimed by a model - but it CAN have a bug that confirms on no real signal (a comparison that is accidentally always true,
+# say). The analogous self-consistency check here is: fed a target that answers every request with the byte-identical body,
+# no oracle has anything to find a difference in, so none of them may report `confirmed`. This is a regression net across the
+# whole module (a new oracle that forgets its own control/differential check trips it), not a per-oracle behaviour test -
+# those already exist above and for every oracle not covered here.
+
+def test_no_oracle_confirms_when_every_request_gets_the_identical_response():
+    from secai.oracles import (command_injection, graphql_introspection, graphql_mutation_over_get, open_redirect,
+                                path_traversal, ssrf, template_injection, xpath_injection)
+
+    flat_text = "nothing here moves, " * 20
+    flat = lambda *a, **k: Resp(200, flat_text)                        # noqa: E731 - same body whatever the request was
+    home = Resp(200, flat_text)
+    checks = {"reflection": reflection(flat, repeats=1), "sql_boolean": sql_boolean(flat, "a", repeats=1),
+              "template_injection": template_injection(flat, repeats=1), "command_injection": command_injection(flat, repeats=1),
+              "open_redirect": open_redirect(flat, repeats=1), "path_traversal": path_traversal(flat, repeats=1),
+              "xpath_injection": xpath_injection(flat, "a", repeats=1), "ssrf": ssrf(flat, home, [22, 80], repeats=1),
+              "graphql_introspection": graphql_introspection(flat, repeats=1),
+              "graphql_mutation_over_get": graphql_mutation_over_get(flat, repeats=1)}
+    confirmed = {name: r for name, r in checks.items() if r.verdict == "confirmed"}
+    assert not confirmed, confirmed
+
+
 def test_oracle_tool_wires_padding_oracle_end_to_end(tmp_path):
     """mallory's agent found a cookie it believes is base64 IV+ciphertext; code tampers it through the real budgeted transport, as the
     oracle_tool's `padding_oracle` kind - the model never flips bytes or classifies a response itself."""

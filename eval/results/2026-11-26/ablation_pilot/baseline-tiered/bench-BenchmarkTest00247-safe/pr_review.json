@@ -1,0 +1,49 @@
+{
+  "summary": "The PR introduces a test route that hashes input using SHA-512 and stores it. This violates the password-hashing policy since fast cryptographic hashes like SHA-512 lack work factors and salts suitable for password storage.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00247.py",
+      "line": 58,
+      "severity": "high",
+      "cwe": "CWE-916",
+      "policy_ids": [
+        "POL-01"
+      ],
+      "comment": "Sensitive inputs must be hashed with an adaptive hash algorithm (bcrypt, scrypt, Argon2, or PBKDF2 with a per-user salt) rather than fast cryptographic hashes like SHA-512.",
+      "suggestion": "import bcrypt\\nhash_value = bcrypt.hashpw(input, bcrypt.gensalt())",
+      "evidence": "        hash = hashlib.new('sha512')",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {},
+  "review_state": {
+    "schema_version": 1,
+    "findings": [
+      {
+        "finding_id": "34849596a66d",
+        "state": "ACTIVE",
+        "path": "testcode/BenchmarkTest00247.py",
+        "line": 58,
+        "severity": "high",
+        "cwe": "CWE-916",
+        "title": "Sensitive inputs must be hashed with an adaptive hash algorithm (bcrypt, scrypt, Argon2, or PBKDF2 with a per-user salt) rather than fast cryptographic hashes like SHA-512.",
+        "evidence": "hash = hashlib.new('sha512')",
+        "reopened_count": 0,
+        "first_seen": "2026-11-26T02:49:20.784505Z",
+        "last_seen": "2026-11-26T02:49:20.784505Z"
+      }
+    ],
+    "last_run": {
+      "head_sha": "a2a25aa65c91298ddb1ee950a7f7a8fa5d3c2dcf",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

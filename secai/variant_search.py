@@ -88,8 +88,8 @@ def search_variants(root: Path, pattern: VariantPattern, exclude_file: str,
 def find_variants(root: Path, finding: Finding, llm: _StructuredLLM) -> list[Finding]:
     """New, UNVERIFIED candidate Findings at locations structurally similar to one already-confirmed `finding`
     elsewhere in `root`. Each needs the normal triage/verification pass like any other finding - this only
-    proposes where to look again, not called from anywhere in the pipeline yet (see docs/related_work.md §22
-    for the wiring left as future work: a `review --variants` opt-in, run once per confirmed true_positive)."""
+    proposes where to look again. Wired into the pipeline as the `review --variants` opt-in
+    (`secai/cli.py::_variant_search`, run once per confirmed true_positive) - see docs/related_work.md §22."""
     pattern = generate_pattern(finding, llm)
     if pattern is None:
         return []

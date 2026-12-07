@@ -1,0 +1,49 @@
+{
+  "summary": "The PR adds a test servlet that handles file operations based on request headers without path traversal checks or access controls.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00136.java",
+      "line": 78,
+      "severity": "high",
+      "cwe": "CWE-22",
+      "policy_ids": [
+        "POL-07"
+      ],
+      "comment": "Unvalidated user input is concatenated directly to form a file path used in FileOutputStream, allowing potential path traversal (CWE-22).",
+      "suggestion": "java.io.File file = new java.io.File(org.owasp.benchmark.helpers.Utils.TESTFILES_DIR, bar);\nif (!file.toPath().normalize().startsWith(new java.io.File(org.owasp.benchmark.helpers.Utils.TESTFILES_DIR).toPath().normalize())) {\n    throw new SecurityException(\"Access denied\");\n}\nfos = new java.io.FileOutputStream(file, false);",
+      "evidence": "fos = new java.io.FileOutputStream(fileName, false);",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {},
+  "review_state": {
+    "schema_version": 1,
+    "findings": [
+      {
+        "finding_id": "5780b7fd5375",
+        "state": "ACTIVE",
+        "path": "testcode/BenchmarkTest00136.java",
+        "line": 78,
+        "severity": "high",
+        "cwe": "CWE-22",
+        "title": "Unvalidated user input is concatenated directly to form a file path used in FileOutputStream, allowing potential path traversal (CWE-22).",
+        "evidence": "fos = new java.io.FileOutputStream(fileName, false);",
+        "reopened_count": 0,
+        "first_seen": "2026-11-25T09:57:43.893041Z",
+        "last_seen": "2026-11-25T09:57:43.893041Z"
+      }
+    ],
+    "last_run": {
+      "head_sha": "dff7a37ae2895e4d361cbf6be5ea776709412523",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

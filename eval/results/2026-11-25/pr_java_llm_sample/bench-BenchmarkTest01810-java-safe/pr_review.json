@@ -1,0 +1,49 @@
+{
+  "summary": "The pull request adds a new servlet file containing an SQL injection vulnerability where user-supplied input is directly concatenated into a SQL query string.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest01810.java",
+      "line": 49,
+      "severity": "critical",
+      "cwe": "CWE-89",
+      "policy_ids": [
+        "POL-03"
+      ],
+      "comment": "User input retrieved from the request parameter is concatenated directly into the SQL query string, leading to SQL injection.",
+      "suggestion": "String sql = \"SELECT TOP 1 userid from USERS where USERNAME='foo' and PASSWORD=?\";\njava.util.Map<String, Object> results = org.owasp.benchmark.helpers.DatabaseHelper.JDBCtemplate.queryForMap(sql, bar);",
+      "evidence": "        String sql =",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {},
+  "review_state": {
+    "schema_version": 1,
+    "findings": [
+      {
+        "finding_id": "d5fe6b38e7a0",
+        "state": "ACTIVE",
+        "path": "testcode/BenchmarkTest01810.java",
+        "line": 49,
+        "severity": "critical",
+        "cwe": "CWE-89",
+        "title": "User input retrieved from the request parameter is concatenated directly into the SQL query string, leading to SQL injection.",
+        "evidence": "String sql =",
+        "reopened_count": 0,
+        "first_seen": "2026-11-25T09:59:25.533574Z",
+        "last_seen": "2026-11-25T09:59:25.533574Z"
+      }
+    ],
+    "last_run": {
+      "head_sha": "59e42ab9f255606a4cda52b591630e79951bda71",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

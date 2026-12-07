@@ -27,6 +27,7 @@ from urllib.parse import urlparse
 from pydantic import BaseModel
 
 from .llm import DEFAULT_EFFORT, DEFAULT_MODEL, LLM, LLMError
+from .network_guard import is_unsafe_endpoint
 
 PROVIDERS = {
     "anthropic": {"label": "Anthropic (Claude)", "env_key": "ANTHROPIC_API_KEY", "default_model": DEFAULT_MODEL,
@@ -146,7 +147,7 @@ def check_base_url(url: str) -> str:
         ip = ipaddress.ip_address(host)
     except ValueError:
         ip = None
-    if ip is not None and (ip.is_link_local or ip.is_multicast or ip.is_unspecified):
+    if ip is not None and is_unsafe_endpoint(ip):
         raise SettingsError("that address is not allowed (link-local / metadata ranges are blocked)")
     if parsed.scheme == "http":
         local = host == "localhost" or host.endswith(".localhost") or (ip is not None and (ip.is_loopback or ip.is_private))

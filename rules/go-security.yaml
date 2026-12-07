@@ -1,0 +1,173 @@
+# Local Semgrep rules for Go, written for secai from public knowledge of the Go standard library (database/sql,
+# os/exec, crypto, net/http, net/tls) - no rule text copied from another rule set, no OWASP-Benchmark-style
+# corpus existed for Go to measure against this session (unlike rules/java-security.yaml's OWASP BenchmarkJava
+# measurement on 2026-11-25), so every rule here is restricted to a pattern that is risky BY CONSTRUCTION - it
+# needs no data-flow/taint step to be a real weakness, the same bar python-security.yaml's non-taint rules
+# (sql-string-formatting, subprocess-shell-true, weak-hash-md5) and java-security.yaml's config/crypto rules
+# (java-weak-cipher, java-insecure-random, java-tls-validation-off) already use. Before this file, a Go project
+# produced NO static finding at all from secai's own rules (pygments/secai/languages.py already detects Go by
+# content via GoLexer - confirmed before writing this file, nothing to fix there; secai/code_scan.py loads
+# rules/<lang>.yaml only implicitly, by pointing semgrep at the whole rules/ directory, so adding this file is
+# the entire wiring needed, exactly as it was for rules/java-security.yaml).
+#
+# Rejected for this round (would need real taint tracking to be precise, same lesson as java-security.yaml's
+# BenchmarkJava measurement where an interprocedural helper or constant-folded branch defeated a syntax-only
+# rule): path traversal via filepath.Join/os.Open with a request value (CWE-22) - the risky part is whether the
+# joined segment comes from net/http request data, which this project does not have a Go benchmark corpus to
+# validate a one-hop heuristic against (unlike java-path-traversal-concat, which at least had OWASP BenchmarkJava
+# to measure 0 false positives on, even though it found 0 true positives there too); hardcoded credentials
+# (CWE-798) - Go has no single idiomatic "the app secret" call like Python's app.secret_key or a JWT-signing
+# call common enough across libraries to write one narrow pattern for, so a general "string literal assigned to
+# a variable named like a secret" rule would be far noisier than python-security.yaml's hardcoded-flask-secret;
+# text/template vs html/template XSS (CWE-79) - which one is "wrong" depends entirely on whether the rendered
+# output is HTML, which is not visible from the import or the call site alone.
+#
+# Rejected again this round (gosec G-code survey, 2026-11-26, idea only - no gosec source copied): G104 unhandled
+# error on a security-relevant call - a one-hop regex cannot tell "err is ignored" from "err is used two lines
+# later" or "err is checked by a helper", so the rule would either fire on every `_, _ = f.Close()` (most of them
+# fine) or need the exact interprocedural tracking this file's rules deliberately avoid; G101 hardcoded
+# credentials - still no single idiomatic "the app secret" call in Go the way Python has app.secret_key, so no
+# narrow Semgrep pattern was added here, but a broader name-based lead already exists as the "hardcoded-cred"
+# own-pattern check in secai/polyglot.py (CWE-798, Go-specific: a credential-like variable name assigned a
+# string literal of 6+ chars), which is the right place for a lower-confidence name-based lead like this one.
+rules:
+  - id: go-weak-hash
+    languages: [go]
+    severity: WARNING
+    message: MD5 or SHA-1 is a broken or collision-prone hash; do not use it for passwords, signatures or integrity checks.
+    metadata: {cwe: ["CWE-328"]}
+    pattern-either:
+      - pattern: md5.New()
+      - pattern: md5.Sum(...)
+      - pattern: sha1.New()
+      - pattern: sha1.Sum(...)
+
+  - id: go-insecure-random
+    languages: [go]
+    severity: WARNING
+    message: >-
+      math/rand is a predictable PRNG (seeded, reproducible); use crypto/rand for tokens, session ids, password
+      reset codes, API keys or anything an attacker must not be able to guess. Intn/Int31/Int63/Float64/Perm/Shuffle
+      exist only in math/rand (crypto/rand only exposes Read, Int and Prime), so matching these names does not
+      depend on resolving which package an import-aliased "rand" refers to.
+    metadata: {cwe: ["CWE-330"]}
+    pattern-either:
+      - pattern: rand.Intn(...)
+      - pattern: rand.Int31(...)
+      - pattern: rand.Int31n(...)
+      - pattern: rand.Int63(...)
+      - pattern: rand.Int63n(...)
+      - pattern: rand.Float64(...)
+      - pattern: rand.Float32(...)
+      - pattern: rand.Perm(...)
+      - pattern: rand.Shuffle(...)
+
+  - id: go-tls-insecure-skip-verify
+    languages: [go]
+    severity: ERROR
+    message: tls.Config with InsecureSkipVerify true disables certificate validation - the connection can be intercepted and the server impersonated.
+    metadata: {cwe: ["CWE-295"]}
+    pattern: 'tls.Config{..., InsecureSkipVerify: true, ...}'
+
+  # Non-taint sink rule, modeled on python-security.yaml's sql-string-formatting: flags a database/sql query built
+  # by fmt.Sprintf or "..." concatenation, regardless of where the interpolated value comes from - the construction
+  # itself (a format/concat string handed to Query/Exec instead of a parameter placeholder) is the weakness, same
+  # as the Python rule never checking whether %s's argument is attacker-controlled.
+  - id: go-sql-injection-concat
+    languages: [go]
+    severity: ERROR
+    message: SQL query built with fmt.Sprintf or string concatenation instead of a parameterised placeholder ("?" / "$1") - possible SQL injection.
+    metadata: {cwe: ["CWE-89"]}
+    pattern-either:
+      - pattern: $DB.Query(fmt.Sprintf(...), ...)
+      - pattern: $DB.QueryContext($CTX, fmt.Sprintf(...), ...)
+      - pattern: $DB.QueryRow(fmt.Sprintf(...), ...)
+      - pattern: $DB.QueryRowContext($CTX, fmt.Sprintf(...), ...)
+      - pattern: $DB.Exec(fmt.Sprintf(...), ...)
+      - pattern: $DB.ExecContext($CTX, fmt.Sprintf(...), ...)
+      - pattern: $DB.Query("..." + $X, ...)
+      - pattern: $DB.Query("..." + $X + "...", ...)
+      - pattern: $DB.QueryContext($CTX, "..." + $X, ...)
+      - pattern: $DB.QueryContext($CTX, "..." + $X + "...", ...)
+      - pattern: $DB.QueryRow("..." + $X, ...)
+      - pattern: $DB.QueryRow("..." + $X + "...", ...)
+      - pattern: $DB.QueryRowContext($CTX, "..." + $X, ...)
+      - pattern: $DB.QueryRowContext($CTX, "..." + $X + "...", ...)
+      - pattern: $DB.Exec("..." + $X, ...)
+      - pattern: $DB.Exec("..." + $X + "...", ...)
+      - pattern: $DB.ExecContext($CTX, "..." + $X, ...)
+      - pattern: $DB.ExecContext($CTX, "..." + $X + "...", ...)
+
+  # Non-taint sink rule, modeled on python-security.yaml's subprocess-shell-true: os/exec never invokes a shell on
+  # its own (unlike Python's subprocess with shell=True), so the equivalent risky-by-construction pattern is
+  # spelling out a shell explicitly ("sh"/"bash" -c) with a command string that is itself built by Sprintf or
+  # concatenation rather than passed as a literal - the construction is the weakness regardless of where the
+  # interpolated piece comes from, same bar as the SQL rule above.
+  - id: go-command-injection-shell
+    languages: [go]
+    severity: ERROR
+    message: exec.Command runs a shell ("sh"/"bash" -c) with a command string built by fmt.Sprintf or concatenation - possible command injection.
+    metadata: {cwe: ["CWE-78"]}
+    pattern-either:
+      - pattern: exec.Command("sh", "-c", fmt.Sprintf(...))
+      - pattern: exec.Command("bash", "-c", fmt.Sprintf(...))
+      - pattern: exec.Command("/bin/sh", "-c", fmt.Sprintf(...))
+      - pattern: exec.Command("/bin/bash", "-c", fmt.Sprintf(...))
+      - pattern: exec.Command("sh", "-c", "..." + $X)
+      - pattern: exec.Command("bash", "-c", "..." + $X)
+      - pattern: exec.Command("/bin/sh", "-c", "..." + $X)
+      - pattern: exec.Command("/bin/bash", "-c", "..." + $X)
+
+  # New this round, idea from gosec's public G-code list (securego/gosec, Apache-2.0) - G305 "zip slip": an
+  # archive entry's Name field is attacker-controlled (it comes from inside the archive, not from the archive's
+  # own path), so joining it straight into a destination path with filepath.Join lets a crafted entry name such
+  # as "../../etc/passwd" write outside the intended directory. This is one-hop and risky by construction, same
+  # bar as the rules above: it does not need to prove the archive itself came from an untrusted source. The
+  # idiomatic fix (filepath.Base(f.Name), which strips any directory component) is recognised as a sanitizer and
+  # excluded, the same sanitizer-recognition idea used for shlex.quote(...) in rules/python-security.yaml's
+  # subprocess-shell-true.
+  - id: go-zip-slip
+    languages: [go]
+    severity: ERROR
+    message: >-
+      Zip archive entry's Name is joined into a destination path without stripping directory components -
+      a crafted archive entry (e.g. "../../etc/passwd") can write outside the destination directory (zip
+      slip). Use filepath.Base(f.Name) (or validate the joined path stays under dest) before writing.
+    metadata: {cwe: ["CWE-22"]}
+    patterns:
+      - pattern: |
+          for $_, $F := range $ZR.File {
+              ...
+              filepath.Join($DEST, $F.Name)
+              ...
+          }
+      - pattern-not: |
+          for $_, $F := range $ZR.File {
+              ...
+              filepath.Join($DEST, filepath.Base($F.Name))
+              ...
+          }
+
+  # New this round, idea from gosec's public G-code list - G110 "potential DoS via decompression bomb": a
+  # gzip.Reader produced by gzip.NewReader is copied with io.Copy and no size limit, so a small compressed
+  # payload can expand without bound and exhaust memory or disk. One-hop: the reader returned by gzip.NewReader
+  # is tracked to the very next io.Copy call that reads it, the same one-variable-assignment hop already used by
+  # rules/python-security.yaml's xpath-built-from-string ($Q assigned, then used at $F.XPath($Q)). Wrapping the
+  # reader in io.LimitReader before the copy is recognised as the fix and excluded.
+  - id: go-decompression-bomb
+    languages: [go]
+    severity: WARNING
+    message: >-
+      io.Copy reads straight from a gzip.NewReader with no size limit - a small compressed input can expand
+      to exhaust memory or disk (decompression bomb). Wrap the reader with io.LimitReader (or use io.CopyN)
+      before copying it.
+    metadata: {cwe: ["CWE-409"]}
+    patterns:
+      - pattern: |
+          $GZ, $ERR := gzip.NewReader(...)
+          ...
+          io.Copy($W, $GZ)
+      - pattern-not: |
+          $GZ, $ERR := gzip.NewReader(...)
+          ...
+          io.Copy($W, io.LimitReader($GZ, ...))

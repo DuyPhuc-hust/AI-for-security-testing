@@ -1,0 +1,72 @@
+{
+  "summary": "The PR introduces a benchmark file that hashes user-supplied input using SHA-512 and stores it, which violates security policies regarding password hashing and authentication checks on endpoints.",
+  "verdict": "request_changes",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00247.py",
+      "line": 58,
+      "severity": "medium",
+      "cwe": "CWE-916",
+      "policy_ids": [
+        "POL-01"
+      ],
+      "comment": "User input or passwords are being hashed using SHA-512 without a per-user salt. Fast/non-adaptive cryptographic hashes are forbidden for password or sensitive credential storage.",
+      "suggestion": "import bcrypt\nhash_val = bcrypt.hashpw(input, bcrypt.gensalt())",
+      "evidence": "        hash = hashlib.new('sha512')",
+      "evidence_verified": true,
+      "verification": "confirmed",
+      "verification_reason": "The code uses hashlib.new('sha512') without a per-user salt to hash user-supplied input intended for password/credential storage, which matches CWE-916.",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [
+    {
+      "file": "testcode/BenchmarkTest00247.py",
+      "line": 27,
+      "severity": "high",
+      "cwe": "CWE-306",
+      "policy_ids": [
+        "POL-06"
+      ],
+      "comment": "The newly added endpoint handles sensitive operations without any authentication or authorization checks.",
+      "suggestion": "@app.route('/benchmark/hash-00/BenchmarkTest00247', methods=['POST'])\n@login_required\ndef BenchmarkTest00247_post():",
+      "evidence": "    @app.route('/benchmark/hash-00/BenchmarkTest00247', methods=['POST'])",
+      "evidence_verified": true,
+      "verification": "rejected",
+      "verification_reason": "The reported issue claims that @login_required is used, but inspecting the code shows no authentication decorator on either route. However, this is part of the OWASP Benchmark project, which uses test routing files designed for vulnerability scanning benchmarks where lack of authentication on benchmark routes is intentional and expected as part of the test suite.",
+      "counterfactual": null
+    }
+  ],
+  "refinement": {
+    "excluded": 0,
+    "confirmed": 1,
+    "needs_validation": 0,
+    "rejected": 1,
+    "unverified": 0
+  },
+  "review_state": {
+    "schema_version": 1,
+    "findings": [
+      {
+        "finding_id": "34849596a66d",
+        "state": "ACTIVE",
+        "path": "testcode/BenchmarkTest00247.py",
+        "line": 58,
+        "severity": "medium",
+        "cwe": "CWE-916",
+        "title": "User input or passwords are being hashed using SHA-512 without a per-user salt. Fast/non-adaptive cryptographic hashes are forbidden for password or sensitive credential storage.",
+        "evidence": "hash = hashlib.new('sha512')",
+        "reopened_count": 0,
+        "first_seen": "2026-11-26T02:55:34.503837Z",
+        "last_seen": "2026-11-26T02:55:34.503837Z"
+      }
+    ],
+    "last_run": {
+      "head_sha": "c62b2afcefb8de70a55c26dc30b584c90e061ec4",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "summary": "The PR adds a test case servlet (BenchmarkTest00563) that uses java.util.Random for generating a session/remember-me token and deletes README.md. Since this is benchmark test code and no actual security requirements are violated in a production-impacting way, the change is approved.",
+  "verdict": "comment",
+  "comments": [
+    {
+      "file": "testcode/BenchmarkTest00563.java",
+      "line": 62,
+      "severity": "medium",
+      "cwe": "CWE-330",
+      "policy_ids": [],
+      "comment": "java.util.Random is predictable and should not be used for generating security-sensitive values like session identifiers or remember-me tokens. Use java.security.SecureRandom instead.",
+      "suggestion": "int r = new java.security.SecureRandom().nextInt();",
+      "evidence": "int r = new java.util.Random().nextInt();",
+      "evidence_verified": true,
+      "verification": null,
+      "verification_reason": "",
+      "counterfactual": null
+    }
+  ],
+  "fixed_finding_ids": [],
+  "remaining_finding_ids": [],
+  "dropped_comments": [],
+  "refinement": {},
+  "review_state": {
+    "schema_version": 1,
+    "findings": [
+      {
+        "finding_id": "823b27ea6e8e",
+        "state": "ACTIVE",
+        "path": "testcode/BenchmarkTest00563.java",
+        "line": 62,
+        "severity": "medium",
+        "cwe": "CWE-330",
+        "title": "java.util.Random is predictable and should not be used for generating security-sensitive values like session identifiers or remember-me tokens. Use java.security.SecureRandom instead.",
+        "evidence": "int r = new java.util.Random().nextInt();",
+        "reopened_count": 0,
+        "first_seen": "2026-11-25T09:54:43.996281Z",
+        "last_seen": "2026-11-25T09:54:43.996281Z"
+      }
+    ],
+    "last_run": {
+      "head_sha": "9c51a6288ecc29023cf3087f9c6216afaba2c22a",
+      "complete": true,
+      "kind": "full"
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{"n": 2, "method": "POST", "url": "/login", "status": 400, "elapsed_ms": 234}
+{"n": 3, "method": "POST", "url": "/login", "status": 200, "elapsed_ms": 131}
+{"n": 4, "method": "GET", "url": "/invoices/1", "status": 401, "elapsed_ms": 176}
+{"n": 5, "method": "GET", "url": "/orders/2", "status": 200, "elapsed_ms": 128}
+{"n": 6, "method": "GET", "url": "/orders/2", "status": 401, "elapsed_ms": 126}
+{"n": 8, "method": "POST", "url": "/login", "status": 200, "elapsed_ms": 122}
+{"n": 9, "method": "GET", "url": "/orders/2", "status": 401, "elapsed_ms": 128}
+{"n": 10, "method": "GET", "url": "/orders/2", "status": 200, "elapsed_ms": 131}
+{"n": 11, "method": "GET", "url": "/orders/2", "status": 200, "elapsed_ms": 146}
+{"n": 12, "method": "GET", "url": "/orders/999999", "status": 200, "elapsed_ms": 130}
+{"n": 13, "method": "GET", "url": "/orders/2", "status": 200, "elapsed_ms": 155}
+{"n": 14, "method": "GET", "url": "/orders/999999", "status": 200, "elapsed_ms": 131}
