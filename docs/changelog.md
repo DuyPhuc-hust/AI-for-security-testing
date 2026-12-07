@@ -3163,3 +3163,29 @@ Case `BenchmarkTest00207`/`BenchmarkTest00869` (2 comment gần trùng cho cùng
 
 **Kết luận: đóng đề xuất #4 (không làm - đi ngược chủ ý thiết kế đã port có căn cứ rõ ràng)**; đề xuất #3 giữ
 nguyên, không đóng, chỉ chưa tới lúc áp dụng.
+
+## 2026-12-07: Test web UI lần đầu trong trình duyệt thật (Playwright headless Chromium) - không tốn quota
+
+Chương 3 (`docs/chuong3_thiet_ke_he_thong.md` §3.9) ghi rõ giao diện web "chưa được test trên trình duyệt
+thật, mới chỉ kiểm tra cú pháp JS, khởi động server, và việc phục vụ file đúng". Chạy `python -m secai serve`
+thật, dùng `npx playwright` (Chromium headless, không cần cài gì thêm ngoài `npm install playwright` trong
+scratchpad) để đi qua golden path: tạo project mới → upload design doc (.md) + source code (.zip,
+`samples/vuln_shop`) → mở "Options" trên card Code review, bật "SAST tools only (no AI, no API key needed)"
+(không tốn quota) → bấm Run → vào tab Results xem run ở trạng thái "done" → mở report chi tiết.
+
+**Kết quả: không tìm thấy bug.** Toàn bộ luồng hoạt động đúng như mô tả trong code:
+- Dialog `<dialog>` native cho "New project" hoạt động (fill tên, submit, tự chuyển sang tab Inputs).
+- Hai upload card (Design document / Source code) độc lập, mỗi card tự báo trạng thái "uploaded"/số file.
+- Card "Options" mở ra đúng 3 checkbox (`no_llm`, save-tokens, agent mode) - khớp với code `app.js`.
+- Report hiển thị đầy đủ: 13 finding, bảng ID/severity/location, code snippet trích dẫn nguyên văn, mục
+  "Filtered false positives" kèm lý do constant-flow, nút xuất MD/JSON/SARIF.
+- Tab Policies: 61 template, preset, filter theo category/severity, search - hoạt động đúng.
+- **0 console error** trong suốt phiên (`page.on("console")`/`page.on("pageerror")` theo dõi toàn bộ).
+
+Không test: luồng xác thực (không có, có chủ đích), review có LLM thật (tốn quota, không cần thiết để xác
+nhận UI hoạt động), agent mode qua UI, dynamic scan/security test qua UI (cần `secai_target.yaml`), responsive
+trên màn hình nhỏ. Script test (`drive.js`, Playwright) không commit vào repo - là driver một-lần cho việc
+xác minh thủ công này, giống quy ước các script một-lần khác của dự án.
+
+**Cập nhật `docs/chuong3_thiet_ke_he_thong.md` §3.9**: sửa câu "chưa được test trên trình duyệt thật" thành đã
+test golden path, không tìm thấy bug, kèm những gì chưa test (đã nêu ở trên).

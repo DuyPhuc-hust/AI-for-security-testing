@@ -469,7 +469,11 @@ treats "default" as *absent*: design `guides`; threats `catalog`; review `verify
 `candidate_rules`, `no_secrets`, `incremental` (using the ledger from the most recent review); pr `tiered`; every module has
 `agent` and `max_steps`. `service.validate_options` checks values right at the API boundary (422 on error), and a test locks in
 that **every option the UI can send is actually read by the service**, so the two sides cannot silently drift apart.
-*The interface has not yet been tested in a real browser*: only JS syntax, server startup, and correct file serving are checked.
+*Tested in a real browser* (headless Chromium via Playwright, 2026-12-07, see changelog): golden path verified
+end to end — create project, upload design doc + source zip, run Code review with `no_llm` (no API key
+needed), view the completed run's report (findings table, cited code, filtered false positives, MD/JSON/SARIF
+export), browse the Policies tab — zero console errors, no bug found. Not yet covered: a real LLM-backed run,
+agent mode, dynamic scan/security tests (need `secai_target.yaml`), and small-screen layouts.
 
 ## 3.10. Summary of safety boundaries throughout
 
