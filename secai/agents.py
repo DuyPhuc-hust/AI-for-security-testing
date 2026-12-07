@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import uuid
 from pathlib import Path
 
@@ -48,10 +49,11 @@ HIGH_PRIORITY, MAX_MUST_READ = 2.5, 12     # a file this high in secai.file_rank
 MIN_FILES_READ = 5        # the coverage gate asks a code-review agent to open at least this many files
 
 
-def _loop(llm, tools, limits: dict) -> AgentLoop:
+def _loop(llm, tools, limits: dict, shared_llm: bool = False, charge_seconds: bool = True) -> AgentLoop:
     return AgentLoop(llm, tools, max_steps=limits.get("max_steps", DEFAULT_MAX_STEPS),
                      max_tokens=limits.get("max_tokens", DEFAULT_MAX_TOKENS),
-                     timeout=limits.get("timeout", DEFAULT_TIMEOUT), budget=limits.get("budget"))
+                     timeout=limits.get("timeout", DEFAULT_TIMEOUT), budget=limits.get("budget"),
+                     shared_llm=shared_llm, charge_seconds=charge_seconds)
 
 
 def _opened(run: AgentRun, tool: str = "read_file") -> set[str]:
@@ -1401,7 +1403,11 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
                 note for exactly which shared objects had to become thread-safe for that to be true)."""
                 sub_limits = {"max_steps": worker_max_steps, "max_tokens": limits.get("max_tokens", DEFAULT_MAX_TOKENS),
                              "timeout": limits.get("timeout", DEFAULT_TIMEOUT), "budget": shared_budget}
-                return _loop(llm, tools, sub_limits).run(
+                # Concurrent workers share `llm` and run side by side: count each one's tokens per call (not
+                # a diff of the shared usage, which would include the others'), and charge the round's
+                # wall-clock time once on the main thread below rather than N overlapping times here.
+                concurrent = max_concurrent_workers > 1
+                return _loop(llm, tools, sub_limits, shared_llm=concurrent, charge_seconds=not concurrent).run(
                     WORKER_SYSTEM_PLANNED, _worker_task(intent, max_requests - http.count), WorkerResult,
                     gate=lambda result, _run: scan_gate(ScanReport(findings=result.findings, secure_entry_points=[]), http))
 
@@ -1451,6 +1457,7 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
                         continue
                     dispatchable.append((intent, cap_warnings))
                 if dispatchable:
+                    batch_started = time.monotonic()
                     with ThreadPoolExecutor(max_workers=min(max_concurrent_workers, len(dispatchable))) as pool:
                         futures = {pool.submit(_run_worker, intent): (intent, cap_warnings) for intent, cap_warnings in dispatchable}
                         for future in as_completed(futures):
@@ -1464,6 +1471,7 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
                                     _mark_failed(intent, "worker_error", cap_warnings)
                                 continue
                             _merge_result(intent, run, cap_warnings)
+                    shared_budget.charge(seconds=time.monotonic() - batch_started)
             if stopped_early:
                 break
         from .dynamic_scan import (enforce_entry_point_coverage, keep_cited, keep_coverage_cited, keep_coverage_consistent,

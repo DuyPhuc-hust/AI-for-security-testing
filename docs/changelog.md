@@ -3192,3 +3192,39 @@ Docker thật) xanh; suite đầy đủ **1455 passed, 1 skipped**.
 model sẽ thử lại kiểu đó) - không viết là "đã đo được tiết kiệm ngân sách thật trên model thật ở lần này", chỉ
 viết đúng điều chắc chắn: cơ chế chặn đã có, đã kiểm bằng test tái hiện đúng 3 ca lỗi thật đã ghi nhận, và
 không làm hỏng gì (suite xanh, kết quả lần đo này vẫn tốt).
+
+## 2026-12-07 (tiếp): đọc kỹ code module 5 tìm ra 2 lỗi làm sai lệch chính các phép đo `--planner` — đã sửa
+
+Đọc toàn bộ code module 5 (không chạy model) tìm ra hai lỗi thật, cả hai đều có thể đã kìm số lỗi tìm được
+trong các lần đo `--planner` hôm 2026-12-06/07. Vì vậy kết luận ở mục trên ("nút thắt là chất lượng thực thi
+của model nhỏ") **chưa đứng vững** cho tới khi đo lại sau bản sửa này.
+
+**1. Trần token so sai đại lượng (`secai/agent.py`, `AgentLoop._run`).** Vòng lặp so tổng token TÍCH LUỸ của
+đối tượng LLM (từ lúc tạo, gồm cả planner và mọi worker trước) với `max_tokens` — mà `max_tokens` lại bị kẹp
+về phần ngân sách chung CÒN LẠI. Hậu quả: khi một scan `--planner` đã dùng khoảng nửa quỹ 600k token, mọi worker
+mới thấy `used >= max_tokens` ngay trước bước đầu tiên và dừng với `max_tokens` mà không gọi tool nào.
+`--planner` nâng mặc định bước/thời gian (200/3600s) nhưng không nâng token, nên lỗi này chạm đúng các lần đo.
+Cùng chỗ, khi `--worker-concurrency N>1`: mỗi worker tính token bằng hiệu `llm.usage` trước/sau của LLM DÙNG
+CHUNG, nên cộng cả token của worker khác chạy song song; và mỗi worker trừ thời gian thực của riêng nó, nên
+quỹ giây cạn nhanh khoảng N lần.
+**Sửa:** mỗi lượt chạy chỉ đếm token của chính nó (`AgentLoop.tokens_used()`). Chế độ mặc định: hiệu `llm.usage`
+kể từ đầu lượt chạy (vẫn tính được cả lời gọi LLM bên trong tool). Chế độ chạy song song (`shared_llm=True`, chỉ
+dùng cho worker của planner khi N>1, vì tool của scan không gọi LLM): cộng usage theo từng lời gọi, lấy từ
+trường mới `Turn.usage` mà `LLM`/`OpenAICompatLLM` điền từ response thật. Thời gian của một lượt chạy song song
+được trừ một lần trên luồng chính bằng thời gian thực của cả lượt (`charge_seconds=False` cho worker).
+
+**2. Regex kiểm header (commit ee6a0dd) chặn nhầm giá trị hợp lệ.** `_HEADER_LIKE_VALUE_RE` khớp mọi giá trị bắt
+đầu bằng `token:`, nên `Origin: http://evil.example`, `Referer: https://…`, `X-Forwarded-Host: evil.com:8080`
+đều bị từ chối. Hậu quả: agent không thể kiểm CSRF, open redirect, Host header bằng `http_request`.
+**Sửa:** chỉ coi là "cả dòng header bị nhét vào giá trị" khi sau dấu `:` có khoảng trắng, đúng như dòng header
+thật và đúng ca đã đo được (`"X-Forwarded-For: 127.0.0.1"`).
+
+**Test:** 3 test hồi quy mới trong `tests/test_agent.py`, đã xác nhận cả 3 **fail trên code cũ** và pass sau
+khi sửa: một lượt chạy trên quỹ đã dùng 60/100 token vẫn làm việc và chỉ bị trừ phần của nó; một vòng lặp chia
+sẻ LLM với worker song song chỉ bị trừ token của chính nó và không bị trừ giây; URL và host:port được chấp
+nhận làm giá trị header.
+
+**Chưa làm:** đo lại `--planner` (tuần tự và song song, K=3) bằng model thật sau bản sửa. Các lỗi khác tìm được
+trong cùng lần đọc code (retester không đăng nhập, oracle JWT "damaged signature" đổi `A`→`B` chỉ khác bit đệm
+base64 nên có thể báo sai, `Host`/`Cookie` do model gửi bị bỏ âm thầm, `--capability-strict` bỏ qua intent có
+`gains` rỗng, trùng id probe khi `--specialize`…) **chưa sửa**.

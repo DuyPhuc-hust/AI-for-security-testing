@@ -200,7 +200,9 @@ hơn nhiều**, vì đây là đồ án về công cụ phòng thủ:
   đúng (8-10 intent lặp/lần bị chặn thật, giữ ~6-7 risk_area khác nhau được thử ổn định mỗi lần so với 4-8 dao
   động trước đó) nhưng số lỗi xác nhận cuối cùng không tăng rõ (tuần tự ~1,0/18 cả trước/sau; concurrency 1,67
   → 1,33/18, trong nhiễu N=3) — nút thắt còn lại là chất lượng thực thi từng giả thuyết của model nhỏ, không
-  phải lãng phí ngân sách (đã đóng). Những gì cố tình KHÔNG lấy từ ARTEX, và vì sao: xem
+  phải lãng phí ngân sách (đã đóng) - **đính chính cùng ngày:** đọc code sau đó tìm ra trần token so sai đại
+  lượng (worker mới dừng ở bước 0 khi quỹ đã dùng khoảng một nửa) và regex header chặn nhầm URL, cả hai đã sửa,
+  nên kết luận này chưa đứng vững cho tới khi đo lại. Những gì cố tình KHÔNG lấy từ ARTEX, và vì sao: xem
   [docs/related_work.md](docs/related_work.md) §25.
   **Lần đầu port code thật, không chỉ ý tưởng** (2026-11-29, sau khi secai chuyển sang AGPL-3.0 — xem mục
   "Giấy phép" cuối README): [secai/argv_rules.py](secai/argv_rules.py) ← `intercept/argv.go` của ARTEX — suy ra

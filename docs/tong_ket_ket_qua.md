@@ -164,3 +164,10 @@ lặp bị chặn mỗi lần, số risk_area thực sự khác nhau được th
 nút thắt thật nằm ở chất lượng thực thi từng giả thuyết của chính model nhỏ (vd. tự đặt sai key header 3 lần
 liền, hoặc tự đánh giá một request bị chặn đúng là "finding"), không phải ở việc planner lãng phí ngân sách
 (đã đóng). Không viết là "2 sửa này cải thiện recall" — chỉ đúng điều đo được.
+
+**Đính chính cùng ngày 2026-12-07:** đọc kỹ code module 5 tìm ra hai lỗi có thể đã kìm chính các số đo ở bảng
+trên: (1) trần token so tổng token tích luỹ của cả scan với phần ngân sách còn lại, nên khi đã dùng khoảng nửa
+quỹ, worker mới dừng ngay ở bước 0; chạy song song còn tính trùng token và thời gian giữa các worker; (2) regex
+kiểm header chặn nhầm URL và host:port (Origin, Referer, X-Forwarded-Host). Cả hai đã sửa, có test hồi quy
+(chi tiết ở `docs/changelog.md`). Vì vậy câu "nút thắt là chất lượng thực thi của model nhỏ" **chưa đứng vững**
+cho tới khi đo lại `--planner` sau bản sửa.

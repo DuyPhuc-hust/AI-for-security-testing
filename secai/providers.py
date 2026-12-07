@@ -163,7 +163,8 @@ class OpenAICompatLLM:
             # Gemini 3 (OpenAI-compatible endpoint) rejects the next request unless this comes back verbatim
             extra = getattr(c, "extra_content", None) or (getattr(c, "model_extra", None) or {}).get("extra_content")
             calls.append(ToolCall(c.id, c.function.name, args if isinstance(args, dict) else {}, extra))
-        return Turn(message.content or "", calls)
+        return Turn(message.content or "", calls,
+                    usage=((response.usage.prompt_tokens or 0, response.usage.completion_tokens or 0) if response.usage else None))
 
 
 # Hosts known to accept `content: null` on an assistant message that carries tool calls (the OpenAI spec allows it). Others (Ollama, vLLM,

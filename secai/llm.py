@@ -363,7 +363,8 @@ class LLM:
             raise LLMBadToolCall("your reply was cut off because it was too long. Be concise: one short sentence "
                                  "per rationale/evidence field, no repetition, and submit again")
         return Turn("".join(b.text for b in response.content if b.type == "text"),
-                    [ToolCall(b.id, b.name, dict(b.input)) for b in response.content if b.type == "tool_use"])
+                    [ToolCall(b.id, b.name, dict(b.input)) for b in response.content if b.type == "tool_use"],
+                    usage=(response.usage.input_tokens, response.usage.output_tokens))
 
 
 def _anthropic_messages(history: list[dict]) -> list[dict]:

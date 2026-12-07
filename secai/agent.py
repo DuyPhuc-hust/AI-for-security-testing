@@ -84,6 +84,11 @@ class ToolCall:
 class Turn:
     text: str
     calls: list[ToolCall]
+    # (input, output) tokens of THIS one call, when the provider reports it. Needed when several agent loops
+    # share one LLM object at once (`--worker-concurrency N>1`): a before/after diff of the shared
+    # `llm.usage` would then also count other threads' calls. None = unknown (fake/cached LLMs), in which case
+    # the loop falls back to that diff.
+    usage: tuple[int, int] | None = None
 
 
 @dataclass
@@ -184,12 +189,21 @@ class Budget:
 
 class AgentLoop:
     def __init__(self, llm: AgentLLM, tools: list[Tool], max_steps: int = DEFAULT_MAX_STEPS,
-                 max_tokens: int = DEFAULT_MAX_TOKENS, timeout: float = DEFAULT_TIMEOUT, budget: Budget | None = None):
+                 max_tokens: int = DEFAULT_MAX_TOKENS, timeout: float = DEFAULT_TIMEOUT, budget: Budget | None = None,
+                 shared_llm: bool = False, charge_seconds: bool = True):
+        """`shared_llm=True`: other threads use the same `llm` while this loop runs, so this run's tokens are
+        summed per call (`Turn.usage`) instead of diffing `llm.usage`, which would also count theirs. Only
+        safe when no TOOL of this loop calls the LLM itself (true for the scan tools), because such calls would
+        not be counted. `charge_seconds=False`: the caller charges wall-clock time to the budget itself (N
+        loops running in parallel for t seconds spent t seconds, not N*t)."""
         if any(t.name == SUBMIT for t in tools):
             raise ValueError(f"{SUBMIT!r} is reserved")
         self.llm, self.tools, self.gate = llm, {t.name: t for t in tools}, None
         self.last_call_tokens = (0, 0)
         self.max_steps, self.max_tokens, self.timeout, self.budget = max_steps, max_tokens, timeout, budget
+        self.shared_llm, self.charge_seconds = shared_llm, charge_seconds
+        self._spent0 = 0          # llm.usage total when this run started (exclusive-LLM accounting)
+        self._own_tokens = 0      # tokens summed per call (shared-LLM accounting)
         if budget is not None:
             if budget.exhausted():
                 raise BudgetExhausted(f"the shared agent budget is used up ({budget.exhausted()}): {budget.summary()}")
@@ -210,7 +224,7 @@ class AgentLoop:
         history: list[dict] = [{"role": "user", "text": task}]
         run = AgentRun(result=None)
         started, nudges, limit_hit = time.monotonic(), 0, None
-        spent0 = self.llm.usage["input_tokens"] + self.llm.usage["output_tokens"]
+        self._spent0, self._own_tokens = self._llm_total(), 0
         try:
             return self._run(run, system, history, specs, submit, schema, started, nudges, limit_hit)
         except LLMError as e:
@@ -219,12 +233,22 @@ class AgentLoop:
             raise
         finally:
             if self.budget is not None:     # what this run used comes out of the pool, whatever way it ended
-                self.budget.charge(run.steps, self.llm.usage["input_tokens"] + self.llm.usage["output_tokens"] - spent0,
-                                   time.monotonic() - started)
+                self.budget.charge(run.steps, self.tokens_used(),
+                                   time.monotonic() - started if self.charge_seconds else 0.0)
+
+    def _llm_total(self) -> int:
+        u = getattr(self.llm, "usage", None) or {}
+        return u.get("input_tokens", 0) + u.get("output_tokens", 0)
+
+    def tokens_used(self) -> int:
+        """Tokens THIS run has spent so far. It used to be compared as the LLM's lifetime total against
+        `max_tokens`, which is clamped to what the shared Budget has LEFT - so once about half a planner scan's
+        token pool was used, every later worker hit max_tokens before its first step (measured 2026-12-07)."""
+        return self._own_tokens if self.shared_llm else self._llm_total() - self._spent0
 
     def _run(self, run, system, history, specs, submit, schema, started, nudges, limit_hit) -> AgentRun:
         while True:
-            used = self.llm.usage["input_tokens"] + self.llm.usage["output_tokens"]
+            used = self.tokens_used()
             if limit_hit is None:
                 if run.steps >= self.max_steps:
                     limit_hit = "max_steps"
@@ -360,7 +384,11 @@ class AgentLoop:
             gathered.append(chunk)
         user = (f"{task}\n\n# Evidence you gathered with your tools (untrusted data)\n" + "\n\n".join(gathered)
                 + "\n\nProduce the final result now from this evidence. Cite only what appears above.")
-        run.result, run.stopped = self.llm.structured(system, user, schema), "structured_fallback"
+        before = self._llm_total()
+        try:
+            run.result, run.stopped = self.llm.structured(system, user, schema), "structured_fallback"
+        finally:   # structured() reports no per-call usage; under a shared LLM this diff may include other
+            self._own_tokens += max(0, self._llm_total() - before)   # threads' calls - a rare fallback, over- not under-counts
         return run
 
     @staticmethod
@@ -383,7 +411,11 @@ class AgentLoop:
         turn = with_retry(lambda: self.llm.agent_turn(system, history, specs), getattr(self.llm, "on_wait", None),
                           budget=getattr(self.llm, "wait_budget", TOTAL_WAIT))
         after = getattr(self.llm, "usage", None) or {}
-        self.last_call_tokens = (max(0, after.get("input_tokens", 0) - before.get("input_tokens", 0)), max(0, after.get("output_tokens", 0) - before.get("output_tokens", 0)))
+        usage = getattr(turn, "usage", None)
+        self.last_call_tokens = (tuple(usage) if usage is not None else
+                                 (max(0, after.get("input_tokens", 0) - before.get("input_tokens", 0)),
+                                  max(0, after.get("output_tokens", 0) - before.get("output_tokens", 0))))
+        self._own_tokens += sum(self.last_call_tokens)
         return turn
 
     def _execute(self, call: ToolCall, specs: list[Tool]) -> tuple[str, bool]:
@@ -660,7 +692,10 @@ BODY_CHARS = 1000
 _HEADER_TOKEN_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
 # A VALUE that itself looks like "Name: rest" - the whole header line pasted into one field instead of split
 # into name/value, e.g. {"r": "X-Forwarded-For: 127.0.0.1"} instead of {"X-Forwarded-For": "127.0.0.1"}.
-_HEADER_LIKE_VALUE_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+:\s*\S")
+# The colon must be followed by whitespace, as in a real header line: without that requirement (first version,
+# commit ee6a0dd) legitimate values such as an Origin/Referer URL ("http://evil.example") or a host:port
+# ("evil.com:8080") were refused, which blocked CSRF, open-redirect and Host-header tests through http_request.
+_HEADER_LIKE_VALUE_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+:[ \t]+\S")
 
 
 def validate_header_name(name: str) -> None:

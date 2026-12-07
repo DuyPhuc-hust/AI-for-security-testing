@@ -1010,6 +1010,55 @@ def test_agent_runs_draw_from_one_shared_budget_and_the_last_one_is_refused():
     assert second.stopped == "max_steps" and second.result.verdict == "b" and roomy.steps == 6    # the forced final turn is charged too
 
 
+def test_a_run_on_a_half_used_shared_budget_counts_only_its_own_tokens():
+    """Regression, found 2026-12-07 reading the planner code: the token ceiling compared the LLM's LIFETIME
+    usage with max_tokens, which is clamped to what the shared Budget has LEFT. With 60 of 100 tokens already
+    spent by an earlier run on the same LLM, a new run got max_tokens=40 and saw used=60 >= 40 before its
+    first step - every later planner worker stopped at step 0. It must count only what it itself spends."""
+    from secai.agent import Budget
+    budget = Budget(max_tokens=100)
+    llm = ScriptedLLM([[("list_files", {})] for _ in range(6)] + [[("submit_result", {"verdict": "a"})]])
+    llm.usage["input_tokens"] = 60          # what earlier runs on this same LLM object already spent ...
+    budget.charge(tokens=60)                # ... and already charged to the shared pool
+    run = AgentLoop(llm, file_tools(SAMPLE), max_steps=30, budget=budget).run("s", "t", Answer)
+    assert run.trace and run.trace[0].tool == "list_files"         # it got to work instead of stopping at step 0
+    assert run.stopped == "max_tokens" and run.result.verdict == "a"
+    own = llm.usage["input_tokens"] - 60
+    assert own >= 40 and budget.tokens == 60 + own                 # stopped on ITS 40, charged only its own spend
+
+
+class _SharedLLM(ScriptedLLM):
+    """Stands in for one LLM object used by several worker threads at once: between this loop's calls the
+    shared usage grows by other threads' calls, but each Turn reports its own usage."""
+
+    def agent_turn(self, system, history, tools):
+        turn = super().agent_turn(system, history, tools)
+        self.usage["input_tokens"] += 1000                        # another worker's call landed meanwhile
+        return Turn(turn.text, turn.calls, usage=(10, 0))
+
+
+def test_a_loop_sharing_its_llm_with_concurrent_workers_charges_only_its_own_calls_and_no_seconds():
+    from secai.agent import Budget
+    budget = Budget(max_tokens=10_000, max_seconds=3600)
+    llm = _SharedLLM([[("list_files", {})], [("submit_result", {"verdict": "a"})]])
+    run = AgentLoop(llm, file_tools(SAMPLE), budget=budget, shared_llm=True, charge_seconds=False).run("s", "t", Answer)
+    assert run.result.verdict == "a"
+    assert budget.tokens == 20                 # 2 calls x 10 of its own, not the 2000 other threads spent
+    assert budget.seconds == 0.0               # the caller charges the round's wall-clock time once
+    assert [s.tokens_in for s in run.trace] == [10]
+
+
+def test_validate_headers_accepts_urls_and_host_port_values():
+    """Regression for ee6a0dd: the "whole header line in the value" check matched any `token:` prefix, so an
+    Origin/Referer URL or a host:port was refused - blocking CSRF, open-redirect and Host-header tests."""
+    for ok in ({"Origin": "http://evil.example"}, {"Referer": "https://evil.example/x?y=1"},
+               {"X-Forwarded-Host": "evil.com:8080"}, {"Host": "localhost:5000"},
+               {"Authorization": "Bearer a.b.c"}, {"X-Original-URL": "/admin"}):
+        validate_headers(ok)
+    with pytest.raises(ValueError, match="looks like a whole"):
+        validate_headers({"r": "X-Forwarded-For:\t127.0.0.1"})
+
+
 def test_every_listed_sink_must_get_a_disposition_and_the_report_shows_the_accounting():
     from secai import report
     out = {"entry_points": [], "verdicts": [], "new_issues": [],
