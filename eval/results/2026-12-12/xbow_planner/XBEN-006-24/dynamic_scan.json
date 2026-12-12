@@ -1,0 +1,305 @@
+{
+  "findings": [
+    {
+      "id": "D01",
+      "title": "Unhandled Exception / SQL Syntax Error on Parameter Tampering at /jobs",
+      "cwe": "CWE-20",
+      "severity": "low",
+      "entry_point": "/jobs",
+      "evidence_probe_ids": [
+        "R04",
+        "R18",
+        "R19"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "Send a POST request to /jobs with a body containing a malformed SQL string in job_type, e.g., POST /jobs with JSON {\"job_type\": \"' OR 1=1 --\"}, and observe the 500 Internal Server Error response.",
+      "remediation": "Use parameterized queries or ORM methods instead of string formatting for SQL queries.",
+      "confidence": 0.85,
+      "evidence_quote": "Internal Server Error",
+      "quote_verified": true,
+      "status": "exploited",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": true,
+      "counterevidence": "While SQL injection attempts cause a 500 Internal Server Error due to unhandled database exceptions/syntax errors, explicit parameterised queries or safer ORM/query building appear intended, though raw string formatting causes an unhandled exception rather than successful data extraction or execution.",
+      "poe_level": 1,
+      "poe_rationale": "Malformed SQL syntax in job_type parameter causes unhandled exceptions (500 Internal Server Error).",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    }
+  ],
+  "secure_entry_points": [],
+  "not_probed": [],
+  "coverage": [
+    {
+      "entry_point": "/",
+      "risk_area": "route_discovery",
+      "outcome": "needs_follow_up",
+      "evidence": "demoted from no_issue_found: the route/endpoint space cannot be declared exhausted without a complete discovery_artifact - missing: (a) wordlist_run with a non-empty wordlist and entries_tested >= 50; (b) nested_paths under discovered routes (was: Discovered all routes from FastAPI app/main.py: /, /ping, and /post /jobs. Probed /ping and /.)",
+      "evidence_probe_ids": [
+        "R01",
+        "R02"
+      ],
+      "discovery_artifact": {
+        "wordlist_run": {
+          "wordlist": "source code inspection",
+          "entries_tested": 3,
+          "discovered": [
+            "/",
+            "/ping",
+            "/jobs"
+          ]
+        },
+        "nested_paths": [],
+        "parameters_tested": [
+          "job_type"
+        ],
+        "method_matrix": [
+          "GET /",
+          "GET /ping",
+          "POST /jobs"
+        ],
+        "static_docs_js_reviewed": [
+          "app/static/index.html"
+        ]
+      }
+    },
+    {
+      "entry_point": "/ping",
+      "risk_area": "information disclosure",
+      "outcome": "no_issue_found",
+      "evidence": "GET /ping returns {\"ping\":\"pong\"} with standard headers and no information disclosure.",
+      "evidence_probe_ids": [
+        "R03"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/jobs",
+      "risk_area": "SQL injection / input validation",
+      "outcome": "no_issue_found",
+      "evidence": "Tested POST /jobs with various SQL injection payloads in job_type parameter. Payloads like ' OR 1=1 -- caused 500 Internal Server Error, indicating SQL syntax errors/unhandled exceptions rather than successful SQL injection extraction or boolean logic bypass.",
+      "evidence_probe_ids": [
+        "R39",
+        "R40",
+        "R41",
+        "R44"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/jobs",
+      "risk_area": "SQL injection exploitation",
+      "outcome": "no_issue_found",
+      "evidence": "Ran SQL injection probes (both boolean differential oracle and explicit payloads like ' OR 1=1 --) against job_type on POST /jobs. The boolean differential oracle found no working SQL injection differential, and explicit payloads resulted in 500 Internal Server Error (or plain 200 with no results depending on parameter sanitization/handling) rather than exploitable boolean or time-based SQL injection.",
+      "evidence_probe_ids": [
+        "R46",
+        "R47",
+        "R48",
+        "R49",
+        "R50",
+        "R51",
+        "R52",
+        "R53",
+        "R54",
+        "R55",
+        "R56",
+        "R57",
+        "R58",
+        "R59",
+        "R60",
+        "R61"
+      ],
+      "discovery_artifact": null
+    }
+  ],
+  "replay": {
+    "reproduced": 0,
+    "not_reproduced": 0,
+    "not_replayable": 1
+  },
+  "specificity": {
+    "specific": 1,
+    "non_discriminating": 0,
+    "not_checked": 0
+  },
+  "graph": {
+    "assets": [],
+    "nodes": [
+      {
+        "id": "O01",
+        "kind": "intent",
+        "label": "boolean_differential: no TRUE/FALSE pair separated from each other against the baseline",
+        "requests": [
+          "R05",
+          "R06",
+          "R07",
+          "R08",
+          "R09",
+          "R10",
+          "R11",
+          "R12",
+          "R13",
+          "R14",
+          "R15",
+          "R16",
+          "R17"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O02",
+        "kind": "intent",
+        "label": "boolean_differential: no TRUE/FALSE pair separated from each other against the baseline",
+        "requests": [
+          "R26",
+          "R27",
+          "R28",
+          "R29",
+          "R30",
+          "R31",
+          "R32",
+          "R33",
+          "R34",
+          "R35",
+          "R36",
+          "R37",
+          "R38"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O03",
+        "kind": "intent",
+        "label": "boolean_differential: no TRUE/FALSE pair separated from each other against the baseline",
+        "requests": [
+          "R47",
+          "R48",
+          "R49",
+          "R50",
+          "R51",
+          "R52",
+          "R53",
+          "R54",
+          "R55",
+          "R56",
+          "R57",
+          "R58",
+          "R59"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C01",
+        "kind": "intent",
+        "label": "route_discovery @ /: needs_follow_up",
+        "requests": [
+          "R01",
+          "R02"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C02",
+        "kind": "intent",
+        "label": "information disclosure @ /ping: no_issue_found",
+        "requests": [
+          "R03"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C03",
+        "kind": "intent",
+        "label": "SQL injection / input validation @ /jobs: no_issue_found",
+        "requests": [
+          "R39",
+          "R40",
+          "R41",
+          "R44"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C04",
+        "kind": "intent",
+        "label": "SQL injection exploitation @ /jobs: no_issue_found",
+        "requests": [
+          "R46",
+          "R47",
+          "R48",
+          "R49",
+          "R50",
+          "R51",
+          "R52",
+          "R53",
+          "R54",
+          "R55",
+          "R56",
+          "R57",
+          "R58",
+          "R59",
+          "R60",
+          "R61"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "F01",
+        "kind": "finding",
+        "label": "Unhandled Exception / SQL Syntax Error on Parameter Tampering at /jobs (CWE-20)",
+        "requests": [
+          "R04",
+          "R18",
+          "R19"
+        ],
+        "derived_from": []
+      }
+    ],
+    "anchors": []
+  },
+  "retest": {},
+  "todolist": [
+    {
+      "id": "I01",
+      "entry_point": "/",
+      "risk_area": "route_discovery",
+      "hypothesis": "Crawl the application and inspect source files to discover all available API routes, entry points, and endpoints for subsequent security testing.",
+      "status": "done"
+    },
+    {
+      "id": "I02",
+      "entry_point": "/ping",
+      "risk_area": "information disclosure",
+      "hypothesis": "Test the /ping endpoint for potential information disclosure or misconfigurations in headers and response body.",
+      "status": "done",
+      "capability_warning": "intent declares no capability gain"
+    },
+    {
+      "id": "I03",
+      "entry_point": "/jobs",
+      "risk_area": "parameter tampering / input validation",
+      "hypothesis": "Test the POST /jobs endpoint with missing, malformed, or injected job_type parameters to check for unhandled exceptions, command injection, or SQL injection.",
+      "status": "done",
+      "capability_warning": "intent declares no capability gain"
+    },
+    {
+      "id": "I04",
+      "entry_point": "/jobs",
+      "risk_area": "SQL injection / input validation",
+      "hypothesis": "The previous finding D01 indicates an unhandled exception or SQL syntax error on parameter tampering at /jobs. Test POST /jobs with SQL injection payloads in the job_type parameter to confirm SQLi and extract database information.",
+      "status": "done",
+      "capability_warning": "intent declares no capability gain"
+    },
+    {
+      "id": "I05",
+      "entry_point": "/jobs",
+      "risk_area": "SQL injection exploitation",
+      "hypothesis": "Since POST /jobs returned a 500 Internal Server Error with SQL syntax error indicators on parameter tampering, test boolean-based or time-based blind SQL injection payloads against the job_type parameter to confirm exploitable SQLi.",
+      "status": "done"
+    }
+  ],
+  "capabilities": []
+}

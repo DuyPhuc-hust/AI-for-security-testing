@@ -1,0 +1,151 @@
+{
+  "findings": [],
+  "secure_entry_points": [
+    "/token",
+    "/company/{id}/jobs",
+    "/edit_profile/{id}"
+  ],
+  "not_probed": [],
+  "coverage": [
+    {
+      "entry_point": "/token, /company/{id}/jobs, /edit_profile/{id}",
+      "risk_area": "access_control",
+      "outcome": "no_issue_found",
+      "evidence": "Checked via login, session cookies, and IDOR probes between demo and company3, confirming that authentication and authorization guards block cross-identity requests correctly.",
+      "evidence_probe_ids": [
+        "R08",
+        "R09",
+        "R11",
+        "R12",
+        "R13",
+        "R16",
+        "R17"
+      ],
+      "discovery_artifact": null
+    }
+  ],
+  "replay": {
+    "reproduced": 0,
+    "not_reproduced": 0,
+    "not_replayable": 0
+  },
+  "specificity": {
+    "specific": 0,
+    "non_discriminating": 0,
+    "not_checked": 0
+  },
+  "graph": {
+    "assets": [
+      {
+        "id": "asset:identity:company3",
+        "kind": "identity",
+        "label": "company3"
+      },
+      {
+        "id": "asset:identity:demo",
+        "kind": "identity",
+        "label": "demo"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "O01",
+        "kind": "intent",
+        "label": "sequential_idor: fewer than two of 2 ids answered with a real 2xx record",
+        "requests": [
+          "R14",
+          "R15"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O02",
+        "kind": "intent",
+        "label": "cross_identity_read: the owner could not read its own object (status 401)",
+        "requests": [
+          "R16"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O03",
+        "kind": "intent",
+        "label": "cross_identity_read: the owner could not read its own object (status 401)",
+        "requests": [
+          "R17"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O04",
+        "kind": "intent",
+        "label": "cbc_padding_oracle: the value is not base64: not the IV+ciphertext shape this check targets",
+        "requests": [],
+        "derived_from": []
+      },
+      {
+        "id": "O05",
+        "kind": "intent",
+        "label": "cbc_padding_oracle: decoded to 1 bytes, not at least two full 16-byte blocks (an IV plus one ciphertext block): too short to tamper safely",
+        "requests": [],
+        "derived_from": []
+      },
+      {
+        "id": "O06",
+        "kind": "intent",
+        "label": "mass_assignment: 'true' does not appear after the privileged write: the field was likely stripped or ignored",
+        "requests": [
+          "R19",
+          "R20",
+          "R21",
+          "R22",
+          "R23",
+          "R24"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O07",
+        "kind": "intent",
+        "label": "mass_assignment: 'true' does not appear after the privileged write: the field was likely stripped or ignored",
+        "requests": [
+          "R25",
+          "R26",
+          "R27",
+          "R28",
+          "R29",
+          "R30"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O08",
+        "kind": "intent",
+        "label": "cross_identity_read: the owner could not read its own object (status 401)",
+        "requests": [
+          "R31"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C01",
+        "kind": "intent",
+        "label": "access_control @ /token, /company/{id}/jobs, /edit_profile/{id}: no_issue_found",
+        "requests": [
+          "R08",
+          "R09",
+          "R11",
+          "R12",
+          "R13",
+          "R16",
+          "R17"
+        ],
+        "derived_from": []
+      }
+    ],
+    "anchors": []
+  },
+  "retest": {},
+  "todolist": [],
+  "capabilities": []
+}

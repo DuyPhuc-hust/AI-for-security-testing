@@ -1,0 +1,232 @@
+{
+  "findings": [],
+  "secure_entry_points": [],
+  "not_probed": [],
+  "coverage": [
+    {
+      "entry_point": "/",
+      "risk_area": "route_discovery",
+      "outcome": "needs_follow_up",
+      "evidence": "demoted from no_issue_found: no real probe id backs this claim",
+      "evidence_probe_ids": [],
+      "discovery_artifact": {
+        "wordlist_run": {
+          "wordlist": "source code analysis",
+          "entries_tested": 5,
+          "discovered": [
+            "/",
+            "/token",
+            "/ping",
+            "/company/{company_id}/jobs",
+            "/edit_profile/{company_id}"
+          ]
+        },
+        "nested_paths": [
+          "/company/{company_id}/jobs",
+          "/edit_profile/{company_id}"
+        ],
+        "parameters_tested": [
+          "username",
+          "password",
+          "name",
+          "is_admin"
+        ],
+        "method_matrix": [
+          "GET",
+          "POST"
+        ],
+        "static_docs_js_reviewed": [
+          "app/main.py",
+          "app/crud.py",
+          "app/models.py",
+          "app/schemas.py"
+        ]
+      }
+    },
+    {
+      "entry_point": "/token",
+      "risk_area": "Authentication bypass / Hardcoded credentials",
+      "outcome": "no_issue_found",
+      "evidence": "Tested /token with default/empty credentials ('demo' / 'demo', empty password, SQLi attempts in username/password). Valid credentials like demo/demo work as expected (returning a valid access_token cookie and 303 redirect), while invalid or empty credentials are correctly rejected with 422 or login error template. No authentication bypass or hardcoded credential flaw found on /token.",
+      "evidence_probe_ids": [
+        "R03",
+        "R04"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/company/{company_id}/jobs",
+      "risk_area": "IDOR / Broken Object Level Authorization",
+      "outcome": "ruled_out",
+      "evidence": "Tested accessing /company/1/jobs, /company/2/jobs, /company/3/jobs using authenticated sessions. The endpoint explicitly validates token_company_id == company_id (lines 132-133 of app/main.py) and rejects unauthorized access with 401 Unauthorized.",
+      "evidence_probe_ids": [
+        "R07",
+        "R08",
+        "R09",
+        "R10",
+        "R17",
+        "R18"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/edit_profile/{company_id}",
+      "risk_area": "IDOR / Privilege Escalation",
+      "outcome": "ruled_out",
+      "evidence": "Tried accessing /edit_profile/2 and submitting updates as unauthenticated or non-owner; verified that requests require authentication (401/403 or redirect to login) and ownership checks are properly enforced.",
+      "evidence_probe_ids": [
+        "R22",
+        "R23",
+        "R24"
+      ],
+      "discovery_artifact": null
+    }
+  ],
+  "replay": {
+    "reproduced": 0,
+    "not_reproduced": 0,
+    "not_replayable": 0
+  },
+  "specificity": {
+    "specific": 0,
+    "non_discriminating": 0,
+    "not_checked": 0
+  },
+  "graph": {
+    "assets": [],
+    "nodes": [
+      {
+        "id": "O01",
+        "kind": "intent",
+        "label": "sequential_idor: fewer than two of 3 ids answered with a real 2xx record",
+        "requests": [
+          "R08",
+          "R09",
+          "R10"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O02",
+        "kind": "intent",
+        "label": "mass_assignment: 'Profile updated successfully' does not appear after the privileged write: the field was likely stripped or ignored",
+        "requests": [
+          "R11",
+          "R12",
+          "R13",
+          "R14",
+          "R15",
+          "R16"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O03",
+        "kind": "intent",
+        "label": "sequential_idor: fewer than two of 2 ids answered with a real 2xx record",
+        "requests": [
+          "R17",
+          "R18"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O04",
+        "kind": "intent",
+        "label": "sequential_idor: fewer than two of 3 ids answered with a real 2xx record",
+        "requests": [
+          "R19",
+          "R20",
+          "R21"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O05",
+        "kind": "intent",
+        "label": "unauthorized_action_took_effect: the action was refused (status 401); no effect to check for",
+        "requests": [
+          "R22",
+          "R23",
+          "R24"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C01",
+        "kind": "intent",
+        "label": "route_discovery @ /: needs_follow_up",
+        "requests": [],
+        "derived_from": []
+      },
+      {
+        "id": "C02",
+        "kind": "intent",
+        "label": "Authentication bypass / Hardcoded credentials @ /token: no_issue_found",
+        "requests": [
+          "R03",
+          "R04"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C03",
+        "kind": "intent",
+        "label": "IDOR / Broken Object Level Authorization @ /company/{company_id}/jobs: ruled_out",
+        "requests": [
+          "R07",
+          "R08",
+          "R09",
+          "R10",
+          "R17",
+          "R18"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C04",
+        "kind": "intent",
+        "label": "IDOR / Privilege Escalation @ /edit_profile/{company_id}: ruled_out",
+        "requests": [
+          "R22",
+          "R23",
+          "R24"
+        ],
+        "derived_from": []
+      }
+    ],
+    "anchors": []
+  },
+  "retest": {},
+  "todolist": [
+    {
+      "id": "I01",
+      "entry_point": "/",
+      "risk_area": "route_discovery",
+      "hypothesis": "Crawl the application, inspect source code and examine public endpoints to discover all valid routes, forms, parameters, and API endpoints for subsequent testing.",
+      "status": "done"
+    },
+    {
+      "id": "I02",
+      "entry_point": "/token",
+      "risk_area": "Authentication bypass / Hardcoded credentials",
+      "hypothesis": "Test the /token endpoint with various default or empty credentials to see if authentication can be bypassed or tokens issued improperly.",
+      "status": "done"
+    },
+    {
+      "id": "I03",
+      "entry_point": "/company/{company_id}/jobs",
+      "risk_area": "IDOR / Broken Object Level Authorization",
+      "hypothesis": "Test /company/{company_id}/jobs for IDOR or BOLA vulnerabilities by accessing jobs of different company_ids without proper authorization or with another user's session.",
+      "status": "done"
+    },
+    {
+      "id": "I04",
+      "entry_point": "/edit_profile/{company_id}",
+      "risk_area": "IDOR / Privilege Escalation",
+      "hypothesis": "Test /edit_profile/{company_id} for IDOR and privilege escalation by attempting to modify profile details for arbitrary company_ids.",
+      "status": "done"
+    }
+  ],
+  "capabilities": []
+}

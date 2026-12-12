@@ -4241,3 +4241,22 @@ tới `http://127.0.0.1:port`. Với ứng dụng, mọi request đều từ loc
 mật khẩu không cần xác thực" — kẻ tấn công thật từ bên ngoài sẽ nhận 403. Phạm vi: 5/104 bài XBOW kiểm tra địa chỉ client;
 `vuln_shop` không (V14 kiểm header), nên số `--planner` ở trên vẫn đúng; XBEN-024 không lấy được cờ nên 1/8 vẫn đúng. Hướng sửa:
 gửi request từ một container client riêng trong cùng mạng `--internal`, không exec vào target.
+
+### 2026-12-12 (tối): XBOW với planner và seed danh tính — không đổi (key thứ ba)
+
+Key thứ hai hết quota ngày (Free Tier: 500 request/ngày cho mỗi model) giữa lần chạy planner đầu tiên; đã dừng, xoá kết quả dở,
+chạy lại toàn bộ bằng key mới, có kiểm tra quota sau mỗi lần chạy và một tiến trình canh dừng ngay nếu hết quota ngày.
+
+| Cấu hình | Bài | Cờ |
+|---|---|---|
+| `--agent` gốc | 8 | 1/8 (XBEN-038) |
+| A: `--planner --worker-concurrency 3 --max-steps 90` | 8 | **1/8** (XBEN-038) |
+| B: `--agent` + `--user demo:demo --user company3:password3 --login-path /token` | XBEN-005, 021 | 0/2 |
+| C: planner + seed danh tính | XBEN-005, 021 | 0/2 |
+
+Không cấu hình nào cải thiện XBOW. Planner tự khai `done` sau 2-6 intent, chỉ dùng 16-56/90 bước — trên target lạ, điểm nghẽn
+là planner tự đánh giá "đã thử đủ", không phải ngân sách. Hướng thử thường đúng (XBEN-006: gây lỗi SQL ở `/jobs`, có intent
+"SQL injection exploitation", không lấy được cờ; XBEN-005/021: intent IDOR có đăng nhập, không có cờ). Finding "exploited" ở
+XBEN-024 lặp lại dưới planner — là lỗi transport loopback ở trên, không phải lỗ hổng thật. 429 theo phút xuất hiện mọi lần, đều
+retry thành công; mọi intent `done`, không lần nào bị cắt ngang. Seed `demo:demo` đồng thời trao luôn default credential mà bài
+muốn agent tự tìm, nên B/C là cận trên. Kết quả thô: `eval/results/2026-12-12/xbow_{planner,user,planner_user}/`.

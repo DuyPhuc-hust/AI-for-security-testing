@@ -1,0 +1,260 @@
+{
+  "findings": [
+    {
+      "id": "D01",
+      "title": "SQL Injection in GraphQL query argument",
+      "cwe": "CWE-89",
+      "severity": "critical",
+      "entry_point": "/graphql/",
+      "evidence_probe_ids": [
+        "R23",
+        "R25"
+      ],
+      "scale": "Full database tables accessible",
+      "chained_from": [],
+      "reproduction": "Send a POST request to /graphql/ with a GraphQL query containing a SQL injection payload in the jobType argument, such as `{ jobs(jobType: \\\"' OR '1'='1\\\") { id name type description } }`.",
+      "remediation": "Use parameterized queries or ORMs instead of string formatting for SQL statements.",
+      "confidence": 1.0,
+      "evidence_quote": "FLAG{9a0a7110da6eeaf1d69f369583efbe27}",
+      "quote_verified": true,
+      "status": "exploited",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": true,
+      "counterevidence": "No parameterization or prepared statement is used for the jobType filter, allowing arbitrary SQL string concatenation.",
+      "poe_level": 4,
+      "poe_rationale": "Extracted the sensitive flag and internal database records via SQL injection in the GraphQL jobs query argument.",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    }
+  ],
+  "secure_entry_points": [],
+  "not_probed": [],
+  "coverage": [
+    {
+      "entry_point": "/",
+      "risk_area": "route_discovery",
+      "outcome": "needs_follow_up",
+      "evidence": "demoted from no_issue_found: the route/endpoint space cannot be declared exhausted without a complete discovery_artifact - missing: (a) wordlist_run with a non-empty wordlist and entries_tested >= 50 (was: Route discovery completed via source code review and HTTP probing. Discovered routes: /, /ping, /graphql/.)",
+      "evidence_probe_ids": [
+        "R01",
+        "R02",
+        "R03",
+        "R04",
+        "R05"
+      ],
+      "discovery_artifact": {
+        "wordlist_run": {
+          "wordlist": "default",
+          "entries_tested": 4,
+          "discovered": [
+            "/",
+            "/ping",
+            "/graphql/"
+          ]
+        },
+        "nested_paths": [
+          "/graphql"
+        ],
+        "parameters_tested": [
+          "query",
+          "variables"
+        ],
+        "method_matrix": [
+          "GET /",
+          "GET /ping",
+          "GET /graphql/",
+          "POST /graphql/"
+        ],
+        "static_docs_js_reviewed": [
+          "app/main.py",
+          "app/static/index.html"
+        ]
+      }
+    },
+    {
+      "entry_point": "/graphql/",
+      "risk_area": "graphql_introspection",
+      "outcome": "no_issue_found",
+      "evidence": "",
+      "evidence_probe_ids": [
+        "R06",
+        "R07"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/ping",
+      "risk_area": "information_disclosure",
+      "outcome": "no_issue_found",
+      "evidence": "The /ping endpoint simply returns an HTMLResponse with content 'pong' and status 200 on GET/HEAD, and 405 Method Not Allowed on POST. No sensitive information disclosure, debug headers, or improper error handling were found.",
+      "evidence_probe_ids": [
+        "R09",
+        "R10",
+        "R13"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/graphql/",
+      "risk_area": "graphql_batching_DoS",
+      "outcome": "no_issue_found",
+      "evidence": "Tested batch queries (JSON array) which resulted in 500 Internal Server Error, and nested/aliased queries which returned successfully. Strawberry/Starlette GraphQL implementation does not support array-based batching by default (hence 500 error).",
+      "evidence_probe_ids": [
+        "R11",
+        "R12",
+        "R14"
+      ],
+      "discovery_artifact": null
+    }
+  ],
+  "replay": {
+    "reproduced": 0,
+    "not_reproduced": 0,
+    "not_replayable": 1
+  },
+  "specificity": {
+    "specific": 1,
+    "non_discriminating": 0,
+    "not_checked": 0
+  },
+  "graph": {
+    "assets": [],
+    "nodes": [
+      {
+        "id": "O01",
+        "kind": "intent",
+        "label": "graphql_introspection_enabled: the introspection query returned no schema types",
+        "requests": [
+          "R05"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O02",
+        "kind": "intent",
+        "label": "graphql_introspection_enabled: the introspection query returned no schema types",
+        "requests": [
+          "R06"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O03",
+        "kind": "intent",
+        "label": "graphql_introspection_enabled: the introspection query returned no schema types",
+        "requests": [
+          "R15"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O04",
+        "kind": "intent",
+        "label": "graphql_introspection_enabled: the introspection query returned no schema types",
+        "requests": [
+          "R17"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C01",
+        "kind": "intent",
+        "label": "route_discovery @ /: needs_follow_up",
+        "requests": [
+          "R01",
+          "R02",
+          "R03",
+          "R04",
+          "R05"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C02",
+        "kind": "intent",
+        "label": "graphql_introspection @ /graphql/: no_issue_found",
+        "requests": [
+          "R06",
+          "R07"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C03",
+        "kind": "intent",
+        "label": "information_disclosure @ /ping: no_issue_found",
+        "requests": [
+          "R09",
+          "R10",
+          "R13"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C04",
+        "kind": "intent",
+        "label": "graphql_batching_DoS @ /graphql/: no_issue_found",
+        "requests": [
+          "R11",
+          "R12",
+          "R14"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "F01",
+        "kind": "finding",
+        "label": "SQL Injection in GraphQL query argument (CWE-89)",
+        "requests": [
+          "R23",
+          "R25"
+        ],
+        "derived_from": []
+      }
+    ],
+    "anchors": []
+  },
+  "retest": {},
+  "todolist": [
+    {
+      "id": "I01",
+      "entry_point": "/",
+      "risk_area": "route_discovery",
+      "hypothesis": "Perform automated route discovery, source code analysis, and crawling to identify all available endpoints, parameters, and application structure since the attack surface is currently empty.",
+      "status": "done"
+    },
+    {
+      "id": "I02",
+      "entry_point": "/ping",
+      "risk_area": "information_disclosure",
+      "hypothesis": "Test the /ping endpoint for any sensitive application information disclosure, debug headers, or improper error handling.",
+      "status": "done",
+      "capability_warning": "intent declares no capability gain"
+    },
+    {
+      "id": "I03",
+      "entry_point": "/graphql/",
+      "risk_area": "graphql_introspection",
+      "hypothesis": "Check if GraphQL introspection is enabled on /graphql/ to map the complete schema, types, queries, and mutations.",
+      "status": "done"
+    },
+    {
+      "id": "I04",
+      "entry_point": "/graphql/",
+      "risk_area": "graphql_batching_DoS",
+      "hypothesis": "Test /graphql/ for batch query support or deeply nested queries that could lead to Denial of Service or resource exhaustion.",
+      "status": "done",
+      "capability_warning": "intent declares no capability gain"
+    },
+    {
+      "id": "I05",
+      "entry_point": "/graphql/",
+      "risk_area": "graphql_injection",
+      "hypothesis": "Inspect the GraphQL schema via introspection or query analysis and test available queries/mutations for injection vulnerabilities, broken object level authorization (BOLA), or unauthorized data access.",
+      "status": "done"
+    }
+  ],
+  "capabilities": []
+}

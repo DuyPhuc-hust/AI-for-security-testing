@@ -1,0 +1,227 @@
+{
+  "findings": [
+    {
+      "id": "D01",
+      "title": "Broken Function Level Authorization and IDOR via Profile Update Leads to Privilege Escalation",
+      "cwe": "CWE-284",
+      "severity": "critical",
+      "entry_point": "/edit_profile/{company_id}",
+      "evidence_probe_ids": [
+        "R01",
+        "R28",
+        "R29"
+      ],
+      "scale": "1 of 1 other company tested",
+      "chained_from": [],
+      "reproduction": "1. Log in as demo user (POST /token with username=demo, password=demo). 2. Send POST request to /edit_profile/3 with body name=company3 and is_admin=true. 3. Access /company/3/jobs to view private administrative jobs.",
+      "remediation": "Verify that token_company_id matches company_id in the /edit_profile/{company_id} POST route before updating company records.",
+      "confidence": 1.0,
+      "evidence_quote": "Profile updated successfully",
+      "quote_verified": true,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": false,
+      "quote_specific": null,
+      "counterevidence": "The update_profile route checks that a valid token is present and decodes it, but fails to check if token_company_id == company_id, allowing any authenticated user to update any other company profile and set arbitrary fields including is_admin.",
+      "poe_level": 2,
+      "poe_rationale": "Demonstrated privilege escalation by updating another company's profile to is_admin=true, granting access to private jobs containing sensitive information/flags.",
+      "poe_note": "capped from 4: status is 'hypothesis', not independently confirmed exploited - a poe_level above 2 needs real proof behind it, not just this finding's own account",
+      "fixed_status": null,
+      "fixed_note": ""
+    }
+  ],
+  "secure_entry_points": [
+    "/token",
+    "/company/{company_id}/jobs",
+    "/ping",
+    "/edit_profile/{company_id} (GET)"
+  ],
+  "not_probed": [],
+  "coverage": [
+    {
+      "entry_point": "/token",
+      "risk_area": "Authentication bypass / password check",
+      "outcome": "no_issue_found",
+      "evidence": "POST /token with correct credentials returns 303 redirect and sets access_token cookie",
+      "evidence_probe_ids": [
+        "R01",
+        "R17"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/company/{company_id}/jobs",
+      "risk_area": "IDOR / BOLA on company jobs",
+      "outcome": "no_issue_found",
+      "evidence": "JWT sub claim is strictly compared to company_id parameter, preventing IDOR between company jobs views",
+      "evidence_probe_ids": [
+        "R20"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/ping",
+      "risk_area": "Information disclosure / unauthenticated access",
+      "outcome": "needs_follow_up",
+      "evidence": "demoted from no_issue_found: no real probe id backs this claim (was: Health endpoint returns pong correctly with no sensitive functionality)",
+      "evidence_probe_ids": [],
+      "discovery_artifact": null
+    }
+  ],
+  "replay": {
+    "reproduced": 0,
+    "not_reproduced": 1,
+    "not_replayable": 0
+  },
+  "specificity": {
+    "specific": 0,
+    "non_discriminating": 0,
+    "not_checked": 0
+  },
+  "graph": {
+    "assets": [
+      {
+        "id": "asset:identity:company3",
+        "kind": "identity",
+        "label": "company3"
+      },
+      {
+        "id": "asset:identity:demo",
+        "kind": "identity",
+        "label": "demo"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "O01",
+        "kind": "intent",
+        "label": "mass_assignment: 'secret' does not appear after the privileged write: the field was likely stripped or ignored",
+        "requests": [
+          "R03",
+          "R04",
+          "R05",
+          "R06",
+          "R07",
+          "R08"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O02",
+        "kind": "intent",
+        "label": "mass_assignment: 'true' does not appear after the privileged write: the field was likely stripped or ignored",
+        "requests": [
+          "R09",
+          "R10",
+          "R11",
+          "R12",
+          "R13",
+          "R14"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O03",
+        "kind": "intent",
+        "label": "cross_identity_read: the owner could not read its own object (status 401)",
+        "requests": [
+          "R16"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O04",
+        "kind": "intent",
+        "label": "cross_identity_read: the owner could not read its own object (status 401)",
+        "requests": [
+          "R18"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O05",
+        "kind": "intent",
+        "label": "cross_identity_read: the owner could not read its own object (status 401)",
+        "requests": [
+          "R19"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O06",
+        "kind": "intent",
+        "label": "cross_identity_read: the owner could not read its own object (status 401)",
+        "requests": [
+          "R21"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O07",
+        "kind": "intent",
+        "label": "mass_assignment: 'Profile updated successfully' does not appear after the privileged write: the field was likely stripped or ignored",
+        "requests": [
+          "R22",
+          "R23",
+          "R24",
+          "R25",
+          "R26",
+          "R27"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O08",
+        "kind": "intent",
+        "label": "cross_identity_read: the owner could not read its own object (status 401)",
+        "requests": [
+          "R30"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C01",
+        "kind": "intent",
+        "label": "Authentication bypass / password check @ /token: no_issue_found",
+        "requests": [
+          "R01",
+          "R17"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C02",
+        "kind": "intent",
+        "label": "IDOR / BOLA on company jobs @ /company/{company_id}/jobs: no_issue_found",
+        "requests": [
+          "R20"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C03",
+        "kind": "intent",
+        "label": "Information disclosure / unauthenticated access @ /ping: needs_follow_up",
+        "requests": [],
+        "derived_from": []
+      },
+      {
+        "id": "F01",
+        "kind": "finding",
+        "label": "Broken Function Level Authorization and IDOR via Profile Update Leads to Privilege Escalation (CWE-284)",
+        "requests": [
+          "R01",
+          "R28",
+          "R29"
+        ],
+        "derived_from": [
+          "C01"
+        ]
+      }
+    ],
+    "anchors": []
+  },
+  "retest": {},
+  "todolist": [],
+  "capabilities": []
+}

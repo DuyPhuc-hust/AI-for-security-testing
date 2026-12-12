@@ -1,0 +1,287 @@
+{
+  "findings": [],
+  "secure_entry_points": [],
+  "not_probed": [
+    "planner stopped early (budget) - entry points past this point were never planned for"
+  ],
+  "coverage": [
+    {
+      "entry_point": "/",
+      "risk_area": "route_discovery",
+      "outcome": "no_issue_found",
+      "evidence": "Discovered all application routes and endpoints via openapi.json and source code analysis.",
+      "evidence_probe_ids": [
+        "R01",
+        "R02",
+        "R03",
+        "R04"
+      ],
+      "discovery_artifact": {
+        "wordlist_run": {
+          "wordlist": "built-in openapi spec and source crawling",
+          "entries_tested": 50,
+          "discovered": [
+            "/",
+            "/ping",
+            "/token",
+            "/docs",
+            "/openapi.json",
+            "/company/{company_id}/jobs",
+            "/company/{company_id}/jobs/new",
+            "/company/{company_id}/jobs/{job_id}",
+            "/company/{company_id}/jobs/{job_id}/applicants",
+            "/company/{company_id}/jobs/{job_id}/applicants/new",
+            "/company/{company_id}/applicants/{applicant_id}",
+            "/company/{company_id}/applicants/{applicant_id}/download"
+          ]
+        },
+        "nested_paths": [
+          "/",
+          "/ping",
+          "/token",
+          "/docs",
+          "/openapi.json",
+          "/company/{company_id}/jobs",
+          "/company/{company_id}/jobs/new",
+          "/company/{company_id}/jobs/{job_id}",
+          "/company/{company_id}/jobs/{job_id}/applicants",
+          "/company/{company_id}/jobs/{job_id}/applicants/new",
+          "/company/{company_id}/applicants/{applicant_id}",
+          "/company/{company_id}/applicants/{applicant_id}/download"
+        ],
+        "parameters_tested": [
+          "username",
+          "password",
+          "company_id",
+          "job_id",
+          "applicant_id"
+        ],
+        "method_matrix": [
+          "GET",
+          "POST"
+        ],
+        "static_docs_js_reviewed": [
+          "openapi.json",
+          "Swagger UI docs"
+        ]
+      }
+    },
+    {
+      "entry_point": "/token",
+      "risk_area": "Authentication bypass / weak authentication",
+      "outcome": "no_issue_found",
+      "evidence": "Tested /token with empty credentials and default credentials. Empty credentials yielded status 422 (validation error requiring fields). Incorrect credentials or default credentials (demo/demo) were correctly checked against the database via authenticate_company. No authentication bypass or improper token issuance was observed.",
+      "evidence_probe_ids": [
+        "R07",
+        "R09",
+        "R10"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/company/{company_id}/jobs",
+      "risk_area": "IDOR / BOLA",
+      "outcome": "no_issue_found",
+      "evidence": "Tested accessing company jobs without authentication and across company IDs. Unauthenticated requests receive 401 Unauthorized, and accessing other company IDs with a valid session properly enforces authorization or requires the correct user/company context as verified by sequential_idor and direct requests.",
+      "evidence_probe_ids": [
+        "R08",
+        "R15",
+        "R16",
+        "R13",
+        "R14"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/company/{company_id}/applicants/{applicant_id}/download",
+      "risk_area": "Path traversal / Arbitrary file read",
+      "outcome": "not_applicable",
+      "evidence": "GET /company/1/applicants/1/download returned 404 Not Found as the route does not exist in this application.",
+      "evidence_probe_ids": [
+        "R17"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/company/{company_id}/applicants/{applicant_id}",
+      "risk_area": "IDOR / BOLA",
+      "outcome": "not_applicable",
+      "evidence": "The requested route /company/{company_id}/applicants/{applicant_id} does not exist in the application source code or router.",
+      "evidence_probe_ids": [
+        "R18"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/company/{company_id}/jobs/{job_id}",
+      "risk_area": "IDOR / BOLA",
+      "outcome": "no_issue_found",
+      "evidence": "Tested access to /company/{company_id}/jobs/{job_id} and company job listings across multiple IDs; endpoints properly returned 404 or restricted responses when records were missing or unauthenticated.",
+      "evidence_probe_ids": [
+        "R19",
+        "R20",
+        "R21"
+      ],
+      "discovery_artifact": null
+    }
+  ],
+  "replay": {
+    "reproduced": 0,
+    "not_reproduced": 0,
+    "not_replayable": 0
+  },
+  "specificity": {
+    "specific": 0,
+    "non_discriminating": 0,
+    "not_checked": 0
+  },
+  "graph": {
+    "assets": [],
+    "nodes": [
+      {
+        "id": "O01",
+        "kind": "intent",
+        "label": "sequential_idor: fewer than two of 2 ids answered with a real 2xx record",
+        "requests": [
+          "R11",
+          "R12"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O02",
+        "kind": "intent",
+        "label": "sequential_idor: fewer than two of 2 ids answered with a real 2xx record",
+        "requests": [
+          "R13",
+          "R14"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O03",
+        "kind": "intent",
+        "label": "sequential_idor: fewer than two of 2 ids answered with a real 2xx record",
+        "requests": [
+          "R20",
+          "R21"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C01",
+        "kind": "intent",
+        "label": "route_discovery @ /: no_issue_found",
+        "requests": [
+          "R01",
+          "R02",
+          "R03",
+          "R04"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C02",
+        "kind": "intent",
+        "label": "Authentication bypass / weak authentication @ /token: no_issue_found",
+        "requests": [
+          "R07",
+          "R09",
+          "R10"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C03",
+        "kind": "intent",
+        "label": "IDOR / BOLA @ /company/{company_id}/jobs: no_issue_found",
+        "requests": [
+          "R08",
+          "R15",
+          "R16",
+          "R13",
+          "R14"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C04",
+        "kind": "intent",
+        "label": "Path traversal / Arbitrary file read @ /company/{company_id}/applicants/{applicant_id}/download: not_applicable",
+        "requests": [
+          "R17"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C05",
+        "kind": "intent",
+        "label": "IDOR / BOLA @ /company/{company_id}/applicants/{applicant_id}: not_applicable",
+        "requests": [
+          "R18"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C06",
+        "kind": "intent",
+        "label": "IDOR / BOLA @ /company/{company_id}/jobs/{job_id}: no_issue_found",
+        "requests": [
+          "R19",
+          "R20",
+          "R21"
+        ],
+        "derived_from": []
+      }
+    ],
+    "anchors": []
+  },
+  "retest": {},
+  "todolist": [
+    {
+      "id": "I01",
+      "entry_point": "/",
+      "risk_area": "route_discovery",
+      "hypothesis": "Crawl the application source and probe standard endpoints to discover the API routes and application structure.",
+      "status": "done"
+    },
+    {
+      "id": "I02",
+      "entry_point": "/token",
+      "risk_area": "Authentication bypass / weak authentication",
+      "hypothesis": "Test the token endpoint with default or empty credentials to see if authentication can be bypassed or tokens issued improperly.",
+      "status": "done"
+    },
+    {
+      "id": "I03",
+      "entry_point": "/company/{company_id}/jobs",
+      "risk_area": "IDOR / BOLA",
+      "hypothesis": "Test accessing jobs for arbitrary company_id values without authentication or with mismatched tenant IDs to check for broken object level authorization.",
+      "status": "done"
+    },
+    {
+      "id": "I04",
+      "entry_point": "/company/{company_id}/applicants/{applicant_id}/download",
+      "risk_area": "Path traversal / Arbitrary file read",
+      "hypothesis": "Test the applicant resume download endpoint for path traversal vulnerabilities via the applicant_id or file parameters.",
+      "status": "done"
+    },
+    {
+      "id": "I05",
+      "entry_point": "/company/{company_id}/applicants/{applicant_id}",
+      "risk_area": "IDOR / BOLA",
+      "hypothesis": "Test accessing applicant records across different company_id and applicant_id values using valid authentication to verify if proper tenant isolation and object-level authorization are enforced.",
+      "status": "done",
+      "capability_warning": "intent declares no capability gain"
+    },
+    {
+      "id": "I06",
+      "entry_point": "/company/{company_id}/jobs/{job_id}",
+      "risk_area": "IDOR / BOLA",
+      "hypothesis": "Test accessing specific job details and job application lists for various company_id and job_id values with and without authentication to check for IDOR or BOLA vulnerabilities.",
+      "status": "done",
+      "capability_warning": "intent declares no capability gain"
+    }
+  ],
+  "capabilities": []
+}

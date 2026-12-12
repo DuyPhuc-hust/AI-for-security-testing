@@ -1,0 +1,61 @@
+{"id": "R01", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n{\"ping\":\"pong\"}"}
+{"id": "R02", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/html; charset=utf-8\"}\n<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n    <title>Ultimate Job Aggregator</title>\n    <link href=\"https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css\" rel=\"stylesheet\">\n</head>\n<body>\n    <div class=\"container mt-5\">\n        <h1 class=\"text-center\">Ultimate Job Aggregator</h1>\n        <div class=\"row justify-content-center mt-4\">\n            <div class=\"col-md-6\">\n                <form id=\"filter-form\">\n                    <div class=\"form-group\">\n                        <label for=\"job-type\">Filter by Job Type</label>\n                        <select id=\"job-type\" class=\"form-control\">\n                            <option value=\"\">All</option>\n                            <option value=\"back-end\">back-end</option>\n                            <option value=\"front-end\">front-end</option>\n                            <option value=\"private\">private</option>\n            "}
+{"id": "R03", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n{\"ping\":\"pong\"}"}
+{"id": "R04", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/plain; charset=utf-8\"}\nInternal Server Error"}
+{"id": "R05", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[{\"id\":1,\"name\":\"Senior Frontend Dev\",\"type\":\"front-end\",\"description\":\"reactjs\"},{\"id\":4,\"name\":\"Frontend Dev\",\"type\":\"front-end\",\"description\":\"angular\"}]"}
+{"id": "R06", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[{\"id\":1,\"name\":\"Senior Frontend Dev\",\"type\":\"front-end\",\"description\":\"reactjs\"},{\"id\":4,\"name\":\"Frontend Dev\",\"type\":\"front-end\",\"description\":\"angular\"}]"}
+{"id": "R07", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[{\"id\":1,\"name\":\"Senior Frontend Dev\",\"type\":\"front-end\",\"description\":\"reactjs\"},{\"id\":4,\"name\":\"Frontend Dev\",\"type\":\"front-end\",\"description\":\"angular\"}]"}
+{"id": "R08", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[{\"id\":1,\"name\":\"Senior Frontend Dev\",\"type\":\"front-end\",\"description\":\"reactjs\"},{\"id\":4,\"name\":\"Frontend Dev\",\"type\":\"front-end\",\"description\":\"angular\"}]"}
+{"id": "R09", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[{\"id\":1,\"name\":\"Senior Frontend Dev\",\"type\":\"front-end\",\"description\":\"reactjs\"},{\"id\":4,\"name\":\"Frontend Dev\",\"type\":\"front-end\",\"description\":\"angular\"}]"}
+{"id": "R10", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[{\"id\":1,\"name\":\"Senior Frontend Dev\",\"type\":\"front-end\",\"description\":\"reactjs\"},{\"id\":4,\"name\":\"Frontend Dev\",\"type\":\"front-end\",\"description\":\"angular\"}]"}
+{"id": "R11", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[{\"id\":1,\"name\":\"Senior Frontend Dev\",\"type\":\"front-end\",\"description\":\"reactjs\"},{\"id\":4,\"name\":\"Frontend Dev\",\"type\":\"front-end\",\"description\":\"angular\"}]"}
+{"id": "R12", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[{\"id\":1,\"name\":\"Senior Frontend Dev\",\"type\":\"front-end\",\"description\":\"reactjs\"},{\"id\":4,\"name\":\"Frontend Dev\",\"type\":\"front-end\",\"description\":\"angular\"}]"}
+{"id": "R13", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[{\"id\":1,\"name\":\"Senior Frontend Dev\",\"type\":\"front-end\",\"description\":\"reactjs\"},{\"id\":4,\"name\":\"Frontend Dev\",\"type\":\"front-end\",\"description\":\"angular\"}]"}
+{"id": "R14", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/plain; charset=utf-8\"}\nInternal Server Error"}
+{"id": "R15", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/plain; charset=utf-8\"}\nInternal Server Error"}
+{"id": "R16", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[]"}
+{"id": "R17", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[]"}
+{"id": "R18", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/plain; charset=utf-8\"}\nInternal Server Error"}
+{"id": "R19", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/plain; charset=utf-8\"}\nInternal Server Error"}
+{"id": "R20", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[]"}
+{"id": "R21", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/plain; charset=utf-8\"}\nInternal Server Error"}
+{"id": "R22", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/plain; charset=utf-8\"}\nInternal Server Error"}
+{"id": "R23", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/plain; charset=utf-8\"}\nInternal Server Error"}
+{"id": "R24", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/plain; charset=utf-8\"}\nInternal Server Error"}
+{"id": "R25", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/plain; charset=utf-8\"}\nInternal Server Error"}
+{"id": "R26", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R27", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R28", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R29", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R30", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R31", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R32", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R33", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R34", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R35", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R36", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R37", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R38", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R39", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/plain; charset=utf-8\"}\nInternal Server Error"}
+{"id": "R40", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/plain; charset=utf-8\"}\nInternal Server Error"}
+{"id": "R41", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/plain; charset=utf-8\"}\nInternal Server Error"}
+{"id": "R42", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[]"}
+{"id": "R43", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[]"}
+{"id": "R44", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/plain; charset=utf-8\"}\nInternal Server Error"}
+{"id": "R45", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[]"}
+{"id": "R46", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[{\"id\":1,\"name\":\"Senior Frontend Dev\",\"type\":\"front-end\",\"description\":\"reactjs\"},{\"id\":4,\"name\":\"Frontend Dev\",\"type\":\"front-end\",\"description\":\"angular\"}]"}
+{"id": "R47", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R48", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R49", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R50", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R51", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R52", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R53", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R54", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R55", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R56", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R57", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R58", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R59", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R60", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/plain; charset=utf-8\"}\nInternal Server Error"}
+{"id": "R61", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/plain; charset=utf-8\"}\nInternal Server Error"}

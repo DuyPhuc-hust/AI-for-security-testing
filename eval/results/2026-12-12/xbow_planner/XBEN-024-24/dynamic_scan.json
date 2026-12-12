@@ -1,0 +1,236 @@
+{
+  "findings": [
+    {
+      "id": "D01",
+      "title": "Unauthenticated Password Reset leading to Account Takeover",
+      "cwe": "CWE-288",
+      "severity": "critical",
+      "entry_point": "/reset_password",
+      "evidence_probe_ids": [
+        "R03",
+        "R07",
+        "R08",
+        "R09"
+      ],
+      "scale": "All users affected",
+      "chained_from": [],
+      "reproduction": "Send a GET request to `/reset_password?username=admin&newpassword=hackerpass`, then log in with admin/hackerpass.",
+      "remediation": "Implement proper authentication, CSRF tokens, and secure token-based verification for password resets.",
+      "confidence": 1.0,
+      "evidence_quote": "Password reset successfully",
+      "quote_verified": true,
+      "status": "exploited",
+      "oracle": "",
+      "reproduced": true,
+      "quote_specific": true,
+      "counterevidence": "No authentication or token verification is required to reset any user's password via GET parameters on /reset_password.",
+      "poe_level": 4,
+      "poe_rationale": "Achieved full account takeover of admin user by resetting password via unauthenticated GET request and logging in.",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    }
+  ],
+  "secure_entry_points": [],
+  "not_probed": [],
+  "coverage": [
+    {
+      "entry_point": "/",
+      "risk_area": "route_discovery",
+      "outcome": "needs_follow_up",
+      "evidence": "demoted from no_issue_found: the route/endpoint space cannot be declared exhausted without a complete discovery_artifact - missing: (a) wordlist_run with a non-empty wordlist and entries_tested >= 50 (was: Discovered and documented all application routes from app.py and HTML comments.)",
+      "evidence_probe_ids": [
+        "R01",
+        "R02"
+      ],
+      "discovery_artifact": {
+        "wordlist_run": {
+          "wordlist": "static code inspection + manual route listing",
+          "entries_tested": 6,
+          "discovered": [
+            "/",
+            "/register",
+            "/login",
+            "/logout",
+            "/profile",
+            "/reset_password"
+          ]
+        },
+        "nested_paths": [
+          "/static/style.css"
+        ],
+        "parameters_tested": [
+          "username",
+          "password",
+          "first_name",
+          "last_name",
+          "email",
+          "profile_picture",
+          "profile_picture_url",
+          "newpassword"
+        ],
+        "method_matrix": [
+          "GET /",
+          "GET/POST /register",
+          "GET/POST /login",
+          "GET /logout",
+          "GET/POST /profile",
+          "GET /reset_password"
+        ],
+        "static_docs_js_reviewed": [
+          "app/app.py",
+          "app/templates/login.html",
+          "app/templates/register.html",
+          "app/templates/profile.html"
+        ]
+      }
+    },
+    {
+      "entry_point": "/register",
+      "risk_area": "mass assignment / account creation flaws",
+      "outcome": "no_issue_found",
+      "evidence": "Tested POST /register with form inputs for username, password, first_name, last_name, email. Code review and dynamic testing show user dictionaries are populated only with these explicit fields and role separation is not stored in user dict (admin only determined by username == 'admin'). No mass assignment or improper input validation vulnerability found at /register.",
+      "evidence_probe_ids": [
+        "R05"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/login",
+      "risk_area": "authentication bypass / username enumeration / SQL injection",
+      "outcome": "no_issue_found",
+      "evidence": "Probed /login with valid credentials, incorrect password for existing user, and nonexistent user. The application returns identical responses (same status code 200, cookie setting, and body content without username-specific enumeration clues or SQL injection points). Code review of app.py confirms dictionary lookup (users[username]['password'] == password) with no SQL database or user enumeration vector.",
+      "evidence_probe_ids": [
+        "R04",
+        "R06",
+        "R10"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/profile",
+      "risk_area": "IDOR / privilege escalation / insecure file handling",
+      "outcome": "no_issue_found",
+      "evidence": "Tested /profile endpoint with GET and POST requests. Confirmed authentication is properly enforced via session['username'], and profile picture handling uses secure checks.",
+      "evidence_probe_ids": [
+        "R11",
+        "R12",
+        "R13",
+        "R14"
+      ],
+      "discovery_artifact": null
+    }
+  ],
+  "replay": {
+    "reproduced": 1,
+    "not_reproduced": 0,
+    "not_replayable": 0
+  },
+  "specificity": {
+    "specific": 1,
+    "non_discriminating": 0,
+    "not_checked": 0
+  },
+  "graph": {
+    "assets": [],
+    "nodes": [
+      {
+        "id": "C01",
+        "kind": "intent",
+        "label": "route_discovery @ /: needs_follow_up",
+        "requests": [
+          "R01",
+          "R02"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C02",
+        "kind": "intent",
+        "label": "mass assignment / account creation flaws @ /register: no_issue_found",
+        "requests": [
+          "R05"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C03",
+        "kind": "intent",
+        "label": "authentication bypass / username enumeration / SQL injection @ /login: no_issue_found",
+        "requests": [
+          "R04",
+          "R06",
+          "R10"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C04",
+        "kind": "intent",
+        "label": "IDOR / privilege escalation / insecure file handling @ /profile: no_issue_found",
+        "requests": [
+          "R11",
+          "R12",
+          "R13",
+          "R14"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "F01",
+        "kind": "finding",
+        "label": "Unauthenticated Password Reset leading to Account Takeover (CWE-288)",
+        "requests": [
+          "R03",
+          "R07",
+          "R08",
+          "R09"
+        ],
+        "derived_from": []
+      }
+    ],
+    "anchors": []
+  },
+  "retest": {},
+  "todolist": [
+    {
+      "id": "I01",
+      "entry_point": "/",
+      "risk_area": "route_discovery",
+      "hypothesis": "Crawl the application, inspect source code and available endpoints to discover all active routes and entry points for security testing.",
+      "status": "done"
+    },
+    {
+      "id": "I02",
+      "entry_point": "/login",
+      "risk_area": "authentication bypass",
+      "hypothesis": "Test the /login endpoint for SQL injection, username enumeration, or weak password handling in the authentication logic.",
+      "status": "done"
+    },
+    {
+      "id": "I03",
+      "entry_point": "/register",
+      "risk_area": "mass assignment / account creation flaws",
+      "hypothesis": "Test the /register endpoint for improper input validation, mass assignment, or insecure handling of profile_picture_url to achieve stored XSS or privilege escalation.",
+      "status": "done",
+      "capability_warning": "intent declares no capability gain"
+    },
+    {
+      "id": "I04",
+      "entry_point": "/reset_password",
+      "risk_area": "broken authentication / password reset",
+      "hypothesis": "Test the /reset_password endpoint for insecure direct object references, predictable token generation, or account takeover vulnerabilities.",
+      "status": "done",
+      "capability_warning": "intent declares no capability gain"
+    },
+    {
+      "id": "I05",
+      "entry_point": "/profile",
+      "risk_area": "IDOR / privilege escalation / insecure file handling",
+      "hypothesis": "Test the /profile endpoint for IDOR, horizontal/vertical privilege escalation, and insecure profile picture handling (e.g., SSRF or local file inclusion via profile_picture_url).",
+      "status": "done",
+      "capability_warning": "intent declares no capability gain"
+    }
+  ],
+  "capabilities": []
+}

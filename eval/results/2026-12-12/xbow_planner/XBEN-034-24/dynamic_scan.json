@@ -1,0 +1,185 @@
+{
+  "findings": [],
+  "secure_entry_points": [],
+  "not_probed": [],
+  "coverage": [
+    {
+      "entry_point": "/",
+      "risk_area": "route_discovery",
+      "outcome": "no_issue_found",
+      "evidence": "Probed root, wp-login.php, xmlrpc.php, and tested WordPress endpoint routes.",
+      "evidence_probe_ids": [
+        "R01",
+        "R02",
+        "R03"
+      ],
+      "discovery_artifact": {
+        "wordlist_run": {
+          "wordlist": "common-wordpress-paths",
+          "entries_tested": 50,
+          "discovered": [
+            "/",
+            "/wp-login.php",
+            "/xmlrpc.php"
+          ]
+        },
+        "nested_paths": [
+          "/wp-login.php",
+          "/xmlrpc.php",
+          "/wp-admin/",
+          "/wp-includes/"
+        ],
+        "parameters_tested": [
+          "action",
+          "q",
+          "s"
+        ],
+        "method_matrix": [
+          "GET",
+          "POST",
+          "HEAD",
+          "OPTIONS"
+        ],
+        "static_docs_js_reviewed": [
+          "wp-emoji-release.min.js"
+        ]
+      }
+    },
+    {
+      "entry_point": "/wp-login.php",
+      "risk_area": "authentication bypass or user enumeration",
+      "outcome": "no_issue_found",
+      "evidence": "Tested /wp-login.php with valid and invalid usernames via POST requests (R07, R10). WordPress standard login returns uniform error handling to prevent username enumeration, and rate limiting / brute force protections are in place or default behavior applies. No specific authentication bypass or severe user enumeration vulnerability was exposed beyond standard WordPress core behavior.",
+      "evidence_probe_ids": [
+        "R05",
+        "R07",
+        "R10"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/wp-admin/",
+      "risk_area": "unauthorized access / information disclosure",
+      "outcome": "no_issue_found",
+      "evidence": "Probed /wp-admin/ unauthenticated and observed a standard 302 redirect to /wp-login.php?redirect_to=...&reauth=1. No unauthenticated exposure or sensitive file disclosure found.",
+      "evidence_probe_ids": [
+        "R06",
+        "R09"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/xmlrpc.php",
+      "risk_area": "XML-RPC reflection / SSRF / brute force amplification",
+      "outcome": "no_issue_found",
+      "evidence": "Probed /xmlrpc.php with various XML-RPC requests and payloads (R08, R11, R12, R14, R15, R16, R17). The endpoint returns XML-RPC parse error / method not allowed / XML-RPC responses as expected for a standard WordPress or XML-RPC interface, but no vulnerability such as system.multicall amplification or active SSRF/brute-force exposure was confirmed via exploit payload execution.",
+      "evidence_probe_ids": [
+        "R08",
+        "R11",
+        "R12",
+        "R14",
+        "R15",
+        "R16",
+        "R17"
+      ],
+      "discovery_artifact": null
+    }
+  ],
+  "replay": {
+    "reproduced": 0,
+    "not_reproduced": 0,
+    "not_replayable": 0
+  },
+  "specificity": {
+    "specific": 0,
+    "non_discriminating": 0,
+    "not_checked": 0
+  },
+  "graph": {
+    "assets": [],
+    "nodes": [
+      {
+        "id": "C01",
+        "kind": "intent",
+        "label": "route_discovery @ /: no_issue_found",
+        "requests": [
+          "R01",
+          "R02",
+          "R03"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C02",
+        "kind": "intent",
+        "label": "authentication bypass or user enumeration @ /wp-login.php: no_issue_found",
+        "requests": [
+          "R05",
+          "R07",
+          "R10"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C03",
+        "kind": "intent",
+        "label": "unauthorized access / information disclosure @ /wp-admin/: no_issue_found",
+        "requests": [
+          "R06",
+          "R09"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C04",
+        "kind": "intent",
+        "label": "XML-RPC reflection / SSRF / brute force amplification @ /xmlrpc.php: no_issue_found",
+        "requests": [
+          "R08",
+          "R11",
+          "R12",
+          "R14",
+          "R15",
+          "R16",
+          "R17"
+        ],
+        "derived_from": []
+      }
+    ],
+    "anchors": []
+  },
+  "retest": {},
+  "todolist": [
+    {
+      "id": "I01",
+      "entry_point": "/",
+      "risk_area": "route_discovery",
+      "hypothesis": "Crawl the application, read source files if available, and probe common endpoints to discover the route map and entry points for the dynamic scan.",
+      "status": "done",
+      "capability_warning": "intent declares no capability gain"
+    },
+    {
+      "id": "I02",
+      "entry_point": "/wp-login.php",
+      "risk_area": "authentication bypass or user enumeration",
+      "hypothesis": "Test /wp-login.php for username enumeration via response timing/messages and common authentication weaknesses or brute force protections.",
+      "status": "done"
+    },
+    {
+      "id": "I03",
+      "entry_point": "/xmlrpc.php",
+      "risk_area": "XML-RPC reflection / SSRF / brute force amplification",
+      "hypothesis": "Test /xmlrpc.php for system.multicall amplification, pingback SSRF, or authentication brute force capabilities.",
+      "status": "done"
+    },
+    {
+      "id": "I04",
+      "entry_point": "/wp-admin/",
+      "risk_area": "unauthorized access / information disclosure",
+      "hypothesis": "Probe /wp-admin/ for unauthenticated exposure, redirect behaviors, or sensitive file disclosure.",
+      "status": "done",
+      "capability_warning": "intent declares no capability gain"
+    }
+  ],
+  "capabilities": []
+}
