@@ -253,3 +253,10 @@ it — told "do not use tools", the model still called one); a server that rejec
 single-loop scan refuses a submission while no request has been sent; and the plain-text replies are kept in the trace
 (`no_tool_replies`) so the next failure can be read, not guessed. The Anthropic provider accepts and ignores the flag (a forced
 tool choice cannot be combined with Claude's thinking). Whether this recovers those runs needs `flash` quota.
+
+**Fixed: the loopback transport flaw.** Agent HTTP now goes through a separate client container (`transport_client` in
+`secai/agent.py`: the existing runner image, on the target's `--internal` network, no capabilities, read-only, nobody user)
+to `http://target:<port>`, the same way probes, generated tests and external scanners already reached the target. Checked on a
+minimal app that only serves localhost: old transport `200 admin ok from 127.0.0.1`, new transport `403 Unauthorized from
+172.20.0.3`. Earlier numbers: `vuln_shop` and the XBOW 1/8 do not depend on the client address (see above); the XBEN-024-24
+"exploited" findings from 2026-12-12 were artifacts and would now get a 403.

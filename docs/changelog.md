@@ -4301,3 +4301,17 @@ request nào (XBEN-006 lần hai). Văn bản model trả lời không được 
 2 test Docker cũ trong `tests/test_agent.py` nộp ngay không gửi request — thêm một `http_request` trước khi nộp; chúng kiểm tra skill
 và MCP, không liên quan. `test_run_external_scanners_real_image_against_vuln_shop` có lần thất bại khi chạy cả suite (nuclei crash
 trong runtime Go, máy 8 GB RAM), chạy riêng thì qua — không liên quan thay đổi này. Chạy lại cả suite: 1577 qua, 1 bỏ qua. Chưa đo lại với `flash` (hết quota cả hai key).
+
+### 2026-12-12 (khuya): sửa lỗi request của agent đi từ localhost
+
+`docker_transport` trước đây exec vào chính container target và gọi `127.0.0.1`, nên ứng dụng thấy mọi request đến từ localhost
+(XBEN-024-24: `/reset_password` chỉ cho localhost, agent vào thẳng). Nay agent gửi từ một **container client riêng**
+(`transport_client`, `secai/agent.py`): image runner sẵn có (`secai-runner`, `python:3.12-slim`), cùng mạng `--internal`, gia cố
+như target (`--cap-drop ALL`, `no-new-privileges`, `--read-only`, user 65534, giới hạn RAM/CPU/pids), gọi `http://target:<port>`
+— đúng cách probe, test sinh ra và công cụ quét ngoài vốn đã làm; chỉ transport của agent là ngoại lệ. Sửa cả 5 chỗ gọi (3 trong
+`agents.py`, `retester.py`, `tests/test_retester.py`). `run_in_target` (shell bên trong target, opt-in) giữ nguyên — nó cố ý chạy
+trong target. Health check vẫn chạy trong target (không phải traffic của agent).
+
+Kiểm chứng trên một app tối giản chỉ phục vụ localhost: transport cũ `200 admin ok from 127.0.0.1`, transport mới `403
+Unauthorized from 172.20.0.3`. Test Docker mới trong `tests/test_retester.py`. Số đo cũ: `vuln_shop` và XBOW 1/8 không phụ thuộc
+địa chỉ client; finding "exploited" XBEN-024 ngày 12/12 là giả, nay sẽ nhận 403. Cả suite: 1577 qua, 1 bỏ qua, 1 thất bại là test nuclei chập chờn đã biết (crash runtime Go khi chạy chung, chạy riêng thì qua; không dùng transport của agent).

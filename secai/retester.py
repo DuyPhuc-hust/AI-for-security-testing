@@ -26,7 +26,7 @@ import base64
 import json
 from pathlib import Path
 
-from .agent import TargetHTTP, docker_transport
+from .agent import TargetHTTP, docker_transport, transport_client
 from .http_target import load_manifest, running_target
 from .dynamic_scan import _squash
 from .models import ScanReport
@@ -55,7 +55,7 @@ def retest_against_fixed(report: ScanReport, specs: dict[str, dict], fixed_targe
     manifest = load_manifest(fixed_target)
     counts: RetestCounts = {"still_reproducible": 0, "fixed": 0, "cannot_confirm": 0, "not_retested": 0}
     work_dir.mkdir(parents=True, exist_ok=True)
-    with running_target(fixed_target, manifest, run_id) as (_net, port):
+    with running_target(fixed_target, manifest, run_id) as (_net, port), transport_client(_net, run_id) as client:
         for f in report.findings:
             if f.status != "exploited":
                 counts["not_retested"] += 1
@@ -67,7 +67,7 @@ def retest_against_fixed(report: ScanReport, specs: dict[str, dict], fixed_targe
                     "supported - this finding was confirmed by run_oracle alone")
                 counts["cannot_confirm"] += 1
                 continue
-            http = TargetHTTP(docker_transport(f"secai-target-{run_id}", port), manifest.seed, max_requests,
+            http = TargetHTTP(docker_transport(client, port), manifest.seed, max_requests,
                               work_dir / f"{f.id}.requests.log")
             replies, replayable = [], True
             for rid in f.evidence_probe_ids:

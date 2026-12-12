@@ -19,7 +19,8 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from .agent import (DEFAULT_MAX_STEPS, DEFAULT_MAX_TOKENS, DEFAULT_TIMEOUT, AgentLoop, AgentRun, Budget, BudgetExhausted,
-                    Tool, TargetHTTP, _schema, docker_transport, file_tools, policy_tools, shell_tool)
+                    Tool, TargetHTTP, _schema, docker_transport, file_tools, policy_tools, shell_tool,
+                    transport_client)
 from .code_scan import (INFRA_FILES, iter_source_files, THREAT_NOTE, TRIAGE_SYSTEM, ScanResult, _norm_cwe, _snippet, dedupe, scan_code,
                         summarize_threat_checks, threats_block)
 from .criteria_judge import judge_policy
@@ -662,8 +663,8 @@ def agent_tests(target: Path, findings: list[Finding], llm, out_dir: Path, threa
             run = _loop(llm, tools, limits).run(SYSTEM_INPROCESS, task, GeneratedSuite)
         else:  # explore a live copy of the target, then discard it; the real run starts its own
             rid = f"agt{uuid.uuid4().hex[:8]}"
-            with running_target(target, manifest, rid) as (_net, port):
-                http = TargetHTTP(docker_transport(f"secai-target-{rid}", port), manifest.seed,
+            with running_target(target, manifest, rid) as (_net, port), transport_client(_net, rid) as client:
+                http = TargetHTTP(docker_transport(client, port), manifest.seed,
                                   min(max_requests, 100), out_dir.parent / f"{out_dir.name}_agent_requests.log")   # outside out_dir: write_suite empties it
                 run = _loop(llm, [*tools, http.tool()], limits).run(SYSTEM_HTTP, task, GeneratedSuite)
         runs.append(run)
@@ -1005,8 +1006,8 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
                    "will be demoted to needs_follow_up if the artifact is missing or incomplete.\n\n")
     task = (f"# Target\n{manifest.description}\n\nSeed identities: {json.dumps(manifest.seed.get('users', {}))}\n\n"
             f"{surface}{extra}Request budget: {max_requests}. Scan it, then submit the report.")
-    with running_target(target, manifest, run_id) as (net, port):
-        http = TargetHTTP(docker_transport(f"secai-target-{run_id}", port), manifest.seed, max_requests,
+    with running_target(target, manifest, run_id) as (net, port), transport_client(net, run_id) as client:
+        http = TargetHTTP(docker_transport(client, port), manifest.seed, max_requests,
                           work_dir / "requests.log")
         http.port = port                       # the oracles that make the target fetch its own URL need to know where it listens
         from .oracles import oracle_tool
@@ -1308,8 +1309,8 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
     ledger = CapabilityLedger()
     strict_capabilities = capability_strict or capability_strict_enabled()
     stopped_early = ""
-    with running_target(target, manifest, run_id) as (net, port):
-        http = TargetHTTP(docker_transport(f"secai-target-{run_id}", port), manifest.seed, max_requests, work_dir / "requests.log")
+    with running_target(target, manifest, run_id) as (net, port), transport_client(net, run_id) as client:
+        http = TargetHTTP(docker_transport(client, port), manifest.seed, max_requests, work_dir / "requests.log")
         http.port = port
         from .oracles import oracle_tool
         tools = [*file_tools(target), http.tool(), oracle_tool(http)]

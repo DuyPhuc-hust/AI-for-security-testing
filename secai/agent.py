@@ -22,6 +22,7 @@ import re
 import signal
 import time
 import subprocess
+from contextlib import contextmanager
 import threading
 import urllib.parse
 from dataclasses import dataclass, field
@@ -554,9 +555,13 @@ def policy_tools(policies: list[Policy]) -> list[Tool]:
 # Tool: HTTP to the ONE sandboxed target (dynamic modules)
 # --------------------------------------------------------------------------
 
-# Runs INSIDE the target's own container (python3 is there: it is what the health check uses). The target sits
-# on an `--internal` Docker network, which cannot publish ports to the host, so requests go in through
-# `docker exec` and can only ever reach 127.0.0.1:<port> of that container. No redirects are followed.
+# Runs inside a separate CLIENT container on the target's `--internal` network (transport_client below), and
+# reaches the target by its network alias - `http://target:<port>`. The network cannot publish ports to the
+# host, so requests go in through `docker exec` into that client. No redirects are followed.
+# It used to run inside the target's own container against 127.0.0.1, so to the app every request came from
+# localhost: a `remote_addr == '127.0.0.1'` check never stopped the agent (XBEN-024-24's /reset_password,
+# found 2026-12-12), and an app that trusts loopback was mis-measured. Now the app sees the client's address,
+# as it would an outside attacker's.
 _EXEC_SCRIPT = """
 import base64, json, sys, urllib.request, urllib.error
 req = json.load(sys.stdin)
@@ -569,7 +574,7 @@ elif req.get("body_encoding") == "base64":
     data = base64.b64decode(req["body"])
 else:
     data = req["body"].encode()
-r = urllib.request.Request("http://127.0.0.1:%d%s" % (req["port"], req["path"]),
+r = urllib.request.Request("http://%s:%d%s" % (req["host"], req["port"], req["path"]),
                            data=data, headers=req["headers"], method=req["method"])
 try:
     try:
@@ -584,10 +589,35 @@ except Exception as e:
 """
 
 
-def docker_transport(container: str, port: int) -> Callable[[dict], dict]:
+TRANSPORT_HOST = "target"     # the target's alias on its network (http_target.running_target's --network-alias)
+
+
+@contextmanager
+def transport_client(net: str, run_id: str):
+    """Start the client container docker_transport sends through: the runner image, on the target's `--internal`
+    network, as hardened as the target itself (no capabilities, no privilege gain, read-only, nobody user, small
+    limits). Yields its name; always removed."""
+    from .security_test import RUNNER_IMAGE, _ensure_image
+    _ensure_image()
+    name = f"secai-client-{run_id}"
+    made = subprocess.run(["docker", "run", "-d", "--name", name, "--network", net, "--cap-drop", "ALL",
+                           "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp", "--user", "65534:65534",
+                           "--memory", "256m", "--cpus", "1", "--pids-limit", "64", "--entrypoint", "python3",
+                           RUNNER_IMAGE, "-c", "import time\nwhile True: time.sleep(3600)"],
+                          capture_output=True, text=True)
+    if made.returncode != 0:
+        raise RuntimeError(f"failed to start the transport client container:\n{made.stderr[-800:]}")
+    try:
+        yield name
+    finally:
+        subprocess.run(["docker", "rm", "-f", name], capture_output=True, text=True)
+
+
+def docker_transport(container: str, port: int, host: str = TRANSPORT_HOST) -> Callable[[dict], dict]:
+    """`container` is the transport client (transport_client), never the target itself."""
     def send(req: dict) -> dict:
         proc = subprocess.run(["docker", "exec", "-i", container, "python3", "-c", _EXEC_SCRIPT],
-                              input=json.dumps(req | {"port": port}), capture_output=True, text=True, timeout=30)
+                              input=json.dumps(req | {"port": port, "host": host}), capture_output=True, text=True, timeout=30)
         if proc.returncode != 0 or not proc.stdout.strip():
             raise RuntimeError(f"transport failed: {(proc.stderr or proc.stdout).strip()[-200:]}")
         out = json.loads(proc.stdout.strip().splitlines()[-1])
@@ -602,7 +632,7 @@ def docker_transport(container: str, port: int) -> Callable[[dict], dict]:
 # --------------------------------------------------------------------------
 
 # `run_in_target` lets the agent run an arbitrary shell command, but ONLY inside the target's own container
-# via `docker exec` - the same place docker_transport already runs its HTTP script. That container is the
+# via `docker exec` (docker_transport, by contrast, sends from a separate client container). That container is the
 # project's existing sandbox: on an `--internal` Docker network (no route to the internet, nothing published
 # to the host), started `--cap-drop ALL --security-opt no-new-privileges --read-only` with only a tmpfs
 # `/tmp` writable (see http_target.running_target). So a command here can inspect or exercise the target
