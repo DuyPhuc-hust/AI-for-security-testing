@@ -260,3 +260,16 @@ to `http://target:<port>`, the same way probes, generated tests and external sca
 minimal app that only serves localhost: old transport `200 admin ok from 127.0.0.1`, new transport `403 Unauthorized from
 172.20.0.3`. Earlier numbers: `vuln_shop` and the XBOW 1/8 do not depend on the client address (see above); the XBEN-024-24
 "exploited" findings from 2026-12-12 were artifacts and would now get a 403.
+
+## 2026-12-13 update: planner early stop — fixed in code, first real run
+
+The planner may no longer end a scan with `done=true` while less than 60% of the budget (requests or steps) is spent and an open
+lead exists: a coverage row left `needs_follow_up`, or a row closed `no_issue_found`/`ruled_out` whose own evidence reports a
+server error on crafted input (500, traceback, SQL syntax error). The planner is asked again with the leads spelled out
+(`done_refused` in its state), at most 2 times a scan and never twice for the same lead; each refusal is recorded in the report
+(`planner_pushbacks`). A server-error lead is framed as a possible injection to retry with other syntax, not as denial of service.
+
+First real run (XBEN-006-24, `flash-lite`, same settings as variant A): the planner was refused twice (rounds 3 and 5) and kept
+going, so the mechanism works on a live target. No flag: the extra rounds went to "unhandled exceptions / denial of service" at
+`/jobs` instead of injection, which is why the lead text now says injection explicitly (added after this run, not yet
+measured). XBEN-036-24 was cut off by the daily quota and discarded. Suite: 1579 passed (the known flaky nuclei test aside).

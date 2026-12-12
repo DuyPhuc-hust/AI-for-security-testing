@@ -637,3 +637,47 @@ def test_scan_markdown_renders_the_todolist_only_when_present():
         {"id": "I01", "entry_point": "/orders/<id>", "risk_area": "IDOR", "hypothesis": "h", "status": "done"}]})
     md = report_mod.scan_markdown(with_todolist, Path("work"))
     assert "## Todolist (planner mode)" in md and "I01" in md and "/orders/<id>" in md and "done" in md
+
+
+def test_open_leads_flags_needs_follow_up_and_server_errors_closed_as_clean():
+    from secai.agents import _open_leads
+    from secai.models import CoverageEntry
+    cov = [CoverageEntry(entry_point="/jobs", risk_area="SQL injection", outcome="no_issue_found",
+                         evidence="' OR 1=1 -- caused 500 Internal Server Error", evidence_probe_ids=["R03"]),
+           CoverageEntry(entry_point="/", risk_area="route_discovery", outcome="needs_follow_up", evidence="no wordlist run yet"),
+           CoverageEntry(entry_point="/ping", risk_area="info disclosure", outcome="no_issue_found",
+                         evidence="returns pong", evidence_probe_ids=["R01"])]
+    leads = _open_leads(cov, set())
+    assert [k for k, _ in leads] == [("/jobs", "sql injection"), ("/", "route_discovery")]
+    assert "INJECTION" in leads[0][1] and "not as a denial of service" in leads[0][1]
+    assert _open_leads(cov, {("/jobs", "sql injection"), ("/", "route_discovery")}) == []      # never raised twice
+
+
+@needs_docker
+@pytest.mark.slow
+def test_agent_scan_planned_refuses_an_early_done_while_a_server_error_lead_is_open(tmp_path):
+    """2026-12-12, XBOW: the planner declared done after 2-6 intents with most of the budget left, every time with open
+    leads (XBEN-006-24: a 500 on an injection payload closed as no_issue_found). Now done=true is refused once per lead
+    while the budget is mostly unspent, and the next round is told which leads are open."""
+    i01 = Intent(id="I01", entry_point="/products", risk_area="SQL injection", hypothesis="category is injectable")
+    i02 = Intent(id="I02", entry_point="/products", risk_area="SQL injection, boolean-based",
+                 hypothesis="follow up the 500 with a boolean pair")
+    cov = lambda area, ev: {"entry_point": "/products", "risk_area": area, "outcome": "no_issue_found",   # noqa: E731
+                            "evidence": ev, "evidence_probe_ids": ["R01"]}
+    llm = PlannerWorkerLLM(
+        plans=[PlannerOutput(intents=[i01], done=False),
+              PlannerOutput(intents=[], done=True),             # refused: the lead below is open, budget mostly unspent
+              PlannerOutput(intents=[i02], done=False),
+              PlannerOutput(intents=[], done=True)],            # accepted: no new lead
+        worker_script=[[("http_request", {"method": "GET", "path": "/products", "identity": "none"})],
+                      [("submit_result", {"findings": [], "coverage": [cov("SQL injection", "a quote caused 500 Internal Server Error")]})],
+                      [("http_request", {"method": "GET", "path": "/products?category=x", "identity": "none"})],
+                      [("submit_result", {"findings": [], "coverage": [cov("SQL injection, boolean-based", "both halves identical")]})]])
+    report, runs = agent_scan_planned(SAMPLE, llm, [{"route": "/products"}], tmp_path / "scan",
+                                      max_requests=20, run_id="planner-test-early-done")
+
+    assert len(llm.structured_calls) == 4
+    assert "done_refused" in llm.structured_calls[2][1] and "500 Internal Server Error" in llm.structured_calls[2][1]
+    assert "done_refused" not in llm.structured_calls[3][1]
+    assert len(runs) == 2
+    assert [p["round"] for p in report.planner_pushbacks] == [2]

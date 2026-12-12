@@ -571,7 +571,7 @@ def reset_tool_fields(report: ScanReport) -> None:
         f.oracle, f.reproduced, f.quote_specific, f.poe_note = "", None, None, ""
         f.fixed_status, f.fixed_note = None, ""
     report.replay, report.specificity, report.graph, report.retest = {}, {}, {}, {}
-    report.todolist, report.capabilities = [], []
+    report.todolist, report.capabilities, report.planner_pushbacks = [], [], []
 
 
 def keep_traceable(report: ScanReport, runs: list[ProbeRun], scenario_runs: list[dict]) -> None:

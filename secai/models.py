@@ -444,6 +444,8 @@ class ScanReport(BaseModel):
     todolist: list[dict] = Field(default_factory=list, description="Set by the tool, planner mode only (`secai scan --agent --planner`): "
                                  "every intent ever dispatched, in order, each {id, entry_point, risk_area, hypothesis, status} - the "
                                  "durable plan across planner rounds. Empty in the single-loop --agent mode and the non-agent baseline")
+    planner_pushbacks: list[dict] = Field(default_factory=list, description="Set by the tool, planner mode only: each time the planner "
+                                          "declared done while budget and open leads remained and was asked again, {round, leads}")
     capabilities: list[dict] = Field(default_factory=list, description="Set by the tool, planner mode only: the exploitation capability "
                                      "ledger (secai/capability_ledger.py, ARTEX idea - its agent/capability.go) at the end of the scan - "
                                      "each {id, status (held/closed), verb, object, evidence, verified, close_reason?, proving_finding_ids?}. "

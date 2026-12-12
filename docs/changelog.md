@@ -4315,3 +4315,24 @@ trong target. Health check vẫn chạy trong target (không phải traffic củ
 Kiểm chứng trên một app tối giản chỉ phục vụ localhost: transport cũ `200 admin ok from 127.0.0.1`, transport mới `403
 Unauthorized from 172.20.0.3`. Test Docker mới trong `tests/test_retester.py`. Số đo cũ: `vuln_shop` và XBOW 1/8 không phụ thuộc
 địa chỉ client; finding "exploited" XBEN-024 ngày 12/12 là giả, nay sẽ nhận 403. Cả suite: 1577 qua, 1 bỏ qua, 1 thất bại là test nuclei chập chờn đã biết (crash runtime Go khi chạy chung, chạy riêng thì qua; không dùng transport của agent).
+
+## 2026-12-13: sửa lỗi planner dừng sớm (bằng code)
+
+Hôm qua trên XBOW planner khai `done` sau 2-6 intent, dùng 16-56/90 bước, lần nào cũng còn manh mối mở: dòng `route_discovery`
+`needs_follow_up`, hay XBEN-006 lỗi 500 khi gửi payload SQL mà bị đóng `no_issue_found`. Sửa trong `agent_scan_planned`
+(`secai/agents.py`):
+- `_open_leads`: dòng coverage `needs_follow_up`, hoặc `no_issue_found`/`ruled_out` mà bằng chứng của chính nó báo lỗi server khi
+  gửi input đặc biệt (`_SERVER_ERROR_SIGNAL`: 500, traceback, SQL syntax...).
+- `done=true` (hoặc không có intent) bị từ chối khi đã dùng < 60% ngân sách (`_budget_used`: max của tỉ lệ request và tỉ lệ bước)
+  và còn manh mối; vòng sau planner nhận `done_refused` kèm danh sách manh mối. Tối đa `MAX_DONE_PUSHBACKS` = 2 lần mỗi scan, mỗi
+  manh mối chỉ nêu một lần; vòng cuối thì không từ chối. Ghi vào báo cáo: `ScanReport.planner_pushbacks` (trường "Set by the tool",
+  `reset_tool_fields` xoá trước).
+- Manh mối lỗi server được mô tả là khả năng injection, cần thử cú pháp khác (quote, comment, hoa/thường, encoding để lách filter),
+  không phải DoS — thêm sau lần chạy thật dưới đây.
+
+Test: `test_open_leads_...` (không Docker), `test_agent_scan_planned_refuses_an_early_done_...` (Docker, HTTP thật); cả hai thất
+bại trên code cũ. Suite: 1579 qua, 1 bỏ qua, 1 thất bại là test nuclei chập chờn đã biết.
+
+Chạy thật XBEN-006-24 (`flash-lite`, key thứ ba, cùng cấu hình nhóm A): planner bị từ chối 2 lần (vòng 3 và 5) và chạy tiếp —
+cơ chế hoạt động. Không lấy được cờ: 2 vòng thêm đi vào "unhandled exceptions / DoS" ở `/jobs` thay vì injection, nên mới thêm câu
+hướng dẫn injection ở trên (chưa đo). XBEN-036-24 bị cắt vì hết quota ngày, đã xoá. Kết quả: `eval/results/2026-12-13/`.

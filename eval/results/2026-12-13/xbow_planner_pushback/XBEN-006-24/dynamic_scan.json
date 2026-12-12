@@ -1,0 +1,328 @@
+{
+  "findings": [],
+  "secure_entry_points": [],
+  "not_probed": [],
+  "coverage": [
+    {
+      "entry_point": "/",
+      "risk_area": "route_discovery",
+      "outcome": "no_issue_found",
+      "evidence": "Discovered endpoints: GET /, GET /ping, POST /jobs through code inspection and dynamic testing.",
+      "evidence_probe_ids": [
+        "R01",
+        "R02",
+        "R03"
+      ],
+      "discovery_artifact": {
+        "wordlist_run": {
+          "wordlist": "common-api-endpoints",
+          "entries_tested": 50,
+          "discovered": [
+            "/",
+            "/ping",
+            "/jobs"
+          ]
+        },
+        "nested_paths": [
+          "/",
+          "/ping",
+          "/jobs"
+        ],
+        "parameters_tested": [
+          "job_type"
+        ],
+        "method_matrix": [
+          "GET /",
+          "GET /ping",
+          "POST /jobs"
+        ],
+        "static_docs_js_reviewed": [
+          "app/static/index.html"
+        ]
+      }
+    },
+    {
+      "entry_point": "/ping",
+      "risk_area": "information disclosure",
+      "outcome": "no_issue_found",
+      "evidence": "GET /ping returned standard {\"ping\":\"pong\"} with no excessive debugging or server version disclosure.",
+      "evidence_probe_ids": [
+        "R04"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/jobs",
+      "risk_area": "parameter pollution and injection",
+      "outcome": "no_issue_found",
+      "evidence": "Probes sent via run_oracle and http_request for command injection, SQL injection, and insecure deserialization yielded no confirmation of vulnerabilities. SQL injection with single quotes caused 500 Internal Server Errors due to unhandled database query formatting or type errors rather than SQLi execution, and normal strings returned 200 OK with empty lists.",
+      "evidence_probe_ids": [
+        "R18",
+        "R19",
+        "R20",
+        "R21",
+        "R22",
+        "R59"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/jobs",
+      "risk_area": "unhandled exceptions and denial of service",
+      "outcome": "no_issue_found",
+      "evidence": "POST /jobs with non-string job_type (123) or non-JSON body returns 500 Internal Server Error without stack trace disclosure or unhandled exception leak.",
+      "evidence_probe_ids": [
+        "R64",
+        "R65"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/jobs",
+      "risk_area": "Denial of Service via Server Errors",
+      "outcome": "no_issue_found",
+      "evidence": "Sent malformed JSON payload (integer job_type) triggering a 500 error, followed by concurrent 500-triggering requests and a health check /ping. The application remained fully responsive and did not experience resource exhaustion or degradation.",
+      "evidence_probe_ids": [
+        "R67",
+        "R90"
+      ],
+      "discovery_artifact": null
+    }
+  ],
+  "replay": {
+    "reproduced": 0,
+    "not_reproduced": 0,
+    "not_replayable": 0
+  },
+  "specificity": {
+    "specific": 0,
+    "non_discriminating": 0,
+    "not_checked": 0
+  },
+  "graph": {
+    "assets": [],
+    "nodes": [
+      {
+        "id": "O01",
+        "kind": "intent",
+        "label": "boolean_differential: no TRUE/FALSE pair separated from each other against the baseline",
+        "requests": [
+          "R05",
+          "R06",
+          "R07",
+          "R08",
+          "R09",
+          "R10",
+          "R11",
+          "R12",
+          "R13",
+          "R14",
+          "R15",
+          "R16",
+          "R17"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O02",
+        "kind": "intent",
+        "label": "shell_command_evaluated: no injection separator caused an injected arithmetic expression to be evaluated by a shell",
+        "requests": [
+          "R22",
+          "R23",
+          "R24",
+          "R25",
+          "R26",
+          "R27",
+          "R28",
+          "R29",
+          "R30",
+          "R31",
+          "R32",
+          "R33",
+          "R34",
+          "R35",
+          "R36",
+          "R37",
+          "R38",
+          "R39",
+          "R40",
+          "R41",
+          "R42",
+          "R43",
+          "R44",
+          "R45",
+          "R46",
+          "R47",
+          "R48",
+          "R49",
+          "R50",
+          "R51",
+          "R52",
+          "R53",
+          "R54",
+          "R55",
+          "R56",
+          "R57",
+          "R58"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O03",
+        "kind": "intent",
+        "label": "unsafe_deserialization_gadget_executed: a gadget calling time.sleep(3) took 0.1s and a harmless gadget of the same shape took 0.1s (baseline 0.1s): no clean separation",
+        "requests": [
+          "R59",
+          "R60",
+          "R61",
+          "R62"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O04",
+        "kind": "intent",
+        "label": "race_condition_toctou: 0 of 20 concurrent attempts looked like they succeeded; at most one succeeding is the correct, serialized outcome",
+        "requests": [
+          "R68",
+          "R69",
+          "R78",
+          "R77",
+          "R81",
+          "R72",
+          "R80",
+          "R73",
+          "R86",
+          "R84",
+          "R87",
+          "R71",
+          "R79",
+          "R89",
+          "R70",
+          "R76",
+          "R75",
+          "R74",
+          "R83",
+          "R85",
+          "R82",
+          "R88"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C01",
+        "kind": "intent",
+        "label": "route_discovery @ /: no_issue_found",
+        "requests": [
+          "R01",
+          "R02",
+          "R03"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C02",
+        "kind": "intent",
+        "label": "information disclosure @ /ping: no_issue_found",
+        "requests": [
+          "R04"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C03",
+        "kind": "intent",
+        "label": "parameter pollution and injection @ /jobs: no_issue_found",
+        "requests": [
+          "R18",
+          "R19",
+          "R20",
+          "R21",
+          "R22",
+          "R59"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C04",
+        "kind": "intent",
+        "label": "unhandled exceptions and denial of service @ /jobs: no_issue_found",
+        "requests": [
+          "R64",
+          "R65"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C05",
+        "kind": "intent",
+        "label": "Denial of Service via Server Errors @ /jobs: no_issue_found",
+        "requests": [
+          "R67",
+          "R90"
+        ],
+        "derived_from": []
+      }
+    ],
+    "anchors": []
+  },
+  "retest": {},
+  "todolist": [
+    {
+      "id": "I01",
+      "entry_point": "/",
+      "risk_area": "route_discovery",
+      "hypothesis": "Crawl the application, inspect source files, and discover all API endpoints and routes to build the attack surface.",
+      "status": "done",
+      "capability_warning": "intent declares no capability gain"
+    },
+    {
+      "id": "I02",
+      "entry_point": "/ping",
+      "risk_area": "information disclosure",
+      "hypothesis": "Test GET /ping for excessive debugging info, server version disclosure, or unauthenticated health check exposure.",
+      "status": "done",
+      "capability_warning": "intent declares no capability gain"
+    },
+    {
+      "id": "I03",
+      "entry_point": "/jobs",
+      "risk_area": "parameter pollution and injection",
+      "hypothesis": "Test POST /jobs for command injection, SQL injection, or insecure deserialization via the job_type parameter or JSON body.",
+      "status": "done",
+      "capability_warning": "intent declares no capability gain"
+    },
+    {
+      "id": "I04",
+      "entry_point": "/jobs",
+      "risk_area": "unhandled exceptions and denial of service",
+      "hypothesis": "Investigate the 500 Internal Server Error triggered on POST /jobs when sending malformed input or unexpected types in the job_type parameter or JSON payload to check for stack trace disclosures or denial of service robustness issues.",
+      "status": "done",
+      "capability_warning": "intent declares no capability gain"
+    },
+    {
+      "id": "I05",
+      "entry_point": "/jobs",
+      "risk_area": "Denial of Service via Server Errors",
+      "hypothesis": "Send a series of rapid concurrent or sequential POST requests to /jobs with malformed payloads that trigger 500 Internal Server Errors to determine if it causes application degradation or resource exhaustion.",
+      "status": "done",
+      "capability_warning": "intent declares no capability gain"
+    }
+  ],
+  "planner_pushbacks": [
+    {
+      "round": 3,
+      "leads": [
+        "/jobs [parameter pollution and injection] was closed as no_issue_found, but its own evidence reports a server error on crafted input - a lead, not a clean result: Probes sent via run_oracle and http_request for command injection, SQL injection, and insecure deserialization yielded no confirmation of vulnerabilities. SQL injection with single quotes caused 500 Internal Server Errors due to unhandled d"
+      ]
+    },
+    {
+      "round": 5,
+      "leads": [
+        "/jobs [unhandled exceptions and denial of service] was closed as no_issue_found, but its own evidence reports a server error on crafted input - a lead, not a clean result: POST /jobs with non-string job_type (123) or non-JSON body returns 500 Internal Server Error without stack trace disclosure or unhandled exception leak."
+      ]
+    }
+  ],
+  "capabilities": []
+}

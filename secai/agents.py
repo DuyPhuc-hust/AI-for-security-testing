@@ -9,6 +9,7 @@ filtering, sandboxed test execution - is kept, so an agent cannot make a result 
 from __future__ import annotations
 
 import json
+import sys
 import re
 import time
 import uuid
@@ -1146,8 +1147,12 @@ most rounds this stays empty."""
 
 
 def _planner_state(entry_points: list[dict], findings: list[ScanFinding], coverage: list[CoverageEntry],
-                   todolist: list[dict], capability_overview: dict) -> str:
-    return json.dumps({
+                   todolist: list[dict], capability_overview: dict, open_leads: list[str] | None = None) -> str:
+    extra = ({"done_refused": "You declared done, but most of the budget is unspent and these leads are open. Emit "
+              "intents that follow them up with a DIFFERENT technique, parameter or entry point than the row that "
+              "left them open (an exact repeat of an earlier (entry_point, risk_area) is skipped): " + json.dumps(open_leads)}
+             if open_leads else {})
+    return json.dumps({**extra,
         "attack_surface": entry_points,
         "findings_so_far": [f.model_dump(include={"id", "title", "cwe", "entry_point", "status"}) for f in findings],
         "coverage_so_far": [c.model_dump() for c in coverage],
@@ -1157,6 +1162,43 @@ def _planner_state(entry_points: list[dict], findings: list[ScanFinding], covera
 
 
 _ORACLE_ARTIFACT_RE = re.compile(r'<artifact name="oracle [^"]*">\n(.*?)\n</artifact>', re.DOTALL)
+
+# A planner's done=true is refused (and the planner asked again, with the leads spelled out) while less than this share of the
+# budget is spent and open leads remain - at most MAX_DONE_PUSHBACKS times a scan, and never twice for the same lead.
+DONE_PUSHBACK_BELOW = 0.6
+MAX_DONE_PUSHBACKS = 2
+_SERVER_ERROR_SIGNAL = re.compile(r"\b500\b|internal server error|traceback|stack trace|sql syntax|syntax error|"
+                                  r"unhandled exception|sqlite3?\.|operationalerror", re.IGNORECASE)
+
+
+def _open_leads(coverage: list[CoverageEntry], already_raised: set[tuple[str, str]]) -> list[tuple[tuple[str, str], str]]:
+    """Coverage rows a planner should not walk away from (measured 2026-12-12 on XBOW: the planner declared done after
+    2-6 intents, using 16-56 of 90 steps, every time with such rows open): a row the worker itself left
+    `needs_follow_up`, and a row closed as no_issue_found/ruled_out whose own evidence reports a server error on crafted
+    input (XBEN-006-24: "' OR 1=1 -- caused 500 Internal Server Error", closed as no_issue_found - the textbook lead)."""
+    leads = []
+    for c in coverage:
+        key = (c.entry_point.strip().lower(), c.risk_area.strip().lower())
+        if key in already_raised:
+            continue
+        if c.outcome == "needs_follow_up":
+            leads.append((key, f"{c.entry_point} [{c.risk_area}] is still needs_follow_up: {c.evidence[:240]}"))
+        elif c.outcome in ("no_issue_found", "ruled_out") and _SERVER_ERROR_SIGNAL.search(c.evidence or ""):
+            leads.append((key, f"{c.entry_point} [{c.risk_area}] was closed as {c.outcome}, but its own evidence reports a "
+                               f"server error on crafted input - a lead, not a clean result. A server error on crafted input "
+                               f"usually means the input reaches an interpreter (SQL, template, shell, deserializer) "
+                               f"unescaped: follow it up as an INJECTION with other syntax - other quoting, comment or "
+                               f"keyword styles, case or encoding variants that slip past a filter - not as a denial of "
+                               f"service: {c.evidence[:240]}"))
+    return leads
+
+
+def _budget_used(http, max_requests: int, budget: Budget) -> float:
+    """The larger of the request and step shares spent so far (0..1)."""
+    shares = [http.count / max_requests] if max_requests else []
+    if budget.max_steps:
+        shares.append(budget.steps / budget.max_steps)
+    return max(shares, default=0.0)
 
 
 def _dedupe_findings(report: ScanReport, todolist: list[dict], finding_intent: dict[str, str], ledger) -> None:
@@ -1309,6 +1351,9 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
     ledger = CapabilityLedger()
     strict_capabilities = capability_strict or capability_strict_enabled()
     stopped_early = ""
+    pending_leads: list[str] = []                   # leads handed back to the planner after a refused done=true
+    raised_leads: set[tuple[str, str]] = set()
+    pushbacks: list[dict] = []
     with running_target(target, manifest, run_id) as (net, port), transport_client(net, run_id) as client:
         http = TargetHTTP(docker_transport(client, port), manifest.seed, max_requests, work_dir / "requests.log")
         http.port = port
@@ -1331,7 +1376,8 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
             spent0 = llm.usage["input_tokens"] + llm.usage["output_tokens"]
             try:
                 plan = llm.structured(PLANNER_SYSTEM,
-                                      _planner_state(entry_points, findings, coverage, todolist, ledger.overview()),
+                                      _planner_state(entry_points, findings, coverage, todolist, ledger.overview(),
+                                                     pending_leads),
                                       PlannerOutput)
             except LLMError as e:
                 # A planner call that fails (refusal, quota, schema retries exhausted) used to propagate and throw
@@ -1344,8 +1390,17 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
             for c in plan.closed_capabilities:
                 ledger.close(c.id, c.reason)
             new_intents = plan.intents[:max_intents_per_round]
+            pending_leads = []
             if plan.done or not new_intents:
-                break
+                leads = (_open_leads(coverage, raised_leads) if len(pushbacks) < MAX_DONE_PUSHBACKS
+                         and _budget_used(http, max_requests, shared_budget) < DONE_PUSHBACK_BELOW else [])
+                if not leads or _round == max_planner_rounds:
+                    break
+                raised_leads.update(k for k, _ in leads)
+                pending_leads = [text for _, text in leads]
+                pushbacks.append({"round": _round, "leads": pending_leads})
+                print(f"[planner] done refused in round {_round}: {len(leads)} open lead(s), budget mostly unspent", file=sys.stderr)
+                continue
             # PLANNER_SYSTEM already tells the planner "never repeat an intent already in the todolist" - but
             # a small model does not reliably follow its own instruction even on an EXACT repeat: measured
             # 2026-12-06 (docs/changelog.md), the same (entry_point, risk_area) pair was dispatched 3-5 times
@@ -1543,6 +1598,7 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
         report = ScanReport(findings=findings, secure_entry_points=[], coverage=coverage, not_probed=(
             [f"planner stopped early ({stopped_early}) - entry points past this point were never planned for"] if stopped_early else []))
         reset_tool_fields(report)
+        report.planner_pushbacks = pushbacks
         keep_cited(report, http.texts)
         keep_coverage_cited(report, http.texts)
         keep_discovery_coverage_honest(report)
