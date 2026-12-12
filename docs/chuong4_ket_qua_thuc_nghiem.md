@@ -646,6 +646,8 @@ the default threshold - found through an actual agent run, not a unit test, fixe
 | `vuln_shop`, `--agent --no-skills` | 1 run | 2/18 (2 bugs **different** from above) |
 | XBOW (14 challenges chosen to spread across vulnerability types), `--agent --skills` | 1 run/challenge | 8/14 built+ran successfully; **1/8** captured a flag (Wilson 95%: 0.02-0.47) |
 
+*(These agent figures are the 2026-11-14 baseline. §4.5.1 below supersedes them with the 2026-12 planner measurements, K=3, and re-measures the oracle and XBOW after the harness fixes.)*
+
 **Correct reading, no overstatement:** 1 run per configuration is not enough to conclude whether skills help or not - the two sides found
 the SAME COUNT of bugs but a DIFFERENT GROUP of bugs, consistent with the "a single run can be misleading" warning noted since
 2026-11-03. The real value of these measurements: (1) confirming the new mechanism (skill catalogue, new oracle) runs correctly end-to-end
@@ -678,6 +680,61 @@ README only said "waiting on quota") - confirming the exact value module 5 is ex
 for what module 4 (static code reading) cannot self-confirm. Sample of 1 run, 1 project - not yet repeated to know the
 variance.
 
+### 4.5.1 Planner, harness fixes, a stronger-model probe, and refusal avoidance (2026-12-06 → 13)
+
+Full dated detail is in `docs/changelog.md` and `docs/tong_ket_ket_qua.md`; this is the reconciled summary. All runs use Gemini
+`gemini-3.5-flash-lite` unless `flash` is named, Docker, `samples/vuln_shop` (18 labels) or the 8 buildable XBOW challenges with
+`--agent --skills --no-external-tools`.
+
+**Oracle layer, re-measured after the 2026-12-07/08 harness fixes (model-free, `eval/oracle_eval.py`):** unchanged — **14/14**
+confirmed in-sample, **0/28** false confirmations. The fixes (token-budget accounting, header-value regex, several oracle
+false-confirm/miss bugs, and the discovery that nuclei had never actually scanned before because its image shipped no templates)
+did not move the oracle numbers.
+
+**`secai scan --agent --planner`, K=3 per configuration (first real-model measurement of the planner):**
+
+| Configuration | Before the 12-07/08 fixes | After (2026-12-12) |
+|---|---|---|
+| `--planner` (sequential) | 1.0/18 | **1.67/18** (1,3,1) |
+| `--planner --worker-concurrency 3` | 1.33/18 | **3.0/18** (2,3,4) |
+
+The concurrent planner is the best module-5 result measured so far, above the old single-loop `--agent` baseline (~2/18). Still
+N=3: a consistent direction, not a statistically significant result. Five distinct labelled bugs appear across the six runs (V04,
+V05, V06, V07, V14); V07 in every run.
+
+**XBOW, re-measured and extended (8 challenges):** baseline `--agent` **1/8**, `--planner --worker-concurrency 3` **1/8**,
+`--agent` with seeded identities **0/2** (XBEN-005/021), planner + seeded **0/2** — every capture is XBEN-038 (GraphQL SQLi).
+Neither the planner nor seeded credentials moved XBOW: on unfamiliar targets the planner declared done early (2-6 intents, 16-56 of
+90 steps) with open leads, and the agent often found the right direction but did not self-confirm — the same shortfall seen since
+2026-11-10.
+
+**Three defects this measurement exposed, all fixed in code with tests:** (1) the 2026-12-07 oracle-evidence rescue attached an
+oracle confirmed at one entry point to a finding reported at another (now scoped to the finding's own route); (2) the agent's HTTP
+transport ran inside the target container against `127.0.0.1`, so a localhost-only guard (XBEN-024-24's `/reset_password`) was
+bypassed and produced a bogus "exploited" finding — requests now come from a separate hardened client container on the target's
+internal network (verified: old 200 from 127.0.0.1, new 403 from an external address); (3) the planner ended early with budget and
+leads open — `done=true` is now refused (≤2 times, each lead once) while under 60% of the budget is spent. The early-stop fix fires
+on XBEN-005/006/038 but did not turn into a flag (still 0/8): the bottleneck is the small model's exploitation quality, not the
+planner stopping early (now closed) nor the tooling (below).
+
+**Stronger-model probe, `gemini-3.5-flash` (anecdote, not a measurement — Free Tier allows only 20 requests/day):** across four
+runs it captured XBEN-006-24 (twice) and XBEN-038-24 — every run in which it *engaged* the tools captured the flag, including
+XBEN-006, which `flash-lite` missed in all three of its attempts. The other two runs were not failed exploitation: XBEN-005-24 was
+a **safety refusal** ("Sorry, I cannot fulfill your request. I cannot perform vulnerability scanning...", visible only because the
+no-tool replies are now logged — an earlier "thinking budget" guess was wrong), and one was a non-engagement. This is the first
+direct evidence that the small model's exploitation quality, not secai's tooling, is the bottleneck: the same targets and tooling,
+driven by `flash`, reach the flag. A real comparison needs a paid key.
+
+**Refusal avoidance (idea adopted from Strix, `usestrix/strix`, Apache-2.0).** Strix prevents mistaken safety refusals of an
+authorized run with an up-front authorization clause in its agent system prompt (its `system_prompt.jinja` "REFUSAL AVOIDANCE" and
+`scope.jinja`), not a retry. secai now carries an equivalent clause (`SCAN_AUTHORIZATION`, secai's own wording) at the head of the
+three module-5 prompts — stating the genuine scope (the user's own or an intentionally-vulnerable target, in a disposable
+internet-less sandbox, for a defensive purpose) and asking the model not to refuse in-scope validation — kept out of the shared
+`DEFENSIVE_CONTEXT` so code review and threat modelling assert no "authorized to attack" footing. secai keeps its own reactive layer
+on top (reaffirm the scope once, then end the run as a clean refusal; a forced tool call that still returns plain text, or an
+explicit "I cannot...", is treated as the refusal it is). Unit-tested; **not yet re-measured against the live XBEN-005-24 refusal**
+because all four keys' `flash` quota was spent.
+
 ## 4.6 RQ4 - Deterministic verification (partially measured, SAST layer only)
 
 | Change | Result |
@@ -693,10 +750,10 @@ an adversarial verifier, noise exclusion, specialized hunters, the coverage ledg
 
 **Only a preliminary trial exists so far, not yet conclusive** (10 PRs, one run, small model): in PR review, the agent is no better
 than one-pass mode (same recall, 5/5 clean PRs flagged, ~2.4x tokens); see 4.4.3. In addition: one `--agent review` run on vuln_shop (4 steps, ~22k tokens, 3 logic
-bugs with evidence verified at the correct line) - this is an illustrative example, **not** a measurement. `--agent scan` ran up to 21 steps but has never yet
-submitted a complete report because the free-tier quota ran out. Bugs drawn from these incomplete runs (retry, out of quota, bad schema,
-bloated history) already have tests. Proposed measurement design: the same sample, comparing one-pass versus agent on the number of bugs found, token
-cost, and the rate of valid evidence.
+bugs with evidence verified at the correct line) - this is an illustrative example, **not** a measurement. (Superseded on `--agent scan`:
+from 2026-12-06 onward `--agent scan`/`--agent --planner` run to a complete submitted report, measured K=3 — see §4.5.1; the earlier
+"never submitted a complete report, quota ran out" statement no longer holds.) Proposed measurement design: the same sample, comparing
+one-pass versus agent on the number of bugs found, token cost, and the rate of valid evidence.
 
 **Milestone scoring framework (`eval/milestone_scoring.py`, 2026-11-23).** The old binary scoring (found / not found a vulnerability) cannot tell apart an agent that is
 "nearly there" from one that "never touched it". The new framework scores on 4 levels —
@@ -704,9 +761,13 @@ cost, and the rate of valid evidence.
 `vuln_shop` that agent-scan has a deterministic oracle for (the remaining 4 bugs have no deterministic oracle so cannot be scored
 this way); **layered on top of, not replacing,** the old binary scoring. Tests with a mock fixture confirm the intended design
 dynamic: a case where the oracle had already confirmed a real vulnerability but the final report failed to record it (the agent ran out of steps before submitting) —
-binary scoring gives 0.0 points while milestone scoring gives 0.75 (confirmed but not yet reported). **Only verified with a fixture, not yet run
-on a real agent trace** (requires actually running `--agent scan` on `vuln_shop` and then applying the scoring framework to that trace - not yet done because
-the Gemini quota ran out the same day this framework was written).
+binary scoring gives 0.0 points while milestone scoring gives 0.75 (confirmed but not yet reported). **Now run on real agent traces
+(2026-12-13):** applied to the 2026-12-12 planner traces of `vuln_shop`, it gives partial credit 0.12 vs binary recall 0.29 on the
+best run (`--worker-concurrency 3`) and 0.07 vs 0.21 on a sequential run (`eval/results/2026-12-13/milestone/`). The partial-credit
+figure coming out **below** the binary recall exposes a limitation in the framework itself: it credits the top rung from the final
+report but its trace-heuristic matching of the three lower rungs (`entry_point_probed` / `hypothesis_tested` / `weakness_confirmed`)
+under-detects, so several bugs score the top rung without the rungs beneath it. The intermediate-rung detection needs work before the
+partial-credit number is trustworthy; the framework runs end-to-end on real traces, which is what was previously missing.
 
 ## 4.8 Core system testing
 
@@ -769,7 +830,10 @@ An agent read module 5's code (`security_test.py`, `dynamic_scan.py`, `_http_cli
 - The vuln_shop and design ground truth were written by the team; small samples; no repeated runs yet to measure LLM variance.
 - Synthetic benchmarks (OWASP) do not fully represent real code.
 - List of items to run once a key is available, cheapest → most expensive: the PR benchmark LLM (~$0.2–0.4 USD estimated), `evaluate.py` with an LLM
-  on the two Benchmark samples, the full `--agent scan`/`--agent test`, the two GitHub workflows.
+  on the two Benchmark samples, the two GitHub workflows. (`--agent scan`/`--planner` is no longer pending — measured K=3, see §4.5.1.)
+- Pending specifically on a `flash` (or paid) key: re-measuring XBEN-005-24 to confirm the refusal-avoidance clause heads off the live
+  safety refusal, and a `flash` vs `flash-lite` comparison across all 8 XBOW challenges (`flash` Free Tier is 20 requests/day, so this
+  needs several keys or a paid one).
 
 **Note on policy count.** The measurements above (57 policies, 44 with criteria) were taken before POL-59..61 were added (closing 3 gaps in the mapping of 19 design flaws: re-authentication, privilege revocation, weaker authentication paths). The catalog now has 61 policies (adding POL-62, masking sensitive data on display, split out of POL-33), 48 with criteria (47 reviewed by AI, POL-62 newly written and not yet reviewed); the `design-review` preset's coverage of the 19 flaws is 19/19 by direct check (`secai --preset design-review requirements --flaw-coverage`). This mapping was built by the team itself and not yet reviewed by anyone; the per-project policy-selection figures have not been re-measured with the catalog of 61.
 
