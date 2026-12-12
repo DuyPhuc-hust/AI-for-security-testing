@@ -1181,7 +1181,23 @@ def _dedupe_findings(report: ScanReport, todolist: list[dict], finding_intent: d
         ledger.rename_findings(renamed)
 
 
-def _confirmed_oracle_ids_in_trace(trace: list) -> list[str]:
+_ROUTE_PARAM_SEGMENT = re.compile(r"^(?:<[^>]*>|\{[^}]*\}|:[A-Za-z_]\w*)$")
+
+
+def _same_route(a: str, b: str) -> bool:
+    """True when two paths name the same route, either side possibly a template: `/admin/users/<int:user_id>/delete`
+    matches `/admin/users/1/delete`, `/orders/{id}` matches `/orders/<int:order_id>`. A parameter segment
+    (`<...>`, `{...}`, `:name`) matches any one segment; query strings and trailing slashes are ignored."""
+    def segs(p: str) -> list[str]:
+        return [s for s in (p or "").split("?", 1)[0].split("#", 1)[0].strip().split("/") if s]
+    sa, sb = segs(a), segs(b)
+    if not sa and not sb:
+        return bool((a or "").strip()) and bool((b or "").strip())     # both "/" - two empty strings are no route at all
+    return len(sa) == len(sb) and all(x == y or _ROUTE_PARAM_SEGMENT.match(x) or _ROUTE_PARAM_SEGMENT.match(y)
+                                      for x, y in zip(sa, sb))
+
+
+def _confirmed_oracle_ids_in_trace(trace: list, entry_point: str) -> list[str]:
     """Request ids from every CONFIRMED `run_oracle` call in one worker's own trace (`AgentRun.trace`, a plain
     list of TraceStep - never the scan-wide `http.oracle_results`, which also holds every OTHER worker's oracle
     calls at every OTHER entry point). Used to rescue a finding whose `evidence_probe_ids` cites the wrong
@@ -1193,10 +1209,19 @@ def _confirmed_oracle_ids_in_trace(trace: list) -> list[str]:
     tool's own wrapped JSON output (oracle_tool's `wrap_artifact("oracle "+kind, json.dumps(res.as_dict()))`)
     rather than trusting the model's prose about what it found - a parse failure (format drift, truncated
     output) is swallowed, never raised: this only ever ADDS evidence a finding is missing, so skipping a
-    malformed one costs nothing a human could not already see by reading the trace."""
+    malformed one costs nothing a human could not already see by reading the trace.
+
+    Only oracle calls at the finding's OWN `entry_point` count (2026-12-12, measured): a worker is told to test
+    one entry point but does not always stay there - one ran `trusted_header_bypass` on /admin/dashboard
+    (V14), then wrote its finding about /admin/users/1/delete (V05), and the unscoped rescue labelled the
+    deletion finding with the dashboard's oracle. A finding with no entry_point gets nothing rescued."""
     ids: list[str] = []
+    if not (entry_point or "").strip():
+        return ids
     for step in trace:
         if step.tool != "run_oracle" or step.error:
+            continue
+        if not _same_route(str((step.input or {}).get("path") or ""), entry_point):
             continue
         m = _ORACLE_ARTIFACT_RE.search(step.output)
         if not m:
@@ -1392,16 +1417,17 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
                 # called run_oracle, got verdict=confirmed, then wrote a finding citing an unrelated earlier
                 # response - f.oracle below never set, remediation read nothing like what was actually
                 # proven). Scoped to THIS worker's own trace, never the scan-wide http.oracle_results (which
-                # holds every OTHER worker's oracle calls at every OTHER entry point too) - a worker tests
-                # exactly one intent/entry_point (WORKER_SYSTEM_PLANNED), so anything it confirmed by oracle
-                # this turn is its own proof, whatever it ends up citing in words. Extends, never replaces,
+                # holds every OTHER worker's oracle calls at every OTHER entry point too), and only the oracle
+                # calls at the finding's own entry_point: a worker is told to test one entry point but does
+                # not always stay there (measured 2026-12-12). Extends, never replaces,
                 # evidence_probe_ids - a model citation that was already correct stays exactly as it was; this
                 # only ever adds ids the finding was missing. The downstream oracle-confirmed check (just
                 # below, and the identical one in this function's post-loop block) is unchanged: it still
                 # only credits an id it finds in http.oracle_results itself, never anything this function
                 # invents - so a made-up id here could not fake a confirmation even if this parsing were buggy.
                 for f in new_findings:
-                    rescued = [i for i in _confirmed_oracle_ids_in_trace(run.trace) if i not in f.evidence_probe_ids]
+                    rescued = [i for i in _confirmed_oracle_ids_in_trace(run.trace, f.entry_point)
+                               if i not in f.evidence_probe_ids]
                     if rescued:
                         f.evidence_probe_ids = [*f.evidence_probe_ids, *rescued]
                 findings.extend(new_findings)

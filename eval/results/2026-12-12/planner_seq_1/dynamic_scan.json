@@ -1,0 +1,861 @@
+{
+  "findings": [
+    {
+      "id": "D01",
+      "title": "OS Command Injection in /tools/ping",
+      "cwe": "CWE-78",
+      "severity": "critical",
+      "entry_point": "/tools/ping",
+      "evidence_probe_ids": [
+        "R26",
+        "R27",
+        "R28",
+        "R29",
+        "R30"
+      ],
+      "scale": "single endpoint",
+      "chained_from": [],
+      "reproduction": "Send a GET request to /tools/ping?host=127.0.0.1;%20id",
+      "remediation": "Avoid using shell=True with subprocess functions. If pinging a host, pass the arguments as a list to subprocess.run or validate/sanitize the host input strictly.",
+      "confidence": 1.0,
+      "evidence_quote": "uid=65532(secai) gid=1000(secai) groups=1000(secai)",
+      "quote_verified": true,
+      "status": "exploited",
+      "oracle": "shell_command_evaluated",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "No input sanitization or parameterization is performed; subprocess.check_output executes shell=True directly with user-supplied host string.",
+      "poe_level": 4,
+      "poe_rationale": "OS command injection confirmed via run_oracle arithmetic check and arbitrary command execution (id), yielding full command execution in the target container sandbox.",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D002",
+      "title": "Wappalyzer Technology Detection",
+      "cwe": "",
+      "severity": "info",
+      "entry_point": "http://target:5000",
+      "evidence_probe_ids": [
+        "nuclei:tech-detect"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "nuclei template tech-detect matched at http://target:5000",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by nuclei; not cross-checked by the LLM judge - verify against the code before acting.",
+      "poe_level": 0,
+      "poe_rationale": "",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D003",
+      "title": "HTTP Missing Security Headers",
+      "cwe": "CWE-693",
+      "severity": "info",
+      "entry_point": "http://target:5000",
+      "evidence_probe_ids": [
+        "nuclei:http-missing-security-headers"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "nuclei template http-missing-security-headers matched at http://target:5000",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by nuclei; not cross-checked by the LLM judge - verify against the code before acting.",
+      "poe_level": 0,
+      "poe_rationale": "",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D004",
+      "title": "HTTP Missing Security Headers",
+      "cwe": "CWE-693",
+      "severity": "info",
+      "entry_point": "http://target:5000",
+      "evidence_probe_ids": [
+        "nuclei:http-missing-security-headers"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "nuclei template http-missing-security-headers matched at http://target:5000",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by nuclei; not cross-checked by the LLM judge - verify against the code before acting.",
+      "poe_level": 0,
+      "poe_rationale": "",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D005",
+      "title": "HTTP Missing Security Headers",
+      "cwe": "CWE-693",
+      "severity": "info",
+      "entry_point": "http://target:5000",
+      "evidence_probe_ids": [
+        "nuclei:http-missing-security-headers"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "nuclei template http-missing-security-headers matched at http://target:5000",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by nuclei; not cross-checked by the LLM judge - verify against the code before acting.",
+      "poe_level": 0,
+      "poe_rationale": "",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D006",
+      "title": "HTTP Missing Security Headers",
+      "cwe": "CWE-693",
+      "severity": "info",
+      "entry_point": "http://target:5000",
+      "evidence_probe_ids": [
+        "nuclei:http-missing-security-headers"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "nuclei template http-missing-security-headers matched at http://target:5000",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by nuclei; not cross-checked by the LLM judge - verify against the code before acting.",
+      "poe_level": 0,
+      "poe_rationale": "",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D007",
+      "title": "HTTP Missing Security Headers",
+      "cwe": "CWE-693",
+      "severity": "info",
+      "entry_point": "http://target:5000",
+      "evidence_probe_ids": [
+        "nuclei:http-missing-security-headers"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "nuclei template http-missing-security-headers matched at http://target:5000",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by nuclei; not cross-checked by the LLM judge - verify against the code before acting.",
+      "poe_level": 0,
+      "poe_rationale": "",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D008",
+      "title": "HTTP Missing Security Headers",
+      "cwe": "CWE-693",
+      "severity": "info",
+      "entry_point": "http://target:5000",
+      "evidence_probe_ids": [
+        "nuclei:http-missing-security-headers"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "nuclei template http-missing-security-headers matched at http://target:5000",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by nuclei; not cross-checked by the LLM judge - verify against the code before acting.",
+      "poe_level": 0,
+      "poe_rationale": "",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D009",
+      "title": "HTTP Missing Security Headers",
+      "cwe": "CWE-693",
+      "severity": "info",
+      "entry_point": "http://target:5000",
+      "evidence_probe_ids": [
+        "nuclei:http-missing-security-headers"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "nuclei template http-missing-security-headers matched at http://target:5000",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by nuclei; not cross-checked by the LLM judge - verify against the code before acting.",
+      "poe_level": 0,
+      "poe_rationale": "",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D010",
+      "title": "HTTP Missing Security Headers",
+      "cwe": "CWE-693",
+      "severity": "info",
+      "entry_point": "http://target:5000",
+      "evidence_probe_ids": [
+        "nuclei:http-missing-security-headers"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "nuclei template http-missing-security-headers matched at http://target:5000",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by nuclei; not cross-checked by the LLM judge - verify against the code before acting.",
+      "poe_level": 0,
+      "poe_rationale": "",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D011",
+      "title": "HTTP Missing Security Headers",
+      "cwe": "CWE-693",
+      "severity": "info",
+      "entry_point": "http://target:5000",
+      "evidence_probe_ids": [
+        "nuclei:http-missing-security-headers"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "nuclei template http-missing-security-headers matched at http://target:5000",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by nuclei; not cross-checked by the LLM judge - verify against the code before acting.",
+      "poe_level": 0,
+      "poe_rationale": "",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D012",
+      "title": "HTTP Missing Security Headers",
+      "cwe": "CWE-693",
+      "severity": "info",
+      "entry_point": "http://target:5000",
+      "evidence_probe_ids": [
+        "nuclei:http-missing-security-headers"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "nuclei template http-missing-security-headers matched at http://target:5000",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by nuclei; not cross-checked by the LLM judge - verify against the code before acting.",
+      "poe_level": 0,
+      "poe_rationale": "",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D013",
+      "title": "Content Security Policy Configuration",
+      "cwe": "",
+      "severity": "low",
+      "entry_point": "/",
+      "evidence_probe_ids": [
+        "wapiti:Content Security Policy Configuration"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "CSP is not set",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by wapiti; not cross-checked by the LLM judge - verify against the code before acting.",
+      "poe_level": 0,
+      "poe_rationale": "",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D014",
+      "title": "Clickjacking Protection",
+      "cwe": "",
+      "severity": "low",
+      "entry_point": "/",
+      "evidence_probe_ids": [
+        "wapiti:Clickjacking Protection"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "X-Frame-Options is not set",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by wapiti; not cross-checked by the LLM judge - verify against the code before acting.",
+      "poe_level": 0,
+      "poe_rationale": "",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D015",
+      "title": "MIME Type Confusion",
+      "cwe": "",
+      "severity": "low",
+      "entry_point": "/",
+      "evidence_probe_ids": [
+        "wapiti:MIME Type Confusion"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "X-Content-Type-Options is not set",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by wapiti; not cross-checked by the LLM judge - verify against the code before acting.",
+      "poe_level": 0,
+      "poe_rationale": "",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    }
+  ],
+  "secure_entry_points": [],
+  "not_probed": [
+    "planner stopped early (budget) - entry points past this point were never planned for"
+  ],
+  "coverage": [
+    {
+      "entry_point": "/",
+      "risk_area": "route_discovery",
+      "outcome": "needs_follow_up",
+      "evidence": "demoted from no_issue_found: the route/endpoint space cannot be declared exhausted without a complete discovery_artifact - missing: (a) wordlist_run with a non-empty wordlist and entries_tested >= 50 (was: Successfully discovered all API routes and endpoints via source code review of app.py and probing endpoints like /products, /health, etc.)",
+      "evidence_probe_ids": [
+        "R01",
+        "R02"
+      ],
+      "discovery_artifact": {
+        "wordlist_run": {
+          "wordlist": "app.py static analysis and endpoint discovery",
+          "entries_tested": 19,
+          "discovered": [
+            "/products",
+            "/login",
+            "/orders/<int:order_id>",
+            "/admin/users/<int:user_id>/delete",
+            "/invoice",
+            "/tools/ping",
+            "/cart/restore",
+            "/health",
+            "/profile/email",
+            "/profile/email/update",
+            "/coupon/redeem",
+            "/cart/add",
+            "/admin/dashboard",
+            "/password-reset",
+            "/profile",
+            "/profile/update",
+            "/products/<int:product_id>/reviews",
+            "/invoices/<int:invoice_id>"
+          ]
+        },
+        "nested_paths": [
+          "/admin/users/<int:user_id>/delete",
+          "/profile/email/update",
+          "/products/<int:product_id>/reviews",
+          "/invoices/<int:invoice_id>"
+        ],
+        "parameters_tested": [
+          "category",
+          "host",
+          "code",
+          "qty",
+          "email",
+          "comment",
+          "file"
+        ],
+        "method_matrix": [
+          "GET /products",
+          "POST /login",
+          "GET /orders/<int:order_id>",
+          "POST /admin/users/<int:user_id>/delete",
+          "GET /invoice",
+          "GET /tools/ping",
+          "POST /cart/restore",
+          "GET /health",
+          "GET /profile/email",
+          "POST /profile/email/update",
+          "POST /coupon/redeem",
+          "POST /cart/add",
+          "GET /admin/dashboard",
+          "POST /password-reset",
+          "GET /profile",
+          "POST /profile/update",
+          "POST /products/<int:product_id>/reviews",
+          "GET /products/<int:product_id>/reviews",
+          "GET /invoices/<int:invoice_id>"
+        ],
+        "static_docs_js_reviewed": [
+          "app.py"
+        ]
+      }
+    },
+    {
+      "entry_point": "/orders/<int:order_id>",
+      "risk_area": "IDOR / Unauthorized Access",
+      "outcome": "ruled_out",
+      "evidence": "Unauthenticated or un-logged-in requests to /orders/1 receive 401 Unauthorized because the endpoint requires an authenticated session (current_user() is None leads to abort(401)).",
+      "evidence_probe_ids": [
+        "R06"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/admin/users/<int:user_id>/delete",
+      "risk_area": "Broken Access Control",
+      "outcome": "no_issue_found",
+      "evidence": "",
+      "evidence_probe_ids": [
+        "R09",
+        "R17"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/invoice",
+      "risk_area": "Local File Inclusion / Arbitrary File Read",
+      "outcome": "no_issue_found",
+      "evidence": "Probed with relative path /invoice?file=../../../../etc/passwd which resulted in HTTP 500 because the file is not inside UPLOAD_DIR.",
+      "evidence_probe_ids": [
+        "R31"
+      ],
+      "discovery_artifact": null
+    }
+  ],
+  "replay": {
+    "reproduced": 0,
+    "not_reproduced": 0,
+    "not_replayable": 0
+  },
+  "specificity": {
+    "specific": 0,
+    "non_discriminating": 0,
+    "not_checked": 0
+  },
+  "graph": {
+    "assets": [
+      {
+        "id": "asset:identity:alice",
+        "kind": "identity",
+        "label": "alice"
+      },
+      {
+        "id": "asset:identity:bob",
+        "kind": "identity",
+        "label": "bob"
+      },
+      {
+        "id": "asset:identity:admin",
+        "kind": "identity",
+        "label": "admin"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "O01",
+        "kind": "intent",
+        "label": "cross_identity_read: the owner could not read its own object (status 401)",
+        "requests": [
+          "R03"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O02",
+        "kind": "intent",
+        "label": "sequential_idor: fewer than two of 2 ids answered with a real 2xx record",
+        "requests": [
+          "R07",
+          "R08"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O03",
+        "kind": "intent",
+        "label": "unauthorized_action_took_effect: the action was accepted, but the real state read afterwards is unchanged from before it",
+        "requests": [
+          "R10",
+          "R11",
+          "R12",
+          "R13"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O04",
+        "kind": "intent",
+        "label": "unauthorized_action_took_effect: the action was accepted, but the real state read afterwards is unchanged from before it",
+        "requests": [
+          "R18",
+          "R19",
+          "R20",
+          "R21"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O05",
+        "kind": "intent",
+        "label": "unauthorized_action_took_effect: the action was accepted, but the real state read afterwards is unchanged from before it",
+        "requests": [
+          "R22",
+          "R23",
+          "R24",
+          "R25"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O06",
+        "kind": "fact",
+        "label": "shell_command_evaluated: '; echo $((486*471))' returned 228906 (the product of two numbers chosen for this run), twice, and the same syntax with its operator disabled did not: a shell ran the injected command",
+        "requests": [
+          "R26",
+          "R27",
+          "R28",
+          "R29"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O07",
+        "kind": "intent",
+        "label": "file_content_outside_the_base_directory: the file is returned when named directly, without any traversal: it is not outside what this endpoint serves",
+        "requests": [
+          "R32",
+          "R33"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O08",
+        "kind": "intent",
+        "label": "file_content_outside_the_base_directory: no traversal sequence toward the known file returned its marker, at any depth or encoding tried",
+        "requests": [
+          "R36",
+          "R37",
+          "R38",
+          "R39",
+          "R40",
+          "R41",
+          "R42",
+          "R43",
+          "R44",
+          "R45",
+          "R46",
+          "R47",
+          "R48",
+          "R49",
+          "R50",
+          "R51",
+          "R52",
+          "R53",
+          "R54",
+          "R55",
+          "R56",
+          "R57",
+          "R58",
+          "R59",
+          "R60",
+          "R61",
+          "R62",
+          "R63",
+          "R64",
+          "R65",
+          "R66",
+          "R67",
+          "R68",
+          "R69",
+          "R70",
+          "R71",
+          "R72",
+          "R73",
+          "R74",
+          "R75",
+          "R76",
+          "R77",
+          "R78",
+          "R79",
+          "R80",
+          "R81",
+          "R82",
+          "R83",
+          "R84",
+          "R85",
+          "R86",
+          "R87",
+          "R88",
+          "R89",
+          "R90",
+          "R91",
+          "R92",
+          "R93",
+          "R94",
+          "R95",
+          "R96",
+          "R97",
+          "R98",
+          "R99",
+          "R100",
+          "R101",
+          "R102",
+          "R103",
+          "R104",
+          "R105",
+          "R106",
+          "R107",
+          "R108",
+          "R109",
+          "R110",
+          "R111",
+          "R112",
+          "R113",
+          "R114",
+          "R115",
+          "R116",
+          "R117",
+          "R118",
+          "R119",
+          "R120",
+          "R121",
+          "R122",
+          "R123",
+          "R124",
+          "R125",
+          "R126",
+          "R127",
+          "R128",
+          "R129",
+          "R130",
+          "R131",
+          "R132",
+          "R133",
+          "R134",
+          "R135",
+          "R136",
+          "R137",
+          "R138",
+          "R139",
+          "R140",
+          "R141",
+          "R142",
+          "R143",
+          "R144",
+          "R145",
+          "R146",
+          "R147",
+          "R148",
+          "R149"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C01",
+        "kind": "intent",
+        "label": "route_discovery @ /: needs_follow_up",
+        "requests": [
+          "R01",
+          "R02"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C02",
+        "kind": "intent",
+        "label": "IDOR / Unauthorized Access @ /orders/<int:order_id>: ruled_out",
+        "requests": [
+          "R06"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C03",
+        "kind": "intent",
+        "label": "Broken Access Control @ /admin/users/<int:user_id>/delete: no_issue_found",
+        "requests": [
+          "R09",
+          "R17"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C04",
+        "kind": "intent",
+        "label": "Local File Inclusion / Arbitrary File Read @ /invoice: no_issue_found",
+        "requests": [
+          "R31"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "F01",
+        "kind": "finding",
+        "label": "OS Command Injection in /tools/ping (CWE-78)",
+        "requests": [
+          "R26",
+          "R27",
+          "R28",
+          "R29",
+          "R30"
+        ],
+        "derived_from": [
+          "O06"
+        ]
+      }
+    ],
+    "anchors": []
+  },
+  "retest": {},
+  "todolist": [
+    {
+      "id": "I01",
+      "entry_point": "/",
+      "risk_area": "route_discovery",
+      "hypothesis": "Crawl the application and review source code or available endpoints to discover the complete API routes and web interface structure since the attack surface is currently empty.",
+      "status": "done",
+      "capability_warning": "intent declares no capability gain"
+    },
+    {
+      "id": "I02",
+      "entry_point": "/orders/<int:order_id>",
+      "risk_area": "IDOR / Unauthorized Access",
+      "hypothesis": "Test /orders/<int:order_id> with varying order IDs (e.g. 1, 2, 3) without authentication or with low-privileged credentials to check for Insecure Direct Object Reference vulnerabilities.",
+      "status": "done"
+    },
+    {
+      "id": "I03",
+      "entry_point": "/admin/users/<int:user_id>/delete",
+      "risk_area": "Broken Access Control",
+      "hypothesis": "Test /admin/users/<int:user_id>/delete with unauthenticated or low-privileged session to see if administrative user deletion endpoint lacks proper authorization checks.",
+      "status": "done"
+    },
+    {
+      "id": "I04",
+      "entry_point": "/tools/ping",
+      "risk_area": "Command Injection",
+      "hypothesis": "Test the 'host' or target parameter in /tools/ping for OS command injection vulnerabilities by supplying shell metacharacters like semicolons or backticks.",
+      "status": "done"
+    },
+    {
+      "id": "I05",
+      "entry_point": "/invoice",
+      "risk_area": "Server-Side Request Forgery or Local File Inclusion",
+      "hypothesis": "Test query parameters like file, url, or path in /invoice for SSRF, LFI, or arbitrary file read vulnerabilities.",
+      "status": "done"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "cap1",
+      "status": "held",
+      "verb": "execute",
+      "object": "system_commands",
+      "evidence": "established by finding(s) D01",
+      "verified": true,
+      "proving_finding_ids": [
+        "D01"
+      ]
+    }
+  ]
+}

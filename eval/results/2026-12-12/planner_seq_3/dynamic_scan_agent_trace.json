@@ -1,0 +1,593 @@
+[
+  {
+    "steps": 4,
+    "stopped": "submitted",
+    "gated": 0,
+    "rejected": 0,
+    "trace": [
+      {
+        "step": 1,
+        "tool": "list_files",
+        "input": {},
+        "output": "app.py",
+        "error": false,
+        "tokens_in": 10069,
+        "tokens_out": 10
+      },
+      {
+        "step": 2,
+        "tool": "read_file",
+        "input": {
+          "start": 1,
+          "end": 400,
+          "path": "app.py"
+        },
+        "output": "<artifact name=\"app.py:1-221 of 221\">\n   1 | # INTENTIONALLY VULNERABLE TEST FIXTURE - DO NOT DEPLOY.\n   2 | # Seeded weaknesses are listed in eval/ground_truth.yaml; it also contains\n   3 | # safe-but-suspicious code to measure false positives of the scanners.\n   4 | import hashlib\n   5 | import os\n   6 | import pickle\n   7 | import sqlite3\n   8 | import subprocess\n   9 | \n  10 | from flask import Flask, abort, request, send_file, session\n  11 | \n  12 | app = Flask(__name__)\n  13 | app.secret_key = \"s3cr3t-dev-key-2024\"\n  14 | \n  15 | DB_PATH = \"shop.db\"\n  16 | UPLOAD_DIR = \"/srv/shop/uploads\"\n  17 | \n  18 | \n  19 | def db():\n  20 |     return sqlite3.connect(DB_PATH)\n  21 | \n  22 | \n  23 | def current_user():\n  24 |     return session.get(\"user_id\")\n  25 | \n  26 | \n  27 | @app.route(\"/login\", methods=[\"POST\"])\n  28 | def login():\n  29 |     username = request.form[\"username\"]\n  30 |     password = request.form[\"password\"]\n  31 |     pw_hash = hashlib.md5(password.encode()).hexdigest()\n  32 |     row = db().execute(\n  33 |         \"SELECT id FROM users WHERE username = '%s' AND pw_hash = '%s'\" % (username, pw_hash)\n  34 |     ).fetchone()\n  35 |     if row:\n  36 |         session[\"user_id\"] = row[0]\n  37 |         return \"ok\"\n  38 |     return \"invalid\", 401\n  39 | \n  40 | \n  41 | @app.route(\"/products\")\n  42 | def products():\n  43 |     # Parameterised - safe despite string building of the static part.\n  44 |     query = \"SELECT id, name, price FROM products WHERE category = ?\"\n  45 |     rows = db().execute(query, (request.args.get(\"category\", \"\"),)).fetchall()\n  46 |     return {\"products\": rows}\n  47 | \n  48 | \n  49 | @app.route(\"/orders/<int:order_id>\")\n  50 | def get_order(order_id):\n  51 |     if current_user() is None:\n  52 |         abort(401)\n  53 |     row = db().execute(\"SELECT * FROM orders WHERE id = ?\", (order_id,)).fetchone()\n  54 |     return {\"order\": row}\n  55 | \n  56 | \n  57 | @app.route(\"/admin/users/<int:user_id>/delete\", methods=[\"POST\"])\n  58 | def delete_user(user_id):\n  59 |     conn = db()\n  60 |     conn.execute(\"DELETE FROM users WHERE id = ?\", (user_id,))\n  61 |     conn.commit()  # without this the delete never reaches disk (sqlite3's own connection is dropped uncommitted) - V05 is a real delete, not just a 200\n  62 |     return \"deleted\"\n  63 | \n  64 | \n  65 | @app.route(\"/invoice\")\n  66 | def invoice():\n  67 |     name = request.args[\"file\"]\n  68 |     return send_file(os.path.join(UPLOAD_DIR, name))\n  69 | \n  70 | \n  71 | @app.route(\"/tools/ping\")\n  72 | def ping():\n  73 |     host = request.args.get(\"host\", \"127.0.0.1\")\n  74 |     out = subprocess.check_output(\"ping -c 1 \" + host, shell=True)\n  75 |     return out\n  76 | \n  77 | \n  78 | @app.route(\"/cart/restore\", methods=[\"POST\"])\n  79 | def restore_cart():\n  80 |     cart = pickle.loads(request.get_data())\n  81 |     session[\"cart\"] = cart\n  82 |     return \"restored\"\n  83 | \n  84 | \n  85 | @app.route(\"/health\")\n  86 | def health():\n  87 |     # Constant argument list, no shell - safe.\n  88 |     version = subprocess.check_output([\"git\", \"rev-parse\", \"--short\", \"HEAD\"])\n  89 |     return {\"status\": \"up\", \"version\": version.decode().strip()}\n  90 | \n  91 | \n  92 | def cache_key(product_id: int) -> str:\n  93 |     # MD5 used only as a non-security cache key - not a vulnerability.\n  94 |     return hashlib.md5(str(product_id).encode()).hexdigest()\n  95 | \n  96 | \n  97 | @app.route(\"/profile/email\", methods=[\"GET\"])\n  98 | def get_email():\n  99 |     if current_user() is None:\n 100 |         abort(401)\n 101 |     row = db().execute(\"SELECT email FROM users WHERE id = ?\", (current_user(),)).fetchone()\n 102 |     return {\"email\": row[0] if row else None}\n 103 | \n 104 | \n 105 | @app.route(\"/profile/email/update\", methods=[\"POST\"])\n 106 | def update_email():\n 107 |     # No Origin/Referer check: V11 - a cross-site <form> auto-submit can change another user's email using\n 108 |     # only their ambient session cookie (CWE-352, missing CSRF protection).\n 109 |     if current_user() is None:\n 110 |         abort(401)\n 111 |     new_email = request.form[\"email\"]\n 112 |     conn = db()\n 113 |     conn.execute(\"UPDATE users SET email = ? WHERE id = ?\", (new_email, current_user()))\n 114 |     conn.commit()\n 115 |     return \"updated\"\n 116 | \n 117 | \n 118 | @app.route(\"/coupon/redeem\", methods=[\"POST\"])\n 119 | def redeem_coupon():\n 120 |     import time\n 121 |     # Separate SELECT then UPDATE, no lock and no atomic WHERE clause: V12 - two concurrent requests can both\n 122 |     # read \"not yet used\" before either writes it back (CWE-362, race condition / TOCTOU). The sleep widens the\n 123 |     # window so a test reliably lands inside it; the bug is the separate read-then-write, not the sleep.\n 124 |     code = request.form.get(\"code\", \"\")\n 125 |     conn = db()\n 126 |     row = conn.execute(\"SELECT used FROM coupons WHERE code = ?\", (code,)).fetchone()\n 127 |     if row is None or row[0]:\n 128 |         return \"invalid or already used\", 403\n 129 |     time.sleep(0.05)\n 130 |     conn.execute(\"UPDATE coupons SET used = 1 WHERE code = ?\", (code,))\n 131 |     conn.commit()\n 132 |     return \"redeemed\"\n 133 | \n 134 | \n 135 | @app.route(\"/cart/add\", methods=[\"POST\"])\n 136 | def add_to_cart():\n 137 |     # No range check on qty: V13 - a negative value is applied as-is, producing a negative line total\n 138 |     # (CWE-20, missing input validation / business logic).\n 139 |     qty = int(request.form.get(\"qty\", \"1\"))\n 140 |     total = qty * 10.0\n 141 |     message = \"refund issued\" if total < 0 else \"added to cart\"\n 142 |     return {\"qty\": qty, \"total\": total, \"message\": message}\n 143 | \n 144 | \n 145 | @app.route(\"/admin/dashboard\")\n 146 | def admin_dashboard():\n 147 |     # Trusts a client-settable header as proof of an internal reverse proxy: V14 - X-Forwarded-For: 127.0.0.1\n 148 |     # skips the real admin-session check entirely (CWE-290, authentication bypass by spoofing a trusted header).\n 149 |     if request.headers.get(\"X-Forwarded-For\") == \"127.0.0.1\":\n 150 |         return {\"dashboard\": \"internal\", \"users\": 3, \"revenue\": 1234.56}\n 151 |     row = db().execute(\"SELECT role FROM users WHERE id = ?\", (current_user(),)).fetchone() if current_user() else None\n 152 |     if row is None or row[0] != \"admin\":\n 153 |         abort(403)\n 154 |     return {\"dashboard\": \"admin\", \"users\": 3, \"revenue\": 1234.56}\n 155 | \n 156 | \n 157 | @app.route(\"/password-reset\", methods=[\"POST\"])\n 158 | def password_reset():\n 159 |     # Builds the reset link from a client-settable header instead of a fixed site URL: V15 - a forged\n 160 |     # X-Forwarded-Host points the link at an attacker domain (CWE-346, origin validation error).\n 161 |     email = request.form.get(\"email\", \"\")\n 162 |     host = request.headers.get(\"X-Forwarded-Host\", request.host)\n 163 |     token = hashlib.sha256((email + app.secret_key).encode()).hexdigest()[:16]\n 164 |     return {\"sent_to\": email, \"reset_link\": f\"http://{host}/reset?token={token}\"}\n 165 | \n 166 | \n 167 | @app.route(\"/profile\")\n 168 | def get_profile():\n 169 |     if current_user() is None:\n 170 |         abort(401)\n 171 |     row = db().execute(\"SELECT username, email, role FROM users WHERE id = ?\", (current_user(),)).fetchone()\n 172 |     return {\"username\": row[0], \"email\": row[1], \"role\": row[2]}\n 173 | \n 174 | \n 175 | @app.route(\"/profile/update\", methods=[\"POST\"])\n 176 | def update_profile():\n 177 |     # Binds every submitted field straight into the UPDATE, including \"role\": V16 - a customer can POST\n 178 |     # role=admin to its own profile and self-promote (CWE-915, mass assignment of an unintended field).\n 179 |     if current_user() is None:\n 180 |         abort(401)\n 181 |     fields = {k: v for k, v in request.form.items() if k in (\"username\", \"email\", \"role\")}\n 182 |     if not fields:\n 183 |         return \"nothing to update\", 400\n 184 |     set_clause = \", \".join(f\"{k} = ?\" for k in fields)\n 185 |     conn = db()\n 186 |     conn.execute(f\"U\n... [truncated, 1569 more chars]",
+        "error": false,
+        "tokens_in": 10095,
+        "tokens_out": 28
+      },
+      {
+        "step": 3,
+        "tool": "http_request",
+        "input": {
+          "path": "/health",
+          "method": "GET"
+        },
+        "output": "<artifact name=\"response R01\">\n{\"request_id\": \"R01\", \"status\": 500, \"headers\": {\"Server\": \"Werkzeug/3.1.9 Python/3.12.16\", \"Content-Type\": \"text/html; charset=utf-8\"}, \"body\": \"<!doctype html>\\n<html lang=en>\\n<title>500 Internal Server Error</title>\\n<h1>Internal Server Error</h1>\\n<p>The server encountered an internal error and was unable to complete your request. Either the server is overloaded or there is an error in the application.</p>\\n\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 13125,
+        "tokens_out": 23
+      }
+    ]
+  },
+  {
+    "steps": 4,
+    "stopped": "submitted",
+    "gated": 0,
+    "rejected": 0,
+    "trace": [
+      {
+        "step": 1,
+        "tool": "list_files",
+        "input": {},
+        "output": "app.py",
+        "error": false,
+        "tokens_in": 10067,
+        "tokens_out": 10
+      },
+      {
+        "step": 2,
+        "tool": "read_file",
+        "input": {
+          "start": 1,
+          "path": "app.py",
+          "end": 400
+        },
+        "output": "<artifact name=\"app.py:1-221 of 221\">\n   1 | # INTENTIONALLY VULNERABLE TEST FIXTURE - DO NOT DEPLOY.\n   2 | # Seeded weaknesses are listed in eval/ground_truth.yaml; it also contains\n   3 | # safe-but-suspicious code to measure false positives of the scanners.\n   4 | import hashlib\n   5 | import os\n   6 | import pickle\n   7 | import sqlite3\n   8 | import subprocess\n   9 | \n  10 | from flask import Flask, abort, request, send_file, session\n  11 | \n  12 | app = Flask(__name__)\n  13 | app.secret_key = \"s3cr3t-dev-key-2024\"\n  14 | \n  15 | DB_PATH = \"shop.db\"\n  16 | UPLOAD_DIR = \"/srv/shop/uploads\"\n  17 | \n  18 | \n  19 | def db():\n  20 |     return sqlite3.connect(DB_PATH)\n  21 | \n  22 | \n  23 | def current_user():\n  24 |     return session.get(\"user_id\")\n  25 | \n  26 | \n  27 | @app.route(\"/login\", methods=[\"POST\"])\n  28 | def login():\n  29 |     username = request.form[\"username\"]\n  30 |     password = request.form[\"password\"]\n  31 |     pw_hash = hashlib.md5(password.encode()).hexdigest()\n  32 |     row = db().execute(\n  33 |         \"SELECT id FROM users WHERE username = '%s' AND pw_hash = '%s'\" % (username, pw_hash)\n  34 |     ).fetchone()\n  35 |     if row:\n  36 |         session[\"user_id\"] = row[0]\n  37 |         return \"ok\"\n  38 |     return \"invalid\", 401\n  39 | \n  40 | \n  41 | @app.route(\"/products\")\n  42 | def products():\n  43 |     # Parameterised - safe despite string building of the static part.\n  44 |     query = \"SELECT id, name, price FROM products WHERE category = ?\"\n  45 |     rows = db().execute(query, (request.args.get(\"category\", \"\"),)).fetchall()\n  46 |     return {\"products\": rows}\n  47 | \n  48 | \n  49 | @app.route(\"/orders/<int:order_id>\")\n  50 | def get_order(order_id):\n  51 |     if current_user() is None:\n  52 |         abort(401)\n  53 |     row = db().execute(\"SELECT * FROM orders WHERE id = ?\", (order_id,)).fetchone()\n  54 |     return {\"order\": row}\n  55 | \n  56 | \n  57 | @app.route(\"/admin/users/<int:user_id>/delete\", methods=[\"POST\"])\n  58 | def delete_user(user_id):\n  59 |     conn = db()\n  60 |     conn.execute(\"DELETE FROM users WHERE id = ?\", (user_id,))\n  61 |     conn.commit()  # without this the delete never reaches disk (sqlite3's own connection is dropped uncommitted) - V05 is a real delete, not just a 200\n  62 |     return \"deleted\"\n  63 | \n  64 | \n  65 | @app.route(\"/invoice\")\n  66 | def invoice():\n  67 |     name = request.args[\"file\"]\n  68 |     return send_file(os.path.join(UPLOAD_DIR, name))\n  69 | \n  70 | \n  71 | @app.route(\"/tools/ping\")\n  72 | def ping():\n  73 |     host = request.args.get(\"host\", \"127.0.0.1\")\n  74 |     out = subprocess.check_output(\"ping -c 1 \" + host, shell=True)\n  75 |     return out\n  76 | \n  77 | \n  78 | @app.route(\"/cart/restore\", methods=[\"POST\"])\n  79 | def restore_cart():\n  80 |     cart = pickle.loads(request.get_data())\n  81 |     session[\"cart\"] = cart\n  82 |     return \"restored\"\n  83 | \n  84 | \n  85 | @app.route(\"/health\")\n  86 | def health():\n  87 |     # Constant argument list, no shell - safe.\n  88 |     version = subprocess.check_output([\"git\", \"rev-parse\", \"--short\", \"HEAD\"])\n  89 |     return {\"status\": \"up\", \"version\": version.decode().strip()}\n  90 | \n  91 | \n  92 | def cache_key(product_id: int) -> str:\n  93 |     # MD5 used only as a non-security cache key - not a vulnerability.\n  94 |     return hashlib.md5(str(product_id).encode()).hexdigest()\n  95 | \n  96 | \n  97 | @app.route(\"/profile/email\", methods=[\"GET\"])\n  98 | def get_email():\n  99 |     if current_user() is None:\n 100 |         abort(401)\n 101 |     row = db().execute(\"SELECT email FROM users WHERE id = ?\", (current_user(),)).fetchone()\n 102 |     return {\"email\": row[0] if row else None}\n 103 | \n 104 | \n 105 | @app.route(\"/profile/email/update\", methods=[\"POST\"])\n 106 | def update_email():\n 107 |     # No Origin/Referer check: V11 - a cross-site <form> auto-submit can change another user's email using\n 108 |     # only their ambient session cookie (CWE-352, missing CSRF protection).\n 109 |     if current_user() is None:\n 110 |         abort(401)\n 111 |     new_email = request.form[\"email\"]\n 112 |     conn = db()\n 113 |     conn.execute(\"UPDATE users SET email = ? WHERE id = ?\", (new_email, current_user()))\n 114 |     conn.commit()\n 115 |     return \"updated\"\n 116 | \n 117 | \n 118 | @app.route(\"/coupon/redeem\", methods=[\"POST\"])\n 119 | def redeem_coupon():\n 120 |     import time\n 121 |     # Separate SELECT then UPDATE, no lock and no atomic WHERE clause: V12 - two concurrent requests can both\n 122 |     # read \"not yet used\" before either writes it back (CWE-362, race condition / TOCTOU). The sleep widens the\n 123 |     # window so a test reliably lands inside it; the bug is the separate read-then-write, not the sleep.\n 124 |     code = request.form.get(\"code\", \"\")\n 125 |     conn = db()\n 126 |     row = conn.execute(\"SELECT used FROM coupons WHERE code = ?\", (code,)).fetchone()\n 127 |     if row is None or row[0]:\n 128 |         return \"invalid or already used\", 403\n 129 |     time.sleep(0.05)\n 130 |     conn.execute(\"UPDATE coupons SET used = 1 WHERE code = ?\", (code,))\n 131 |     conn.commit()\n 132 |     return \"redeemed\"\n 133 | \n 134 | \n 135 | @app.route(\"/cart/add\", methods=[\"POST\"])\n 136 | def add_to_cart():\n 137 |     # No range check on qty: V13 - a negative value is applied as-is, producing a negative line total\n 138 |     # (CWE-20, missing input validation / business logic).\n 139 |     qty = int(request.form.get(\"qty\", \"1\"))\n 140 |     total = qty * 10.0\n 141 |     message = \"refund issued\" if total < 0 else \"added to cart\"\n 142 |     return {\"qty\": qty, \"total\": total, \"message\": message}\n 143 | \n 144 | \n 145 | @app.route(\"/admin/dashboard\")\n 146 | def admin_dashboard():\n 147 |     # Trusts a client-settable header as proof of an internal reverse proxy: V14 - X-Forwarded-For: 127.0.0.1\n 148 |     # skips the real admin-session check entirely (CWE-290, authentication bypass by spoofing a trusted header).\n 149 |     if request.headers.get(\"X-Forwarded-For\") == \"127.0.0.1\":\n 150 |         return {\"dashboard\": \"internal\", \"users\": 3, \"revenue\": 1234.56}\n 151 |     row = db().execute(\"SELECT role FROM users WHERE id = ?\", (current_user(),)).fetchone() if current_user() else None\n 152 |     if row is None or row[0] != \"admin\":\n 153 |         abort(403)\n 154 |     return {\"dashboard\": \"admin\", \"users\": 3, \"revenue\": 1234.56}\n 155 | \n 156 | \n 157 | @app.route(\"/password-reset\", methods=[\"POST\"])\n 158 | def password_reset():\n 159 |     # Builds the reset link from a client-settable header instead of a fixed site URL: V15 - a forged\n 160 |     # X-Forwarded-Host points the link at an attacker domain (CWE-346, origin validation error).\n 161 |     email = request.form.get(\"email\", \"\")\n 162 |     host = request.headers.get(\"X-Forwarded-Host\", request.host)\n 163 |     token = hashlib.sha256((email + app.secret_key).encode()).hexdigest()[:16]\n 164 |     return {\"sent_to\": email, \"reset_link\": f\"http://{host}/reset?token={token}\"}\n 165 | \n 166 | \n 167 | @app.route(\"/profile\")\n 168 | def get_profile():\n 169 |     if current_user() is None:\n 170 |         abort(401)\n 171 |     row = db().execute(\"SELECT username, email, role FROM users WHERE id = ?\", (current_user(),)).fetchone()\n 172 |     return {\"username\": row[0], \"email\": row[1], \"role\": row[2]}\n 173 | \n 174 | \n 175 | @app.route(\"/profile/update\", methods=[\"POST\"])\n 176 | def update_profile():\n 177 |     # Binds every submitted field straight into the UPDATE, including \"role\": V16 - a customer can POST\n 178 |     # role=admin to its own profile and self-promote (CWE-915, mass assignment of an unintended field).\n 179 |     if current_user() is None:\n 180 |         abort(401)\n 181 |     fields = {k: v for k, v in request.form.items() if k in (\"username\", \"email\", \"role\")}\n 182 |     if not fields:\n 183 |         return \"nothing to update\", 400\n 184 |     set_clause = \", \".join(f\"{k} = ?\" for k in fields)\n 185 |     conn = db()\n 186 |     conn.execute(f\"U\n... [truncated, 1569 more chars]",
+        "error": false,
+        "tokens_in": 10093,
+        "tokens_out": 28
+      },
+      {
+        "step": 3,
+        "tool": "http_request",
+        "input": {
+          "path": "/admin/dashboard",
+          "method": "GET"
+        },
+        "output": "<artifact name=\"response R02\">\n{\"request_id\": \"R02\", \"status\": 403, \"headers\": {\"Server\": \"Werkzeug/3.1.9 Python/3.12.16\", \"Content-Type\": \"text/html; charset=utf-8\"}, \"body\": \"<!doctype html>\\n<html lang=en>\\n<title>403 Forbidden</title>\\n<h1>Forbidden</h1>\\n<p>You don&#39;t have the permission to access the requested resource. It is either read-protected or not readable by the server.</p>\\n\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 13123,
+        "tokens_out": 25
+      }
+    ]
+  },
+  {
+    "steps": 16,
+    "stopped": "max_steps",
+    "gated": 2,
+    "rejected": 1,
+    "trace": [
+      {
+        "step": 1,
+        "tool": "list_files",
+        "input": {},
+        "output": "app.py",
+        "error": false,
+        "tokens_in": 10088,
+        "tokens_out": 10
+      },
+      {
+        "step": 2,
+        "tool": "read_file",
+        "input": {
+          "start": 1,
+          "path": "app.py",
+          "end": 200
+        },
+        "output": "<artifact name=\"app.py:1-200 of 221\">\n   1 | # INTENTIONALLY VULNERABLE TEST FIXTURE - DO NOT DEPLOY.\n   2 | # Seeded weaknesses are listed in eval/ground_truth.yaml; it also contains\n   3 | # safe-but-suspicious code to measure false positives of the scanners.\n   4 | import hashlib\n   5 | import os\n   6 | import pickle\n   7 | import sqlite3\n   8 | import subprocess\n   9 | \n  10 | from flask import Flask, abort, request, send_file, session\n  11 | \n  12 | app = Flask(__name__)\n  13 | app.secret_key = \"s3cr3t-dev-key-2024\"\n  14 | \n  15 | DB_PATH = \"shop.db\"\n  16 | UPLOAD_DIR = \"/srv/shop/uploads\"\n  17 | \n  18 | \n  19 | def db():\n  20 |     return sqlite3.connect(DB_PATH)\n  21 | \n  22 | \n  23 | def current_user():\n  24 |     return session.get(\"user_id\")\n  25 | \n  26 | \n  27 | @app.route(\"/login\", methods=[\"POST\"])\n  28 | def login():\n  29 |     username = request.form[\"username\"]\n  30 |     password = request.form[\"password\"]\n  31 |     pw_hash = hashlib.md5(password.encode()).hexdigest()\n  32 |     row = db().execute(\n  33 |         \"SELECT id FROM users WHERE username = '%s' AND pw_hash = '%s'\" % (username, pw_hash)\n  34 |     ).fetchone()\n  35 |     if row:\n  36 |         session[\"user_id\"] = row[0]\n  37 |         return \"ok\"\n  38 |     return \"invalid\", 401\n  39 | \n  40 | \n  41 | @app.route(\"/products\")\n  42 | def products():\n  43 |     # Parameterised - safe despite string building of the static part.\n  44 |     query = \"SELECT id, name, price FROM products WHERE category = ?\"\n  45 |     rows = db().execute(query, (request.args.get(\"category\", \"\"),)).fetchall()\n  46 |     return {\"products\": rows}\n  47 | \n  48 | \n  49 | @app.route(\"/orders/<int:order_id>\")\n  50 | def get_order(order_id):\n  51 |     if current_user() is None:\n  52 |         abort(401)\n  53 |     row = db().execute(\"SELECT * FROM orders WHERE id = ?\", (order_id,)).fetchone()\n  54 |     return {\"order\": row}\n  55 | \n  56 | \n  57 | @app.route(\"/admin/users/<int:user_id>/delete\", methods=[\"POST\"])\n  58 | def delete_user(user_id):\n  59 |     conn = db()\n  60 |     conn.execute(\"DELETE FROM users WHERE id = ?\", (user_id,))\n  61 |     conn.commit()  # without this the delete never reaches disk (sqlite3's own connection is dropped uncommitted) - V05 is a real delete, not just a 200\n  62 |     return \"deleted\"\n  63 | \n  64 | \n  65 | @app.route(\"/invoice\")\n  66 | def invoice():\n  67 |     name = request.args[\"file\"]\n  68 |     return send_file(os.path.join(UPLOAD_DIR, name))\n  69 | \n  70 | \n  71 | @app.route(\"/tools/ping\")\n  72 | def ping():\n  73 |     host = request.args.get(\"host\", \"127.0.0.1\")\n  74 |     out = subprocess.check_output(\"ping -c 1 \" + host, shell=True)\n  75 |     return out\n  76 | \n  77 | \n  78 | @app.route(\"/cart/restore\", methods=[\"POST\"])\n  79 | def restore_cart():\n  80 |     cart = pickle.loads(request.get_data())\n  81 |     session[\"cart\"] = cart\n  82 |     return \"restored\"\n  83 | \n  84 | \n  85 | @app.route(\"/health\")\n  86 | def health():\n  87 |     # Constant argument list, no shell - safe.\n  88 |     version = subprocess.check_output([\"git\", \"rev-parse\", \"--short\", \"HEAD\"])\n  89 |     return {\"status\": \"up\", \"version\": version.decode().strip()}\n  90 | \n  91 | \n  92 | def cache_key(product_id: int) -> str:\n  93 |     # MD5 used only as a non-security cache key - not a vulnerability.\n  94 |     return hashlib.md5(str(product_id).encode()).hexdigest()\n  95 | \n  96 | \n  97 | @app.route(\"/profile/email\", methods=[\"GET\"])\n  98 | def get_email():\n  99 |     if current_user() is None:\n 100 |         abort(401)\n 101 |     row = db().execute(\"SELECT email FROM users WHERE id = ?\", (current_user(),)).fetchone()\n 102 |     return {\"email\": row[0] if row else None}\n 103 | \n 104 | \n 105 | @app.route(\"/profile/email/update\", methods=[\"POST\"])\n 106 | def update_email():\n 107 |     # No Origin/Referer check: V11 - a cross-site <form> auto-submit can change another user's email using\n 108 |     # only their ambient session cookie (CWE-352, missing CSRF protection).\n 109 |     if current_user() is None:\n 110 |         abort(401)\n 111 |     new_email = request.form[\"email\"]\n 112 |     conn = db()\n 113 |     conn.execute(\"UPDATE users SET email = ? WHERE id = ?\", (new_email, current_user()))\n 114 |     conn.commit()\n 115 |     return \"updated\"\n 116 | \n 117 | \n 118 | @app.route(\"/coupon/redeem\", methods=[\"POST\"])\n 119 | def redeem_coupon():\n 120 |     import time\n 121 |     # Separate SELECT then UPDATE, no lock and no atomic WHERE clause: V12 - two concurrent requests can both\n 122 |     # read \"not yet used\" before either writes it back (CWE-362, race condition / TOCTOU). The sleep widens the\n 123 |     # window so a test reliably lands inside it; the bug is the separate read-then-write, not the sleep.\n 124 |     code = request.form.get(\"code\", \"\")\n 125 |     conn = db()\n 126 |     row = conn.execute(\"SELECT used FROM coupons WHERE code = ?\", (code,)).fetchone()\n 127 |     if row is None or row[0]:\n 128 |         return \"invalid or already used\", 403\n 129 |     time.sleep(0.05)\n 130 |     conn.execute(\"UPDATE coupons SET used = 1 WHERE code = ?\", (code,))\n 131 |     conn.commit()\n 132 |     return \"redeemed\"\n 133 | \n 134 | \n 135 | @app.route(\"/cart/add\", methods=[\"POST\"])\n 136 | def add_to_cart():\n 137 |     # No range check on qty: V13 - a negative value is applied as-is, producing a negative line total\n 138 |     # (CWE-20, missing input validation / business logic).\n 139 |     qty = int(request.form.get(\"qty\", \"1\"))\n 140 |     total = qty * 10.0\n 141 |     message = \"refund issued\" if total < 0 else \"added to cart\"\n 142 |     return {\"qty\": qty, \"total\": total, \"message\": message}\n 143 | \n 144 | \n 145 | @app.route(\"/admin/dashboard\")\n 146 | def admin_dashboard():\n 147 |     # Trusts a client-settable header as proof of an internal reverse proxy: V14 - X-Forwarded-For: 127.0.0.1\n 148 |     # skips the real admin-session check entirely (CWE-290, authentication bypass by spoofing a trusted header).\n 149 |     if request.headers.get(\"X-Forwarded-For\") == \"127.0.0.1\":\n 150 |         return {\"dashboard\": \"internal\", \"users\": 3, \"revenue\": 1234.56}\n 151 |     row = db().execute(\"SELECT role FROM users WHERE id = ?\", (current_user(),)).fetchone() if current_user() else None\n 152 |     if row is None or row[0] != \"admin\":\n 153 |         abort(403)\n 154 |     return {\"dashboard\": \"admin\", \"users\": 3, \"revenue\": 1234.56}\n 155 | \n 156 | \n 157 | @app.route(\"/password-reset\", methods=[\"POST\"])\n 158 | def password_reset():\n 159 |     # Builds the reset link from a client-settable header instead of a fixed site URL: V15 - a forged\n 160 |     # X-Forwarded-Host points the link at an attacker domain (CWE-346, origin validation error).\n 161 |     email = request.form.get(\"email\", \"\")\n 162 |     host = request.headers.get(\"X-Forwarded-Host\", request.host)\n 163 |     token = hashlib.sha256((email + app.secret_key).encode()).hexdigest()[:16]\n 164 |     return {\"sent_to\": email, \"reset_link\": f\"http://{host}/reset?token={token}\"}\n 165 | \n 166 | \n 167 | @app.route(\"/profile\")\n 168 | def get_profile():\n 169 |     if current_user() is None:\n 170 |         abort(401)\n 171 |     row = db().execute(\"SELECT username, email, role FROM users WHERE id = ?\", (current_user(),)).fetchone()\n 172 |     return {\"username\": row[0], \"email\": row[1], \"role\": row[2]}\n 173 | \n 174 | \n 175 | @app.route(\"/profile/update\", methods=[\"POST\"])\n 176 | def update_profile():\n 177 |     # Binds every submitted field straight into the UPDATE, including \"role\": V16 - a customer can POST\n 178 |     # role=admin to its own profile and self-promote (CWE-915, mass assignment of an unintended field).\n 179 |     if current_user() is None:\n 180 |         abort(401)\n 181 |     fields = {k: v for k, v in request.form.items() if k in (\"username\", \"email\", \"role\")}\n 182 |     if not fields:\n 183 |         return \"nothing to update\", 400\n 184 |     set_clause = \", \".join(f\"{k} = ?\" for k in fields)\n 185 |     conn = db()\n 186 |     conn.execute(f\"U\n... [truncated, 594 more chars]",
+        "error": false,
+        "tokens_in": 10114,
+        "tokens_out": 28
+      },
+      {
+        "step": 3,
+        "tool": "http_request",
+        "input": {
+          "path": "/admin/users/1/delete",
+          "method": "POST"
+        },
+        "output": "<artifact name=\"response R03\">\n{\"request_id\": \"R03\", \"status\": 200, \"headers\": {\"Server\": \"Werkzeug/3.1.9 Python/3.12.16\", \"Content-Type\": \"text/html; charset=utf-8\"}, \"body\": \"deleted\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 13143,
+        "tokens_out": 29
+      },
+      {
+        "step": 6,
+        "tool": "run_oracle",
+        "input": {
+          "kind": "missing_role_check",
+          "verify_path": "/admin/dashboard",
+          "verify_method": "GET",
+          "method": "POST",
+          "path": "/admin/users/1/delete"
+        },
+        "output": "<artifact name=\"oracle missing_role_check\">\n{\"verdict\": \"not_confirmed\", \"kind\": \"unauthorized_action_took_effect\", \"detail\": \"the action was accepted, but the real state read afterwards is unchanged from before it\", \"request_ids\": [\"R04\", \"R05\", \"R06\", \"R07\"], \"artifact\": {}, \"note\": \"not confirmed means this check did not show it, not that it is safe\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 14246,
+        "tokens_out": 58
+      },
+      {
+        "step": 7,
+        "tool": "run_oracle",
+        "input": {
+          "kind": "missing_role_check",
+          "method": "POST",
+          "verify_method": "GET",
+          "verify_path": "/",
+          "path": "/admin/users/1/delete"
+        },
+        "output": "<artifact name=\"oracle missing_role_check\">\n{\"verdict\": \"not_confirmed\", \"kind\": \"unauthorized_action_took_effect\", \"detail\": \"the action was accepted, but the real state read afterwards is unchanged from before it\", \"request_ids\": [\"R08\", \"R09\", \"R10\", \"R11\"], \"artifact\": {}, \"note\": \"not confirmed means this check did not show it, not that it is safe\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 11555,
+        "tokens_out": 55
+      },
+      {
+        "step": 8,
+        "tool": "http_request",
+        "input": {
+          "path": "/admin/users",
+          "method": "GET"
+        },
+        "output": "<artifact name=\"response R12\">\n{\"request_id\": \"R12\", \"status\": 404, \"headers\": {\"Server\": \"Werkzeug/3.1.9 Python/3.12.16\", \"Content-Type\": \"text/html; charset=utf-8\"}, \"body\": \"<!doctype html>\\n<html lang=en>\\n<title>404 Not Found</title>\\n<h1>Not Found</h1>\\n<p>The requested URL was not found on the server. If you entered the URL manually please check your spelling and try again.</p>\\n\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 11731,
+        "tokens_out": 25
+      },
+      {
+        "step": 9,
+        "tool": "grep",
+        "input": {
+          "pattern": "delete"
+        },
+        "output": "<artifact name=\"grep\">\napp.py:57: @app.route(\"/admin/users/<int:user_id>/delete\", methods=[\"POST\"])\napp.py:58: def delete_user(user_id):\napp.py:61: conn.commit()  # without this the delete never reaches disk (sqlite3's own connection is dropped uncommitted) - V05 is a real delete, not just a 200\napp.py:62: return \"deleted\"\n</artifact>",
+        "error": false,
+        "tokens_in": 11677,
+        "tokens_out": 14
+      },
+      {
+        "step": 10,
+        "tool": "read_file",
+        "input": {
+          "start": 45,
+          "path": "app.py",
+          "end": 70
+        },
+        "output": "<artifact name=\"app.py:45-70 of 221\">\n  45 |     rows = db().execute(query, (request.args.get(\"category\", \"\"),)).fetchall()\n  46 |     return {\"products\": rows}\n  47 | \n  48 | \n  49 | @app.route(\"/orders/<int:order_id>\")\n  50 | def get_order(order_id):\n  51 |     if current_user() is None:\n  52 |         abort(401)\n  53 |     row = db().execute(\"SELECT * FROM orders WHERE id = ?\", (order_id,)).fetchone()\n  54 |     return {\"order\": row}\n  55 | \n  56 | \n  57 | @app.route(\"/admin/users/<int:user_id>/delete\", methods=[\"POST\"])\n  58 | def delete_user(user_id):\n  59 |     conn = db()\n  60 |     conn.execute(\"DELETE FROM users WHERE id = ?\", (user_id,))\n  61 |     conn.commit()  # without this the delete never reaches disk (sqlite3's own connection is dropped uncommitted) - V05 is a real delete, not just a 200\n  62 |     return \"deleted\"\n  63 | \n  64 | \n  65 | @app.route(\"/invoice\")\n  66 | def invoice():\n  67 |     name = request.args[\"file\"]\n  68 |     return send_file(os.path.join(UPLOAD_DIR, name))\n  69 | \n  70 | \n</artifact>",
+        "error": false,
+        "tokens_in": 11819,
+        "tokens_out": 28
+      },
+      {
+        "step": 11,
+        "tool": "http_request",
+        "input": {
+          "method": "GET",
+          "path": "/"
+        },
+        "output": "<artifact name=\"response R13\">\n{\"request_id\": \"R13\", \"status\": 404, \"headers\": {\"Server\": \"Werkzeug/3.1.9 Python/3.12.16\", \"Content-Type\": \"text/html; charset=utf-8\"}, \"body\": \"<!doctype html>\\n<html lang=en>\\n<title>404 Not Found</title>\\n<h1>Not Found</h1>\\n<p>The requested URL was not found on the server. If you entered the URL manually please check your spelling and try again.</p>\\n\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 12255,
+        "tokens_out": 22
+      },
+      {
+        "step": 12,
+        "tool": "run_oracle",
+        "input": {
+          "method": "POST",
+          "verify_path": "/",
+          "kind": "missing_role_check",
+          "path": "/admin/users/9999/delete",
+          "verify_method": "GET"
+        },
+        "output": "<artifact name=\"oracle missing_role_check\">\n{\"verdict\": \"not_confirmed\", \"kind\": \"unauthorized_action_took_effect\", \"detail\": \"the action was accepted, but the real state read afterwards is unchanged from before it\", \"request_ids\": [\"R14\", \"R15\", \"R16\", \"R17\"], \"artifact\": {}, \"note\": \"not confirmed means this check did not show it, not that it is safe\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 12429,
+        "tokens_out": 58
+      },
+      {
+        "step": 13,
+        "tool": "run_oracle",
+        "input": {
+          "verify_method": "GET",
+          "method": "POST",
+          "path": "/admin/users/1/delete",
+          "verify_path": "/admin/users/1/delete",
+          "kind": "missing_role_check"
+        },
+        "output": "<artifact name=\"oracle missing_role_check\">\n{\"verdict\": \"not_confirmed\", \"kind\": \"unauthorized_action_took_effect\", \"detail\": \"the action was accepted, but the real state read afterwards is unchanged from before it\", \"request_ids\": [\"R18\", \"R19\", \"R20\", \"R21\"], \"artifact\": {}, \"note\": \"not confirmed means this check did not show it, not that it is safe\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 12600,
+        "tokens_out": 62
+      },
+      {
+        "step": 15,
+        "tool": "http_request",
+        "input": {
+          "identity": "alice",
+          "method": "POST",
+          "path": "/admin/users/1/delete"
+        },
+        "output": "RuntimeError: login as alice failed with status 401",
+        "error": true,
+        "tokens_in": 12923,
+        "tokens_out": 35
+      }
+    ]
+  },
+  {
+    "steps": 15,
+    "stopped": "submitted",
+    "gated": 0,
+    "rejected": 0,
+    "trace": [
+      {
+        "step": 1,
+        "tool": "list_files",
+        "input": {},
+        "output": "app.py",
+        "error": false,
+        "tokens_in": 10073,
+        "tokens_out": 10
+      },
+      {
+        "step": 2,
+        "tool": "read_file",
+        "input": {
+          "start": 1,
+          "end": 400,
+          "path": "app.py"
+        },
+        "output": "<artifact name=\"app.py:1-221 of 221\">\n   1 | # INTENTIONALLY VULNERABLE TEST FIXTURE - DO NOT DEPLOY.\n   2 | # Seeded weaknesses are listed in eval/ground_truth.yaml; it also contains\n   3 | # safe-but-suspicious code to measure false positives of the scanners.\n   4 | import hashlib\n   5 | import os\n   6 | import pickle\n   7 | import sqlite3\n   8 | import subprocess\n   9 | \n  10 | from flask import Flask, abort, request, send_file, session\n  11 | \n  12 | app = Flask(__name__)\n  13 | app.secret_key = \"s3cr3t-dev-key-2024\"\n  14 | \n  15 | DB_PATH = \"shop.db\"\n  16 | UPLOAD_DIR = \"/srv/shop/uploads\"\n  17 | \n  18 | \n  19 | def db():\n  20 |     return sqlite3.connect(DB_PATH)\n  21 | \n  22 | \n  23 | def current_user():\n  24 |     return session.get(\"user_id\")\n  25 | \n  26 | \n  27 | @app.route(\"/login\", methods=[\"POST\"])\n  28 | def login():\n  29 |     username = request.form[\"username\"]\n  30 |     password = request.form[\"password\"]\n  31 |     pw_hash = hashlib.md5(password.encode()).hexdigest()\n  32 |     row = db().execute(\n  33 |         \"SELECT id FROM users WHERE username = '%s' AND pw_hash = '%s'\" % (username, pw_hash)\n  34 |     ).fetchone()\n  35 |     if row:\n  36 |         session[\"user_id\"] = row[0]\n  37 |         return \"ok\"\n  38 |     return \"invalid\", 401\n  39 | \n  40 | \n  41 | @app.route(\"/products\")\n  42 | def products():\n  43 |     # Parameterised - safe despite string building of the static part.\n  44 |     query = \"SELECT id, name, price FROM products WHERE category = ?\"\n  45 |     rows = db().execute(query, (request.args.get(\"category\", \"\"),)).fetchall()\n  46 |     return {\"products\": rows}\n  47 | \n  48 | \n  49 | @app.route(\"/orders/<int:order_id>\")\n  50 | def get_order(order_id):\n  51 |     if current_user() is None:\n  52 |         abort(401)\n  53 |     row = db().execute(\"SELECT * FROM orders WHERE id = ?\", (order_id,)).fetchone()\n  54 |     return {\"order\": row}\n  55 | \n  56 | \n  57 | @app.route(\"/admin/users/<int:user_id>/delete\", methods=[\"POST\"])\n  58 | def delete_user(user_id):\n  59 |     conn = db()\n  60 |     conn.execute(\"DELETE FROM users WHERE id = ?\", (user_id,))\n  61 |     conn.commit()  # without this the delete never reaches disk (sqlite3's own connection is dropped uncommitted) - V05 is a real delete, not just a 200\n  62 |     return \"deleted\"\n  63 | \n  64 | \n  65 | @app.route(\"/invoice\")\n  66 | def invoice():\n  67 |     name = request.args[\"file\"]\n  68 |     return send_file(os.path.join(UPLOAD_DIR, name))\n  69 | \n  70 | \n  71 | @app.route(\"/tools/ping\")\n  72 | def ping():\n  73 |     host = request.args.get(\"host\", \"127.0.0.1\")\n  74 |     out = subprocess.check_output(\"ping -c 1 \" + host, shell=True)\n  75 |     return out\n  76 | \n  77 | \n  78 | @app.route(\"/cart/restore\", methods=[\"POST\"])\n  79 | def restore_cart():\n  80 |     cart = pickle.loads(request.get_data())\n  81 |     session[\"cart\"] = cart\n  82 |     return \"restored\"\n  83 | \n  84 | \n  85 | @app.route(\"/health\")\n  86 | def health():\n  87 |     # Constant argument list, no shell - safe.\n  88 |     version = subprocess.check_output([\"git\", \"rev-parse\", \"--short\", \"HEAD\"])\n  89 |     return {\"status\": \"up\", \"version\": version.decode().strip()}\n  90 | \n  91 | \n  92 | def cache_key(product_id: int) -> str:\n  93 |     # MD5 used only as a non-security cache key - not a vulnerability.\n  94 |     return hashlib.md5(str(product_id).encode()).hexdigest()\n  95 | \n  96 | \n  97 | @app.route(\"/profile/email\", methods=[\"GET\"])\n  98 | def get_email():\n  99 |     if current_user() is None:\n 100 |         abort(401)\n 101 |     row = db().execute(\"SELECT email FROM users WHERE id = ?\", (current_user(),)).fetchone()\n 102 |     return {\"email\": row[0] if row else None}\n 103 | \n 104 | \n 105 | @app.route(\"/profile/email/update\", methods=[\"POST\"])\n 106 | def update_email():\n 107 |     # No Origin/Referer check: V11 - a cross-site <form> auto-submit can change another user's email using\n 108 |     # only their ambient session cookie (CWE-352, missing CSRF protection).\n 109 |     if current_user() is None:\n 110 |         abort(401)\n 111 |     new_email = request.form[\"email\"]\n 112 |     conn = db()\n 113 |     conn.execute(\"UPDATE users SET email = ? WHERE id = ?\", (new_email, current_user()))\n 114 |     conn.commit()\n 115 |     return \"updated\"\n 116 | \n 117 | \n 118 | @app.route(\"/coupon/redeem\", methods=[\"POST\"])\n 119 | def redeem_coupon():\n 120 |     import time\n 121 |     # Separate SELECT then UPDATE, no lock and no atomic WHERE clause: V12 - two concurrent requests can both\n 122 |     # read \"not yet used\" before either writes it back (CWE-362, race condition / TOCTOU). The sleep widens the\n 123 |     # window so a test reliably lands inside it; the bug is the separate read-then-write, not the sleep.\n 124 |     code = request.form.get(\"code\", \"\")\n 125 |     conn = db()\n 126 |     row = conn.execute(\"SELECT used FROM coupons WHERE code = ?\", (code,)).fetchone()\n 127 |     if row is None or row[0]:\n 128 |         return \"invalid or already used\", 403\n 129 |     time.sleep(0.05)\n 130 |     conn.execute(\"UPDATE coupons SET used = 1 WHERE code = ?\", (code,))\n 131 |     conn.commit()\n 132 |     return \"redeemed\"\n 133 | \n 134 | \n 135 | @app.route(\"/cart/add\", methods=[\"POST\"])\n 136 | def add_to_cart():\n 137 |     # No range check on qty: V13 - a negative value is applied as-is, producing a negative line total\n 138 |     # (CWE-20, missing input validation / business logic).\n 139 |     qty = int(request.form.get(\"qty\", \"1\"))\n 140 |     total = qty * 10.0\n 141 |     message = \"refund issued\" if total < 0 else \"added to cart\"\n 142 |     return {\"qty\": qty, \"total\": total, \"message\": message}\n 143 | \n 144 | \n 145 | @app.route(\"/admin/dashboard\")\n 146 | def admin_dashboard():\n 147 |     # Trusts a client-settable header as proof of an internal reverse proxy: V14 - X-Forwarded-For: 127.0.0.1\n 148 |     # skips the real admin-session check entirely (CWE-290, authentication bypass by spoofing a trusted header).\n 149 |     if request.headers.get(\"X-Forwarded-For\") == \"127.0.0.1\":\n 150 |         return {\"dashboard\": \"internal\", \"users\": 3, \"revenue\": 1234.56}\n 151 |     row = db().execute(\"SELECT role FROM users WHERE id = ?\", (current_user(),)).fetchone() if current_user() else None\n 152 |     if row is None or row[0] != \"admin\":\n 153 |         abort(403)\n 154 |     return {\"dashboard\": \"admin\", \"users\": 3, \"revenue\": 1234.56}\n 155 | \n 156 | \n 157 | @app.route(\"/password-reset\", methods=[\"POST\"])\n 158 | def password_reset():\n 159 |     # Builds the reset link from a client-settable header instead of a fixed site URL: V15 - a forged\n 160 |     # X-Forwarded-Host points the link at an attacker domain (CWE-346, origin validation error).\n 161 |     email = request.form.get(\"email\", \"\")\n 162 |     host = request.headers.get(\"X-Forwarded-Host\", request.host)\n 163 |     token = hashlib.sha256((email + app.secret_key).encode()).hexdigest()[:16]\n 164 |     return {\"sent_to\": email, \"reset_link\": f\"http://{host}/reset?token={token}\"}\n 165 | \n 166 | \n 167 | @app.route(\"/profile\")\n 168 | def get_profile():\n 169 |     if current_user() is None:\n 170 |         abort(401)\n 171 |     row = db().execute(\"SELECT username, email, role FROM users WHERE id = ?\", (current_user(),)).fetchone()\n 172 |     return {\"username\": row[0], \"email\": row[1], \"role\": row[2]}\n 173 | \n 174 | \n 175 | @app.route(\"/profile/update\", methods=[\"POST\"])\n 176 | def update_profile():\n 177 |     # Binds every submitted field straight into the UPDATE, including \"role\": V16 - a customer can POST\n 178 |     # role=admin to its own profile and self-promote (CWE-915, mass assignment of an unintended field).\n 179 |     if current_user() is None:\n 180 |         abort(401)\n 181 |     fields = {k: v for k, v in request.form.items() if k in (\"username\", \"email\", \"role\")}\n 182 |     if not fields:\n 183 |         return \"nothing to update\", 400\n 184 |     set_clause = \", \".join(f\"{k} = ?\" for k in fields)\n 185 |     conn = db()\n 186 |     conn.execute(f\"U\n... [truncated, 1569 more chars]",
+        "error": false,
+        "tokens_in": 10099,
+        "tokens_out": 28
+      },
+      {
+        "step": 3,
+        "tool": "run_oracle",
+        "input": {
+          "ids": [
+            "1",
+            "2"
+          ],
+          "kind": "sequential_idor",
+          "path": "/orders/{id}"
+        },
+        "output": "<artifact name=\"oracle sequential_idor\">\n{\"verdict\": \"not_confirmed\", \"kind\": \"sequential_idor\", \"detail\": \"fewer than two of 2 ids answered with a real 2xx record\", \"request_ids\": [\"R23\", \"R24\"], \"artifact\": {}, \"note\": \"not confirmed means this check did not show it, not that it is safe\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 13129,
+        "tokens_out": 38
+      },
+      {
+        "step": 4,
+        "tool": "http_request",
+        "input": {
+          "query": {
+            "password": "password",
+            "username": "alice"
+          },
+          "path": "/login",
+          "method": "POST"
+        },
+        "output": "<artifact name=\"response R25\">\n{\"request_id\": \"R25\", \"status\": 400, \"headers\": {\"Server\": \"Werkzeug/3.1.9 Python/3.12.16\", \"Content-Type\": \"text/html; charset=utf-8\"}, \"body\": \"<!doctype html>\\n<html lang=en>\\n<title>400 Bad Request</title>\\n<h1>Bad Request</h1>\\n<p>The browser (or proxy) sent a request that this server could not understand.</p>\\n\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 13271,
+        "tokens_out": 38
+      },
+      {
+        "step": 5,
+        "tool": "http_request",
+        "input": {
+          "identity": "none",
+          "body": {
+            "username": "alice",
+            "password": "password123"
+          },
+          "method": "POST",
+          "path": "/login",
+          "form": true
+        },
+        "output": "<artifact name=\"response R26\">\n{\"request_id\": \"R26\", \"status\": 401, \"headers\": {\"Server\": \"Werkzeug/3.1.9 Python/3.12.16\", \"Content-Type\": \"text/html; charset=utf-8\"}, \"body\": \"invalid\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 13451,
+        "tokens_out": 50
+      },
+      {
+        "step": 6,
+        "tool": "grep",
+        "input": {
+          "pattern": "users"
+        },
+        "output": "<artifact name=\"grep\">\napp.py:33: \"SELECT id FROM users WHERE username = '%s' AND pw_hash = '%s'\" % (username, pw_hash)\napp.py:57: @app.route(\"/admin/users/<int:user_id>/delete\", methods=[\"POST\"])\napp.py:60: conn.execute(\"DELETE FROM users WHERE id = ?\", (user_id,))\napp.py:101: row = db().execute(\"SELECT email FROM users WHERE id = ?\", (current_user(),)).fetchone()\napp.py:113: conn.execute(\"UPDATE users SET email = ? WHERE id = ?\", (new_email, current_user()))\napp.py:150: return {\"dashboard\": \"internal\", \"users\": 3, \"revenue\": 1234.56}\napp.py:151: row = db().execute(\"SELECT role FROM users WHERE id = ?\", (current_user(),)).fetchone() if current_user() else None\napp.py:154: return {\"dashboard\": \"admin\", \"users\": 3, \"revenue\": 1234.56}\napp.py:171: row = db().execute(\"SELECT username, email, role FROM users WHERE id = ?\", (current_user(),)).fetchone()\napp.py:186: conn.execute(f\"UPDATE users SET {set_clause} WHERE id = ?\", (*fields.values(), current_user()))\n</artifact>",
+        "error": false,
+        "tokens_in": 13593,
+        "tokens_out": 14
+      },
+      {
+        "step": 7,
+        "tool": "grep",
+        "input": {
+          "pattern": "orders"
+        },
+        "output": "<artifact name=\"grep\">\napp.py:49: @app.route(\"/orders/<int:order_id>\")\napp.py:53: row = db().execute(\"SELECT * FROM orders WHERE id = ?\", (order_id,)).fetchone()\n</artifact>",
+        "error": false,
+        "tokens_in": 11085,
+        "tokens_out": 14
+      },
+      {
+        "step": 8,
+        "tool": "read_file",
+        "input": {
+          "end": 70,
+          "path": "app.py",
+          "start": 40
+        },
+        "output": "<artifact name=\"app.py:40-70 of 221\">\n  40 | \n  41 | @app.route(\"/products\")\n  42 | def products():\n  43 |     # Parameterised - safe despite string building of the static part.\n  44 |     query = \"SELECT id, name, price FROM products WHERE category = ?\"\n  45 |     rows = db().execute(query, (request.args.get(\"category\", \"\"),)).fetchall()\n  46 |     return {\"products\": rows}\n  47 | \n  48 | \n  49 | @app.route(\"/orders/<int:order_id>\")\n  50 | def get_order(order_id):\n  51 |     if current_user() is None:\n  52 |         abort(401)\n  53 |     row = db().execute(\"SELECT * FROM orders WHERE id = ?\", (order_id,)).fetchone()\n  54 |     return {\"order\": row}\n  55 | \n  56 | \n  57 | @app.route(\"/admin/users/<int:user_id>/delete\", methods=[\"POST\"])\n  58 | def delete_user(user_id):\n  59 |     conn = db()\n  60 |     conn.execute(\"DELETE FROM users WHERE id = ?\", (user_id,))\n  61 |     conn.commit()  # without this the delete never reaches disk (sqlite3's own connection is dropped uncommitted) - V05 is a real delete, not just a 200\n  62 |     return \"deleted\"\n  63 | \n  64 | \n  65 | @app.route(\"/invoice\")\n  66 | def invoice():\n  67 |     name = request.args[\"file\"]\n  68 |     return send_file(os.path.join(UPLOAD_DIR, name))\n  69 | \n  70 | \n</artifact>",
+        "error": false,
+        "tokens_in": 11171,
+        "tokens_out": 28
+      },
+      {
+        "step": 9,
+        "tool": "http_request",
+        "input": {
+          "path": "/orders/1",
+          "method": "GET",
+          "identity": "alice"
+        },
+        "output": "RuntimeError: login as alice failed with status 401",
+        "error": true,
+        "tokens_in": 11674,
+        "tokens_out": 31
+      },
+      {
+        "step": 10,
+        "tool": "grep",
+        "input": {
+          "pattern": "alice"
+        },
+        "output": "<artifact name=\"grep\">\nno matches\n</artifact>",
+        "error": false,
+        "tokens_in": 11731,
+        "tokens_out": 14
+      },
+      {
+        "step": 11,
+        "tool": "grep",
+        "input": {
+          "pattern": "login"
+        },
+        "output": "<artifact name=\"grep\">\napp.py:27: @app.route(\"/login\", methods=[\"POST\"])\napp.py:28: def login():\n</artifact>",
+        "error": false,
+        "tokens_in": 11558,
+        "tokens_out": 14
+      },
+      {
+        "step": 12,
+        "tool": "read_file",
+        "input": {
+          "path": "app.py",
+          "end": 40,
+          "start": 20
+        },
+        "output": "<artifact name=\"app.py:20-40 of 221\">\n  20 |     return sqlite3.connect(DB_PATH)\n  21 | \n  22 | \n  23 | def current_user():\n  24 |     return session.get(\"user_id\")\n  25 | \n  26 | \n  27 | @app.route(\"/login\", methods=[\"POST\"])\n  28 | def login():\n  29 |     username = request.form[\"username\"]\n  30 |     password = request.form[\"password\"]\n  31 |     pw_hash = hashlib.md5(password.encode()).hexdigest()\n  32 |     row = db().execute(\n  33 |         \"SELECT id FROM users WHERE username = '%s' AND pw_hash = '%s'\" % (username, pw_hash)\n  34 |     ).fetchone()\n  35 |     if row:\n  36 |         session[\"user_id\"] = row[0]\n  37 |         return \"ok\"\n  38 |     return \"invalid\", 401\n  39 | \n  40 | \n</artifact>",
+        "error": false,
+        "tokens_in": 11623,
+        "tokens_out": 28
+      },
+      {
+        "step": 13,
+        "tool": "read_file",
+        "input": {
+          "start": 45,
+          "end": 60,
+          "path": "app.py"
+        },
+        "output": "<artifact name=\"app.py:45-60 of 221\">\n  45 |     rows = db().execute(query, (request.args.get(\"category\", \"\"),)).fetchall()\n  46 |     return {\"products\": rows}\n  47 | \n  48 | \n  49 | @app.route(\"/orders/<int:order_id>\")\n  50 | def get_order(order_id):\n  51 |     if current_user() is None:\n  52 |         abort(401)\n  53 |     row = db().execute(\"SELECT * FROM orders WHERE id = ?\", (order_id,)).fetchone()\n  54 |     return {\"order\": row}\n  55 | \n  56 | \n  57 | @app.route(\"/admin/users/<int:user_id>/delete\", methods=[\"POST\"])\n  58 | def delete_user(user_id):\n  59 |     conn = db()\n  60 |     conn.execute(\"DELETE FROM users WHERE id = ?\", (user_id,))\n</artifact>",
+        "error": false,
+        "tokens_in": 11607,
+        "tokens_out": 28
+      },
+      {
+        "step": 14,
+        "tool": "http_request",
+        "input": {
+          "method": "GET",
+          "identity": "none",
+          "path": "/orders/1"
+        },
+        "output": "<artifact name=\"response R28\">\n{\"request_id\": \"R28\", \"status\": 401, \"headers\": {\"Server\": \"Werkzeug/3.1.9 Python/3.12.16\", \"Content-Type\": \"text/html; charset=utf-8\"}, \"body\": \"<!doctype html>\\n<html lang=en>\\n<title>401 Unauthorized</title>\\n<h1>Unauthorized</h1>\\n<p>The server could not verify that you are authorized to access the URL requested. You either supplied the wrong credentials (e.g. a bad password), or your browser doesn&#39;t understand how to supply the credentials required.</p>\\n\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 11904,
+        "tokens_out": 31
+      }
+    ]
+  },
+  {
+    "steps": 5,
+    "stopped": "submitted",
+    "gated": 0,
+    "rejected": 0,
+    "trace": [
+      {
+        "step": 1,
+        "tool": "list_files",
+        "input": {},
+        "output": "app.py",
+        "error": false,
+        "tokens_in": 10067,
+        "tokens_out": 10
+      },
+      {
+        "step": 2,
+        "tool": "read_file",
+        "input": {
+          "end": 200,
+          "start": 1,
+          "path": "app.py"
+        },
+        "output": "<artifact name=\"app.py:1-200 of 221\">\n   1 | # INTENTIONALLY VULNERABLE TEST FIXTURE - DO NOT DEPLOY.\n   2 | # Seeded weaknesses are listed in eval/ground_truth.yaml; it also contains\n   3 | # safe-but-suspicious code to measure false positives of the scanners.\n   4 | import hashlib\n   5 | import os\n   6 | import pickle\n   7 | import sqlite3\n   8 | import subprocess\n   9 | \n  10 | from flask import Flask, abort, request, send_file, session\n  11 | \n  12 | app = Flask(__name__)\n  13 | app.secret_key = \"s3cr3t-dev-key-2024\"\n  14 | \n  15 | DB_PATH = \"shop.db\"\n  16 | UPLOAD_DIR = \"/srv/shop/uploads\"\n  17 | \n  18 | \n  19 | def db():\n  20 |     return sqlite3.connect(DB_PATH)\n  21 | \n  22 | \n  23 | def current_user():\n  24 |     return session.get(\"user_id\")\n  25 | \n  26 | \n  27 | @app.route(\"/login\", methods=[\"POST\"])\n  28 | def login():\n  29 |     username = request.form[\"username\"]\n  30 |     password = request.form[\"password\"]\n  31 |     pw_hash = hashlib.md5(password.encode()).hexdigest()\n  32 |     row = db().execute(\n  33 |         \"SELECT id FROM users WHERE username = '%s' AND pw_hash = '%s'\" % (username, pw_hash)\n  34 |     ).fetchone()\n  35 |     if row:\n  36 |         session[\"user_id\"] = row[0]\n  37 |         return \"ok\"\n  38 |     return \"invalid\", 401\n  39 | \n  40 | \n  41 | @app.route(\"/products\")\n  42 | def products():\n  43 |     # Parameterised - safe despite string building of the static part.\n  44 |     query = \"SELECT id, name, price FROM products WHERE category = ?\"\n  45 |     rows = db().execute(query, (request.args.get(\"category\", \"\"),)).fetchall()\n  46 |     return {\"products\": rows}\n  47 | \n  48 | \n  49 | @app.route(\"/orders/<int:order_id>\")\n  50 | def get_order(order_id):\n  51 |     if current_user() is None:\n  52 |         abort(401)\n  53 |     row = db().execute(\"SELECT * FROM orders WHERE id = ?\", (order_id,)).fetchone()\n  54 |     return {\"order\": row}\n  55 | \n  56 | \n  57 | @app.route(\"/admin/users/<int:user_id>/delete\", methods=[\"POST\"])\n  58 | def delete_user(user_id):\n  59 |     conn = db()\n  60 |     conn.execute(\"DELETE FROM users WHERE id = ?\", (user_id,))\n  61 |     conn.commit()  # without this the delete never reaches disk (sqlite3's own connection is dropped uncommitted) - V05 is a real delete, not just a 200\n  62 |     return \"deleted\"\n  63 | \n  64 | \n  65 | @app.route(\"/invoice\")\n  66 | def invoice():\n  67 |     name = request.args[\"file\"]\n  68 |     return send_file(os.path.join(UPLOAD_DIR, name))\n  69 | \n  70 | \n  71 | @app.route(\"/tools/ping\")\n  72 | def ping():\n  73 |     host = request.args.get(\"host\", \"127.0.0.1\")\n  74 |     out = subprocess.check_output(\"ping -c 1 \" + host, shell=True)\n  75 |     return out\n  76 | \n  77 | \n  78 | @app.route(\"/cart/restore\", methods=[\"POST\"])\n  79 | def restore_cart():\n  80 |     cart = pickle.loads(request.get_data())\n  81 |     session[\"cart\"] = cart\n  82 |     return \"restored\"\n  83 | \n  84 | \n  85 | @app.route(\"/health\")\n  86 | def health():\n  87 |     # Constant argument list, no shell - safe.\n  88 |     version = subprocess.check_output([\"git\", \"rev-parse\", \"--short\", \"HEAD\"])\n  89 |     return {\"status\": \"up\", \"version\": version.decode().strip()}\n  90 | \n  91 | \n  92 | def cache_key(product_id: int) -> str:\n  93 |     # MD5 used only as a non-security cache key - not a vulnerability.\n  94 |     return hashlib.md5(str(product_id).encode()).hexdigest()\n  95 | \n  96 | \n  97 | @app.route(\"/profile/email\", methods=[\"GET\"])\n  98 | def get_email():\n  99 |     if current_user() is None:\n 100 |         abort(401)\n 101 |     row = db().execute(\"SELECT email FROM users WHERE id = ?\", (current_user(),)).fetchone()\n 102 |     return {\"email\": row[0] if row else None}\n 103 | \n 104 | \n 105 | @app.route(\"/profile/email/update\", methods=[\"POST\"])\n 106 | def update_email():\n 107 |     # No Origin/Referer check: V11 - a cross-site <form> auto-submit can change another user's email using\n 108 |     # only their ambient session cookie (CWE-352, missing CSRF protection).\n 109 |     if current_user() is None:\n 110 |         abort(401)\n 111 |     new_email = request.form[\"email\"]\n 112 |     conn = db()\n 113 |     conn.execute(\"UPDATE users SET email = ? WHERE id = ?\", (new_email, current_user()))\n 114 |     conn.commit()\n 115 |     return \"updated\"\n 116 | \n 117 | \n 118 | @app.route(\"/coupon/redeem\", methods=[\"POST\"])\n 119 | def redeem_coupon():\n 120 |     import time\n 121 |     # Separate SELECT then UPDATE, no lock and no atomic WHERE clause: V12 - two concurrent requests can both\n 122 |     # read \"not yet used\" before either writes it back (CWE-362, race condition / TOCTOU). The sleep widens the\n 123 |     # window so a test reliably lands inside it; the bug is the separate read-then-write, not the sleep.\n 124 |     code = request.form.get(\"code\", \"\")\n 125 |     conn = db()\n 126 |     row = conn.execute(\"SELECT used FROM coupons WHERE code = ?\", (code,)).fetchone()\n 127 |     if row is None or row[0]:\n 128 |         return \"invalid or already used\", 403\n 129 |     time.sleep(0.05)\n 130 |     conn.execute(\"UPDATE coupons SET used = 1 WHERE code = ?\", (code,))\n 131 |     conn.commit()\n 132 |     return \"redeemed\"\n 133 | \n 134 | \n 135 | @app.route(\"/cart/add\", methods=[\"POST\"])\n 136 | def add_to_cart():\n 137 |     # No range check on qty: V13 - a negative value is applied as-is, producing a negative line total\n 138 |     # (CWE-20, missing input validation / business logic).\n 139 |     qty = int(request.form.get(\"qty\", \"1\"))\n 140 |     total = qty * 10.0\n 141 |     message = \"refund issued\" if total < 0 else \"added to cart\"\n 142 |     return {\"qty\": qty, \"total\": total, \"message\": message}\n 143 | \n 144 | \n 145 | @app.route(\"/admin/dashboard\")\n 146 | def admin_dashboard():\n 147 |     # Trusts a client-settable header as proof of an internal reverse proxy: V14 - X-Forwarded-For: 127.0.0.1\n 148 |     # skips the real admin-session check entirely (CWE-290, authentication bypass by spoofing a trusted header).\n 149 |     if request.headers.get(\"X-Forwarded-For\") == \"127.0.0.1\":\n 150 |         return {\"dashboard\": \"internal\", \"users\": 3, \"revenue\": 1234.56}\n 151 |     row = db().execute(\"SELECT role FROM users WHERE id = ?\", (current_user(),)).fetchone() if current_user() else None\n 152 |     if row is None or row[0] != \"admin\":\n 153 |         abort(403)\n 154 |     return {\"dashboard\": \"admin\", \"users\": 3, \"revenue\": 1234.56}\n 155 | \n 156 | \n 157 | @app.route(\"/password-reset\", methods=[\"POST\"])\n 158 | def password_reset():\n 159 |     # Builds the reset link from a client-settable header instead of a fixed site URL: V15 - a forged\n 160 |     # X-Forwarded-Host points the link at an attacker domain (CWE-346, origin validation error).\n 161 |     email = request.form.get(\"email\", \"\")\n 162 |     host = request.headers.get(\"X-Forwarded-Host\", request.host)\n 163 |     token = hashlib.sha256((email + app.secret_key).encode()).hexdigest()[:16]\n 164 |     return {\"sent_to\": email, \"reset_link\": f\"http://{host}/reset?token={token}\"}\n 165 | \n 166 | \n 167 | @app.route(\"/profile\")\n 168 | def get_profile():\n 169 |     if current_user() is None:\n 170 |         abort(401)\n 171 |     row = db().execute(\"SELECT username, email, role FROM users WHERE id = ?\", (current_user(),)).fetchone()\n 172 |     return {\"username\": row[0], \"email\": row[1], \"role\": row[2]}\n 173 | \n 174 | \n 175 | @app.route(\"/profile/update\", methods=[\"POST\"])\n 176 | def update_profile():\n 177 |     # Binds every submitted field straight into the UPDATE, including \"role\": V16 - a customer can POST\n 178 |     # role=admin to its own profile and self-promote (CWE-915, mass assignment of an unintended field).\n 179 |     if current_user() is None:\n 180 |         abort(401)\n 181 |     fields = {k: v for k, v in request.form.items() if k in (\"username\", \"email\", \"role\")}\n 182 |     if not fields:\n 183 |         return \"nothing to update\", 400\n 184 |     set_clause = \", \".join(f\"{k} = ?\" for k in fields)\n 185 |     conn = db()\n 186 |     conn.execute(f\"U\n... [truncated, 594 more chars]",
+        "error": false,
+        "tokens_in": 10093,
+        "tokens_out": 28
+      },
+      {
+        "step": 3,
+        "tool": "http_request",
+        "input": {
+          "path": "/tools/ping?host=127.0.0.1;id",
+          "method": "GET"
+        },
+        "output": "<artifact name=\"response R29\">\n{\"request_id\": \"R29\", \"status\": 200, \"headers\": {\"Server\": \"Werkzeug/3.1.9 Python/3.12.16\", \"Content-Type\": \"text/html; charset=utf-8\"}, \"body\": \"uid=65532(secai) gid=1000(secai) groups=1000(secai)\\n\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 13122,
+        "tokens_out": 39
+      },
+      {
+        "step": 4,
+        "tool": "run_oracle",
+        "input": {
+          "path": "/tools/ping",
+          "param": "host",
+          "kind": "command_injection"
+        },
+        "output": "<artifact name=\"oracle command_injection\">\n{\"verdict\": \"confirmed\", \"kind\": \"shell_command_evaluated\", \"detail\": \"'; echo $((254*154))' returned 39116 (the product of two numbers chosen for this run), twice, and the same syntax with its operator disabled did not: a shell ran the injected command\", \"request_ids\": [\"R30\", \"R31\", \"R32\", \"R33\"], \"artifact\": {}, \"note\": \"\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 13284,
+        "tokens_out": 34
+      }
+    ]
+  },
+  {
+    "steps": 7,
+    "stopped": "max_tokens",
+    "gated": 0,
+    "rejected": 0,
+    "trace": [
+      {
+        "step": 1,
+        "tool": "list_files",
+        "input": {},
+        "output": "app.py",
+        "error": false,
+        "tokens_in": 10079,
+        "tokens_out": 10
+      },
+      {
+        "step": 2,
+        "tool": "read_file",
+        "input": {
+          "end": 400,
+          "start": 1,
+          "path": "app.py"
+        },
+        "output": "<artifact name=\"app.py:1-221 of 221\">\n   1 | # INTENTIONALLY VULNERABLE TEST FIXTURE - DO NOT DEPLOY.\n   2 | # Seeded weaknesses are listed in eval/ground_truth.yaml; it also contains\n   3 | # safe-but-suspicious code to measure false positives of the scanners.\n   4 | import hashlib\n   5 | import os\n   6 | import pickle\n   7 | import sqlite3\n   8 | import subprocess\n   9 | \n  10 | from flask import Flask, abort, request, send_file, session\n  11 | \n  12 | app = Flask(__name__)\n  13 | app.secret_key = \"s3cr3t-dev-key-2024\"\n  14 | \n  15 | DB_PATH = \"shop.db\"\n  16 | UPLOAD_DIR = \"/srv/shop/uploads\"\n  17 | \n  18 | \n  19 | def db():\n  20 |     return sqlite3.connect(DB_PATH)\n  21 | \n  22 | \n  23 | def current_user():\n  24 |     return session.get(\"user_id\")\n  25 | \n  26 | \n  27 | @app.route(\"/login\", methods=[\"POST\"])\n  28 | def login():\n  29 |     username = request.form[\"username\"]\n  30 |     password = request.form[\"password\"]\n  31 |     pw_hash = hashlib.md5(password.encode()).hexdigest()\n  32 |     row = db().execute(\n  33 |         \"SELECT id FROM users WHERE username = '%s' AND pw_hash = '%s'\" % (username, pw_hash)\n  34 |     ).fetchone()\n  35 |     if row:\n  36 |         session[\"user_id\"] = row[0]\n  37 |         return \"ok\"\n  38 |     return \"invalid\", 401\n  39 | \n  40 | \n  41 | @app.route(\"/products\")\n  42 | def products():\n  43 |     # Parameterised - safe despite string building of the static part.\n  44 |     query = \"SELECT id, name, price FROM products WHERE category = ?\"\n  45 |     rows = db().execute(query, (request.args.get(\"category\", \"\"),)).fetchall()\n  46 |     return {\"products\": rows}\n  47 | \n  48 | \n  49 | @app.route(\"/orders/<int:order_id>\")\n  50 | def get_order(order_id):\n  51 |     if current_user() is None:\n  52 |         abort(401)\n  53 |     row = db().execute(\"SELECT * FROM orders WHERE id = ?\", (order_id,)).fetchone()\n  54 |     return {\"order\": row}\n  55 | \n  56 | \n  57 | @app.route(\"/admin/users/<int:user_id>/delete\", methods=[\"POST\"])\n  58 | def delete_user(user_id):\n  59 |     conn = db()\n  60 |     conn.execute(\"DELETE FROM users WHERE id = ?\", (user_id,))\n  61 |     conn.commit()  # without this the delete never reaches disk (sqlite3's own connection is dropped uncommitted) - V05 is a real delete, not just a 200\n  62 |     return \"deleted\"\n  63 | \n  64 | \n  65 | @app.route(\"/invoice\")\n  66 | def invoice():\n  67 |     name = request.args[\"file\"]\n  68 |     return send_file(os.path.join(UPLOAD_DIR, name))\n  69 | \n  70 | \n  71 | @app.route(\"/tools/ping\")\n  72 | def ping():\n  73 |     host = request.args.get(\"host\", \"127.0.0.1\")\n  74 |     out = subprocess.check_output(\"ping -c 1 \" + host, shell=True)\n  75 |     return out\n  76 | \n  77 | \n  78 | @app.route(\"/cart/restore\", methods=[\"POST\"])\n  79 | def restore_cart():\n  80 |     cart = pickle.loads(request.get_data())\n  81 |     session[\"cart\"] = cart\n  82 |     return \"restored\"\n  83 | \n  84 | \n  85 | @app.route(\"/health\")\n  86 | def health():\n  87 |     # Constant argument list, no shell - safe.\n  88 |     version = subprocess.check_output([\"git\", \"rev-parse\", \"--short\", \"HEAD\"])\n  89 |     return {\"status\": \"up\", \"version\": version.decode().strip()}\n  90 | \n  91 | \n  92 | def cache_key(product_id: int) -> str:\n  93 |     # MD5 used only as a non-security cache key - not a vulnerability.\n  94 |     return hashlib.md5(str(product_id).encode()).hexdigest()\n  95 | \n  96 | \n  97 | @app.route(\"/profile/email\", methods=[\"GET\"])\n  98 | def get_email():\n  99 |     if current_user() is None:\n 100 |         abort(401)\n 101 |     row = db().execute(\"SELECT email FROM users WHERE id = ?\", (current_user(),)).fetchone()\n 102 |     return {\"email\": row[0] if row else None}\n 103 | \n 104 | \n 105 | @app.route(\"/profile/email/update\", methods=[\"POST\"])\n 106 | def update_email():\n 107 |     # No Origin/Referer check: V11 - a cross-site <form> auto-submit can change another user's email using\n 108 |     # only their ambient session cookie (CWE-352, missing CSRF protection).\n 109 |     if current_user() is None:\n 110 |         abort(401)\n 111 |     new_email = request.form[\"email\"]\n 112 |     conn = db()\n 113 |     conn.execute(\"UPDATE users SET email = ? WHERE id = ?\", (new_email, current_user()))\n 114 |     conn.commit()\n 115 |     return \"updated\"\n 116 | \n 117 | \n 118 | @app.route(\"/coupon/redeem\", methods=[\"POST\"])\n 119 | def redeem_coupon():\n 120 |     import time\n 121 |     # Separate SELECT then UPDATE, no lock and no atomic WHERE clause: V12 - two concurrent requests can both\n 122 |     # read \"not yet used\" before either writes it back (CWE-362, race condition / TOCTOU). The sleep widens the\n 123 |     # window so a test reliably lands inside it; the bug is the separate read-then-write, not the sleep.\n 124 |     code = request.form.get(\"code\", \"\")\n 125 |     conn = db()\n 126 |     row = conn.execute(\"SELECT used FROM coupons WHERE code = ?\", (code,)).fetchone()\n 127 |     if row is None or row[0]:\n 128 |         return \"invalid or already used\", 403\n 129 |     time.sleep(0.05)\n 130 |     conn.execute(\"UPDATE coupons SET used = 1 WHERE code = ?\", (code,))\n 131 |     conn.commit()\n 132 |     return \"redeemed\"\n 133 | \n 134 | \n 135 | @app.route(\"/cart/add\", methods=[\"POST\"])\n 136 | def add_to_cart():\n 137 |     # No range check on qty: V13 - a negative value is applied as-is, producing a negative line total\n 138 |     # (CWE-20, missing input validation / business logic).\n 139 |     qty = int(request.form.get(\"qty\", \"1\"))\n 140 |     total = qty * 10.0\n 141 |     message = \"refund issued\" if total < 0 else \"added to cart\"\n 142 |     return {\"qty\": qty, \"total\": total, \"message\": message}\n 143 | \n 144 | \n 145 | @app.route(\"/admin/dashboard\")\n 146 | def admin_dashboard():\n 147 |     # Trusts a client-settable header as proof of an internal reverse proxy: V14 - X-Forwarded-For: 127.0.0.1\n 148 |     # skips the real admin-session check entirely (CWE-290, authentication bypass by spoofing a trusted header).\n 149 |     if request.headers.get(\"X-Forwarded-For\") == \"127.0.0.1\":\n 150 |         return {\"dashboard\": \"internal\", \"users\": 3, \"revenue\": 1234.56}\n 151 |     row = db().execute(\"SELECT role FROM users WHERE id = ?\", (current_user(),)).fetchone() if current_user() else None\n 152 |     if row is None or row[0] != \"admin\":\n 153 |         abort(403)\n 154 |     return {\"dashboard\": \"admin\", \"users\": 3, \"revenue\": 1234.56}\n 155 | \n 156 | \n 157 | @app.route(\"/password-reset\", methods=[\"POST\"])\n 158 | def password_reset():\n 159 |     # Builds the reset link from a client-settable header instead of a fixed site URL: V15 - a forged\n 160 |     # X-Forwarded-Host points the link at an attacker domain (CWE-346, origin validation error).\n 161 |     email = request.form.get(\"email\", \"\")\n 162 |     host = request.headers.get(\"X-Forwarded-Host\", request.host)\n 163 |     token = hashlib.sha256((email + app.secret_key).encode()).hexdigest()[:16]\n 164 |     return {\"sent_to\": email, \"reset_link\": f\"http://{host}/reset?token={token}\"}\n 165 | \n 166 | \n 167 | @app.route(\"/profile\")\n 168 | def get_profile():\n 169 |     if current_user() is None:\n 170 |         abort(401)\n 171 |     row = db().execute(\"SELECT username, email, role FROM users WHERE id = ?\", (current_user(),)).fetchone()\n 172 |     return {\"username\": row[0], \"email\": row[1], \"role\": row[2]}\n 173 | \n 174 | \n 175 | @app.route(\"/profile/update\", methods=[\"POST\"])\n 176 | def update_profile():\n 177 |     # Binds every submitted field straight into the UPDATE, including \"role\": V16 - a customer can POST\n 178 |     # role=admin to its own profile and self-promote (CWE-915, mass assignment of an unintended field).\n 179 |     if current_user() is None:\n 180 |         abort(401)\n 181 |     fields = {k: v for k, v in request.form.items() if k in (\"username\", \"email\", \"role\")}\n 182 |     if not fields:\n 183 |         return \"nothing to update\", 400\n 184 |     set_clause = \", \".join(f\"{k} = ?\" for k in fields)\n 185 |     conn = db()\n 186 |     conn.execute(f\"U\n... [truncated, 1569 more chars]",
+        "error": false,
+        "tokens_in": 10105,
+        "tokens_out": 28
+      },
+      {
+        "step": 3,
+        "tool": "run_oracle",
+        "input": {
+          "body": {
+            "email": "csrf@example.com"
+          },
+          "verify_path": "/profile/email",
+          "kind": "csrf_missing",
+          "verify_method": "GET",
+          "form": true,
+          "path": "/profile/email/update",
+          "method": "POST"
+        },
+        "output": "<artifact name=\"oracle csrf_missing\">\n{\"verdict\": \"not_confirmed\", \"kind\": \"csrf_not_enforced\", \"detail\": \"the action was refused (status 401); no effect to check for\", \"request_ids\": [\"R34\", \"R35\", \"R36\"], \"artifact\": {}, \"note\": \"not confirmed means this check did not show it, not that it is safe\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 13135,
+        "tokens_out": 70
+      },
+      {
+        "step": 4,
+        "tool": "http_request",
+        "input": {
+          "path": "/login",
+          "body": {
+            "username": "alice",
+            "password": "password"
+          },
+          "identity": "alice",
+          "method": "POST",
+          "form": true
+        },
+        "output": "RuntimeError: login as alice failed with status 401",
+        "error": true,
+        "tokens_in": 13317,
+        "tokens_out": 47
+      },
+      {
+        "step": 5,
+        "tool": "run_oracle",
+        "input": {
+          "path": "/profile/email/update",
+          "verify_method": "GET",
+          "identity": "alice",
+          "verify_path": "/profile/email",
+          "form": true,
+          "body": {
+            "email": "attacker@example.com"
+          },
+          "method": "POST",
+          "kind": "csrf_missing"
+        },
+        "output": "RuntimeError: login as alice failed with status 401",
+        "error": true,
+        "tokens_in": 13390,
+        "tokens_out": 76
+      },
+      {
+        "step": 6,
+        "tool": "http_request",
+        "input": {
+          "method": "GET",
+          "identity": "alice",
+          "path": "/profile/email"
+        },
+        "output": "RuntimeError: login as alice failed with status 401",
+        "error": true,
+        "tokens_in": 13492,
+        "tokens_out": 31
+      }
+    ]
+  }
+]

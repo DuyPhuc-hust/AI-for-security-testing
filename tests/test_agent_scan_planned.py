@@ -228,6 +228,62 @@ def test_agent_scan_planned_rescues_a_findings_evidence_when_its_own_worker_real
     assert len(f.evidence_probe_ids) > 1              # the oracle's own request ids were added alongside it
 
 
+def test_same_route_matches_templates_against_concrete_paths():
+    from secai.agents import _same_route
+    assert _same_route("/admin/users/<int:user_id>/delete", "/admin/users/1/delete")
+    assert _same_route("/orders/{id}", "/orders/<int:order_id>")
+    assert _same_route("/users/:id", "/users/7?x=1")
+    assert _same_route("/admin/dashboard/", "/admin/dashboard")
+    assert not _same_route("/admin/dashboard", "/admin/users/1/delete")
+    assert not _same_route("/orders/<id>", "/orders/1/items")
+    assert not _same_route("", "")
+
+
+def test_oracle_rescue_only_takes_oracle_calls_at_the_findings_own_entry_point():
+    """2026-12-12 measured regression: a worker confirmed trusted_header_bypass on /admin/dashboard, then wrote
+    its finding about /admin/users/1/delete; the unscoped rescue gave the deletion finding the dashboard's oracle."""
+    import json
+    from secai.agent import TraceStep
+    from secai.agents import _confirmed_oracle_ids_in_trace
+
+    def oracle_step(n, path, ids):
+        out = f'<artifact name="oracle trusted_header_bypass">\n{json.dumps({"verdict": "confirmed", "request_ids": ids})}\n</artifact>'
+        return TraceStep(step=n, tool="run_oracle", input={"kind": "trusted_header_bypass", "path": path}, output=out)
+
+    trace = [oracle_step(1, "/admin/dashboard", ["R10", "R11"]), oracle_step(2, "/admin/users/1/delete", ["R12"])]
+    assert _confirmed_oracle_ids_in_trace(trace, "/admin/users/<int:user_id>/delete") == ["R12"]
+    assert _confirmed_oracle_ids_in_trace(trace, "/admin/dashboard") == ["R10", "R11"]
+    assert _confirmed_oracle_ids_in_trace(trace, "") == []
+
+
+@needs_docker
+@pytest.mark.slow
+def test_agent_scan_planned_does_not_rescue_an_oracle_from_another_entry_point(tmp_path):
+    """Same 2026-12-12 shape end to end, real HTTP and real oracle: the worker confirms the dashboard header
+    bypass, then reports the deletion route. The deletion finding must not be credited with that oracle."""
+    intent = Intent(id="I01", entry_point="/admin/users/<int:user_id>/delete", risk_area="missing authorization",
+                    hypothesis="an anonymous visitor can delete a user")
+    deletion_finding = {"id": "D01", "title": "Anonymous user deletion", "cwe": "CWE-306", "severity": "critical",
+                        "entry_point": "/admin/users/<int:user_id>/delete", "evidence_probe_ids": ["R01", "R02"],
+                        "evidence_quote": "deleted", "reproduction": "POST /admin/users/1/delete",
+                        "remediation": "require an admin session", "confidence": 0.8}
+    llm = PlannerWorkerLLM(
+        plans=[PlannerOutput(intents=[intent], done=False), PlannerOutput(intents=[], done=True)],
+        worker_script=[[("http_request", {"method": "POST", "path": "/admin/users/1/delete", "identity": "none"}),
+                       ("http_request", {"method": "POST", "path": "/admin/users/2/delete", "identity": "none"})],
+                      [("run_oracle", {"kind": "trusted_header_bypass", "identity": "none", "method": "GET",
+                                       "path": "/admin/dashboard", "header": "X-Forwarded-For", "header_value": "127.0.0.1"})],
+                      [("submit_result", {"findings": [deletion_finding], "coverage": []})]])
+    report, runs = agent_scan_planned(SAMPLE, llm, [{"route": "/admin/users/<int:user_id>/delete"}], tmp_path / "scan",
+                                      max_requests=10, run_id="planner-test-oracle-rescue-scoped")
+
+    # The finding stands on its own real quote, but the dashboard's oracle is not its proof.
+    assert len(report.findings) == 1
+    f = report.findings[0]
+    assert f.oracle != "trusted_header_bypass"
+    assert f.evidence_probe_ids == ["R01", "R02"]
+
+
 @needs_docker
 @pytest.mark.slow
 def test_agent_scan_planned_renumbers_two_genuinely_different_findings_that_collide_on_worker_local_id(tmp_path):

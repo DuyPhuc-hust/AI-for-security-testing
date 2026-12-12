@@ -178,3 +178,28 @@ runs after the evidence gates; planner errors no longer drop earlier rounds' fin
 **nuclei had never actually scanned in any earlier run** (the scanner image had no templates) — every earlier "external tools" result
 came from nikto, sqlmap, wapiti and graphql-cop only. Fixed; full suite 1491 passed, 1 skipped. All module 5 numbers above
 need re-measuring.
+
+## 2026-12-12 update: module 5 re-measured after the 2026-12-07/08 fixes (details in `docs/changelog.md`)
+
+**Oracle layer (model-free, `eval/oracle_eval.py`):** unchanged after every fix — **14/14** confirmed in-sample, **0/28** false
+confirmations on the fixed twin and safe probes.
+
+**`secai scan samples/vuln_shop --agent --planner`**, Gemini `gemini-3.5-flash-lite`, same settings as 2026-12-06/07 (K=3 per
+configuration, `--max-steps` 60 sequential / 90 concurrent), scored by hand against the 18 labels in `eval/ground_truth.yaml`:
+
+| Configuration | 2026-12-07 (before the budget/oracle fixes) | 2026-12-12 (after) | Bugs found |
+|---|---|---|---|
+| `--planner` (sequential) | 1.0/18 (2,0,1) | **1.67/18** (1,3,1) | V07; V05+V06+V07; V07 |
+| `--planner --worker-concurrency 3` | 1.33/18 (1,1,2) | **3.0/18** (2,3,4) | V07+V14; V05+V06+V07; V04+V05+V07+V14 |
+
+Five distinct labelled bugs found across the six runs (V04, V05, V06, V07, V14); V07 (command injection) in all six. The
+concurrent configuration is now the best module 5 result measured so far, above the old single-loop `--agent` baseline (~2/18).
+**Still N=3 per side:** a consistent direction (every new concurrent run, 2/3/4, at least matches the best old one, 2), not a significant result.
+nuclei now runs, so each scan carries 14 external-tool leads (unconfirmed, not counted above).
+
+**A new defect found by this measurement, fixed:** the 2026-12-07 oracle-evidence rescue assumed a worker tests only its own
+entry point. In one run a worker confirmed `trusted_header_bypass` on `/admin/dashboard` (V14), then reported
+`/admin/users/1/delete` (V05), and the deletion finding was labelled with the dashboard's oracle. The V05 finding still stands on
+its own verified quote, so the scores above are unchanged, but V14's real confirmation in that run was never reported as its own
+finding. The rescue now only takes oracle calls at the finding's own entry point (`secai/agents.py` `_same_route`), with a
+model-free test and a real-HTTP Docker test that fails on the old code.

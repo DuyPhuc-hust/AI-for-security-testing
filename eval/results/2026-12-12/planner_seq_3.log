@@ -1,0 +1,9 @@
+[llm] provider busy (Provider rate limit: Error code: 429); retrying in 6s
+[llm] provider busy (Provider rate limit: Error code: 429); retrying in 6s
+[llm] provider busy (Provider rate limit: Error code: 429); retrying in 6s
+[llm] provider busy (Provider rate limit: Error code: 429); retrying in 16s
+[llm] provider busy (Provider rate limit: Error code: 429); retrying in 31s
+[llm] provider busy (Provider rate limit: Error code: 429); retrying in 6s
+[scan] external tools added 14 findings
+[scan] 1 confirmed findings (quote verified in a real response, or an oracle), 14 unconfirmed leads (not proven), 0 entry points clean -> eval/results/2026-12-12/planner_seq_3/dynamic_scan.md
+[llm] 54 calls, 610408 in / 4001 out tokens (openai: gemini-3.5-flash-lite)

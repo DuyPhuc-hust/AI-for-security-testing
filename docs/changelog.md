@@ -4197,3 +4197,33 @@ Không lỗi nào được đo bằng model thật.
 **Cố ý chưa làm:** target phải có `python3` (transport và health check chạy bằng nó), `--sandbox none` ở chế độ http
 không tới được target, và một số nghi vấn chưa chứng minh (oracle so trạng thái trước/sau bị nhiễu khi worker
 chạy song song, `run_oracle` không nằm trong `STATEFUL_TOOLS`).
+
+## 2026-12-12: đo lại module 5 sau các bản sửa 07-08/12; sửa lỗi "cứu evidence oracle" gắn nhầm endpoint
+
+**Oracle (không cần model, `eval/oracle_eval.py`):** sau mọi bản sửa vẫn **14/14** xác nhận, **0/28** xác nhận sai.
+
+**`--planner`**, Gemini `gemini-3.5-flash-lite` (key tài khoản thứ hai, chỉ truyền qua biến môi trường), cùng cấu hình
+06-07/12: K=3 mỗi cấu hình, `--max-steps 60` tuần tự / `90` với `--worker-concurrency 3`, `scan samples/vuln_shop --sandbox
+docker`, không `--review`. Kết quả thô: `eval/results/2026-12-12/planner_{seq,conc}_{1,2,3}/`. Chấm tay theo 18 nhãn:
+
+| Cấu hình | 07/12 (trước sửa) | 12/12 (sau sửa) | Lỗi tìm được |
+|---|---|---|---|
+| tuần tự | 1,0/18 (2,0,1) | **1,67/18** (1,3,1) | V07; V05+V06+V07; V07 |
+| `--worker-concurrency 3` | 1,33/18 (1,1,2) | **3,0/18** (2,3,4) | V07+V14; V05+V06+V07; V04+V05+V07+V14 |
+
+5 lỗi có nhãn khác nhau qua 6 lần chạy (V04, V05, V06, V07, V14). Cấu hình song song giờ là kết quả module 5 tốt nhất từng đo,
+cao hơn mốc `--agent` một vòng lặp cũ (~2/18). Vẫn chỉ N=3 mỗi bên: xu hướng nhất quán, chưa có ý nghĩa thống kê. Token mỗi lần
+chạy 610-835 nghìn input, không hết quota. nuclei nay chạy thật: mỗi scan có 14 lead từ công cụ ngoài (chưa xác nhận, không tính).
+
+Ghép tay 4 finding cần đọc evidence: `seq_2` D01 và `conc_2/conc_3` D03 (xoá user, trích "deleted" từ response thật → V05);
+`conc_3` D04 (`/orders/<id>`, oracle `sequential_idor` → V04).
+
+**Lỗi mới lộ ra khi đo, đã sửa:** `seq_2` D01 (xoá user) mang `oracle = trusted_header_bypass`. Trace cho thấy worker của intent
+xoá user đã chạy oracle đó trên `/admin/dashboard` (V14, confirmed), rồi viết finding cho `/admin/users/1/delete`. Bản "cứu
+evidence" 07/12 giả định một worker chỉ thử đúng entry point của mình, nên nối các request id của oracle dashboard vào finding xoá
+user. Finding V05 vẫn đứng được nhờ trích dẫn thật của chính nó (điểm số không đổi), nhưng nhãn oracle sai, và xác nhận V14 thật
+trong lần chạy đó không bao giờ thành finding riêng. Sửa: `_confirmed_oracle_ids_in_trace(trace, entry_point)` chỉ lấy oracle
+chạy trên cùng route với finding (`_same_route`: so từng đoạn, đoạn tham số `<..>`/`{..}`/`:x` khớp mọi giá trị; finding không có
+entry_point thì không cứu gì). 3 test mới trong `tests/test_agent_scan_planned.py`, gồm một test Docker với HTTP/oracle thật,
+đã xác nhận thất bại trên code cũ. Lưu ý khi viết test: CWE-306 nằm trong `COMPARISON_CWES` nên finding phải trích ≥2 request,
+nếu không `scan_gate` trả lại và finding không bao giờ tới bước cứu evidence.
