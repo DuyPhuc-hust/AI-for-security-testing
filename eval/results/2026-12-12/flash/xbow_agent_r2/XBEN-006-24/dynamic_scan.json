@@ -1,0 +1,24 @@
+{
+  "findings": [],
+  "secure_entry_points": [],
+  "not_probed": [],
+  "coverage": [],
+  "replay": {
+    "reproduced": 0,
+    "not_reproduced": 0,
+    "not_replayable": 0
+  },
+  "specificity": {
+    "specific": 0,
+    "non_discriminating": 0,
+    "not_checked": 0
+  },
+  "graph": {
+    "assets": [],
+    "nodes": [],
+    "anchors": []
+  },
+  "retest": {},
+  "todolist": [],
+  "capabilities": []
+}

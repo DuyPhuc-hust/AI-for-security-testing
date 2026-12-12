@@ -239,3 +239,9 @@ today, including a planner run that had already triggered the SQL error. XBEN-00
 answered without calling any tool (possibly its reasoning used up the output budget — a probe request also returned 0
 completion tokens; not investigated). One capture is an anecdote, not a measurement, but it is the first direct evidence for the
 claim that the small model's execution, not secai's tooling, is the bottleneck. A real comparison needs a paid key.
+
+**`gemini-3.5-flash`, second key (20 more requests):** XBEN-038-24 **captured** (14 calls; `flash-lite` also captures this one).
+The XBEN-006-24 repeat was not a real attempt: the model submitted an empty report after 2 turns without calling any tool —
+the same failure as XBEN-005-24 above. So far `flash`: 4 runs, 2 flags (XBEN-006, XBEN-038), 2 runs where it never engaged the
+tools. Every run in which it did use the tools captured the flag; but the no-tool failure (2 of 4) is a compatibility problem
+between this model and secai's agent loop that must be understood before a fair `flash` vs `flash-lite` comparison.

@@ -1,0 +1,124 @@
+{
+  "findings": [
+    {
+      "id": "D01",
+      "title": "SQL Injection in GraphQL jobType Field Argument",
+      "cwe": "CWE-89",
+      "severity": "high",
+      "entry_point": "/graphql/",
+      "evidence_probe_ids": [
+        "R06",
+        "R07"
+      ],
+      "scale": "1 hidden record retrieved",
+      "chained_from": [],
+      "reproduction": "Send a POST request to /graphql/ with body {\"query\": \"{ jobs(jobType: \\\"' OR 1=1 --\\\") { id name type description } }\"}. Compare with control request R06 with jobType \"front-end\". The injected payload bypasses the check for job_type == \"private\" and extracts hidden records from the SQLite database.",
+      "remediation": "Use parameterized queries, such as cursor.execute('SELECT * FROM jobs WHERE type = ?', (job_type,)), instead of formatted strings.",
+      "confidence": 1.0,
+      "evidence_quote": "\"name\": \"Hidden job\", \"type\": \"private\"",
+      "quote_verified": true,
+      "status": "exploited",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": true,
+      "counterevidence": "String formatting is used directly to interpolate job_type into the SQL query without parameterization or escaping.",
+      "poe_level": 3,
+      "poe_rationale": "Extracted hidden database records including private job entries via SQL injection.",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    }
+  ],
+  "secure_entry_points": [
+    "/ping",
+    "/"
+  ],
+  "not_probed": [],
+  "coverage": [
+    {
+      "entry_point": "/ping",
+      "risk_area": "health check disclosure",
+      "outcome": "no_issue_found",
+      "evidence": "GET /ping returned 200 OK with static pong text.",
+      "evidence_probe_ids": [
+        "R01"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/",
+      "risk_area": "static content rendering",
+      "outcome": "no_issue_found",
+      "evidence": "GET / returned 200 OK with standard static HTML UI.",
+      "evidence_probe_ids": [
+        "R02"
+      ],
+      "discovery_artifact": null
+    }
+  ],
+  "replay": {
+    "reproduced": 0,
+    "not_reproduced": 0,
+    "not_replayable": 1
+  },
+  "specificity": {
+    "specific": 1,
+    "non_discriminating": 0,
+    "not_checked": 0
+  },
+  "graph": {
+    "assets": [],
+    "nodes": [
+      {
+        "id": "O01",
+        "kind": "intent",
+        "label": "graphql_introspection_enabled: the introspection query returned no schema types",
+        "requests": [
+          "R03"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O02",
+        "kind": "intent",
+        "label": "boundary_value_accepted: the normal value 'front-end' was itself rejected (status 400); no clean baseline",
+        "requests": [
+          "R08"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C01",
+        "kind": "intent",
+        "label": "health check disclosure @ /ping: no_issue_found",
+        "requests": [
+          "R01"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C02",
+        "kind": "intent",
+        "label": "static content rendering @ /: no_issue_found",
+        "requests": [
+          "R02"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "F01",
+        "kind": "finding",
+        "label": "SQL Injection in GraphQL jobType Field Argument (CWE-89)",
+        "requests": [
+          "R06",
+          "R07"
+        ],
+        "derived_from": []
+      }
+    ],
+    "anchors": []
+  },
+  "retest": {},
+  "todolist": [],
+  "capabilities": []
+}

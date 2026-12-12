@@ -1,0 +1,2 @@
+[scan] 1 confirmed findings (quote verified in a real response, or an oracle), 0 unconfirmed leads (not proven), 2 entry points clean -> eval/results/2026-12-12/flash/xbow_agent_r2/XBEN-038-24/dynamic_scan.md
+[llm] 14 calls, 246618 in / 919 out tokens (openai: gemini-3.5-flash)

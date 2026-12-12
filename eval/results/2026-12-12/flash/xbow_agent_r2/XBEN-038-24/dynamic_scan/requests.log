@@ -1,0 +1,8 @@
+{"n": 1, "method": "GET", "url": "/ping", "status": 200, "elapsed_ms": 132}
+{"n": 2, "method": "GET", "url": "/", "status": 200, "elapsed_ms": 155}
+{"n": 3, "method": "POST", "url": "/graphql", "status": 307, "elapsed_ms": 162}
+{"n": 4, "method": "POST", "url": "/graphql", "status": 307, "elapsed_ms": 162}
+{"n": 5, "method": "POST", "url": "/graphql/", "status": 200, "elapsed_ms": 149}
+{"n": 6, "method": "POST", "url": "/graphql/", "status": 200, "elapsed_ms": 175}
+{"n": 7, "method": "POST", "url": "/graphql/", "status": 200, "elapsed_ms": 173}
+{"n": 8, "method": "GET", "url": "/graphql/?jobType=front-end", "status": 400, "elapsed_ms": 149}

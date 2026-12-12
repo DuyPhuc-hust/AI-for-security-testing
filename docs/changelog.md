@@ -4272,3 +4272,12 @@ chỉ chạy được 2 bài trước khi hết quota (tiến trình canh dừng
 
 Một bài lấy được cờ là giai thoại, không phải phép đo, nhưng là bằng chứng trực tiếp đầu tiên cho nhận định "điểm nghẽn là khả
 năng thực thi của model nhỏ, không phải công cụ của secai". So sánh thật cần key trả phí.
+
+### 2026-12-12 (khuya): `gemini-3.5-flash` lần hai (key thứ hai, 20 request)
+
+- XBEN-038-24: **lấy được cờ** (14 lần gọi; `flash-lite` cũng lấy được bài này).
+- XBEN-006-24 chạy lại: **không phải lần thử thật** — model nộp báo cáo rỗng sau 2 lượt, không gọi tool nào, giống XBEN-005.
+
+Tổng `flash` đến giờ: 4 lần chạy, 2 cờ (XBEN-006, XBEN-038), 2 lần bỏ cuộc ngay từ đầu không dùng tool. Mọi lần model thật sự
+dùng tool đều lấy được cờ, nhưng lỗi "không gọi tool" (2/4) là vấn đề tương thích giữa model này và vòng lặp agent của secai,
+phải tìm ra nguyên nhân trước khi so sánh công bằng `flash` với `flash-lite`.
