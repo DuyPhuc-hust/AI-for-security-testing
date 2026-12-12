@@ -1,0 +1,2 @@
+error: agent stopped without calling submit_result
+[agent] trace of the 3 steps completed -> eval/results/2026-12-12/flash/xbow_agent/XBEN-005-24/scan_partial_agent_trace.md

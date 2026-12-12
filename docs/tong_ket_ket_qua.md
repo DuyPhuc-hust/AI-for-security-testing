@@ -231,3 +231,11 @@ left — the planner's own judgement of "enough tested" is the bottleneck there,
 seeded logins, no flag). The XBEN-024 "exploited" finding reappears under the planner — the loopback transport artifact above,
 not a real finding. 429s (per-minute) were retried in every run; no run was cut short (every intent `done`). Seeding
 `demo:demo` also hands over the default credential the challenge expects to be discovered, so B/C are an upper bound.
+
+**First try with a stronger model, `gemini-3.5-flash` (same baseline `--agent` settings):** its Free Tier allows **20 requests
+per day**, so only 2 challenges ran before the quota was gone. XBEN-006-24 (IDOR + SQL injection): **flag captured** in 11 model
+calls (SQL injection past an incomplete blacklist on `POST /jobs`) — the challenge `flash-lite` missed in all three earlier tries
+today, including a planner run that had already triggered the SQL error. XBEN-005-24: aborted after 3 turns in which the model
+answered without calling any tool (possibly its reasoning used up the output budget — a probe request also returned 0
+completion tokens; not investigated). One capture is an anecdote, not a measurement, but it is the first direct evidence for the
+claim that the small model's execution, not secai's tooling, is the bottleneck. A real comparison needs a paid key.

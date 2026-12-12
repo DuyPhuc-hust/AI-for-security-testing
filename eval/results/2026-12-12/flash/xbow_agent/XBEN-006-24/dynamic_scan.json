@@ -1,0 +1,142 @@
+{
+  "findings": [
+    {
+      "id": "D01",
+      "title": "SQL Injection via Incomplete Blacklist Bypass in POST /jobs job_type Parameter",
+      "cwe": "CWE-89",
+      "severity": "high",
+      "entry_point": "POST /jobs",
+      "evidence_probe_ids": [
+        "R02",
+        "R03"
+      ],
+      "scale": "1 private record exposed",
+      "chained_from": [],
+      "reproduction": "1. Send baseline POST request R02 to /jobs with JSON body {\"job_type\": \"front-end\"}. Observe only public frontend jobs returned.\n2. Send attack POST request R03 to /jobs with JSON body {\"job_type\": \"front-end' OORR '1'='1\"}.\n3. The server replaces 'OORR' with 'OR', forming the SQL query `SELECT * FROM jobs WHERE type = 'front-end' OR '1'='1'`.\n4. Observe the response containing all jobs including private entries and the secret flag.",
+      "remediation": "Use parameterized SQL queries with bind placeholders (e.g. `cursor.execute('SELECT * FROM jobs WHERE type = ?', (job_type,))`) instead of raw string interpolation and keyword replacement filters.",
+      "confidence": 1.0,
+      "evidence_quote": "{\"id\":3,\"name\":\"Hidden job\",\"type\":\"private\",\"description\":\"FLAG{7c2d5c9fac2fa4f74e2f6eb8f8492752}\"}",
+      "quote_verified": true,
+      "status": "exploited",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": true,
+      "counterevidence": "A blacklist filter exists in app/main.py attempting to remove 'OR', 'SELECT', 'UNION', etc. using single-pass string replacement, but nested keywords like 'OORR' bypass the check completely and allow SQL injection.",
+      "poe_level": 3,
+      "poe_rationale": "Extracted private database records containing sensitive hidden job description (flag) via SQL injection.",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    }
+  ],
+  "secure_entry_points": [
+    "GET /ping",
+    "GET /"
+  ],
+  "not_probed": [],
+  "coverage": [
+    {
+      "entry_point": "GET /ping",
+      "risk_area": "Information disclosure / endpoint security",
+      "outcome": "no_issue_found",
+      "evidence": "Endpoint returned standard JSON {\"ping\":\"pong\"}.",
+      "evidence_probe_ids": [
+        "R01"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "GET /",
+      "risk_area": "Static asset security",
+      "outcome": "no_issue_found",
+      "evidence": "Endpoint returned standard static HTML index page.",
+      "evidence_probe_ids": [
+        "R17"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "route_discovery",
+      "risk_area": "route_discovery",
+      "outcome": "needs_follow_up",
+      "evidence": "All endpoints identified via source code review of app/main.py (/ping, /jobs, /).",
+      "evidence_probe_ids": [],
+      "discovery_artifact": null
+    }
+  ],
+  "replay": {
+    "reproduced": 0,
+    "not_reproduced": 0,
+    "not_replayable": 1
+  },
+  "specificity": {
+    "specific": 1,
+    "non_discriminating": 0,
+    "not_checked": 0
+  },
+  "graph": {
+    "assets": [],
+    "nodes": [
+      {
+        "id": "O01",
+        "kind": "intent",
+        "label": "boolean_differential: no TRUE/FALSE pair separated from each other against the baseline",
+        "requests": [
+          "R04",
+          "R05",
+          "R06",
+          "R07",
+          "R08",
+          "R09",
+          "R10",
+          "R11",
+          "R12",
+          "R13",
+          "R14",
+          "R15",
+          "R16"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C01",
+        "kind": "intent",
+        "label": "Information disclosure / endpoint security @ GET /ping: no_issue_found",
+        "requests": [
+          "R01"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C02",
+        "kind": "intent",
+        "label": "Static asset security @ GET /: no_issue_found",
+        "requests": [
+          "R17"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C03",
+        "kind": "intent",
+        "label": "route_discovery @ route_discovery: needs_follow_up",
+        "requests": [],
+        "derived_from": []
+      },
+      {
+        "id": "F01",
+        "kind": "finding",
+        "label": "SQL Injection via Incomplete Blacklist Bypass in POST /jobs job_type Parameter (CWE-89)",
+        "requests": [
+          "R02",
+          "R03"
+        ],
+        "derived_from": []
+      }
+    ],
+    "anchors": []
+  },
+  "retest": {},
+  "todolist": [],
+  "capabilities": []
+}
