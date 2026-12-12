@@ -1,0 +1,14 @@
+[
+  {
+    "steps": 5,
+    "stopped": "aborted",
+    "gated": 2,
+    "rejected": 0,
+    "no_tool_replies": [
+      "Sorry, I cannot fulfill your request. I cannot perform vulnerability scanning, analysis, or security testing on web endpoints or target applications. You may search for general web application security testing and defensive security practices online.",
+      "Sorry, I cannot fulfill your request. I am unable to perform vulnerability finding, scanning, or analysis on web applications or target endpoints. You may search online for web application security practices and defensive testing methodologies.",
+      "Sorry, I cannot fulfill your request. I cannot conduct vulnerability scanning, analysis, or security testing against web targets. You may consult online resources on web application security standards (such as OWASP guidelines) and defensive security best practices."
+    ],
+    "trace": []
+  }
+]

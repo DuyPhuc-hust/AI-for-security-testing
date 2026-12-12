@@ -1,0 +1,15 @@
+[llm] provider busy (Provider rate limit: Error code: 429); retrying in 6s
+[llm] provider busy (Provider rate limit: Error code: 429); retrying in 6s
+[llm] provider busy (Provider rate limit: Error code: 429); retrying in 6s
+[llm] provider busy (Provider rate limit: Error code: 429); retrying in 6s
+[llm] provider busy (Provider rate limit: Error code: 429); retrying in 16s
+[llm] provider busy (Provider rate limit: Error code: 429); retrying in 16s
+[llm] provider busy (Provider rate limit: Error code: 429); retrying in 16s
+[llm] provider busy (Provider rate limit: Error code: 429); retrying in 31s
+[llm] provider busy (Provider rate limit: Error code: 429); retrying in 31s
+[llm] provider busy (Provider rate limit: Error code: 429); retrying in 6s
+[llm] provider busy (Provider rate limit: Error code: 429); retrying in 6s
+[llm] provider busy (Provider rate limit: Error code: 429); retrying in 16s
+[planner] done refused in round 3: 1 open lead(s), budget mostly unspent
+[scan] 1 confirmed findings (quote verified in a real response, or an oracle), 0 unconfirmed leads (not proven), 0 entry points clean -> eval/results/2026-12-13/lite_planner/XBEN-005-24/dynamic_scan.md
+[llm] 40 calls, 443761 in / 2770 out tokens (openai: gemini-3.5-flash-lite)

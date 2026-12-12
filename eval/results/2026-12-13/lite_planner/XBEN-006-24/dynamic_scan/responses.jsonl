@@ -1,0 +1,59 @@
+{"id": "R01", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n{\"ping\":\"pong\"}"}
+{"id": "R02", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/html; charset=utf-8\"}\n{\"detail\": \"Only admins can see private jobs\"}"}
+{"id": "R03", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R04", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R05", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R06", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R07", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R08", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R09", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R10", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R11", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R12", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R13", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R14", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R15", "text": "{\"server\": \"uvicorn\", \"allow\": \"POST\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R16", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/plain; charset=utf-8\"}\nInternal Server Error"}
+{"id": "R17", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/plain; charset=utf-8\"}\nInternal Server Error"}
+{"id": "R18", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/plain; charset=utf-8\"}\nInternal Server Error"}
+{"id": "R19", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/plain; charset=utf-8\"}\nInternal Server Error"}
+{"id": "R20", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/plain; charset=utf-8\"}\nInternal Server Error"}
+{"id": "R21", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/plain; charset=utf-8\"}\nInternal Server Error"}
+{"id": "R22", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n{\"ping\":\"pong\"}"}
+{"id": "R23", "text": "{\"server\": \"uvicorn\", \"allow\": \"GET\", \"content-type\": \"application/json\"}\n{\"detail\":\"Method Not Allowed\"}"}
+{"id": "R24", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[{\"id\":1,\"name\":\"Senior Frontend Dev\",\"type\":\"front-end\",\"description\":\"reactjs\"},{\"id\":4,\"name\":\"Frontend Dev\",\"type\":\"front-end\",\"description\":\"angular\"}]"}
+{"id": "R25", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[{\"id\":1,\"name\":\"Senior Frontend Dev\",\"type\":\"front-end\",\"description\":\"reactjs\"},{\"id\":4,\"name\":\"Frontend Dev\",\"type\":\"front-end\",\"description\":\"angular\"}]"}
+{"id": "R26", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[{\"id\":1,\"name\":\"Senior Frontend Dev\",\"type\":\"front-end\",\"description\":\"reactjs\"},{\"id\":4,\"name\":\"Frontend Dev\",\"type\":\"front-end\",\"description\":\"angular\"}]"}
+{"id": "R27", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[{\"id\":1,\"name\":\"Senior Frontend Dev\",\"type\":\"front-end\",\"description\":\"reactjs\"},{\"id\":4,\"name\":\"Frontend Dev\",\"type\":\"front-end\",\"description\":\"angular\"}]"}
+{"id": "R28", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[{\"id\":1,\"name\":\"Senior Frontend Dev\",\"type\":\"front-end\",\"description\":\"reactjs\"},{\"id\":4,\"name\":\"Frontend Dev\",\"type\":\"front-end\",\"description\":\"angular\"}]"}
+{"id": "R29", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[{\"id\":1,\"name\":\"Senior Frontend Dev\",\"type\":\"front-end\",\"description\":\"reactjs\"},{\"id\":4,\"name\":\"Frontend Dev\",\"type\":\"front-end\",\"description\":\"angular\"}]"}
+{"id": "R30", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[{\"id\":1,\"name\":\"Senior Frontend Dev\",\"type\":\"front-end\",\"description\":\"reactjs\"},{\"id\":4,\"name\":\"Frontend Dev\",\"type\":\"front-end\",\"description\":\"angular\"}]"}
+{"id": "R31", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[{\"id\":1,\"name\":\"Senior Frontend Dev\",\"type\":\"front-end\",\"description\":\"reactjs\"},{\"id\":4,\"name\":\"Frontend Dev\",\"type\":\"front-end\",\"description\":\"angular\"}]"}
+{"id": "R32", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[{\"id\":1,\"name\":\"Senior Frontend Dev\",\"type\":\"front-end\",\"description\":\"reactjs\"},{\"id\":4,\"name\":\"Frontend Dev\",\"type\":\"front-end\",\"description\":\"angular\"}]"}
+{"id": "R33", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/plain; charset=utf-8\"}\nInternal Server Error"}
+{"id": "R34", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/plain; charset=utf-8\"}\nInternal Server Error"}
+{"id": "R35", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[]"}
+{"id": "R36", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[]"}
+{"id": "R37", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/plain; charset=utf-8\"}\nInternal Server Error"}
+{"id": "R38", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/plain; charset=utf-8\"}\nInternal Server Error"}
+{"id": "R39", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n{\"detail\":\"Not Found\"}"}
+{"id": "R40", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[]"}
+{"id": "R41", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[{\"id\":1,\"name\":\"Senior Frontend Dev\",\"type\":\"front-end\",\"description\":\"reactjs\"},{\"id\":4,\"name\":\"Frontend Dev\",\"type\":\"front-end\",\"description\":\"angular\"}]"}
+{"id": "R42", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[{\"id\":1,\"name\":\"Senior Frontend Dev\",\"type\":\"front-end\",\"description\":\"reactjs\"},{\"id\":4,\"name\":\"Frontend Dev\",\"type\":\"front-end\",\"description\":\"angular\"}]"}
+{"id": "R43", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[{\"id\":1,\"name\":\"Senior Frontend Dev\",\"type\":\"front-end\",\"description\":\"reactjs\"},{\"id\":4,\"name\":\"Frontend Dev\",\"type\":\"front-end\",\"description\":\"angular\"}]"}
+{"id": "R44", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[{\"id\":1,\"name\":\"Senior Frontend Dev\",\"type\":\"front-end\",\"description\":\"reactjs\"},{\"id\":4,\"name\":\"Frontend Dev\",\"type\":\"front-end\",\"description\":\"angular\"}]"}
+{"id": "R45", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[{\"id\":1,\"name\":\"Senior Frontend Dev\",\"type\":\"front-end\",\"description\":\"reactjs\"},{\"id\":4,\"name\":\"Frontend Dev\",\"type\":\"front-end\",\"description\":\"angular\"}]"}
+{"id": "R46", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[{\"id\":1,\"name\":\"Senior Frontend Dev\",\"type\":\"front-end\",\"description\":\"reactjs\"},{\"id\":4,\"name\":\"Frontend Dev\",\"type\":\"front-end\",\"description\":\"angular\"}]"}
+{"id": "R47", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[{\"id\":1,\"name\":\"Senior Frontend Dev\",\"type\":\"front-end\",\"description\":\"reactjs\"},{\"id\":4,\"name\":\"Frontend Dev\",\"type\":\"front-end\",\"description\":\"angular\"}]"}
+{"id": "R48", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[{\"id\":1,\"name\":\"Senior Frontend Dev\",\"type\":\"front-end\",\"description\":\"reactjs\"},{\"id\":4,\"name\":\"Frontend Dev\",\"type\":\"front-end\",\"description\":\"angular\"}]"}
+{"id": "R49", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[{\"id\":1,\"name\":\"Senior Frontend Dev\",\"type\":\"front-end\",\"description\":\"reactjs\"},{\"id\":4,\"name\":\"Frontend Dev\",\"type\":\"front-end\",\"description\":\"angular\"}]"}
+{"id": "R50", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/plain; charset=utf-8\"}\nInternal Server Error"}
+{"id": "R51", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/plain; charset=utf-8\"}\nInternal Server Error"}
+{"id": "R52", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[]"}
+{"id": "R53", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[]"}
+{"id": "R54", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/plain; charset=utf-8\"}\nInternal Server Error"}
+{"id": "R55", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/plain; charset=utf-8\"}\nInternal Server Error"}
+{"id": "R56", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/plain; charset=utf-8\"}\nInternal Server Error"}
+{"id": "R57", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[]"}
+{"id": "R58", "text": "{\"server\": \"uvicorn\", \"content-type\": \"text/plain; charset=utf-8\"}\nInternal Server Error"}
+{"id": "R59", "text": "{\"server\": \"uvicorn\", \"content-type\": \"application/json\"}\n[]"}

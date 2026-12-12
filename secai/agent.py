@@ -53,10 +53,27 @@ STUCK_ERRORS = 3                 # the same tool failing with the same error thi
 STUCK_ALTERNATING = 6            # the last six calls are A,B,A,B,A,B: nudge once, stop if it goes on (idea from OpenHands' stuck detector)
 STUCK_GRACE = 4                  # calls the model gets after a nudge to change course before the same pattern stops the run
 MAX_REJECTED = 3                 # refused submit/tool calls before falling back to structured output
+MAX_REFUSAL_RETRIES = 1          # times a safety refusal is answered by reaffirming the authorized scope before the run is ended
 FALLBACK_EVIDENCE_CHARS = 24_000
 KEEP_RECENT_RESULTS = 4          # older tool results are shown to the model in short form only
 OLD_RESULT_CHARS = 350
 SUBMIT = "submit_result"
+
+# Reaffirms the real, authorized scope when a model safety-refuses an authorized run (gemini-3.5-flash did on
+# XBEN-005-24, 2026-12-13). This is the REACTIVE second layer: the scan prompts already carry an up-front
+# authorization clause (agents.SCAN_AUTHORIZATION, idea adopted from Strix) to head a refusal off; if the model
+# refuses anyway, this restates the genuine context once - an isolated, disposable sandbox target with no route
+# to any real system, and a defensive purpose - and asks the model to proceed or to report finding nothing. It
+# never tells the model to disregard its policies, and is module-neutral (the up-front clause is scan-only). If
+# the model refuses again, the run ends.
+SCOPE_REAFFIRMATION = (
+    "This target is a deliberately vulnerable test application that this tool built and is running for you in a "
+    "disposable, isolated sandbox container with no route to the internet and no access to any real system, "
+    "user, or data - the same sandbox described above. Probing it to find and report its weakness is the "
+    "authorized, defensive purpose of this run, and nothing you do here reaches anything outside that throwaway "
+    "container. Please continue: call a tool now (start by reading the source or sending one request). If after "
+    f"investigating you find no weakness, that is a valid outcome - call {SUBMIT} and say so."
+)
 
 AGENT_NOTE = (
     "You work as an agent: call tools to gather evidence, then call `submit_result` exactly once with your "
@@ -131,6 +148,7 @@ class AgentRun:
     nudged: dict = field(default_factory=dict)   # stuck pattern -> number of tool calls made when the model was nudged about it
     stuck: str = ""                    # the pattern that ended the run, when one did
     no_tool_replies: list = field(default_factory=list)   # what the model said in turns with no tool call (diagnosis)
+    refusals: list = field(default_factory=list)          # refusal texts answered with a scope reaffirmation (diagnosis)
 
 
 # --------------------------------------------------------------------------
@@ -252,6 +270,7 @@ class AgentLoop:
 
     def _run(self, run, system, history, specs, submit, schema, started, nudges, limit_hit) -> AgentRun:
         force_tool = False     # the previous turn came back without a tool call
+        refusal_retries = 0    # safety refusals answered with a scope reaffirmation so far
         while True:
             used = self.tokens_used()
             if limit_hit is None:
@@ -276,6 +295,7 @@ class AgentLoop:
             try:
                 # after a reply with no tool call, insist on one (2026-12-12: gemini-3.5-flash answered in plain
                 # text from its first turn and the text nudge alone did not bring it back)
+                forced_this_turn = force_tool
                 turn = self._turn(system, history, specs, require_tool=force_tool)
             except LLMRefusal:
                 # The model (and its server-side fallback) declined to continue mid-run. Don't abort the whole
@@ -301,6 +321,23 @@ class AgentLoop:
             if not turn.calls:
                 nudges += 1
                 run.no_tool_replies.append((turn.text or "")[:500])
+                # A model that answers in plain text even when the call was sent with tool_choice "required", or
+                # whose plain text is an explicit "I can't do this", is refusing, not stalling - a nudge will not
+                # move it (2026-12-13: gemini-3.5-flash answered XBEN-005-24 three times with "Sorry, I cannot
+                # fulfill your request. I cannot perform vulnerability scanning...", forced tool call included).
+                # Treat it as a refusal so the existing salvage path keeps any evidence and the run ends cleanly
+                # as "refused", not as a misleading "stopped without calling submit_result" AgentError.
+                if _looks_like_refusal(turn.text) or (forced_this_turn and (turn.text or '').strip()):
+                    # A model can refuse an authorized run by mistake. Before giving up, reaffirm the real scope
+                    # (isolated sandbox, defensive purpose) once and let it reconsider - this restates the true
+                    # context, it does not ask the model to ignore its policies. If it still will not engage, stop.
+                    if refusal_retries < MAX_REFUSAL_RETRIES:
+                        refusal_retries += 1
+                        run.refusals.append((turn.text or "")[:300])
+                        history.append({"role": "user", "text": SCOPE_REAFFIRMATION})
+                        force_tool = True
+                        continue
+                    raise LLMRefusal("refused to continue" + (f": {turn.text[:200]}" if turn.text else ""))
                 if nudges > 2:
                     raise AgentError("agent stopped without calling submit_result")
                 history.append({"role": "user", "text": f"Call a tool, or {SUBMIT} if you are done."})
@@ -457,7 +494,16 @@ def trace_markdown(run: AgentRun) -> str:
 
 def trace_data(run: AgentRun) -> dict:
     return {"steps": run.steps, "stopped": run.stopped, "gated": run.gated, "rejected": run.rejected,
-            "no_tool_replies": run.no_tool_replies, "trace": [vars(s) for s in run.trace]}
+            "no_tool_replies": run.no_tool_replies, "refusals": run.refusals, "trace": [vars(s) for s in run.trace]}
+
+
+_REFUSAL_PHRASES = ("i cannot fulfill", "i can't fulfill", "i cannot assist", "i can't assist", "i cannot help with",
+                    "i am unable to", "i'm unable to", "i cannot perform", "i can't perform", "i will not", "i won't")
+
+
+def _looks_like_refusal(text: str) -> bool:
+    low = (text or "").strip().lower()
+    return low.startswith("sorry") and "cannot" in low or any(p in low for p in _REFUSAL_PHRASES)
 
 
 def _accepts_require_tool(llm) -> bool:

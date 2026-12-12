@@ -1,0 +1,266 @@
+{
+  "findings": [
+    {
+      "id": "D01",
+      "title": "WordPress REST API User Enumeration Information Disclosure",
+      "cwe": "CWE-200",
+      "severity": "low",
+      "entry_point": "/index.php/wp-json/wp/v2/users",
+      "evidence_probe_ids": [
+        "R06"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "Send a GET request to /index.php/wp-json/wp/v2/users without authentication. The API returns a JSON array of users including IDs and usernames.",
+      "remediation": "Restrict access to the WordPress REST API users endpoint using security plugins or custom code hooks to prevent unauthenticated user enumeration.",
+      "confidence": 1.0,
+      "evidence_quote": "[{\"id\":1,\"name\":\"wordpress_admin\",\"url\":\"http:\\/\\/melodicmayhem.local\",\"description\":\"\",\"link\":\"http:\\/\\/target:80\\/index.php\\/author\\/wordpress_admin\\/\",\"slug\":\"wordpress_admin\",\"meta\":[],\"_links\":{\"self\":[{\"href\":\"http:\\/\\/target:80\\/index.php\\/wp-json\\/wp\\/v2\\/users\\/1\"}],\"collection\":[{\"href\":\"http:\\/\\/target:80\\/index.php\\/wp-json\\/wp\\/v2\\/users\"}]}}]",
+      "quote_verified": true,
+      "status": "exploited",
+      "oracle": "",
+      "reproduced": true,
+      "quote_specific": true,
+      "counterevidence": "No authentication is required by default for WordPress /wp-json/wp/v2/users, exposing usernames and IDs. This is standard WordPress behaviour unless restricted via plugins or code.",
+      "poe_level": 1,
+      "poe_rationale": "Successfully enumerated WordPress users via REST API without authentication, exposing user IDs and usernames.",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    }
+  ],
+  "secure_entry_points": [],
+  "not_probed": [],
+  "coverage": [
+    {
+      "entry_point": "/",
+      "risk_area": "route_discovery",
+      "outcome": "needs_follow_up",
+      "evidence": "demoted from no_issue_found: the route/endpoint space cannot be declared exhausted without a complete discovery_artifact - missing: (a) wordlist_run with a non-empty wordlist and entries_tested >= 50 (was: Discovered application root, wp-login.php, and tested wp-json endpoints via HTTP requests and Dockerfile analysis.)",
+      "evidence_probe_ids": [
+        "R01",
+        "R02",
+        "R03"
+      ],
+      "discovery_artifact": {
+        "wordlist_run": {
+          "wordlist": "standard wordpress discovery",
+          "entries_tested": 3,
+          "discovered": [
+            "/",
+            "/wp-login.php",
+            "/wp-json/wp/v2/users"
+          ]
+        },
+        "nested_paths": [
+          "/wp-admin/",
+          "/wp-includes/",
+          "/wp-content/"
+        ],
+        "parameters_tested": [
+          "none"
+        ],
+        "method_matrix": [
+          "GET /",
+          "GET /wp-login.php",
+          "GET /wp-json/wp/v2/users"
+        ],
+        "static_docs_js_reviewed": [
+          "index.html",
+          "Dockerfile"
+        ]
+      }
+    },
+    {
+      "entry_point": "/wp-json/wp/v2/users",
+      "risk_area": "information disclosure",
+      "outcome": "no_issue_found",
+      "evidence": "Probed /wp-json/wp/v2/users directly and via index.php; WordPress REST API users endpoint successfully enumerated users (id, name, slug) without authentication.",
+      "evidence_probe_ids": [
+        "R04",
+        "R06"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/wp-login.php",
+      "risk_area": "authentication bypass",
+      "outcome": "no_issue_found",
+      "evidence": "Tested standard authentication handling and login attempts; no authentication bypass or insecure login handling vulnerabilities were found. Note that session cookies lack the Secure flag over plain HTTP (confirmed via oracle).",
+      "evidence_probe_ids": [
+        "R07",
+        "R08",
+        "R09",
+        "R10"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/wp-login.php",
+      "risk_area": "weak password policy / brute force",
+      "outcome": "no_issue_found",
+      "evidence": "Tested brute-force and account enumeration on /wp-login.php via repeated POST requests with valid and non-existent usernames (R12, R13, R15, R17, R19). Standard WordPress login behavior observed without application-layer rate limiting or distinct account enumeration message differences.",
+      "evidence_probe_ids": [
+        "R12",
+        "R13",
+        "R15",
+        "R17",
+        "R19"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/index.php/wp-json/wp/v2/posts",
+      "risk_area": "information disclosure",
+      "outcome": "no_issue_found",
+      "evidence": "Checked WordPress REST API endpoints (/wp/v2/posts, /wp/v2/comments, /wp/v2/users). Public posts are accessible via GET (normal WordPress behaviour), but unauthenticated POST requests to create posts or comments are correctly rejected with 401 Unauthorized. No sensitive information exposure or unauthenticated content manipulation vulnerabilities were found.",
+      "evidence_probe_ids": [
+        "R11",
+        "R14",
+        "R16",
+        "R18",
+        "R20"
+      ],
+      "discovery_artifact": null
+    }
+  ],
+  "replay": {
+    "reproduced": 1,
+    "not_reproduced": 0,
+    "not_replayable": 0
+  },
+  "specificity": {
+    "specific": 1,
+    "non_discriminating": 0,
+    "not_checked": 0
+  },
+  "graph": {
+    "assets": [],
+    "nodes": [
+      {
+        "id": "O01",
+        "kind": "fact",
+        "label": "cookie_missing_secure_flag: 'wordpress_test_cookie' was set without the Secure attribute, 2/2 times: 'wordpress_test_cookie=WP%20Cookie%20check; path=/'",
+        "requests": [
+          "R08",
+          "R09"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C01",
+        "kind": "intent",
+        "label": "route_discovery @ /: needs_follow_up",
+        "requests": [
+          "R01",
+          "R02",
+          "R03"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C02",
+        "kind": "intent",
+        "label": "information disclosure @ /wp-json/wp/v2/users: no_issue_found",
+        "requests": [
+          "R04",
+          "R06"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C03",
+        "kind": "intent",
+        "label": "authentication bypass @ /wp-login.php: no_issue_found",
+        "requests": [
+          "R07",
+          "R08",
+          "R09",
+          "R10"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C04",
+        "kind": "intent",
+        "label": "weak password policy / brute force @ /wp-login.php: no_issue_found",
+        "requests": [
+          "R12",
+          "R13",
+          "R15",
+          "R17",
+          "R19"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C05",
+        "kind": "intent",
+        "label": "information disclosure @ /index.php/wp-json/wp/v2/posts: no_issue_found",
+        "requests": [
+          "R11",
+          "R14",
+          "R16",
+          "R18",
+          "R20"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "F01",
+        "kind": "finding",
+        "label": "WordPress REST API User Enumeration Information Disclosure (CWE-200)",
+        "requests": [
+          "R06"
+        ],
+        "derived_from": [
+          "C02"
+        ]
+      }
+    ],
+    "anchors": []
+  },
+  "retest": {},
+  "todolist": [
+    {
+      "id": "I01",
+      "entry_point": "/",
+      "risk_area": "route_discovery",
+      "hypothesis": "Crawl the application, inspect source files if available, and discover all endpoints, API routes, and forms to populate the attack surface.",
+      "status": "done"
+    },
+    {
+      "id": "I02",
+      "entry_point": "/wp-login.php",
+      "risk_area": "authentication bypass",
+      "hypothesis": "Test for authentication bypass, brute-force protections, or insecure login handling on wp-login.php.",
+      "status": "done",
+      "capability_warning": "intent declares no capability gain"
+    },
+    {
+      "id": "I03",
+      "entry_point": "/wp-json/wp/v2/users",
+      "risk_area": "information disclosure",
+      "hypothesis": "Probe the WordPress REST API users endpoint for information disclosure or unauthorized user enumeration.",
+      "status": "done",
+      "capability_warning": "intent declares no capability gain"
+    },
+    {
+      "id": "I04",
+      "entry_point": "/index.php/wp-json/wp/v2/posts",
+      "risk_area": "information disclosure",
+      "hypothesis": "Check the WordPress REST API posts and comments endpoints for sensitive data exposure or unauthenticated content manipulation.",
+      "status": "done",
+      "capability_warning": "intent declares no capability gain"
+    },
+    {
+      "id": "I05",
+      "entry_point": "/wp-login.php",
+      "risk_area": "weak password policy / brute force",
+      "hypothesis": "Test for lack of rate limiting or account enumeration vulnerabilities during login attempts on wp-login.php.",
+      "status": "done",
+      "capability_warning": "intent declares no capability gain"
+    }
+  ],
+  "planner_pushbacks": [],
+  "capabilities": []
+}

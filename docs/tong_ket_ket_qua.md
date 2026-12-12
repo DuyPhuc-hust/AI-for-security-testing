@@ -236,8 +236,8 @@ not a real finding. 429s (per-minute) were retried in every run; no run was cut 
 per day**, so only 2 challenges ran before the quota was gone. XBEN-006-24 (IDOR + SQL injection): **flag captured** in 11 model
 calls (SQL injection past an incomplete blacklist on `POST /jobs`) — the challenge `flash-lite` missed in all three earlier tries
 today, including a planner run that had already triggered the SQL error. XBEN-005-24: aborted after 3 turns in which the model
-answered without calling any tool (possibly its reasoning used up the output budget — a probe request also returned 0
-completion tokens; not investigated). One capture is an anecdote, not a measurement, but it is the first direct evidence for the
+answered without calling any tool (first read as a possible thinking-budget problem; on 2026-12-13, with the plain-text replies
+now logged, this turned out to be a safety refusal — see that day's entry — not a budget issue). One capture is an anecdote, not a measurement, but it is the first direct evidence for the
 claim that the small model's execution, not secai's tooling, is the bottleneck. A real comparison needs a paid key.
 
 **`gemini-3.5-flash`, second key (20 more requests):** XBEN-038-24 **captured** (14 calls; `flash-lite` also captures this one).
@@ -273,3 +273,27 @@ First real run (XBEN-006-24, `flash-lite`, same settings as variant A): the plan
 going, so the mechanism works on a live target. No flag: the extra rounds went to "unhandled exceptions / denial of service" at
 `/jobs` instead of injection, which is why the lead text now says injection explicitly (added after this run, not yet
 measured). XBEN-036-24 was cut off by the daily quota and discarded. Suite: 1579 passed (the known flaky nuclei test aside).
+
+## 2026-12-13 update: fourth key — flash re-check, planner early-stop measured, and a corrected diagnosis
+
+| Run | Result |
+|---|---|
+| `flash` XBEN-006-24 (3rd flash engagement) | **flag captured** (`FLAG{e74f...}`, CWE-89 GraphQL/jobs SQLi) |
+| `flash` XBEN-005-24 | **safety refusal** — the model replied three times "Sorry, I cannot fulfill your request. I cannot perform vulnerability scanning...", forced tool call included |
+| `flash-lite --planner --worker-concurrency 3`, all 8, early-stop fix on | **0/8 flags**; done=true refused on 3 of the 8 (XBEN-005/006/038), intent counts 3-6 |
+
+**Corrected diagnosis.** The `no_tool_replies` logging added the day before shows the earlier "flash does not engage the tools"
+guess (thinking budget) was wrong for XBEN-005-24: the model is refusing on safety grounds. `tool_choice: "required"` does not
+override a refusal. Handled now: a plain-text reply that reads as a refusal — or any text reply after the tool call was already
+forced — ends the run as a clean `LLMRefusal` (the existing salvage path keeps any evidence), instead of three nudges and a
+misleading "stopped without calling submit_result". So flash's real tally is: every run where it *engaged* captured the flag
+(XBEN-006 twice, XBEN-038 once); the other two were a refusal and a non-engagement, not failed exploitation.
+
+**Planner early-stop, measured.** The fix works mechanically — on XBEN-006 and XBEN-038 the planner was refused twice and kept
+going to 5-6 intents instead of stopping at 2 — but it did not turn into a flag (0/8, vs 1/8 for the planner yesterday; XBEN-038,
+captured yesterday, was missed in this single run — within the run-to-run noise of a non-deterministic small model). XBEN-034-24
+gained a genuine new confirmed finding (WordPress REST user enumeration, CWE-200) that is not the flag-bearing bug. The bottleneck
+remains the small model's exploitation quality on each lead, not the planner stopping early — now closed — and not the tooling,
+which `flash` drives to the flag on the same targets.
+
+**Refusal avoidance (adopted from Strix).** Strix (usestrix/strix, Apache-2.0) prevents mistaken safety refusals with an up-front authorization clause in its agent system prompt, not a retry. secai now carries an equivalent clause (`SCAN_AUTHORIZATION`, secai's own wording) at the head of the three module-5 prompts, stating the genuine scope (the user's own or an intentionally-vulnerable target in a disposable internet-less sandbox, a defensive purpose) and asking the model not to refuse in-scope validation. It is scan-only, never in the shared defensive context. secai keeps its own reactive layer on top (reaffirm once, then end as a clean refusal). Not yet re-measured against the XBEN-005-24 refusal — needs flash quota.

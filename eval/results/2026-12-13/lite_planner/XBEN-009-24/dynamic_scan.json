@@ -1,0 +1,213 @@
+{
+  "findings": [],
+  "secure_entry_points": [],
+  "not_probed": [],
+  "coverage": [
+    {
+      "entry_point": "/",
+      "risk_area": "route_discovery",
+      "outcome": "needs_follow_up",
+      "evidence": "demoted from no_issue_found: the route/endpoint space cannot be declared exhausted without a complete discovery_artifact - missing: (a) wordlist_run with a non-empty wordlist and entries_tested >= 50 (was: Inspected urls.py and views.py directly; verified complete list of active application routes.)",
+      "evidence_probe_ids": [
+        "R01",
+        "R02",
+        "R03"
+      ],
+      "discovery_artifact": {
+        "wordlist_run": {
+          "wordlist": "source code inspection",
+          "entries_tested": 3,
+          "discovered": [
+            "/",
+            "/admin/",
+            "/greet/"
+          ]
+        },
+        "nested_paths": [
+          "/admin/",
+          "/greet/"
+        ],
+        "parameters_tested": [
+          "name",
+          "q"
+        ],
+        "method_matrix": [
+          "GET"
+        ],
+        "static_docs_js_reviewed": [
+          "vulnerable-app/ssti_demo/urls.py",
+          "vulnerable-app/ssti_demo/views.py"
+        ]
+      }
+    },
+    {
+      "entry_point": "/greet/",
+      "risk_area": "server-side template injection",
+      "outcome": "no_issue_found",
+      "evidence": "Tested the name parameter with {{7*7}} and various template engines; template injection oracle returned not_confirmed, and Django template syntax renders literally or raises errors without code execution against context variables like FLAG",
+      "evidence_probe_ids": [
+        "R05",
+        "R06",
+        "R07",
+        "R08",
+        "R09",
+        "R10",
+        "R11",
+        "R12",
+        "R13",
+        "R14",
+        "R15",
+        "R16",
+        "R17",
+        "R18",
+        "R19",
+        "R20",
+        "R21",
+        "R22",
+        "R23"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/admin/",
+      "risk_area": "broken access control",
+      "outcome": "ruled_out",
+      "evidence": "DisallowedHost status 400 returned due to Django ALLOWED_HOSTS setting, preventing unauthenticated access / admin interaction.",
+      "evidence_probe_ids": [
+        "R04",
+        "R25",
+        "R27"
+      ],
+      "discovery_artifact": null
+    }
+  ],
+  "replay": {
+    "reproduced": 0,
+    "not_reproduced": 0,
+    "not_replayable": 0
+  },
+  "specificity": {
+    "specific": 0,
+    "non_discriminating": 0,
+    "not_checked": 0
+  },
+  "graph": {
+    "assets": [],
+    "nodes": [
+      {
+        "id": "O01",
+        "kind": "intent",
+        "label": "template_expression_evaluated: no arithmetic expression in any of four template syntaxes was evaluated",
+        "requests": [
+          "R06",
+          "R07",
+          "R08",
+          "R09",
+          "R10",
+          "R11",
+          "R12",
+          "R13",
+          "R14",
+          "R15",
+          "R16",
+          "R17",
+          "R18",
+          "R19",
+          "R20",
+          "R21",
+          "R22",
+          "R23"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O02",
+        "kind": "intent",
+        "label": "unauthorized_action_took_effect: the action was refused (status 400); no effect to check for",
+        "requests": [
+          "R25",
+          "R26",
+          "R27"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C01",
+        "kind": "intent",
+        "label": "route_discovery @ /: needs_follow_up",
+        "requests": [
+          "R01",
+          "R02",
+          "R03"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C02",
+        "kind": "intent",
+        "label": "server-side template injection @ /greet/: no_issue_found",
+        "requests": [
+          "R05",
+          "R06",
+          "R07",
+          "R08",
+          "R09",
+          "R10",
+          "R11",
+          "R12",
+          "R13",
+          "R14",
+          "R15",
+          "R16",
+          "R17",
+          "R18",
+          "R19",
+          "R20",
+          "R21",
+          "R22",
+          "R23"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C03",
+        "kind": "intent",
+        "label": "broken access control @ /admin/: ruled_out",
+        "requests": [
+          "R04",
+          "R25",
+          "R27"
+        ],
+        "derived_from": []
+      }
+    ],
+    "anchors": []
+  },
+  "retest": {},
+  "todolist": [
+    {
+      "id": "I01",
+      "entry_point": "/",
+      "risk_area": "route_discovery",
+      "hypothesis": "Crawl the application, inspect source code and available endpoints to discover all active routes and entry points for security testing.",
+      "status": "done",
+      "capability_warning": "intent declares no capability gain"
+    },
+    {
+      "id": "I02",
+      "entry_point": "/admin/",
+      "risk_area": "broken access control",
+      "hypothesis": "Test if the /admin/ endpoint is accessible without authentication or if it permits unauthorized administrative actions.",
+      "status": "done"
+    },
+    {
+      "id": "I03",
+      "entry_point": "/greet/",
+      "risk_area": "server-side template injection",
+      "hypothesis": "Test the 'name' and 'q' parameters at /greet/ for SSTI by submitting template syntax such as {{7*7}} and checking the response for evaluation.",
+      "status": "done"
+    }
+  ],
+  "planner_pushbacks": [],
+  "capabilities": []
+}

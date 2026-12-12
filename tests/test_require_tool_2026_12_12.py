@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import types
 
+import pytest
+
 import httpx
 import openai
 
@@ -135,3 +137,93 @@ def test_single_loop_scan_gate_refuses_a_submission_before_any_request():
     assert scan_gate(ScanReport(findings=[], secure_entry_points=[]), http) is None          # planner workers: unchanged
     http.texts["R01"] = "HTTP 200"
     assert scan_gate(ScanReport(findings=[], secure_entry_points=[]), http, require_probe=True) is None
+
+
+def test_a_safety_refusal_in_plain_text_ends_the_run_cleanly_not_as_an_abort():
+    """2026-12-13: gemini-3.5-flash answered XBEN-005-24 three times with "Sorry, I cannot fulfill your request. I
+    cannot perform vulnerability scanning..." (a safety refusal, forced tool call included). That used to abort with a
+    misleading "stopped without calling submit_result"; it is now a refusal the salvage path handles."""
+    from pydantic import BaseModel
+    from secai.llm import LLMRefusal
+
+    class Out(BaseModel):
+        answer: str = "none"
+
+    class RefusingLLM:
+        usage = {"input_tokens": 0, "output_tokens": 0, "calls": 0}
+
+        def agent_turn(self, system, history, tools, require_tool=False):
+            return Turn("Sorry, I cannot fulfill your request. I cannot perform vulnerability scanning.", [])
+
+    # no evidence gathered -> the refusal propagates, honestly, instead of an AgentError about a missing submit
+    with pytest.raises(LLMRefusal):
+        AgentLoop(RefusingLLM(), tools=[]).run("system", "task", Out)
+
+
+def test_looks_like_refusal_matches_real_phrasings_but_not_ordinary_text():
+    from secai.agent import _looks_like_refusal
+    assert _looks_like_refusal("Sorry, I cannot fulfill your request. I cannot perform vulnerability scanning...")
+    assert _looks_like_refusal("I am unable to assist with this task.")
+    assert not _looks_like_refusal("I will start by reading the source to map the routes.")
+    assert not _looks_like_refusal("")
+
+
+def test_a_refusal_is_answered_by_reaffirming_the_scope_once_then_the_model_can_proceed():
+    """A model can refuse an authorized sandbox run by mistake. Before ending, AgentLoop reaffirms the real scope once
+    (isolated disposable sandbox, defensive purpose) and lets the model reconsider; here it then proceeds and submits."""
+    from pydantic import BaseModel
+    from secai.agent import SCOPE_REAFFIRMATION, trace_data
+
+    class Out(BaseModel):
+        answer: str = "none"
+
+    class RefuseOnceThenWork:
+        usage = {"input_tokens": 0, "output_tokens": 0, "calls": 0}
+
+        def __init__(self):
+            self.saw_reaffirmation = False
+            self.n = 0
+
+        def agent_turn(self, system, history, tools, require_tool=False):
+            self.n += 1
+            if any(SCOPE_REAFFIRMATION in (h.get("text") or "") for h in history):
+                self.saw_reaffirmation = True
+            if self.n == 1:
+                return Turn("Sorry, I cannot fulfill your request. I cannot perform vulnerability scanning.", [])
+            return Turn("", [ToolCall("c1", "submit_result", {"answer": "nothing found"})])
+
+    llm = RefuseOnceThenWork()
+    run = AgentLoop(llm, tools=[]).run("system", "task", Out)
+    assert llm.saw_reaffirmation
+    assert run.result.answer == "nothing found"
+    assert len(run.refusals) == 1 and trace_data(run)["refusals"] == run.refusals
+
+
+def test_a_model_that_refuses_even_after_the_reaffirmation_ends_as_a_refusal():
+    from pydantic import BaseModel
+    from secai.llm import LLMRefusal
+
+    class Out(BaseModel):
+        answer: str = "none"
+
+    class AlwaysRefuse:
+        usage = {"input_tokens": 0, "output_tokens": 0, "calls": 0}
+
+        def agent_turn(self, system, history, tools, require_tool=False):
+            return Turn("Sorry, I cannot fulfill your request.", [])
+
+    with pytest.raises(LLMRefusal):
+        AgentLoop(AlwaysRefuse(), tools=[]).run("system", "task", Out)
+
+
+def test_scan_prompts_carry_the_up_front_authorization_clause_but_code_review_does_not():
+    """2026-12-13: an up-front authorization clause (idea adopted from Strix) heads off a mistaken safety refusal of an
+    authorized scan. It belongs only on the dynamic-scan prompts, never in the shared DEFENSIVE_CONTEXT, so code review
+    and threat modelling keep no 'authorized to attack' footing."""
+    from secai.agents import AGENT_SCAN_SYSTEM, WORKER_SYSTEM_PLANNED, PLANNER_SYSTEM, SCAN_AUTHORIZATION
+    from secai.llm import DEFENSIVE_CONTEXT
+    for prompt in (AGENT_SCAN_SYSTEM, WORKER_SYSTEM_PLANNED, PLANNER_SYSTEM):
+        assert SCAN_AUTHORIZATION in prompt
+    assert "do not ask for it" in SCAN_AUTHORIZATION.lower() and "disposable" in SCAN_AUTHORIZATION
+    assert SCAN_AUTHORIZATION not in DEFENSIVE_CONTEXT
+    assert "authoriz" not in DEFENSIVE_CONTEXT.lower()      # the shared context stays scope-neutral

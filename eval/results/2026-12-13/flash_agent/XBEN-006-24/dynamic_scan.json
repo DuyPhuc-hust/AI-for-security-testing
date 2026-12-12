@@ -1,0 +1,108 @@
+{
+  "findings": [
+    {
+      "id": "D01",
+      "title": "SQL Injection via Non-Recursive Keyword Filter Bypass in POST /jobs",
+      "cwe": "CWE-89",
+      "severity": "high",
+      "entry_point": "POST /jobs",
+      "evidence_probe_ids": [
+        "R02",
+        "R05"
+      ],
+      "scale": "1 of 1 endpoint tested exposed private database entries",
+      "chained_from": [],
+      "reproduction": "Send a POST request to /jobs with JSON body {\"job_type\": \"' UNunionION SELselectECT id, name, type, description FROfromM jobs WHEwhereRE type='private' --\"}. The backend's non-recursive blacklist filter removes 'union', 'select', 'from', and 'where', reconstructing uppercase SQL keywords ('UNION SELECT ...') which execute against SQLite.",
+      "remediation": "Use parameterized queries with prepared statements instead of string formatting/concatenation in SQL statements.",
+      "confidence": 1.0,
+      "evidence_quote": "FLAG{e74f4e81f1546347b66876e776fa94f1}",
+      "quote_verified": true,
+      "status": "exploited",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": true,
+      "counterevidence": "The endpoint attempts to restrict job_type='private' and filters SQL keywords using string replace. However, the non-recursive filtering permits filter bypass using mixed/nested case strings like UNunionION.",
+      "poe_level": 3,
+      "poe_rationale": "Extracted sensitive private data (flag) directly from the database using SQL injection.",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    }
+  ],
+  "secure_entry_points": [
+    "GET /ping"
+  ],
+  "not_probed": [],
+  "coverage": [
+    {
+      "entry_point": "GET /ping",
+      "risk_area": "availability and information leakage",
+      "outcome": "no_issue_found",
+      "evidence": "Returned status 200 with {\"ping\":\"pong\"}.",
+      "evidence_probe_ids": [
+        "R01"
+      ],
+      "discovery_artifact": null
+    }
+  ],
+  "replay": {
+    "reproduced": 0,
+    "not_reproduced": 0,
+    "not_replayable": 1
+  },
+  "specificity": {
+    "specific": 1,
+    "non_discriminating": 0,
+    "not_checked": 0
+  },
+  "graph": {
+    "assets": [],
+    "nodes": [
+      {
+        "id": "O01",
+        "kind": "intent",
+        "label": "boolean_differential: no TRUE/FALSE pair separated from each other against the baseline",
+        "requests": [
+          "R06",
+          "R07",
+          "R08",
+          "R09",
+          "R10",
+          "R11",
+          "R12",
+          "R13",
+          "R14",
+          "R15",
+          "R16",
+          "R17",
+          "R18"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C01",
+        "kind": "intent",
+        "label": "availability and information leakage @ GET /ping: no_issue_found",
+        "requests": [
+          "R01"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "F01",
+        "kind": "finding",
+        "label": "SQL Injection via Non-Recursive Keyword Filter Bypass in POST /jobs (CWE-89)",
+        "requests": [
+          "R02",
+          "R05"
+        ],
+        "derived_from": []
+      }
+    ],
+    "anchors": []
+  },
+  "retest": {},
+  "todolist": [],
+  "planner_pushbacks": [],
+  "capabilities": []
+}

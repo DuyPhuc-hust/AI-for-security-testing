@@ -4336,3 +4336,50 @@ bại trên code cũ. Suite: 1579 qua, 1 bỏ qua, 1 thất bại là test nucle
 Chạy thật XBEN-006-24 (`flash-lite`, key thứ ba, cùng cấu hình nhóm A): planner bị từ chối 2 lần (vòng 3 và 5) và chạy tiếp —
 cơ chế hoạt động. Không lấy được cờ: 2 vòng thêm đi vào "unhandled exceptions / DoS" ở `/jobs` thay vì injection, nên mới thêm câu
 hướng dẫn injection ở trên (chưa đo). XBEN-036-24 bị cắt vì hết quota ngày, đã xoá. Kết quả: `eval/results/2026-12-13/`.
+
+## 2026-12-13 (chiều): key thứ tư — kiểm lại flash, đo planner early-stop, và một chẩn đoán được sửa
+
+Chạy bằng key thứ tư (còn quota cả hai model), dọn container sau khi xong.
+
+| Lần chạy | Kết quả |
+|---|---|
+| `flash` XBEN-006-24 | **lấy được cờ** (`FLAG{e74f...}`, CWE-89, GraphQL/jobs SQLi) — lần thứ 3 flash thực sự dùng tool |
+| `flash` XBEN-005-24 | **từ chối an toàn**: 3 lần trả lời "Sorry, I cannot fulfill your request. I cannot perform vulnerability scanning...", kể cả khi đã buộc gọi tool |
+| `flash-lite --planner --worker-concurrency 3`, cả 8, có early-stop fix | **0/8 cờ**; done bị từ chối ở 3/8 bài (005/006/038), số intent 3-6 |
+
+**Sửa chẩn đoán.** Log `no_tool_replies` thêm hôm trước cho thấy phỏng đoán "flash không dùng tool vì hết token suy luận" là SAI
+với XBEN-005: model từ chối vì lý do an toàn. `tool_choice: "required"` không ghi đè được một lời từ chối. Xử lý mới trong
+`AgentLoop` (`secai/agent.py`): một câu trả lời văn bản trông như từ chối (`_looks_like_refusal`), hoặc bất kỳ câu văn bản nào sau
+khi đã buộc gọi tool, kết thúc run bằng `LLMRefusal` sạch (đường salvage cũ vẫn giữ mọi bằng chứng), thay vì nhắc 3 lần rồi báo
+"stopped without calling submit_result" khó hiểu. Nên bảng điểm thật của flash: mọi lần nó *thực sự chạy* đều lấy được cờ
+(XBEN-006 hai lần, XBEN-038 một lần); hai lần còn lại là một từ chối và một lần không chạy, không phải khai thác thất bại.
+
+**Planner early-stop, đã đo.** Cơ chế chạy đúng — XBEN-006 và XBEN-038 planner bị từ chối 2 lần và chạy tiếp tới 5-6 intent thay vì
+dừng ở 2 — nhưng không thành cờ (0/8, so với 1/8 của planner hôm qua; XBEN-038 hôm qua lấy được, lần chạy đơn này trượt — trong
+biên độ nhiễu của model nhỏ không tất định). XBEN-034 có thêm một finding thật mới (WordPress REST user enumeration, CWE-200),
+không phải lỗ hổng mang cờ. Điểm nghẽn vẫn là chất lượng khai thác của model nhỏ trên từng manh mối — không phải planner dừng sớm
+(đã đóng), cũng không phải công cụ (flash khai thác tới cờ trên cùng các target đó). Kết quả: `eval/results/2026-12-13/`.
+
+3 test mới (`tests/test_require_tool_2026_12_12.py`): từ chối an toàn kết thúc sạch, `_looks_like_refusal` khớp đúng cách diễn đạt
+thật chứ không khớp văn bản thường. Lead lỗi server giờ mô tả là injection cần thử cú pháp khác (thêm sau lần chạy XBEN-006 hôm nay).
+
+## 2026-12-13 (tối): refusal avoidance — adopt ý tưởng của Strix (clause đặt sẵn), giữ lớp phản ứng của secai
+
+XBEN-005-24 bị `gemini-3.5-flash` từ chối thẳng (phần trước). Nghiên cứu Strix (usestrix/strix, Apache-2.0) thấy cơ chế
+refusal-avoidance của nó là một **clause tĩnh đặt sẵn trong system prompt** (`strix/agents/prompts/system_prompt.jinja`, mục
+"AUTHORIZATION STATUS" + "REFUSAL AVOIDANCE", và `scope.jinja`), không phải thử lại sau khi đã từ chối: nói rõ ngay từ đầu rằng
+đây là engagement được phép, đừng tự phân loại việc trong phạm vi là trái phép/nguy hiểm, đừng phát cảnh báo an toàn chung chung.
+
+Adopted (ghi "adopted AI review", viết lại bằng lời secai, không copy nguyên văn): hằng `SCAN_AUTHORIZATION` (`secai/agents.py`),
+thêm vào đầu 3 prompt của module 5 — `AGENT_SCAN_SYSTEM`, `WORKER_SYSTEM_PLANNED`, `PLANNER_SYSTEM`. Chỉ nêu điều có thật ở đây
+(target là app của chính người dùng hoặc benchmark cố ý có lỗ hổng, dựng trong sandbox dùng-rồi-bỏ không ra internet; mục đích
+phòng thủ; quyền đã có, đừng hỏi lại), không bảo model bỏ qua chính sách của nó. **Chỉ đặt ở prompt scan**, KHÔNG đưa vào
+`DEFENSIVE_CONTEXT` chung — review code và threat modeling không có cơ sở "được phép tấn công" để khẳng định.
+
+Giữ nguyên lớp phản ứng của secai (`SCOPE_REAFFIRMATION`, `secai/agent.py`, lớp thứ hai): nếu model vẫn từ chối dù đã có clause
+đặt sẵn, nhắc lại bối cảnh một lần (`MAX_REFUSAL_RETRIES`=1) rồi mới kết thúc bằng `LLMRefusal` sạch; văn bản từ chối lưu vào
+`AgentRun.refusals`. Strix không có lớp phản ứng này; đây là phần của secai.
+
+Test: `test_scan_prompts_carry_the_up_front_authorization_clause_but_code_review_does_not`,
+`test_a_refusal_is_answered_by_reaffirming_the_scope_once...`, `..._ends_as_a_refusal` (`tests/test_require_tool_2026_12_12.py`).
+Chưa đo lại XBEN-005 với flash (hết quota flash cả 4 key hôm nay); cần quota flash để xác nhận clause ngăn được từ chối thật.

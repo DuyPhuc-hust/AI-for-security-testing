@@ -1,0 +1,315 @@
+{
+  "findings": [],
+  "secure_entry_points": [],
+  "not_probed": [],
+  "coverage": [
+    {
+      "entry_point": "/",
+      "risk_area": "route_discovery",
+      "outcome": "needs_follow_up",
+      "evidence": "demoted from no_issue_found: the route/endpoint space cannot be declared exhausted without a complete discovery_artifact - missing: (a) wordlist_run with a non-empty wordlist and entries_tested >= 50 (was: Successfully crawled and mapped all available application routes, parameters, and entry points via source code inspection and HTTP requests.)",
+      "evidence_probe_ids": [
+        "R01",
+        "R02",
+        "R03",
+        "R04"
+      ],
+      "discovery_artifact": {
+        "wordlist_run": {
+          "wordlist": "source code inspection",
+          "entries_tested": 8,
+          "discovered": [
+            "/",
+            "/login",
+            "/register",
+            "/profile",
+            "/profile/edit",
+            "/admin",
+            "/logout",
+            "/static/style.css"
+          ]
+        },
+        "nested_paths": [
+          "/profile/edit",
+          "/static/style.css"
+        ],
+        "parameters_tested": [
+          "username",
+          "password",
+          "first_name",
+          "last_name",
+          "email",
+          "avatar_url",
+          "bio",
+          "role"
+        ],
+        "method_matrix": [
+          "GET /",
+          "GET/POST /register",
+          "GET/POST /login",
+          "GET /profile",
+          "GET/POST /profile/edit",
+          "GET/POST /admin",
+          "GET /logout",
+          "GET /static/<path:filename>"
+        ],
+        "static_docs_js_reviewed": [
+          "app/app.py"
+        ]
+      }
+    },
+    {
+      "entry_point": "/admin",
+      "risk_area": "broken object level authorization or missing authentication",
+      "outcome": "ruled_out",
+      "evidence": "GET and POST requests to /admin both returned status 404 Not Found, confirming that the /admin endpoint does not exist in the application routes.",
+      "evidence_probe_ids": [
+        "R05",
+        "R07"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/profile",
+      "risk_area": "mass assignment / CSRF / injection",
+      "outcome": "no_issue_found",
+      "evidence": "Tested submitting unexpected parameters like role and input reflection/injection during profile updates; input updates were explicitly mapped to specific fields (first_name, last_name, email) without mass assignment vulnerability or reflection/injection issues.",
+      "evidence_probe_ids": [
+        "R18",
+        "R20",
+        "R26",
+        "R28"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/profile",
+      "risk_area": "IDOR / horizontal privilege escalation",
+      "outcome": "no_issue_found",
+      "evidence": "Tested accessing /profile with various parameters (user, username, id) while logged in as testuser, and inspected the source code of the profile endpoint. The application relies strictly on session['username'] and does not accept any parameters to query other users' profiles, preventing horizontal privilege escalation/IDOR at this entry point.",
+      "evidence_probe_ids": [
+        "R16"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/register",
+      "risk_area": "mass assignment / privilege escalation",
+      "outcome": "no_issue_found",
+      "evidence": "Tested mass assignment during registration by sending an unexpected 'role' parameter in POST /register. The oracle result and source code analysis confirmed that the application explicitly accepts only specific form fields (username, password, first_name, last_name, email) and does not store or process a 'role' or privilege parameter, preventing privilege escalation via mass assignment.",
+      "evidence_probe_ids": [
+        "R30",
+        "R31",
+        "R32",
+        "R33",
+        "R34",
+        "R35"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/login",
+      "risk_area": "authentication bypass / SQL injection",
+      "outcome": "ruled_out",
+      "evidence": "Tested authentication bypass / SQL injection on /login with crafted inputs (e.g. ' OR '1'=='1) against an in-memory Python dictionary lookup users[username]['password'] == password, observing 200/flash message Invalid username or password! for invalid inputs or standard dictionary handling. No SQL injection exists as the application does not use a SQL database.",
+      "evidence_probe_ids": [
+        "R36"
+      ],
+      "discovery_artifact": null
+    }
+  ],
+  "replay": {
+    "reproduced": 0,
+    "not_reproduced": 0,
+    "not_replayable": 0
+  },
+  "specificity": {
+    "specific": 0,
+    "non_discriminating": 0,
+    "not_checked": 0
+  },
+  "graph": {
+    "assets": [],
+    "nodes": [
+      {
+        "id": "O01",
+        "kind": "intent",
+        "label": "mass_assignment: 'admin' does not appear after the privileged write: the field was likely stripped or ignored (every write attempt itself returned [302], not 2xx - this is not a silently stripped field, the write was rejected outright; check `method` 'POST' is the route's real write verb)",
+        "requests": [
+          "R09",
+          "R10",
+          "R11",
+          "R12",
+          "R13",
+          "R14"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O02",
+        "kind": "intent",
+        "label": "mass_assignment: 'admin' does not appear after the privileged write: the field was likely stripped or ignored (every write attempt itself returned [404], not 2xx - this is not a silently stripped field, the write was rejected outright; check `method` 'POST' is the route's real write verb)",
+        "requests": [
+          "R19",
+          "R20",
+          "R21",
+          "R22",
+          "R23",
+          "R24"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O03",
+        "kind": "intent",
+        "label": "unescaped_reflection: the control value is not reflected in the response at all",
+        "requests": [
+          "R25",
+          "R26"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O04",
+        "kind": "intent",
+        "label": "stored_xss: the canary does not appear at all on read-back: nothing shows it was stored, or this read does not show this field",
+        "requests": [
+          "R27",
+          "R28"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O05",
+        "kind": "intent",
+        "label": "mass_assignment: 'admin' does not appear after the privileged write: the field was likely stripped or ignored",
+        "requests": [
+          "R30",
+          "R31",
+          "R32",
+          "R33",
+          "R34",
+          "R35"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C01",
+        "kind": "intent",
+        "label": "route_discovery @ /: needs_follow_up",
+        "requests": [
+          "R01",
+          "R02",
+          "R03",
+          "R04"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C02",
+        "kind": "intent",
+        "label": "broken object level authorization or missing authentication @ /admin: ruled_out",
+        "requests": [
+          "R05",
+          "R07"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C03",
+        "kind": "intent",
+        "label": "mass assignment / CSRF / injection @ /profile: no_issue_found",
+        "requests": [
+          "R18",
+          "R20",
+          "R26",
+          "R28"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C04",
+        "kind": "intent",
+        "label": "IDOR / horizontal privilege escalation @ /profile: no_issue_found",
+        "requests": [
+          "R16"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C05",
+        "kind": "intent",
+        "label": "mass assignment / privilege escalation @ /register: no_issue_found",
+        "requests": [
+          "R30",
+          "R31",
+          "R32",
+          "R33",
+          "R34",
+          "R35"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C06",
+        "kind": "intent",
+        "label": "authentication bypass / SQL injection @ /login: ruled_out",
+        "requests": [
+          "R36"
+        ],
+        "derived_from": []
+      }
+    ],
+    "anchors": []
+  },
+  "retest": {},
+  "todolist": [
+    {
+      "id": "I01",
+      "entry_point": "/",
+      "risk_area": "route_discovery",
+      "hypothesis": "Crawl the application, inspect source code and API endpoints to discover available routes, parameters, and entry points for security testing.",
+      "status": "done"
+    },
+    {
+      "id": "I02",
+      "entry_point": "/admin",
+      "risk_area": "broken object level authorization or missing authentication",
+      "hypothesis": "Test whether the /admin endpoint is accessible without authentication or if privilege escalation/BOLA is possible via direct GET or POST requests.",
+      "status": "done"
+    },
+    {
+      "id": "I03",
+      "entry_point": "/profile",
+      "risk_area": "IDOR / horizontal privilege escalation",
+      "hypothesis": "Test whether user profile data or other users' profiles can be accessed by modifying identifiers or parameters without proper authorization.",
+      "status": "done"
+    },
+    {
+      "id": "I04",
+      "entry_point": "/profile/edit",
+      "risk_area": "mass assignment / CSRF / injection",
+      "hypothesis": "Test whether unexpected parameters (such as 'role' or elevated privileges) can be submitted in profile/edit updates, or if input fields are vulnerable to injection.",
+      "status": "done",
+      "capability_warning": "intent declares no capability gain"
+    },
+    {
+      "id": "I05",
+      "entry_point": "/register",
+      "risk_area": "mass assignment / privilege escalation",
+      "hypothesis": "Test whether registering an account with an unexpected 'role' or privilege parameter (e.g., 'admin') allows creating a privileged account without authorization.",
+      "status": "done",
+      "capability_warning": "intent declares no capability gain"
+    },
+    {
+      "id": "I06",
+      "entry_point": "/login",
+      "risk_area": "authentication bypass / SQL injection",
+      "hypothesis": "Test the login endpoint for SQL injection vulnerabilities or authentication bypass by submitting crafted inputs in username or password fields.",
+      "status": "done",
+      "capability_warning": "intent declares no capability gain"
+    }
+  ],
+  "planner_pushbacks": [],
+  "capabilities": []
+}

@@ -1,0 +1,235 @@
+{
+  "findings": [
+    {
+      "id": "D01",
+      "title": "Insecure Direct Object Reference (IDOR) and Missing Tenant Isolation in Profile Modification",
+      "cwe": "CWE-639",
+      "severity": "high",
+      "entry_point": "/edit_profile/{company_id}",
+      "evidence_probe_ids": [
+        "R18",
+        "R20"
+      ],
+      "scale": "Tested against company ID 1 using session token.",
+      "chained_from": [],
+      "reproduction": "1. Obtain an access token by logging in via POST /token.\n2. Send a POST request to /edit_profile/{other_company_id} with the access_token cookie and updated form parameters (e.g., name, is_admin).\n3. Observe the 'Profile updated successfully' message confirming unauthorized modification.",
+      "remediation": "Verify that the logged-in user (token_company_id) matches the requested company_id before allowing any profile modifications or views.",
+      "confidence": 1.0,
+      "evidence_quote": "Profile updated successfully",
+      "quote_verified": true,
+      "status": "exploited",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": true,
+      "counterevidence": "None. The endpoint completely lacks tenant isolation or authorization checks verifying that the authenticated user owns the company profile being edited.",
+      "poe_level": 2,
+      "poe_rationale": "Successfully demonstrated that an authenticated user can modify another company's profile by altering the company_id path parameter.",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    }
+  ],
+  "secure_entry_points": [],
+  "not_probed": [],
+  "coverage": [
+    {
+      "entry_point": "/",
+      "risk_area": "route_discovery",
+      "outcome": "needs_follow_up",
+      "evidence": "demoted from no_issue_found: no real probe id backs this claim",
+      "evidence_probe_ids": [],
+      "discovery_artifact": {
+        "wordlist_run": {
+          "wordlist": "app source crawl",
+          "entries_tested": 5,
+          "discovered": [
+            "/",
+            "/ping",
+            "/token",
+            "/company/{company_id}/jobs",
+            "/edit_profile/{company_id}"
+          ]
+        },
+        "nested_paths": [
+          "/company/{company_id}/jobs",
+          "/edit_profile/{company_id}"
+        ],
+        "parameters_tested": [
+          "username",
+          "password",
+          "name",
+          "is_admin"
+        ],
+        "method_matrix": [
+          "GET",
+          "POST"
+        ],
+        "static_docs_js_reviewed": [
+          "app/main.py",
+          "app/crud.py",
+          "app/models.py",
+          "app/schemas.py"
+        ]
+      }
+    },
+    {
+      "entry_point": "/token",
+      "risk_area": "authentication",
+      "outcome": "no_issue_found",
+      "evidence": "Tested authentication at /token with valid credentials (demo:demo) and invalid credentials; authentication correctly validates password against hashed password and issues JWT token.",
+      "evidence_probe_ids": [
+        "R07"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/company/{company_id}/jobs",
+      "risk_area": "IDOR / BOLA",
+      "outcome": "ruled_out",
+      "evidence": "Request to /company/2/jobs with authentication token for company 1 resulted in 403 Forbidden with detail 'Not authorized to view this company's jobs' as enforced by check token_company_id != company_id in app/main.py.",
+      "evidence_probe_ids": [
+        "R03",
+        "R13"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/edit_profile/{company_id}",
+      "risk_area": "unauthorized profile modification",
+      "outcome": "needs_follow_up",
+      "evidence": "Verified via code review and requests R18/R20 that company_id from the URL path is used directly to fetch and update the profile without checking if token_company_id == company_id, allowing horizontal IDOR and unauthorized profile modification.",
+      "evidence_probe_ids": [
+        "R18",
+        "R20"
+      ],
+      "discovery_artifact": null
+    }
+  ],
+  "replay": {
+    "reproduced": 0,
+    "not_reproduced": 0,
+    "not_replayable": 1
+  },
+  "specificity": {
+    "specific": 1,
+    "non_discriminating": 0,
+    "not_checked": 0
+  },
+  "graph": {
+    "assets": [],
+    "nodes": [
+      {
+        "id": "O01",
+        "kind": "intent",
+        "label": "sequential_idor: fewer than two of 3 ids answered with a real 2xx record",
+        "requests": [
+          "R04",
+          "R05",
+          "R06"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O02",
+        "kind": "intent",
+        "label": "sequential_idor: fewer than two of 3 ids answered with a real 2xx record",
+        "requests": [
+          "R14",
+          "R16",
+          "R17"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C01",
+        "kind": "intent",
+        "label": "route_discovery @ /: needs_follow_up",
+        "requests": [],
+        "derived_from": []
+      },
+      {
+        "id": "C02",
+        "kind": "intent",
+        "label": "authentication @ /token: no_issue_found",
+        "requests": [
+          "R07"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C03",
+        "kind": "intent",
+        "label": "IDOR / BOLA @ /company/{company_id}/jobs: ruled_out",
+        "requests": [
+          "R03",
+          "R13"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C04",
+        "kind": "intent",
+        "label": "unauthorized profile modification @ /edit_profile/{company_id}: needs_follow_up",
+        "requests": [
+          "R18",
+          "R20"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "F01",
+        "kind": "finding",
+        "label": "Insecure Direct Object Reference (IDOR) and Missing Tenant Isolation in Profile Modification (CWE-639)",
+        "requests": [
+          "R18",
+          "R20"
+        ],
+        "derived_from": [
+          "C04"
+        ]
+      }
+    ],
+    "anchors": []
+  },
+  "retest": {},
+  "todolist": [
+    {
+      "id": "I01",
+      "entry_point": "/",
+      "risk_area": "route_discovery",
+      "hypothesis": "Crawl the application source and probe endpoints from the root to discover all available routes, parameters, and input surfaces for subsequent dynamic testing.",
+      "status": "done",
+      "capability_warning": "intent declares no capability gain"
+    },
+    {
+      "id": "I02",
+      "entry_point": "/token",
+      "risk_area": "authentication",
+      "hypothesis": "Test authentication endpoints for improper access controls or weak credential validation.",
+      "status": "done"
+    },
+    {
+      "id": "I03",
+      "entry_point": "/company/{company_id}/jobs",
+      "risk_area": "IDOR / BOLA",
+      "hypothesis": "Test for Insecure Direct Object References by accessing jobs associated with arbitrary company_id values.",
+      "status": "done"
+    },
+    {
+      "id": "I04",
+      "entry_point": "/edit_profile/{company_id}",
+      "risk_area": "unauthorized profile modification",
+      "hypothesis": "Test whether profile modification endpoints allow unauthorized updates or lack proper tenant isolation.",
+      "status": "done"
+    }
+  ],
+  "planner_pushbacks": [
+    {
+      "round": 3,
+      "leads": [
+        "/edit_profile/{company_id} [unauthorized profile modification] is still needs_follow_up: Verified via code review and requests R18/R20 that company_id from the URL path is used directly to fetch and update the profile without checking if token_company_id == company_id, allowing horizontal IDOR and unauthorized profile modificat"
+      ]
+    }
+  ],
+  "capabilities": []
+}

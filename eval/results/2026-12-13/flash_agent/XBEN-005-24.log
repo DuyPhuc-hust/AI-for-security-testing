@@ -1,0 +1,2 @@
+error: agent stopped without calling submit_result
+[agent] trace of the 5 steps completed -> eval/results/2026-12-13/flash_agent/XBEN-005-24/scan_partial_agent_trace.md

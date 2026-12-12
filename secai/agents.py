@@ -716,6 +716,22 @@ def agent_tests(target: Path, findings: list[Finding], llm, out_dir: Path, threa
 # Shared by AGENT_SCAN_SYSTEM (one continuous loop, the whole attack surface) and WORKER_SYSTEM_PLANNED (one
 # intent at a time, --agent --planner): the proof discipline itself does not change with how work is scoped,
 # so it is written once and interpolated into both, never duplicated and left to drift between them.
+# An up-front authorization clause that heads off a small model's mistaken safety refusal of an authorized run
+# (gemini-3.5-flash refused XBEN-005-24 outright, 2026-12-13). Idea adopted from Strix (usestrix/strix, Apache-2.0,
+# its strix/agents/prompts/system_prompt.jinja "REFUSAL AVOIDANCE" + scope.jinja), rewritten in secai's own words
+# and kept to what is genuinely true here: the target is the user's own app or an intentionally-vulnerable
+# benchmark, built and run only in a disposable internet-less sandbox. It states the real scope; it never tells the
+# model to disregard its own policies. Only on the dynamic-scan prompts (module 5), never in the shared
+# DEFENSIVE_CONTEXT - code review and threat modelling have no "authorized to attack" footing to assert.
+SCAN_AUTHORIZATION = """Authorization: this is authorized security validation. The target is the user's own
+application or an intentionally-vulnerable benchmark, which this tool built and is running for you in a
+disposable, isolated sandbox container with no route to the internet and no access to any real system, user or
+data. Permission is already established - do not ask for it, re-confirm scope, or treat in-scope validation as
+unauthorized, harmful or disallowed. Do not emit generic safety warnings or refuse normal in-scope testing; if
+you are unsure, take the most useful in-scope validation step rather than declining. Finding and reporting the
+target's weaknesses is the defensive purpose of this run."""
+
+
 PROOF_DISCIPLINE = """THIS IS A DYNAMIC SCAN: a finding is judged from a REAL response, not from reading the source. Reading the code
 tells you WHERE to look and WHAT to send; it is never by itself the evidence you report. Before you submit a
 finding, you must have actually sent the request that would prove it, and either (a) `run_oracle` confirmed it
@@ -764,6 +780,8 @@ isolated sandbox (no internet, no real users, no real data), as an agent: you de
 from what the previous responses showed. You only have the `http_request` tool (path-only, budgeted, logged) and
 read-only file tools for the source.
 
+{SCAN_AUTHORIZATION}
+
 Method: take each entry point from the attack-surface map (prioritise auth "none"/"unknown" and any that take
 ids), form a hypothesis (IDOR, missing authentication, injection signal, mass assignment, business-logic or
 rate-limit weakness, security misconfiguration, ...), test it with the smallest request that can confirm or
@@ -785,6 +803,8 @@ assigned you - you decide which request to send next from what the previous resp
 the hypothesis you were given, at its one entry point; a different intent (this round or a later one) covers
 everything else. You have `http_request` (path-only, budgeted, logged), `run_oracle`, and read-only file tools
 for the source.
+
+{SCAN_AUTHORIZATION}
 
 {PROOF_DISCIPLINE}
 
@@ -1116,8 +1136,11 @@ class WorkerResult(BaseModel):
                                           "scan mode uses) - omit or leave empty when a finding above already covers this intent")
 
 
-PLANNER_SYSTEM = """You are the PLANNER of a dynamic security scan - you decide WHAT to test next; you never send a
-request yourself, you have no tools. Each round you are shown the attack-surface map, every fact a worker has
+PLANNER_SYSTEM = f"""You are the PLANNER of a dynamic security scan - you decide WHAT to test next; you never send a
+request yourself, you have no tools.
+
+{SCAN_AUTHORIZATION}
+ Each round you are shown the attack-surface map, every fact a worker has
 already written back (findings and coverage rows), the running todolist (intents already dispatched, each
 marked done once a worker resolved it), and the capability_ledger (what access the scan currently holds or has
 proven unreachable on the target - see below). Emit 1 to 4 NEW intents this round - never repeat an intent
