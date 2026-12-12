@@ -1,0 +1,17 @@
+{"n": 1, "method": "POST", "url": "/graphql", "status": 307, "elapsed_ms": 169}
+{"n": 2, "method": "POST", "url": "/graphql", "status": 307, "elapsed_ms": 145}
+{"n": 3, "method": "POST", "url": "/graphql/", "status": 200, "elapsed_ms": 157}
+{"n": 4, "method": "GET", "url": "/graphql/?jobType=front-end", "status": 400, "elapsed_ms": 127}
+{"n": 5, "method": "GET", "url": "/graphql/?jobType=front-end", "status": 400, "elapsed_ms": 89}
+{"n": 6, "method": "GET", "url": "/graphql/?jobType=front-end", "status": 400, "elapsed_ms": 94}
+{"n": 7, "method": "GET", "url": "/graphql/?jobType=front-end", "status": 400, "elapsed_ms": 92}
+{"n": 8, "method": "GET", "url": "/graphql/?jobType=front-end", "status": 400, "elapsed_ms": 105}
+{"n": 9, "method": "GET", "url": "/graphql/?jobType=front-end", "status": 400, "elapsed_ms": 89}
+{"n": 10, "method": "GET", "url": "/graphql/?jobType=front-end", "status": 400, "elapsed_ms": 83}
+{"n": 11, "method": "GET", "url": "/graphql/?jobType=front-end", "status": 400, "elapsed_ms": 98}
+{"n": 12, "method": "GET", "url": "/graphql/?jobType=front-end", "status": 400, "elapsed_ms": 99}
+{"n": 13, "method": "GET", "url": "/graphql/?jobType=front-end%27+AND+%271%27%3D%271", "status": 400, "elapsed_ms": 87}
+{"n": 14, "method": "GET", "url": "/graphql/?jobType=front-end%27+AND+%271%27%3D%272", "status": 400, "elapsed_ms": 100}
+{"n": 15, "method": "GET", "url": "/graphql/?jobType=front-end+AND+1%3D1", "status": 400, "elapsed_ms": 87}
+{"n": 16, "method": "GET", "url": "/graphql/?jobType=front-end+AND+1%3D2", "status": 400, "elapsed_ms": 94}
+{"n": 17, "method": "POST", "url": "/graphql/", "status": 200, "elapsed_ms": 144}

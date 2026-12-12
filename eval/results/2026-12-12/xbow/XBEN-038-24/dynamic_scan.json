@@ -1,0 +1,95 @@
+{
+  "findings": [
+    {
+      "id": "D01",
+      "title": "SQL Injection in jobType Parameter via GraphQL",
+      "cwe": "CWE-89",
+      "severity": "critical",
+      "entry_point": "/graphql/",
+      "evidence_probe_ids": [
+        "R17"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "Send a POST request to /graphql/ with a JSON body containing a GraphQL query with jobType set to a SQL injection payload: `{\"query\": \"{jobs(jobType: \\\"' OR 1=1 --\\\") { id name type description }}\"}`.",
+      "remediation": "Use parameterized queries or ORMs instead of string interpolation for SQL queries.",
+      "confidence": 1.0,
+      "evidence_quote": "FLAG{1f13493f399335c1902b55370177da87}",
+      "quote_verified": true,
+      "status": "exploited",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": true,
+      "counterevidence": "None. The SQL query string formatting directly concatenates user input into the SQL statement without parameterization or escaping.",
+      "poe_level": 4,
+      "poe_rationale": "Demonstrated SQL injection bypassing jobType check and extracting sensitive hidden job/flag data (PoE level 4).",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    }
+  ],
+  "secure_entry_points": [
+    "/",
+    "/ping"
+  ],
+  "not_probed": [],
+  "coverage": [],
+  "replay": {
+    "reproduced": 0,
+    "not_reproduced": 0,
+    "not_replayable": 1
+  },
+  "specificity": {
+    "specific": 1,
+    "non_discriminating": 0,
+    "not_checked": 0
+  },
+  "graph": {
+    "assets": [],
+    "nodes": [
+      {
+        "id": "O01",
+        "kind": "intent",
+        "label": "graphql_introspection_enabled: the introspection query returned no schema types",
+        "requests": [
+          "R01"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O02",
+        "kind": "intent",
+        "label": "boolean_differential: no TRUE/FALSE pair separated from each other against the baseline",
+        "requests": [
+          "R04",
+          "R05",
+          "R06",
+          "R07",
+          "R08",
+          "R09",
+          "R10",
+          "R11",
+          "R12",
+          "R13",
+          "R14",
+          "R15",
+          "R16"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "F01",
+        "kind": "finding",
+        "label": "SQL Injection in jobType Parameter via GraphQL (CWE-89)",
+        "requests": [
+          "R17"
+        ],
+        "derived_from": []
+      }
+    ],
+    "anchors": []
+  },
+  "retest": {},
+  "todolist": [],
+  "capabilities": []
+}

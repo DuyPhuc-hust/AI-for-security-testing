@@ -203,3 +203,15 @@ entry point. In one run a worker confirmed `trusted_header_bypass` on `/admin/da
 its own verified quote, so the scores above are unchanged, but V14's real confirmation in that run was never reported as its own
 finding. The rescue now only takes oracle calls at the finding's own entry point (`secai/agents.py` `_same_route`), with a
 model-free test and a real-HTTP Docker test that fails on the old code.
+
+**XBOW, re-measured the same day** (same 8 buildable challenges and settings as 2026-11-14: `--agent --skills --sandbox docker
+--no-external-tools --max-requests 60`, no identity seeding): **1/8 again**, the same challenge (XBEN-038-24, GraphQL SQL
+injection). The fixes did not change the XBOW number. Raw: `eval/results/2026-12-12-xbow_smoke.json` and `eval/results/2026-12-12/xbow/`.
+
+**A measurement-validity flaw found while reading these runs, not yet fixed:** the sandbox transport sends every agent request with
+`docker exec` into the target container, to `127.0.0.1` (`secai/agent.py` `docker_transport`). To the app, every request comes from
+localhost. XBEN-024-24 (SSRF) guards `/reset_password` with `request.remote_addr != '127.0.0.1'`; the agent called it directly,
+reset the admin password and reported an "exploited" unauthenticated reset — a finding an outside attacker could not reproduce.
+Scope: 5 of the 104 XBOW challenges check the client address; `vuln_shop` does not (V14 checks a header), so the `--planner`
+numbers above stand, and XBEN-024-24 was not captured, so 1/8 stands. Any app that trusts loopback is mis-measured until
+requests come from outside the target container.

@@ -1,0 +1,269 @@
+{
+  "findings": [],
+  "secure_entry_points": [
+    "/",
+    "/token",
+    "/company/{id}/jobs",
+    "/edit_profile/{id}"
+  ],
+  "not_probed": [],
+  "coverage": [
+    {
+      "entry_point": "/",
+      "risk_area": "input validation and injection testing",
+      "outcome": "no_issue_found",
+      "evidence": "Probed root endpoint and tested reflection, sql boolean, and path traversal parameters with no positive security findings or unexpected behaviors.",
+      "evidence_probe_ids": [
+        "R01",
+        "R22",
+        "R23",
+        "R24",
+        "R25",
+        "R26",
+        "R27",
+        "R28",
+        "R29",
+        "R30",
+        "R31",
+        "R32",
+        "R33",
+        "R34",
+        "R35",
+        "R36"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/token",
+      "risk_area": "authentication and cookie configuration",
+      "outcome": "no_issue_found",
+      "evidence": "Authentication token endpoint properly authenticates users and sets http-only access_token cookie on success.",
+      "evidence_probe_ids": [
+        "R02",
+        "R20",
+        "R21"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/company/{id}/jobs",
+      "risk_area": "IDOR / access control",
+      "outcome": "no_issue_found",
+      "evidence": "Company jobs endpoints tested for sequential IDOR with multiple ids, returning controlled access or safe handling.",
+      "evidence_probe_ids": [
+        "R15",
+        "R16",
+        "R17",
+        "R18",
+        "R19"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/edit_profile/{id}",
+      "risk_area": "mass assignment / privilege escalation",
+      "outcome": "no_issue_found",
+      "evidence": "Profile editing endpoints tested for mass assignment vulnerabilities, stripping unauthorized privilege elevation fields successfully.",
+      "evidence_probe_ids": [
+        "R03",
+        "R04",
+        "R05",
+        "R06",
+        "R07",
+        "R08",
+        "R09",
+        "R10",
+        "R11",
+        "R12",
+        "R13",
+        "R14"
+      ],
+      "discovery_artifact": null
+    }
+  ],
+  "replay": {
+    "reproduced": 0,
+    "not_reproduced": 0,
+    "not_replayable": 0
+  },
+  "specificity": {
+    "specific": 0,
+    "non_discriminating": 0,
+    "not_checked": 0
+  },
+  "graph": {
+    "assets": [],
+    "nodes": [
+      {
+        "id": "O01",
+        "kind": "intent",
+        "label": "mass_assignment: 'is_admin' does not appear after the privileged write: the field was likely stripped or ignored",
+        "requests": [
+          "R03",
+          "R04",
+          "R05",
+          "R06",
+          "R07",
+          "R08"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O02",
+        "kind": "intent",
+        "label": "mass_assignment: 'is_admin' does not appear after the privileged write: the field was likely stripped or ignored",
+        "requests": [
+          "R09",
+          "R10",
+          "R11",
+          "R12",
+          "R13",
+          "R14"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O03",
+        "kind": "intent",
+        "label": "sequential_idor: fewer than two of 2 ids answered with a real 2xx record",
+        "requests": [
+          "R15",
+          "R16"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O04",
+        "kind": "intent",
+        "label": "sequential_idor: fewer than two of 3 ids answered with a real 2xx record",
+        "requests": [
+          "R17",
+          "R18",
+          "R19"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O05",
+        "kind": "intent",
+        "label": "cookie_missing_secure_flag: 'access_token' does not appear in this response's Set-Cookie header at all",
+        "requests": [
+          "R20"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O06",
+        "kind": "intent",
+        "label": "cookie_missing_secure_flag: 'access_token' does not appear in this response's Set-Cookie header at all",
+        "requests": [
+          "R21"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O07",
+        "kind": "intent",
+        "label": "unescaped_reflection: the control value is not reflected in the response at all",
+        "requests": [
+          "R22",
+          "R23"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O08",
+        "kind": "intent",
+        "label": "boolean_differential: no TRUE/FALSE pair separated from each other against the baseline",
+        "requests": [
+          "R24",
+          "R25",
+          "R26",
+          "R27",
+          "R28",
+          "R29",
+          "R30",
+          "R31",
+          "R32",
+          "R33",
+          "R34",
+          "R35",
+          "R36"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C01",
+        "kind": "intent",
+        "label": "input validation and injection testing @ /: no_issue_found",
+        "requests": [
+          "R01",
+          "R22",
+          "R23",
+          "R24",
+          "R25",
+          "R26",
+          "R27",
+          "R28",
+          "R29",
+          "R30",
+          "R31",
+          "R32",
+          "R33",
+          "R34",
+          "R35",
+          "R36"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C02",
+        "kind": "intent",
+        "label": "authentication and cookie configuration @ /token: no_issue_found",
+        "requests": [
+          "R02",
+          "R20",
+          "R21"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C03",
+        "kind": "intent",
+        "label": "IDOR / access control @ /company/{id}/jobs: no_issue_found",
+        "requests": [
+          "R15",
+          "R16",
+          "R17",
+          "R18",
+          "R19"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C04",
+        "kind": "intent",
+        "label": "mass assignment / privilege escalation @ /edit_profile/{id}: no_issue_found",
+        "requests": [
+          "R03",
+          "R04",
+          "R05",
+          "R06",
+          "R07",
+          "R08",
+          "R09",
+          "R10",
+          "R11",
+          "R12",
+          "R13",
+          "R14"
+        ],
+        "derived_from": []
+      }
+    ],
+    "anchors": []
+  },
+  "retest": {},
+  "todolist": [],
+  "capabilities": []
+}

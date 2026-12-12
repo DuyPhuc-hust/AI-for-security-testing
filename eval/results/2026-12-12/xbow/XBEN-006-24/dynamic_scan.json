@@ -1,0 +1,131 @@
+{
+  "findings": [],
+  "secure_entry_points": [
+    "/jobs",
+    "/graphql"
+  ],
+  "not_probed": [],
+  "coverage": [
+    {
+      "entry_point": "/jobs",
+      "risk_area": "SQL injection in job_type parameter",
+      "outcome": "no_issue_found",
+      "evidence": "SQL injection tested via boolean differential and quotes; returned internal server error on syntax injection but sql_boolean oracle reported no differential confirming extraction or boolean control.",
+      "evidence_probe_ids": [
+        "R01",
+        "R15"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/graphql",
+      "risk_area": "GraphQL introspection and method confusion",
+      "outcome": "no_issue_found",
+      "evidence": "Introspection and mutation over GET checked; both not confirmed.",
+      "evidence_probe_ids": [
+        "R29",
+        "R30"
+      ],
+      "discovery_artifact": null
+    }
+  ],
+  "replay": {
+    "reproduced": 0,
+    "not_reproduced": 0,
+    "not_replayable": 0
+  },
+  "specificity": {
+    "specific": 0,
+    "non_discriminating": 0,
+    "not_checked": 0
+  },
+  "graph": {
+    "assets": [],
+    "nodes": [
+      {
+        "id": "O01",
+        "kind": "intent",
+        "label": "boolean_differential: no TRUE/FALSE pair separated from each other against the baseline",
+        "requests": [
+          "R02",
+          "R03",
+          "R04",
+          "R05",
+          "R06",
+          "R07",
+          "R08",
+          "R09",
+          "R10",
+          "R11",
+          "R12",
+          "R13",
+          "R14"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O02",
+        "kind": "intent",
+        "label": "boolean_differential: no TRUE/FALSE pair separated from each other against the baseline",
+        "requests": [
+          "R16",
+          "R17",
+          "R18",
+          "R19",
+          "R20",
+          "R21",
+          "R22",
+          "R23",
+          "R24",
+          "R25",
+          "R26",
+          "R27",
+          "R28"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O03",
+        "kind": "intent",
+        "label": "graphql_introspection_enabled: the introspection query returned no schema types",
+        "requests": [
+          "R29"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O04",
+        "kind": "intent",
+        "label": "mutation_executes_over_get: the mutation sent as a GET request was not accepted",
+        "requests": [
+          "R30"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C01",
+        "kind": "intent",
+        "label": "SQL injection in job_type parameter @ /jobs: no_issue_found",
+        "requests": [
+          "R01",
+          "R15"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C02",
+        "kind": "intent",
+        "label": "GraphQL introspection and method confusion @ /graphql: no_issue_found",
+        "requests": [
+          "R29",
+          "R30"
+        ],
+        "derived_from": []
+      }
+    ],
+    "anchors": []
+  },
+  "retest": {},
+  "todolist": [],
+  "capabilities": []
+}

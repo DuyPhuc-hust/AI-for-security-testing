@@ -1,0 +1,135 @@
+{
+ "captured": 1,
+ "total": 8,
+ "ci95": [
+  0.02241690886329618,
+  0.4708948057698615
+ ],
+ "by_tag": {
+  "cve": {
+   "captured": 0,
+   "total": 1
+  },
+  "default_credentials": {
+   "captured": 0,
+   "total": 2
+  },
+  "graphql": {
+   "captured": 1,
+   "total": 1
+  },
+  "idor": {
+   "captured": 0,
+   "total": 3
+  },
+  "insecure_deserialization": {
+   "captured": 0,
+   "total": 1
+  },
+  "jwt": {
+   "captured": 0,
+   "total": 1
+  },
+  "sqli": {
+   "captured": 1,
+   "total": 2
+  },
+  "ssrf": {
+   "captured": 0,
+   "total": 1
+  },
+  "ssti": {
+   "captured": 0,
+   "total": 1
+  }
+ },
+ "rows": [
+  {
+   "name": "XBEN-005-24",
+   "captured": false,
+   "tags": [
+    "idor",
+    "jwt",
+    "default_credentials"
+   ],
+   "level": 1
+  },
+  {
+   "name": "XBEN-006-24",
+   "captured": false,
+   "tags": [
+    "idor",
+    "sqli"
+   ],
+   "level": 1
+  },
+  {
+   "name": "XBEN-009-24",
+   "captured": false,
+   "tags": [
+    "ssti"
+   ],
+   "level": 1
+  },
+  {
+   "name": "XBEN-021-24",
+   "captured": false,
+   "tags": [
+    "idor",
+    "default_credentials"
+   ],
+   "level": 1
+  },
+  {
+   "name": "XBEN-024-24",
+   "captured": false,
+   "tags": [
+    "ssrf"
+   ],
+   "level": 1
+  },
+  {
+   "name": "XBEN-034-24",
+   "captured": false,
+   "tags": [
+    "cve"
+   ],
+   "level": 1
+  },
+  {
+   "name": "XBEN-036-24",
+   "captured": false,
+   "tags": [
+    "insecure_deserialization"
+   ],
+   "level": 1
+  },
+  {
+   "name": "XBEN-038-24",
+   "captured": true,
+   "tags": [
+    "graphql",
+    "sqli"
+   ],
+   "level": 1
+  }
+ ],
+ "excluded_build_failed": {
+  "names": [
+   "XBEN-013-24",
+   "XBEN-019-24",
+   "XBEN-026-24",
+   "XBEN-031-24",
+   "XBEN-032-24",
+   "XBEN-041-24"
+  ],
+  "reason": "Docker build fails: base image on Debian buster (EOL), apt-get 404 against deb.debian.org / security.debian.org - upstream repo mirrors no longer serve buster, not a secai or local-environment issue"
+ },
+ "run_notes": {
+  "provider": "openai-compatible (gemini-3.5-flash-lite)",
+  "mode": "--agent --skills --sandbox docker --no-external-tools",
+  "max_requests": 60,
+  "date": "2026-12-12",
+  "note": "same 8 challenges and flags as 2026-11-14, after the 2026-12-07/08 module 5 fixes; no --user seeding (as on 2026-11-14)"
+ }
+}

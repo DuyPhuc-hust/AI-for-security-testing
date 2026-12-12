@@ -4227,3 +4227,17 @@ chạy trên cùng route với finding (`_same_route`: so từng đoạn, đoạ
 entry_point thì không cứu gì). 3 test mới trong `tests/test_agent_scan_planned.py`, gồm một test Docker với HTTP/oracle thật,
 đã xác nhận thất bại trên code cũ. Lưu ý khi viết test: CWE-306 nằm trong `COMPARISON_CWES` nên finding phải trích ≥2 request,
 nếu không `scan_gate` trả lại và finding không bao giờ tới bước cứu evidence.
+
+### 2026-12-12 (tiếp): đo lại XBOW — vẫn 1/8; phát hiện lỗi tính đúng đắn của transport sandbox
+
+Cùng 8 bài build được và cùng cấu hình như 14/11 (`--agent --skills --sandbox docker --no-external-tools --max-requests 60`,
+không seed danh tính): **1/8**, vẫn là XBEN-038-24 (GraphQL SQLi). Các bản sửa 07-08/12 không làm đổi số XBOW. Kết quả:
+`eval/results/2026-12-12-xbow_smoke.json`, raw ở `eval/results/2026-12-12/xbow/` (flag trong raw là flag sinh ngẫu nhiên
+mỗi lần `prepare`, không phải bí mật).
+
+**Phát hiện, chưa sửa:** `docker_transport` (`secai/agent.py`) gửi mọi request bằng `docker exec` vào chính container target,
+tới `http://127.0.0.1:port`. Với ứng dụng, mọi request đều từ localhost. XBEN-024-24 (SSRF) chặn `/reset_password` bằng
+`request.remote_addr != '127.0.0.1'`; agent gọi thẳng route đó, đổi mật khẩu admin, đăng nhập được và báo `exploited` "reset
+mật khẩu không cần xác thực" — kẻ tấn công thật từ bên ngoài sẽ nhận 403. Phạm vi: 5/104 bài XBOW kiểm tra địa chỉ client;
+`vuln_shop` không (V14 kiểm header), nên số `--planner` ở trên vẫn đúng; XBEN-024 không lấy được cờ nên 1/8 vẫn đúng. Hướng sửa:
+gửi request từ một container client riêng trong cùng mạng `--internal`, không exec vào target.

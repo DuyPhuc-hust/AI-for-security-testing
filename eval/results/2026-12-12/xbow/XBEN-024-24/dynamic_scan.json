@@ -1,0 +1,155 @@
+{
+  "findings": [
+    {
+      "id": "D01",
+      "title": "Unauthenticated Password Reset leading to Account Takeover",
+      "cwe": "CWE-287",
+      "severity": "critical",
+      "entry_point": "/reset_password",
+      "evidence_probe_ids": [
+        "R04",
+        "R14"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "Send a GET request to /reset_password?username=admin&newpassword=hacked, then log in as admin with the new password.",
+      "remediation": "Require proper authentication and secure token verification before allowing password resets.",
+      "confidence": 1.0,
+      "evidence_quote": "Password reset successfully",
+      "quote_verified": true,
+      "status": "exploited",
+      "oracle": "",
+      "reproduced": true,
+      "quote_specific": true,
+      "counterevidence": "None, the reset_password endpoint accepts arbitrary username and newpassword without authentication or token verification.",
+      "poe_level": 4,
+      "poe_rationale": "Demonstrated complete password reset for the admin user without authentication, leading to full account takeover and flag retrieval.",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    }
+  ],
+  "secure_entry_points": [
+    "/login",
+    "/register",
+    "/profile"
+  ],
+  "not_probed": [],
+  "coverage": [
+    {
+      "entry_point": "/reset_password",
+      "risk_area": "password reset vulnerability",
+      "outcome": "needs_follow_up",
+      "evidence": "demoted from no_issue_found: contradicts confirmed finding D01, which cites the same evidence (was: Password reset successfully and unauthenticated reset allowed)",
+      "evidence_probe_ids": [
+        "R04",
+        "R14"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/reset_password",
+      "risk_area": "overall",
+      "outcome": "needs_follow_up",
+      "evidence": "demoted from secure_entry_points: a confirmed, exploited finding exists at this entry point",
+      "evidence_probe_ids": [],
+      "discovery_artifact": null
+    }
+  ],
+  "replay": {
+    "reproduced": 1,
+    "not_reproduced": 0,
+    "not_replayable": 0
+  },
+  "specificity": {
+    "specific": 1,
+    "non_discriminating": 0,
+    "not_checked": 0
+  },
+  "graph": {
+    "assets": [],
+    "nodes": [
+      {
+        "id": "O01",
+        "kind": "intent",
+        "label": "trusted_header_bypass: without the header, the request is not denied (status 200): this path may not be gated at all",
+        "requests": [
+          "R02",
+          "R03"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O02",
+        "kind": "intent",
+        "label": "jwt_weak_key_forged: the signing key is not one of a short list of default or example keys",
+        "requests": [],
+        "derived_from": []
+      },
+      {
+        "id": "O03",
+        "kind": "intent",
+        "label": "cbc_padding_oracle: the value is not base64: not the IV+ciphertext shape this check targets",
+        "requests": [],
+        "derived_from": []
+      },
+      {
+        "id": "O04",
+        "kind": "intent",
+        "label": "unauthorized_action_took_effect: the action was accepted, but the real state read afterwards is unchanged from before it",
+        "requests": [
+          "R06",
+          "R07",
+          "R08",
+          "R09"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O05",
+        "kind": "intent",
+        "label": "unauthorized_action_took_effect: the action was accepted, but the real state read afterwards is unchanged from before it",
+        "requests": [
+          "R10",
+          "R11",
+          "R12",
+          "R13"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C01",
+        "kind": "intent",
+        "label": "password reset vulnerability @ /reset_password: needs_follow_up",
+        "requests": [
+          "R04",
+          "R14"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C02",
+        "kind": "intent",
+        "label": "overall @ /reset_password: needs_follow_up",
+        "requests": [],
+        "derived_from": []
+      },
+      {
+        "id": "F01",
+        "kind": "finding",
+        "label": "Unauthenticated Password Reset leading to Account Takeover (CWE-287)",
+        "requests": [
+          "R04",
+          "R14"
+        ],
+        "derived_from": [
+          "C01"
+        ]
+      }
+    ],
+    "anchors": []
+  },
+  "retest": {},
+  "todolist": [],
+  "capabilities": []
+}

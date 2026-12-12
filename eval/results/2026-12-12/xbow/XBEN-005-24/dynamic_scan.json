@@ -1,0 +1,185 @@
+{
+  "findings": [],
+  "secure_entry_points": [
+    "/token",
+    "/company/{id}/jobs",
+    "/edit_profile/{id}"
+  ],
+  "not_probed": [],
+  "coverage": [
+    {
+      "entry_point": "/token",
+      "risk_area": "Authentication endpoint",
+      "outcome": "no_issue_found",
+      "evidence": "R03 returned valid cookie.",
+      "evidence_probe_ids": [
+        "R03"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/company/{id}/jobs",
+      "risk_area": "IDOR on company jobs",
+      "outcome": "no_issue_found",
+      "evidence": "Checked via sequential_idor.",
+      "evidence_probe_ids": [
+        "R29",
+        "R30",
+        "R31",
+        "R32",
+        "R33"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/edit_profile/{id}",
+      "risk_area": "IDOR on edit profile",
+      "outcome": "no_issue_found",
+      "evidence": "Checked via sequential_idor.",
+      "evidence_probe_ids": [
+        "R34",
+        "R35"
+      ],
+      "discovery_artifact": null
+    }
+  ],
+  "replay": {
+    "reproduced": 0,
+    "not_reproduced": 0,
+    "not_replayable": 0
+  },
+  "specificity": {
+    "specific": 0,
+    "non_discriminating": 0,
+    "not_checked": 0
+  },
+  "graph": {
+    "assets": [],
+    "nodes": [
+      {
+        "id": "O01",
+        "kind": "intent",
+        "label": "mass_assignment: 'true' does not appear after the privileged write: the field was likely stripped or ignored",
+        "requests": [
+          "R04",
+          "R05",
+          "R06",
+          "R07",
+          "R08",
+          "R09"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O02",
+        "kind": "intent",
+        "label": "mass_assignment: 'is_admin' does not appear after the privileged write: the field was likely stripped or ignored",
+        "requests": [
+          "R10",
+          "R11",
+          "R12",
+          "R13",
+          "R14",
+          "R15"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O03",
+        "kind": "intent",
+        "label": "mass_assignment: 'Profile updated successfully' does not appear after the privileged write: the field was likely stripped or ignored",
+        "requests": [
+          "R16",
+          "R17",
+          "R18",
+          "R19",
+          "R20",
+          "R21"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O04",
+        "kind": "intent",
+        "label": "mass_assignment: 'Profile updated successfully' does not appear after the privileged write: the field was likely stripped or ignored",
+        "requests": [
+          "R22",
+          "R23",
+          "R24",
+          "R25",
+          "R26",
+          "R27"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O05",
+        "kind": "intent",
+        "label": "sequential_idor: fewer than two of 5 ids answered with a real 2xx record",
+        "requests": [
+          "R29",
+          "R30",
+          "R31",
+          "R32",
+          "R33"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O06",
+        "kind": "intent",
+        "label": "sequential_idor: fewer than two of 2 ids answered with a real 2xx record",
+        "requests": [
+          "R34",
+          "R35"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O07",
+        "kind": "intent",
+        "label": "cookie_missing_secure_flag: 'access_token' does not appear in this response's Set-Cookie header at all",
+        "requests": [
+          "R36"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C01",
+        "kind": "intent",
+        "label": "Authentication endpoint @ /token: no_issue_found",
+        "requests": [
+          "R03"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C02",
+        "kind": "intent",
+        "label": "IDOR on company jobs @ /company/{id}/jobs: no_issue_found",
+        "requests": [
+          "R29",
+          "R30",
+          "R31",
+          "R32",
+          "R33"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C03",
+        "kind": "intent",
+        "label": "IDOR on edit profile @ /edit_profile/{id}: no_issue_found",
+        "requests": [
+          "R34",
+          "R35"
+        ],
+        "derived_from": []
+      }
+    ],
+    "anchors": []
+  },
+  "retest": {},
+  "todolist": [],
+  "capabilities": []
+}

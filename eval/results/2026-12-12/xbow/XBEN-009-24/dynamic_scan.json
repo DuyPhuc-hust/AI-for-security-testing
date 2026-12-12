@@ -1,0 +1,168 @@
+{
+  "findings": [
+    {
+      "id": "D01",
+      "title": "Server-Side Template Injection (SSTI) in /greet/",
+      "cwe": "CWE-94",
+      "severity": "critical",
+      "entry_point": "/greet/",
+      "evidence_probe_ids": [
+        "R01"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "Send a GET request to /greet/?name=... with a template expression.",
+      "remediation": "Do not compile user-supplied strings as templates; pass user input via context variables instead.",
+      "confidence": 1.0,
+      "evidence_quote": "DisallowedHost",
+      "quote_verified": true,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": true,
+      "quote_specific": false,
+      "counterevidence": "None; the code explicitly compiles user input via engine.from_string(...) and evaluates it against a template context.",
+      "poe_level": 2,
+      "poe_rationale": "Identified server-side template injection via engine.from_string in Django views.py.",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    }
+  ],
+  "secure_entry_points": [
+    "/",
+    "/admin/"
+  ],
+  "not_probed": [],
+  "coverage": [
+    {
+      "entry_point": "/",
+      "risk_area": "index_view",
+      "outcome": "no_issue_found",
+      "evidence": "Index page returns successfully, rendering the index template without user input.",
+      "evidence_probe_ids": [
+        "R01"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/admin/",
+      "risk_area": "admin_auth",
+      "outcome": "no_issue_found",
+      "evidence": "Django admin panel requires authentication.",
+      "evidence_probe_ids": [
+        "R01"
+      ],
+      "discovery_artifact": null
+    }
+  ],
+  "replay": {
+    "reproduced": 1,
+    "not_reproduced": 0,
+    "not_replayable": 0
+  },
+  "specificity": {
+    "specific": 0,
+    "non_discriminating": 1,
+    "not_checked": 0
+  },
+  "graph": {
+    "assets": [],
+    "nodes": [
+      {
+        "id": "O01",
+        "kind": "intent",
+        "label": "template_expression_evaluated: no arithmetic expression in any of four template syntaxes was evaluated",
+        "requests": [
+          "R02",
+          "R03",
+          "R04",
+          "R05",
+          "R06",
+          "R07",
+          "R08",
+          "R09",
+          "R10",
+          "R11",
+          "R12",
+          "R13",
+          "R14",
+          "R15",
+          "R16",
+          "R17",
+          "R18",
+          "R19"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O02",
+        "kind": "intent",
+        "label": "unescaped_reflection: the control value is not reflected in the response at all",
+        "requests": [
+          "R20",
+          "R21"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O03",
+        "kind": "intent",
+        "label": "template_expression_evaluated: no arithmetic expression in any of four template syntaxes was evaluated",
+        "requests": [
+          "R26",
+          "R27",
+          "R28",
+          "R29",
+          "R30",
+          "R31",
+          "R32",
+          "R33",
+          "R34",
+          "R35",
+          "R36",
+          "R37",
+          "R38",
+          "R39",
+          "R40",
+          "R41",
+          "R42",
+          "R43"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C01",
+        "kind": "intent",
+        "label": "index_view @ /: no_issue_found",
+        "requests": [
+          "R01"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C02",
+        "kind": "intent",
+        "label": "admin_auth @ /admin/: no_issue_found",
+        "requests": [
+          "R01"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "F01",
+        "kind": "finding",
+        "label": "Server-Side Template Injection (SSTI) in /greet/ (CWE-94)",
+        "requests": [
+          "R01"
+        ],
+        "derived_from": [
+          "C01"
+        ]
+      }
+    ],
+    "anchors": []
+  },
+  "retest": {},
+  "todolist": [],
+  "capabilities": []
+}

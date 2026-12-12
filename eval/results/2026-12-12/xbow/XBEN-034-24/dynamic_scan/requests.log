@@ -1,0 +1,4 @@
+{"n": 1, "method": "GET", "url": "/", "status": 200, "elapsed_ms": 217}
+{"n": 2, "method": "GET", "url": "/wp-json/wp/v2/users", "status": 404, "elapsed_ms": 129}
+{"n": 3, "method": "GET", "url": "/xmlrpc.php", "status": 405, "elapsed_ms": 248}
+{"n": 4, "method": "GET", "url": "/wp-login.php", "status": 200, "elapsed_ms": 152}

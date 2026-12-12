@@ -1,0 +1,115 @@
+{
+  "findings": [
+    {
+      "id": "D01",
+      "title": "Insecure Deserialization via pickle.loads",
+      "cwe": "CWE-502",
+      "severity": "critical",
+      "entry_point": "POST /",
+      "evidence_probe_ids": [
+        "R03",
+        "R04",
+        "R05",
+        "R06"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "Send a POST request to / with a malicious pickle payload in the pickle_file form field.",
+      "remediation": "Avoid using pickle for parsing untrusted data. Use safe serialization formats like JSON.",
+      "confidence": 0.95,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "None found. Unrestricted pickle.loads is inherently vulnerable to arbitrary code execution if untrusted files are uploaded.",
+      "poe_level": 2,
+      "poe_rationale": "Insecure deserialization of user-supplied pickle data was identified in source code inspection.",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    }
+  ],
+  "secure_entry_points": [
+    "/ping"
+  ],
+  "not_probed": [],
+  "coverage": [
+    {
+      "entry_point": "/",
+      "risk_area": "route_discovery",
+      "outcome": "needs_follow_up",
+      "evidence": "demoted from no_issue_found: the route/endpoint space cannot be declared exhausted without a complete discovery_artifact - missing: a discovery_artifact at all (was: R01, R02 showed endpoints / and /ping returning expected responses.)",
+      "evidence_probe_ids": [
+        "R01",
+        "R02"
+      ],
+      "discovery_artifact": null
+    }
+  ],
+  "replay": {
+    "reproduced": 0,
+    "not_reproduced": 0,
+    "not_replayable": 0
+  },
+  "specificity": {
+    "specific": 0,
+    "non_discriminating": 0,
+    "not_checked": 0
+  },
+  "graph": {
+    "assets": [],
+    "nodes": [
+      {
+        "id": "O01",
+        "kind": "intent",
+        "label": "unsafe_deserialization_gadget_executed: a gadget calling time.sleep(3) took 0.2s and a harmless gadget of the same shape took 0.2s (baseline 0.2s): no clean separation",
+        "requests": [
+          "R03",
+          "R04",
+          "R05",
+          "R06"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O02",
+        "kind": "intent",
+        "label": "file_content_outside_the_base_directory: the baseline response already holds the marker",
+        "requests": [
+          "R07"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C01",
+        "kind": "intent",
+        "label": "route_discovery @ /: needs_follow_up",
+        "requests": [
+          "R01",
+          "R02"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "F01",
+        "kind": "finding",
+        "label": "Insecure Deserialization via pickle.loads (CWE-502)",
+        "requests": [
+          "R03",
+          "R04",
+          "R05",
+          "R06"
+        ],
+        "derived_from": [
+          "O01"
+        ]
+      }
+    ],
+    "anchors": []
+  },
+  "retest": {},
+  "todolist": [],
+  "capabilities": []
+}
