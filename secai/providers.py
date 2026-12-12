@@ -47,6 +47,7 @@ class OpenAICompatLLM:
         self._usage_lock = threading.Lock()   # see secai/llm.py's LLM._usage_lock - same reason
         self.on_wait = None   # optional callback(str) told when a call is waiting out a provider limit
         self.wait_budget = TOTAL_WAIT   # seconds one call may spend waiting; 0 = fail at the first limit (key test)
+        self._no_required_tool_choice = False   # set once the server has rejected tool_choice="required"
 
     # Weaker OpenAI-compatible models (e.g. Gemini flash) return schema-breaking JSON now and then; since the
     # output is non-deterministic, re-asking usually fixes it, so a validation failure is retried a few times
@@ -129,13 +130,26 @@ class OpenAICompatLLM:
         raise LLMError(f"Model returned output that does not match the expected schema after "
                        f"{self._SCHEMA_ATTEMPTS} attempts: {last_error.error_count() if last_error else 0} errors")
 
-    def agent_turn(self, system: str, history: list[dict], tools: list):
+    def agent_turn(self, system: str, history: list[dict], tools: list, require_tool: bool = False):
+        """`require_tool=True` sends `tool_choice: "required"`: the reply must be a tool call. AgentLoop asks for it
+        after a turn that came back as plain text - gemini-3.5-flash did that from its first turn in 2 of 4 XBOW
+        runs (2026-12-12), and plain-text nudges did not bring it back. A server that rejects the parameter
+        (some local servers) is asked again without it, once per instance."""
         from .agent import ToolCall, Turn
+        kwargs = dict(model=self.model, messages=_openai_messages(f"{system}\n\n{DEFENSIVE_CONTEXT}", history, self.null_content_ok),
+                      tools=[{"type": "function", "function": {"name": t.name, "description": t.description,
+                                                                "parameters": t.schema}} for t in tools])
         try:
-            response = self.client.chat.completions.create(
-                model=self.model, messages=_openai_messages(f"{system}\n\n{DEFENSIVE_CONTEXT}", history, self.null_content_ok),
-                tools=[{"type": "function", "function": {"name": t.name, "description": t.description,
-                                                          "parameters": t.schema}} for t in tools])
+            if require_tool and not self._no_required_tool_choice:
+                try:
+                    response = self.client.chat.completions.create(**kwargs, tool_choice="required")
+                except openai.BadRequestError as e:
+                    if "tool_choice" not in str(e.body or e.message):
+                        raise
+                    self._no_required_tool_choice = True
+                    response = self.client.chat.completions.create(**kwargs)
+            else:
+                response = self.client.chat.completions.create(**kwargs)
         except openai.AuthenticationError as e:
             raise LLMError("Provider authentication failed - check the API key in Settings") from e
         except openai.RateLimitError as e:

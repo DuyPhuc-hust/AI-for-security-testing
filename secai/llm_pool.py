@@ -159,7 +159,7 @@ class LLMPool:
         open_ids = [i for i in range(len(self.members)) if not self.breaker.is_open(i, now)]
         return open_ids or [0]   # last resort: probe the head rather than refuse to even try
 
-    def _call(self, name: str, *args):
+    def _call(self, name: str, *args, **kwargs):
         """Errors are not all provider failures (found 2026-12-07; before, every LLMError tripped the breaker and
         surfaced as LLMPoolExhausted, so AgentLoop's own handling never saw what really happened):
         - LLMBadToolCall / LLMTruncated describe the MODEL's last output; the caller feeds them back to the model.
@@ -173,7 +173,7 @@ class LLMPool:
         refusals = 0
         for pos, i in enumerate(order):
             try:
-                result = getattr(self.members[i], name)(*args)
+                result = getattr(self.members[i], name)(*args, **kwargs)
             except (LLMBadToolCall, LLMTruncated):
                 self._last_used = i
                 raise
@@ -194,5 +194,7 @@ class LLMPool:
     def structured(self, system: str, user: str, schema):
         return self._call("structured", system, user, schema)
 
-    def agent_turn(self, system: str, history: list[dict], tools: list):
+    def agent_turn(self, system: str, history: list[dict], tools: list, require_tool: bool = False):
+        if require_tool:
+            return self._call("agent_turn", system, history, tools, require_tool=True)
         return self._call("agent_turn", system, history, tools)

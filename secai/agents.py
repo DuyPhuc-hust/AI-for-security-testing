@@ -853,12 +853,17 @@ COMPARISON_CWES = frozenset({"CWE-639", "CWE-862", "CWE-863", "CWE-285", "CWE-26
 _IDOR_ORACLE_KINDS = frozenset({"cross_identity_read", "cross_identity_write", "sequential_idor"})
 
 
-def scan_gate(report: ScanReport, http: TargetHTTP) -> str | None:
+def scan_gate(report: ScanReport, http: TargetHTTP, require_probe: bool = False) -> str | None:
     """Why a submitted scan report is sent back, or None. The check is the one `keep_cited` runs afterwards (cited ids must be real
     requests, a quoted passage must be in what that response showed), run BEFORE the report is final so the agent can repair it with the
     real response in front of it (Aider's lint-then-reflect loop: a deterministic verifier, the error handed back, at most the gate's
     MAX_GATE_REFUSALS rounds). A finding the agent cannot repair stays a `hypothesis`; it is never dropped for a quote."""
     from .dynamic_scan import _squash
+    if require_probe and not http.texts:
+        # 2026-12-12: gemini-3.5-flash submitted an empty XBOW report after 2 turns, having sent nothing at all.
+        # Only the single-loop scan asks for this; a planner worker may legitimately finish from the source alone.
+        return ("you have not sent a single request to the target yet, so nothing has been tested. Use "
+                "http_request (or run_oracle) on at least one entry point before submitting.")
     problems = []
     confirmed = {rid for r in http.oracle_results if r.verdict == "confirmed" for rid in r.requests}
     idor_oracle_results = [r for r in http.oracle_results if r.kind in _IDOR_ORACLE_KINDS]
@@ -1016,7 +1021,7 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
         if skills:
             tools.append(_playbook_tool())
             tools.append(_skill_tool())
-        run = _loop(llm, tools, limits).run(AGENT_SCAN_SYSTEM, task, ScanReport, gate=lambda result, _run: scan_gate(result, http))
+        run = _loop(llm, tools, limits).run(AGENT_SCAN_SYSTEM, task, ScanReport, gate=lambda result, _run: scan_gate(result, http, require_probe=True))
         report = run.result
         # an id the agent invented cannot be traced to a real response, and a quote must be in what that response showed
         from .dynamic_scan import (enforce_entry_point_coverage, keep_cited, keep_coverage_cited, keep_coverage_consistent, reset_tool_fields,

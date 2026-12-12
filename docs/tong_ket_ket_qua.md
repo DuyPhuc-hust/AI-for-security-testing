@@ -245,3 +245,11 @@ The XBEN-006-24 repeat was not a real attempt: the model submitted an empty repo
 the same failure as XBEN-005-24 above. So far `flash`: 4 runs, 2 flags (XBEN-006, XBEN-038), 2 runs where it never engaged the
 tools. Every run in which it did use the tools captured the flag; but the no-tool failure (2 of 4) is a compatibility problem
 between this model and secai's agent loop that must be understood before a fair `flash` vs `flash-lite` comparison.
+
+**Fixed (not yet re-measured): `gemini-3.5-flash` not engaging the tools.** The two failures had two shapes: plain-text replies
+until the loop aborted (XBEN-005), and an empty `submit_result` before a single request (XBEN-006 repeat). Now: after a turn with
+no tool call, the next turn is sent with `tool_choice: "required"` (verified live: Gemini's OpenAI-compatible endpoint honours
+it — told "do not use tools", the model still called one); a server that rejects the parameter is asked again without it; the
+single-loop scan refuses a submission while no request has been sent; and the plain-text replies are kept in the trace
+(`no_tool_replies`) so the next failure can be read, not guessed. The Anthropic provider accepts and ignores the flag (a forced
+tool choice cannot be combined with Claude's thinking). Whether this recovers those runs needs `flash` quota.

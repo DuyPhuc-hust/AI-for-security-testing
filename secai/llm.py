@@ -327,7 +327,9 @@ class LLM:
             pass
 
 
-    def agent_turn(self, system: str, history: list[dict], tools: list) -> "Turn":
+    def agent_turn(self, system: str, history: list[dict], tools: list, require_tool: bool = False) -> "Turn":
+        # require_tool is accepted for the shared interface and ignored: a forced tool_choice cannot be combined
+        # with Claude's thinking (this call sets an effort), and the text nudge in AgentLoop still applies.
         from .agent import ToolCall, Turn
         try:
             response = self.client.beta.messages.create(

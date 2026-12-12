@@ -87,13 +87,15 @@ class CachedLLM:
         self._write(key, {"kind": "structured", "model": self._model(), "schema": schema.__name__, "answer": answer.model_dump(mode="json"), "usage": getattr(self._inner, "usage", None)})
         return answer
 
-    def agent_turn(self, system: str, history: list[dict], tools: list):
+    def agent_turn(self, system: str, history: list[dict], tools: list, require_tool: bool = False):
         from .agent import ToolCall, Turn
-        key = _digest("agent_turn", self._model(), system, history, [(t.name, t.description, t.schema) for t in tools])
+        parts = ["agent_turn", self._model(), system, history, [(t.name, t.description, t.schema) for t in tools]]
+        key = _digest(*parts, "require_tool") if require_tool else _digest(*parts)   # earlier cache keys stay valid
         entry = self._lookup(key, "agent turn")
         if entry is not None:
             return Turn(entry["text"], [ToolCall(c["id"], c["name"], c["input"], c.get("extra")) for c in entry["calls"]])
-        turn = self._inner.agent_turn(system, history, tools)
+        turn = (self._inner.agent_turn(system, history, tools, require_tool=True) if require_tool
+                else self._inner.agent_turn(system, history, tools))
         self._write(key, {"kind": "agent_turn", "model": self._model(), "text": turn.text,
                           "calls": [{"id": c.id, "name": c.name, "input": c.input, "extra": c.extra} for c in turn.calls]})
         return turn

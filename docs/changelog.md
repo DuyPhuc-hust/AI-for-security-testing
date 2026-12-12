@@ -4281,3 +4281,23 @@ năng thực thi của model nhỏ, không phải công cụ của secai". So s�
 Tổng `flash` đến giờ: 4 lần chạy, 2 cờ (XBEN-006, XBEN-038), 2 lần bỏ cuộc ngay từ đầu không dùng tool. Mọi lần model thật sự
 dùng tool đều lấy được cờ, nhưng lỗi "không gọi tool" (2/4) là vấn đề tương thích giữa model này và vòng lặp agent của secai,
 phải tìm ra nguyên nhân trước khi so sánh công bằng `flash` với `flash-lite`.
+
+### 2026-12-12 (khuya): sửa lỗi `gemini-3.5-flash` không gọi tool
+
+Hai lần bỏ cuộc có hai dạng: trả lời bằng văn bản cho tới khi vòng lặp dừng (XBEN-005), và gọi `submit_result` rỗng trước khi gửi
+request nào (XBEN-006 lần hai). Văn bản model trả lời không được lưu nên không đọc được nó nói gì. Sửa:
+- `AgentLoop` (`secai/agent.py`): sau một lượt không gọi tool, lượt kế gửi `require_tool=True`; chỉ truyền cho LLM nào nhận tham
+  số đó (`_accepts_require_tool`), nên các LLM giả trong test không phải đổi. Văn bản các lượt đó lưu vào `AgentRun.no_tool_replies`,
+  có trong trace JSON và markdown.
+- `OpenAICompatLLM` (`secai/providers.py`): `require_tool` → `tool_choice: "required"`. Server từ chối tham số (400 nhắc
+  `tool_choice`) thì gửi lại không có nó và nhớ cho các lượt sau. Đã thử thật với Gemini (`flash-lite`): bảo "đừng dùng tool"
+  mà vẫn bị buộc gọi tool, `finish_reason: tool_calls`.
+- `LLM` (Anthropic): nhận và bỏ qua — ép tool_choice không dùng được cùng thinking của Claude. `LLMPool`, `CachedLLM`: chuyển tiếp
+  tham số (khoá cache chỉ đổi khi bật, cache cũ vẫn dùng được).
+- `scan_gate(..., require_probe=True)` cho `agent_scan` một vòng lặp: chưa gửi request nào thì không nhận `submit_result`. Không bật
+  cho worker của planner (worker dò route có thể kết thúc chỉ từ mã nguồn).
+
+6 test mới (`tests/test_require_tool_2026_12_12.py`), 5 thất bại trên code cũ (cái còn lại kiểm tra LLM giả kiểu cũ vẫn chạy).
+2 test Docker cũ trong `tests/test_agent.py` nộp ngay không gửi request — thêm một `http_request` trước khi nộp; chúng kiểm tra skill
+và MCP, không liên quan. `test_run_external_scanners_real_image_against_vuln_shop` có lần thất bại khi chạy cả suite (nuclei crash
+trong runtime Go, máy 8 GB RAM), chạy riêng thì qua — không liên quan thay đổi này. Chạy lại cả suite: 1577 qua, 1 bỏ qua. Chưa đo lại với `flash` (hết quota cả hai key).

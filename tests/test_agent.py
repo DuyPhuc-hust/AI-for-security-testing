@@ -629,7 +629,8 @@ def test_agent_scan_with_skills_preloads_stack_and_api_playbooks_and_the_full_in
     put directly in the task, no tool call needed; every other catalogue skill is at least named (skill_index)."""
     from secai.agents import agent_scan
     out = {"findings": [], "secure_entry_points": [], "not_probed": [], "coverage": []}
-    llm = ScriptedLLM([[("submit_result", out)]])
+    # one real request first: the single-loop scan refuses a submission before anything was sent (2026-12-12)
+    llm = ScriptedLLM([[("http_request", {"method": "GET", "path": "/products", "identity": "none"})], [("submit_result", out)]])
     agent_scan(SAMPLE, llm, [], tmp_path / "scan", max_requests=5, run_id="agent-skills-test", skills=True)
     task = llm.seen[0]["last"]["text"]
     assert "Playbook notes for the frameworks and services found" in task
@@ -681,7 +682,7 @@ def test_agent_scan_calls_a_configured_mcp_tool(tmp_path):
     try:
         out = {"findings": [], "secure_entry_points": [], "not_probed": [], "coverage": [
             {"entry_point": "/products", "risk_area": "recon", "outcome": "not_applicable", "evidence": "n/a"}]}
-        llm = ScriptedLLM([[("mcp__mock__echo", {"text": "hello"})], [("submit_result", out)]])
+        llm = ScriptedLLM([[("mcp__mock__echo", {"text": "hello"})], [("http_request", {"method": "GET", "path": "/products", "identity": "none"})], [("submit_result", out)]])
         report, run = agent_scan(SAMPLE, llm, [{"route": "/products"}], tmp_path / "scan", max_requests=5,
                                  run_id="agent-mcp-test", mcp_servers=[{"name": "mock", "url": f"http://127.0.0.1:{srv.server_port}/mcp"}])
     finally:

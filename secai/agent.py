@@ -15,6 +15,7 @@ What stays fixed even though the model steers:
 from __future__ import annotations
 
 import base64
+import inspect
 import json
 import os
 import re
@@ -103,6 +104,7 @@ class AgentLLM(Protocol):
     usage: dict
 
     def agent_turn(self, system: str, history: list[dict], tools: list[Tool]) -> Turn: ...
+    # Providers may also accept `require_tool: bool` (force a tool call); AgentLoop passes it only to those that do.
 
 
 @dataclass
@@ -127,6 +129,7 @@ class AgentRun:
     repeated: int = 0                  # tool calls refused because the identical call had already run
     nudged: dict = field(default_factory=dict)   # stuck pattern -> number of tool calls made when the model was nudged about it
     stuck: str = ""                    # the pattern that ended the run, when one did
+    no_tool_replies: list = field(default_factory=list)   # what the model said in turns with no tool call (diagnosis)
 
 
 # --------------------------------------------------------------------------
@@ -247,6 +250,7 @@ class AgentLoop:
         return self._own_tokens if self.shared_llm else self._llm_total() - self._spent0
 
     def _run(self, run, system, history, specs, submit, schema, started, nudges, limit_hit) -> AgentRun:
+        force_tool = False     # the previous turn came back without a tool call
         while True:
             used = self.tokens_used()
             if limit_hit is None:
@@ -269,7 +273,9 @@ class AgentLoop:
                 raise AgentError(f"agent did not submit a result after hitting its {limit_hit} limit")
 
             try:
-                turn = self._turn(system, history, specs)
+                # after a reply with no tool call, insist on one (2026-12-12: gemini-3.5-flash answered in plain
+                # text from its first turn and the text nudge alone did not bring it back)
+                turn = self._turn(system, history, specs, require_tool=force_tool)
             except LLMRefusal:
                 # The model (and its server-side fallback) declined to continue mid-run. Don't abort the whole
                 # scan: if any evidence was gathered, salvage a result from it the same way a bad-tool-call
@@ -289,9 +295,11 @@ class AgentLoop:
                 continue
             run.steps += 1
             history.append({"role": "assistant", "text": turn.text, "calls": [vars(c) for c in turn.calls]})
+            force_tool = not turn.calls
 
             if not turn.calls:
                 nudges += 1
+                run.no_tool_replies.append((turn.text or "")[:500])
                 if nudges > 2:
                     raise AgentError("agent stopped without calling submit_result")
                 history.append({"role": "user", "text": f"Call a tool, or {SUBMIT} if you are done."})
@@ -404,11 +412,14 @@ class AgentLoop:
                                     + (" ...[older result shortened]" if len(r["content"]) > OLD_RESULT_CHARS else "")}
                                    for r in h["results"]]} if i in old else h) for i, h in enumerate(history)]
 
-    def _turn(self, system: str, history: list[dict], specs: list[Tool]) -> Turn:
+    def _turn(self, system: str, history: list[dict], specs: list[Tool], require_tool: bool = False) -> Turn:
         history = self._compact(history)
         before = dict(getattr(self.llm, "usage", None) or {})
+        force = require_tool and _accepts_require_tool(self.llm)
+        call = ((lambda: self.llm.agent_turn(system, history, specs, require_tool=True)) if force
+                else (lambda: self.llm.agent_turn(system, history, specs)))
         # a long agent run must survive a provider hiccup: rate limits / 5xx / connection errors wait and retry
-        turn = with_retry(lambda: self.llm.agent_turn(system, history, specs), getattr(self.llm, "on_wait", None),
+        turn = with_retry(call, getattr(self.llm, "on_wait", None),
                           budget=getattr(self.llm, "wait_budget", TOTAL_WAIT))
         after = getattr(self.llm, "usage", None) or {}
         usage = getattr(turn, "usage", None)
@@ -437,12 +448,24 @@ def trace_markdown(run: AgentRun) -> str:
         arg = json.dumps(s.input, ensure_ascii=False)
         out.append(f"{s.step}. `{s.tool}` {arg[:160]}{'...' if len(arg) > 160 else ''}"
                    + (" - **error**" if s.error else ""))
+    if run.no_tool_replies:
+        out += ["", f"Replies with no tool call ({len(run.no_tool_replies)}):"]
+        out += [f"- {(t or '(empty)')[:200]!r}" for t in run.no_tool_replies]
     return "\n".join(out) + "\n"
 
 
 def trace_data(run: AgentRun) -> dict:
     return {"steps": run.steps, "stopped": run.stopped, "gated": run.gated, "rejected": run.rejected,
-            "trace": [vars(s) for s in run.trace]}
+            "no_tool_replies": run.no_tool_replies, "trace": [vars(s) for s in run.trace]}
+
+
+def _accepts_require_tool(llm) -> bool:
+    """True when `llm.agent_turn` takes a `require_tool` keyword (the real providers do; scripted test models need not)."""
+    try:
+        params = inspect.signature(llm.agent_turn).parameters
+    except (TypeError, ValueError):
+        return False
+    return "require_tool" in params or any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
 
 
 # --------------------------------------------------------------------------
