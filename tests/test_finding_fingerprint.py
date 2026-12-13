@@ -68,3 +68,28 @@ def test_diff_scan_reports_with_no_overlap_is_all_new_and_all_resolved():
     assert [f.id for f in diff["new"]] == ["E01"]
     assert [f.id for f in diff["resolved"]] == ["D01"]
     assert diff["still_present"] == []
+
+
+def test_same_endpoint_different_query_values_fingerprint_the_same():
+    # Regression: a planner's workers reported one path-traversal three times with the probe value baked into
+    # entry_point ("/?path=/etc/passwd", "/?path=", "/?path=...") - different query VALUES, one weakness. The
+    # query string is dropped from the endpoint axis and the param NAME ("path") lifted into its own axis, so
+    # all three collapse to one fingerprint instead of inflating the count.
+    a = finding_fingerprint(_finding("D01", cwe="CWE-22", entry_point="/?path=/etc/passwd", title="x"))
+    b = finding_fingerprint(_finding("D02", cwe="CWE-22", entry_point="/?path=", title="y"))
+    c = finding_fingerprint(_finding("D03", cwe="CWE-22", entry_point="/?path=...", title="z"))
+    assert a == b == c != ""
+
+
+def test_same_endpoint_different_param_still_differ():
+    # The param NAME remains a distinguishing axis: two different params on the same root endpoint and cwe
+    # (reflected XSS on ?v= vs stored XSS on ?comment=) are genuinely different weaknesses and must not merge.
+    v = finding_fingerprint(_finding("D01", cwe="CWE-79", entry_point="/?v=1"))
+    comment = finding_fingerprint(_finding("D02", cwe="CWE-79", entry_point="/?comment=2"))
+    assert v != comment and v != "" and comment != ""
+
+
+def test_root_endpoint_is_fingerprintable_but_blank_is_not():
+    assert finding_fingerprint(_finding("D01", entry_point="/")) != ""
+    assert finding_fingerprint(_finding("D01", entry_point="/?path=x")) != ""
+    assert finding_fingerprint(_finding("D01", entry_point="   ")) == ""

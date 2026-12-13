@@ -23,18 +23,38 @@ import re
 
 from .models import ScanFinding, ScanReport
 
-# Adapted from ARTEX's fpParamRe: a loose "param/field/query parameter = NAME" mention in prose. Best-effort
-# only - missing it just means the fingerprint has two axes instead of three, never a wrong one.
+# Adapted from ARTEX's fpParamRe: a "param/field/query parameter = NAME" (or ": NAME") mention in prose.
+# Best-effort only, and a FALLBACK to the entry_point's own query string (_entry_param, preferred). An "="/":"
+# is required: an earlier bare-whitespace alternative wrongly captured the next word ("path parameter\nSend.."
+# -> "send"), which split what was one weakness into several fingerprints. Missing it just means the
+# fingerprint has two axes instead of three, never a wrong one.
 _PARAM_HINT_RE = re.compile(
-    r"\b(?:param(?:eter)?|field|query\s+param(?:eter)?)\s*(?:=|:|\s+)\s*[\"'`]?([a-zA-Z_][a-zA-Z0-9_.-]{0,63})[\"'`]?", re.I)
+    r"\b(?:param(?:eter)?|field|query\s+param(?:eter)?)\s*[=:]\s*[\"'`]?([a-zA-Z_][a-zA-Z0-9_.-]{0,63})[\"'`]?", re.I)
+
+# First query-parameter NAME inside the entry_point's own query string ("/?path=.." -> "path").
+_ENTRY_PARAM_RE = re.compile(r"\A\s*([a-zA-Z_][a-zA-Z0-9_.-]{0,63})\s*=")
 
 
 def _normalize_entry_point(entry_point: str) -> str:
     p = entry_point.strip().lower()
+    if not p:                        # an unknown/empty endpoint stays unfingerprintable (not silently promoted to "/")
+        return ""
+    p = p.split("#", 1)[0]           # drop the fragment
+    p = p.split("?", 1)[0]           # drop the query string: its VALUES are not identity (the param NAME is a separate axis)
     while "//" in p:
         p = p.replace("//", "/")
-    p = p.rstrip("/")
+    p = p.rstrip("/") or "/"         # keep the root endpoint as "/" instead of collapsing it to "" (which would void the fingerprint)
     return p
+
+
+def _entry_param(entry_point: str) -> str:
+    """The first query-parameter NAME in entry_point ("/?path=.." -> "path"; "" if none). entry_point is a
+    structured field the agent sets, so its query string is a more reliable parameter source than prose - and
+    lifting the name into the parameter axis is exactly what lets "/?path=x" and "/?path=y" (same weakness,
+    different probe value) fingerprint alike instead of splitting into near-duplicate findings."""
+    query = (entry_point or "").split("#", 1)[0].partition("?")[2]
+    m = _ENTRY_PARAM_RE.match(query)
+    return m.group(1).lower() if m else ""
 
 
 def _param_hint(title: str, reproduction: str) -> str:
@@ -50,7 +70,7 @@ def finding_fingerprint(f: ScanFinding) -> str:
     entry = _normalize_entry_point(f.entry_point or "")
     if not cwe or not entry:
         return ""
-    param = _param_hint(f.title or "", f.reproduction or "")
+    param = _entry_param(f.entry_point or "") or _param_hint(f.title or "", f.reproduction or "")
     key = f"{cwe}\x00{entry}" + (f"\x00param:{param}" if param else "")
     return "fp:" + hashlib.sha256(key.encode()).hexdigest()[:32]
 

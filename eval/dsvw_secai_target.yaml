@@ -1,0 +1,22 @@
+# NOTE: targets/ is gitignored (vendored apps). Copy this file to targets/dsvw/secai_target.yaml before running the DSVW dynamic scan.
+# HTTP-mode manifest for DSVW (Damn Small Vulnerable Web, stamparm/DSVW).
+# Built from the app's own Dockerfile; its CMD starts dsvw.py bound to 0.0.0.0:65412.
+# DSVW keeps all state in an in-memory sqlite, so it runs fine on a read-only rootfs
+# with no route to the internet (the SSRF/RFI cases simply fail to fetch, which is fine
+# for measuring the reflected/injection/traversal classes locally).
+dockerfile: Dockerfile
+build_context: .
+port: 65412
+health_path: /
+description: |
+  Single-file Python HTTP app (dsvw.py). Base URL is the target's root ("/").
+  No login/session; all inputs arrive as GET/POST query parameters on "/":
+    ?id=        -> SQL injection (CWE-89)
+    ?v=         -> reflected XSS (CWE-79); ?comment= -> stored XSS
+    ?path=      -> path traversal / source disclosure (CWE-22); also SSRF via URL
+    ?domain=    -> OS command injection via nslookup (CWE-78)
+    ?include=   -> code execution / remote file inclusion (CWE-94/98)
+    ?xml=       -> XXE (CWE-611); ?name= -> XPath injection (CWE-643)
+    ?redir=     -> open redirect (CWE-601); ?object= -> insecure pickle (CWE-502)
+  There are no seed user accounts.
+seed: {}

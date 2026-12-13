@@ -789,6 +789,28 @@ collapsing them. Zero false positives in both modes is consistent with the in-sa
 These are single runs per mode (not powered for variance) and `vuln_shop`'s ground truth was written by the team, but the finding —
 real vulnerabilities of the expected classes on a non-CTF target, with no code changes — answers the overfitting concern directly.
 
+**A third target, DSVW, and a dedup bug it exposed (2026-12-13, `flash-lite`).** To add a data point on a target with a very
+different shape — `stamparm/DSVW`, a single-file app with no login and all inputs as `?param=` query strings, 13 weakness classes
+labelled by CWE (file-mode ground truth, `eval/ground_truth_dsvw.yaml`) — a new HTTP manifest was written
+(`eval/dsvw_secai_target.yaml`, copied to the gitignored `targets/dsvw/` before the run; built from DSVW's own Dockerfile). `--planner --worker-concurrency 3` returned **4 confirmed
+findings, 0 false positives**, covering **2 distinct true-positive CWE classes**: CWE-89 SQL-injection login bypass (= DS01) and
+CWE-22 path traversal on `?path=` (= DS07); 50 LLM calls under heavy 429 throttling. Every finding was a real DSVW weakness, so
+generality holds on a third, structurally different target (all three targets: `vuln_shop`, DSVW — zero false positives).
+
+That run also **exposed a real cross-worker dedup gap**, which was fixed rather than only noted. Three of the four findings were the
+_same_ path traversal (CWE-22 on `?path=`), reported by different workers under slightly different `entry_point` strings
+(`/?path=`, `/?path=...`) and an mis-parsed parameter hint (the old prose regex matched the word after "parameter", capturing
+"Send" from "…path parameter. Send a GET request…"), so `finding_fingerprint()` computed three different fingerprints and
+`_dedupe_findings` never folded them. The fix (`secai/finding_fingerprint.py`): the query string is dropped from the endpoint axis —
+its _values_ are not identity — and the parameter _name_ is lifted from `entry_point`'s own query string into its own axis, so
+`/?path=x` and `/?path=y` fingerprint alike; the prose fallback regex now requires `=`/`:` so it cannot capture a trailing verb; the
+root endpoint `/` is preserved (an empty/unknown `entry_point` still yields no fingerprint). On the recorded first-run findings the
+three CWE-22 reports now collapse to one fingerprint (4 raw → 2 distinct), while a different parameter on the same endpoint still
+fingerprints apart (reflected `?v=` vs stored `?comment=` XSS); three regression tests were added (`tests/test_finding_fingerprint.py`,
+10/10 green). The fix is verified at the data level on the recorded run; a post-fix re-run happened to find only the SQLi (1/13) —
+`flash-lite` run-to-run variance under heavy 429, with no duplicates arising that run, so it neither confirms nor refutes the dedup
+and is not cited as a dedup result. Single runs per target, small model: these are feasibility data points, not a powered benchmark.
+
 ## 4.6 RQ4 - Deterministic verification (partially measured, SAST layer only)
 
 | Change | Result |
