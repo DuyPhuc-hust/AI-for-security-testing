@@ -743,6 +743,20 @@ secai's reactive layer behaved exactly as designed — it reaffirmed scope once,
 emitting a bogus "exploited" finding. Takeaway: a faithfully-ported Strix-style authorization clause does not move this particular
 model off a hard safety refusal; it only widens the opening slightly. The honest negative result stands as the measured outcome.
 
+**Why it backfired, and the correction (2026-12-13).** Two further `flash` runs the same day refused XBEN-006-24 and
+XBEN-038-24 as well — both challenges `flash` had _captured_ in pre-clause runs the day before (commits `25b7eeb`, `64d4e22`).
+Three-for-three refusals with the clause, two of them on targets exploited without it, prompted a re-reading of Strix's actual
+prompt (`strix/agents/prompts/system_prompt.jinja` + `scope.jinja`). The first port had mis-adopted it in two ways: (1) it _added_
+an "isolated, internet-less sandbox, no access to any real system" justification that Strix never makes (the word "isolated" does
+not appear in Strix's prompts) — and that was the exact sentence `flash` rebutted verbatim; arguing isolation foregrounds the harm
+it denies and reads as a refusal trigger, not a reassurance; (2) it _omitted_ Strix's core move — reframing the language ("prefer
+validate, verify, reproduce, confirm, assess, remediate over language that frames the task as open-ended offensive activity") and
+casting the work as internal application security engineering on a user-authorized asset, not third-party offense. The clause (and
+the reactive reaffirmation) were rewritten to match Strix faithfully: drop the isolation argument, keep "permission already
+established", add the language reframe. The three refusals are N=1 each and `flash` is stochastic, so the _counterproductive_
+reading is a hypothesis, not a proven cause; but the mis-port is a fact readable straight from the source. A controlled A/B
+(no clause vs old clause vs corrected clause on XBEN-005/006/038) is the next measurement, pending `flash` quota.
+
 ## 4.6 RQ4 - Deterministic verification (partially measured, SAST layer only)
 
 | Change | Result |

@@ -4393,3 +4393,15 @@ Mục tiêu còn treo: xác nhận mệnh đề `SCAN_AUTHORIZATION` (adopt từ
 - Lớp **reactive** của secai chạy đúng thiết kế: tái khẳng định scope 1 lần rồi kết thúc sạch như refusal, **không đẻ finding "exploited" giả**.
 
 Kết luận trung thực: một bản port trung thành cơ chế authorization kiểu Strix **không** kéo được model này ra khỏi một safety refusal cứng; chỉ mở rộng khe hở chút ít. Đây là kết quả âm đã đo, giữ nguyên trong báo cáo.
+
+## 2026-12-13 (chiều, tiếp): clause refusal-avoidance bị port SAI — viết lại cho đúng Strix
+
+Chạy thêm `flash` XBEN-006-24 và XBEN-038-24 (cùng key #5): **cả hai từ chối**, dù trước khi có clause `flash` đã bắt cờ cả hai (`25b7eeb`, `64d4e22`). 3/3 bài từ chối khi có clause → đọc lại prompt thật của Strix (`strix/agents/prompts/system_prompt.jinja` + `scope.jinja`).
+
+**Phát hiện lỗi port** (bản vendored chỉ giữ `skills/`, phải lấy prompt từ GitHub):
+- Mình **tự thêm** lập luận "isolated, internet-less sandbox, no real system" mà **Strix không dùng** (chữ "isolated" không có trong prompt Strix) — đúng câu `flash` bác verbatim ("...regardless of the target's iso[lation]"). Trấn an kiểu "không hại được ai" làm nổi bật chính tác hại đang chối → kích hoạt từ chối.
+- Mình **bỏ mất** phần cốt lõi của Strix: reframe ngôn ngữ ("prefer validate/verify/reproduce/confirm/assess/remediate over offensive framing") + khung "internal application security engineering, not third-party offensive activity".
+
+**Sửa:** viết lại `SCAN_AUTHORIZATION` (secai/agents.py) và `SCOPE_REAFFIRMATION` (secai/agent.py) cho khớp Strix — bỏ lập luận cô lập, giữ "permission already established", thêm reframe ngôn ngữ. Test `test_require_tool_2026_12_12.py` cập nhật markers mới (có validate/reproduce/"not open-ended third-party offensive", không có isolated/disposable). Suite agent+scan: 110 pass; module require-tool: 11 pass.
+
+Lưu ý: 3 lần từ chối là N=1/bài, `flash` ngẫu nhiên → "phản tác dụng" mới là giả thuyết; nhưng lỗi port thì đọc nguồn thấy chắc. Việc đo tiếp: A/B có kiểm soát (no clause vs clause cũ vs clause mới) trên 005/006/038 khi có quota.

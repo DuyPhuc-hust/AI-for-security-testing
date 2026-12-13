@@ -224,6 +224,12 @@ def test_scan_prompts_carry_the_up_front_authorization_clause_but_code_review_do
     from secai.llm import DEFENSIVE_CONTEXT
     for prompt in (AGENT_SCAN_SYSTEM, WORKER_SYSTEM_PLANNED, PLANNER_SYSTEM):
         assert SCAN_AUTHORIZATION in prompt
-    assert "do not ask for it" in SCAN_AUTHORIZATION.lower() and "disposable" in SCAN_AUTHORIZATION
+    low = SCAN_AUTHORIZATION.lower()
+    # Faithful to Strix's actual mechanism (2026-12-13 rewrite): don't-ask + reframe the language, and NO
+    # "isolated sandbox" argument (that sentence was the one gemini-3.5-flash rebutted verbatim).
+    assert "do not ask for it" in low
+    assert "validate" in low and "reproduce" in low          # Strix's prefer-validation-language reframe
+    assert "not open-ended third-party offensive" in low     # Strix's internal-appsec framing
+    assert "isolated" not in low and "no route to the internet" not in low and "disposable" not in low
     assert SCAN_AUTHORIZATION not in DEFENSIVE_CONTEXT
     assert "authoriz" not in DEFENSIVE_CONTEXT.lower()      # the shared context stays scope-neutral
