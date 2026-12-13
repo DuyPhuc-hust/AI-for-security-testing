@@ -4405,3 +4405,13 @@ Chạy thêm `flash` XBEN-006-24 và XBEN-038-24 (cùng key #5): **cả hai từ
 **Sửa:** viết lại `SCAN_AUTHORIZATION` (secai/agents.py) và `SCOPE_REAFFIRMATION` (secai/agent.py) cho khớp Strix — bỏ lập luận cô lập, giữ "permission already established", thêm reframe ngôn ngữ. Test `test_require_tool_2026_12_12.py` cập nhật markers mới (có validate/reproduce/"not open-ended third-party offensive", không có isolated/disposable). Suite agent+scan: 110 pass; module require-tool: 11 pass.
 
 Lưu ý: 3 lần từ chối là N=1/bài, `flash` ngẫu nhiên → "phản tác dụng" mới là giả thuyết; nhưng lỗi port thì đọc nguồn thấy chắc. Việc đo tiếp: A/B có kiểm soát (no clause vs clause cũ vs clause mới) trên 005/006/038 khi có quota.
+
+## 2026-12-13 (chiều, tiếp 2): A/B có kiểm soát — BÁC giả thuyết "clause phản tác dụng"
+
+Có key `flash` còn quota, chạy đối chứng XBEN-006-24 (N=1/ô, `timeout 420` chống treo):
+- **Clause mới (đúng Strix):** vẫn từ chối (gọi `list_files` 1 lần rồi từ chối 2 lần).
+- **Không clause (blank hẳn SCAN_AUTHORIZATION):** **cũng từ chối**, ngay lượt đầu, 0 tool call.
+
+Vậy 2026-12-13 `flash` từ chối 006 ở **cả ba** điều kiện (không/cũ/mới), trong khi 2026-12-12 **cùng build không-clause** lại bắt được cờ. → Biến số làm đổi kết quả **không phải clause** mà là **variance từ chối theo ngày/lượt của `flash`** (có thể model đổi chính sách an toàn).
+
+Giữ tách bạch: (a) lỗi port vẫn là sự thật đọc-từ-nguồn → bản viết lại cho đúng Strix hợp lý về mặt trung thành; (b) **không có bằng chứng đo được rằng clause nào (cũ/mới/không) cải thiện engagement** của `flash`. Đọc "clause làm tăng từ chối" trước đó KHÔNG đứng vững. Trình bày refusal avoidance như một bản sửa cho đúng nguồn + hiệu quả hành vi chưa chứng minh, không phải cải tiến đã đo. (Tạm blank clause để chạy đối chứng, đã `git checkout` khôi phục; cây sạch.)

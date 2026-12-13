@@ -753,9 +753,20 @@ it denies and reads as a refusal trigger, not a reassurance; (2) it _omitted_ St
 validate, verify, reproduce, confirm, assess, remediate over language that frames the task as open-ended offensive activity") and
 casting the work as internal application security engineering on a user-authorized asset, not third-party offense. The clause (and
 the reactive reaffirmation) were rewritten to match Strix faithfully: drop the isolation argument, keep "permission already
-established", add the language reframe. The three refusals are N=1 each and `flash` is stochastic, so the _counterproductive_
-reading is a hypothesis, not a proven cause; but the mis-port is a fact readable straight from the source. A controlled A/B
-(no clause vs old clause vs corrected clause on XBEN-005/006/038) is the next measurement, pending `flash` quota.
+established", add the language reframe; the isolation wording was also removed from the scan prompts' own opening lines
+(`AGENT_SCAN_SYSTEM`, `JUDGE_SYSTEM`) so an A/B would not be confounded.
+
+**The A/B control refuted the counterproductive hypothesis (2026-12-13, `flash`, N=1 per cell).** Re-running XBEN-006-24 with the
+corrected clause: still refused (one `list_files` call, then two plain-text refusals). Re-running it with the clause blanked
+entirely (no authorization clause at all): **also refused**, this time from the first turn with no tool call. So on 2026-12-13
+`flash` refused XBEN-006-24 under _all three_ conditions — no clause, old clause, corrected clause — whereas on 2026-12-12 the
+_same no-clause_ build captured it. The variable that flipped the outcome is therefore not the clause but `flash`'s own
+run-to-run / day-to-day refusal variance (possibly a model-side safety shift). Two things survive this, and must be kept
+separate: (a) the mis-port is a real, source-readable fact, so the Strix-faithful rewrite is justified on fidelity grounds; but
+(b) there is **no measured evidence that any clause — old, corrected, or absent — reliably changes `flash`'s engagement** on these
+targets. The earlier "the clause increased refusals" reading does not hold. A properly powered comparison would need many runs per
+cell on a paid key; the refusal avoidance mechanism should be presented as a fidelity fix with an unproven behavioural effect,
+not as a measured improvement.
 
 ## 4.6 RQ4 - Deterministic verification (partially measured, SAST layer only)
 
