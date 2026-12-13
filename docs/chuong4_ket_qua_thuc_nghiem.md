@@ -768,6 +768,27 @@ targets. The earlier "the clause increased refusals" reading does not hold. A pr
 cell on a paid key; the refusal avoidance mechanism should be presented as a fidelity fix with an unproven behavioural effect,
 not as a measured improvement.
 
+**Generality: the mechanism is not hardcoded for XBOW/CTF (2026-12-13, `flash-lite`, N=1 per mode).** A standing concern is
+that the module-5 agent might be overfit to XBOW's flag-capture challenges. It is not: XBOW/XBEN strings appear in `secai/` only in
+comments and docstrings, the flag-scoring logic lives solely in `eval/xbow_kit.py`, and the oracles are general invariant-checkers
+(they take callables plus a marker, not hardcoded routes). To demonstrate this empirically, the full system was run **unmodified** on
+`samples/vuln_shop` — a general-pentest target the team wrote (18 labelled bugs V01–V18), not a CTF. Both dispatch modes found only
+true positives, with no false confirmation:
+
+| Mode | Found | Vulnerabilities (ground-truth label) | False positives |
+|---|---|---|---|
+| `--agent` (single loop) | **2/18** | V07, V18 | 0 |
+| `--agent --planner --worker-concurrency 3` | **3/18** | V07 (CWE-78 cmd injection, `/tools/ping`), V04 (CWE-639 IDOR on orders), V06 (CWE-22 path traversal, `/invoice`) | 0 |
+
+The planner run cost 55 LLM calls (622k in / 5.3k out tokens, under heavy 429 throttling near the end) and every finding was
+quote- or oracle-confirmed on a real response. Two points: (1) the planner conc-3 result reproduces the headline **3.0/18** figure
+from the XBOW measurements, but here on a target **outside the benchmark suite** — the strongest single piece of generality evidence,
+since the same mechanism yields the same number on a non-CTF application. (2) The planner beat the single agent loop (2 → 3), as
+expected from the K=3 design: it split the orders-IDOR (V04) and the invoice path-traversal (V06) into separate intents instead of
+collapsing them. Zero false positives in both modes is consistent with the in-sample oracle result (0/28 falsely confirmed, §4.5).
+These are single runs per mode (not powered for variance) and `vuln_shop`'s ground truth was written by the team, but the finding —
+real vulnerabilities of the expected classes on a non-CTF target, with no code changes — answers the overfitting concern directly.
+
 ## 4.6 RQ4 - Deterministic verification (partially measured, SAST layer only)
 
 | Change | Result |
