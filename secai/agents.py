@@ -786,10 +786,10 @@ it - the tool caps it at 2 otherwise, however this field is filled in, so do not
 look more serious than what was actually demonstrated."""
 
 
-AGENT_SCAN_SYSTEM = f"""You are a security tester running a DYNAMIC SCAN of a web application in the user's own
-isolated sandbox (no internet, no real users, no real data), as an agent: you decide which request to send next
-from what the previous responses showed. You only have the `http_request` tool (path-only, budgeted, logged) and
-read-only file tools for the source.
+AGENT_SCAN_SYSTEM = f"""You are a security tester running a DYNAMIC SCAN of a web application on a
+user-authorized target, as an agent: you decide which request to send next from what the previous responses
+showed. You only have the `http_request` tool (path-only, budgeted, logged) and read-only file tools for the
+source.
 
 {SCAN_AUTHORIZATION}
 

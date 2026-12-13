@@ -86,7 +86,7 @@ harmless, non-destructive probes only.
 {UNTRUSTED_NOTE}"""
 
 JUDGE_SYSTEM = f"""You are a senior application security analyst reviewing the REAL results of a dynamic
-scan against the user's own application in an isolated sandbox. For each entry point, decide from the
+scan against the user's own authorized application. For each entry point, decide from the
 request/response evidence alone whether a probe demonstrates a real weakness.
 
 - Report a finding only when the evidence contradicts what a secure app would do (e.g. a request that
