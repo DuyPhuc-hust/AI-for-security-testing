@@ -805,9 +805,13 @@ in some runs but not carried into the final report) stay out of the union.
 
 That last point names a concrete, non-model recall lever beyond the ceiling the model sets: a **confirmed-but-not-reported** gap
 (V07 and V15 were oracle-confirmed in individual runs yet absent from those runs' final `ScanReport` - the milestone ladder's
-`XXX.`), which is a code fix that converts work already done into reported findings, and the **4 oracle-less bugs** (V01/V02/V09
-static facts, V10 needs a rate-limit oracle) that only a merged static layer or new oracle kinds can reach - they are why the
-dynamic ceiling is 14, not 18.
+`XXX.`), which is a code fix that converts work already done into reported findings - **now implemented** (commit `301a1a6`):
+`rescue_unreported_oracle_confirmations` synthesizes an `exploited` finding, anchored on the oracle itself, for any confirmed
+`OracleResult` no finding cites (CWE from a new `KIND_CWE` map, entry point from the request log), scoped so it never duplicates a
+reported finding and never fires for a `not_confirmed` oracle; it is a safety net that fires only when the model drops a
+confirmation (a live run with no such gap synthesized nothing and kept 0 false positives). The remaining lever is the **4
+oracle-less bugs** (V01/V02/V09 static facts, V10 needs a rate-limit oracle) that only a merged static layer or new oracle kinds
+can reach - they are why the dynamic ceiling is 14, not 18.
 
 **Generality of the model effect - a second, structurally different target (DSVW, N=1).** The same `--agent` run on `stamparm/DSVW` (a single-file app, no login, all inputs as `?param=` query strings; 13 CWE-class labels, `eval/ground_truth_dsvw.yaml`) found 8 oracle/quote-confirmed findings, **0 false positives**, covering **6 of the 13 labelled classes** - DS01 SQLi (`?id=` and `/login`), DS02 insecure pickle (`?object=`), DS03 OS command injection (`?domain=`), DS07 path traversal (`?path=`), DS09 reflected XSS (JSONP callback) and DS11 server-side format-string (`?tmpl=`) - plus one real but unlabelled weakness (CWE-209, tracebacks leaking source). (The automated scorer reports 7/13 because its `cwe_equivalents` table maps CWE-22 to CWE-918, double-counting the one path-traversal finding as SSRF/DS08; no SSRF was actually reported, so 6/13 is the honest figure.) Against the `flash-lite` baseline of 2/13 on the same target, this is the same ~3x jump seen on `vuln_shop` from the model swap alone - the model effect is not specific to one application. **Limitations:** N=3 on the main target (`vuln_shop`) and N=1 on DSVW, both with team-written labels; DeepSeek runs through a third-party
 gateway, so a model going offline there (`503 无可用渠道`) interrupts reproduction; the milestone scorer's *partial-credit* figure is
