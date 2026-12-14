@@ -476,6 +476,17 @@ def test_xpath_injection_uses_a_boolean_differential_or_an_xpath_error():
     assert xpath_injection(lambda v: Resp(500, "XPathEvalError: Invalid expression") if "'" in v else Resp(200, "ok"), "a").kind == "xpath_error_signature"
     assert xpath_injection(lambda v: Resp(500, "XPathEvalError: Invalid expression"), "a").verdict == "not_confirmed"      # the baseline already errors
 
+    # Regression: the caller passed a value that REALLY EXISTS, so the raw baseline is itself a match (a surname),
+    # while the FALSE condition matches nothing ("-"). A working injection must still confirm - the FALSE answer
+    # is compared to a non-matching reference, not to the matching baseline (DSVW's ?name=dian, CWE-643).
+    def existing(v):
+        if v == "dian":
+            return Resp(200, "<b>Surname:</b> ricci")                           # the real record for 'dian'
+        if v.endswith("'1'='1") or v.endswith("1=1"):
+            return Resp(200, "<b>Surname:</b> vargas")                          # TRUE: matches every user
+        return Resp(200, "<b>Surname:</b> -")                                   # anything else (incl. FALSE and base+canary): no match
+    assert xpath_injection(existing, "dian").verdict == "confirmed"
+
 
 HOME = Resp(200, "Welcome to the shop " + " ".join(f"product{i} price{i}" for i in range(40)))
 

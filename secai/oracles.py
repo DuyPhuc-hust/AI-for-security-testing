@@ -320,7 +320,11 @@ def open_redirect(send: Callable[[str], Resp], repeats: int = REPEATS) -> Oracle
                         f"{form.format(host='<host>')!r} redirected to a host the request supplied ({repeats}/{repeats} times, Location {loc[:80]!r}); the control path stayed local")
 
 
-_PASSWD = re.compile(r"(?m)^root:[x*!]?:0:0:")
+# `root:...:0:0:` is a distinctive /etc/passwd signature. Anchored not to the line start but to a non-word
+# boundary, so it still matches when the file's content is reflected INLINE inside a tag or quote
+# (`<data>root:x:0:0:...`, as an XXE that serialises the parsed document does - DSVW) and not just at the start
+# of its own line; `proot:x:0:0:` mid-identifier is still rejected.
+_PASSWD = re.compile(r"(?<![A-Za-z0-9_])root:[x*!]?:0:0:")
 _WININI = re.compile(r"(?im)^\[(?:fonts|extensions|mci extensions|drivers|boot loader)\]")
 _WEBXML = re.compile(r"</web-app>", re.I)
 
@@ -454,6 +458,12 @@ def xpath_injection(send: Callable[[str], Resp], base: str, repeats: int = REPEA
         return OracleResult("not_confirmed", "xpath_boolean_differential", f"the baseline answers differently from one request to the next (length moves by {noise:.0%}), so a difference between the TRUE and FALSE answers would prove nothing")
     margin = max(LENGTH_RATIO, 2 * noise)
     wn = _word_noise(send, base, base_resp)
+    # A second non-attack reference that matches no record: `base` plus a canary. The FALSE condition has to look
+    # like a non-attack response - but "non-attack" can be EITHER the raw baseline OR this non-matching one, and
+    # FALSE resembling just one of them is enough. The raw baseline alone is not safe: if the caller passed a
+    # value that really exists (DSVW's ?name=dian, CWE-643), the baseline is itself a MATCH, so FALSE (no match)
+    # differs from it and a working injection is missed.
+    nomatch_resp = send(f"{base}{canary()}")
     for true_v, false_v in ((f"{base}' or '1'='1", f"{base}' and '1'='2"), (f"{base} or 1=1", f"{base} and 1=2")):
         separated = True
         for _ in range(repeats):
@@ -462,13 +472,15 @@ def xpath_injection(send: Callable[[str], Resp], base: str, repeats: int = REPEA
                 m = XPATH_ERRORS.search(r.text)
                 if m:
                     return OracleResult("confirmed", "xpath_error_signature", f"an XPath error ({m.group(0)[:60]!r}) appears under the attack value and not in the baseline")
-            if not _differs_by(t, f, margin, wn, true_v + " " + false_v) or _differs_by(base_resp, f, margin, max(wn, 0)):
+            false_is_non_attack = (not _differs_by(base_resp, f, margin, max(wn, 0))
+                                   or not _differs_by(nomatch_resp, f, margin, max(wn, 0)))
+            if not _differs_by(t, f, margin, wn, true_v + " " + false_v) or not false_is_non_attack:
                 separated = False
                 break
         if separated:
             return OracleResult("confirmed", "xpath_boolean_differential",
-                                f"the TRUE condition ({true_v!r}) answers unlike the FALSE one ({false_v!r}), which answers like the baseline, {repeats}/{repeats} times")
-    return OracleResult("not_confirmed", "xpath_boolean_differential", "no TRUE/FALSE pair separated from each other against the baseline")
+                                f"the TRUE condition ({true_v!r}) answers unlike the FALSE one ({false_v!r}), which answers like a non-matching baseline, {repeats}/{repeats} times")
+    return OracleResult("not_confirmed", "xpath_boolean_differential", "no TRUE/FALSE pair separated from each other against a non-matching baseline")
 
 
 def _contained(home: str, resp: str) -> float:
