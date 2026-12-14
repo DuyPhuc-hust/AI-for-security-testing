@@ -798,10 +798,21 @@ by a stronger non-refusing model instead of `flash-lite`, lifts recall from ~2/1
 the scan logic. This is exactly what §4.5.1 had hypothesised but `flash`'s refusal had blocked proving. (2) **The planner buys no
 recall over the single agent loop here** - both mean 0.67 - while costing ~4x the tokens and ~7x the LLM calls; for a capable model
 the one continuous `--agent` loop is the cost-efficient choice, and the planner/worker split earns its keep (if at all) only with a
-weaker model that needs the decomposition. (3) **Repeat-and-union is a model-independent recall lever:** the union of three `--agent`
-runs reaches 12/14 against a 9.3/14 single-run mean - different runs confirm different subsets, so an ensemble (secai already has
-`--vote`) recovers much of the per-run variance. Only V12 (a race condition, hard to confirm) and V15 (host-header, oracle-confirmed
-in some runs but not carried into the final report) stay out of the union.
+weaker model that needs the decomposition. (3) **Repeat-and-union is a model-independent recall lever, and it is the decisive one:**
+different runs confirm different subsets, so the union of several `--agent` runs recovers the per-run variance. Measured on a fresh
+**N=5** DeepSeek `--agent` batch (`eval/results/2026-12-14/ensemble_deepseek_agent/`, scored by the new `union_milestones` /
+`combined_union` in `eval/milestone_scoring.py`), per-run binary recall was 0.79 / 0.57 / 0.79 / 0.71 / 0.79 (mean ~0.73), and the
+**cumulative dynamic union climbs 11/14 (N=1) → 13/14 (N=3) → 14/14 (N=5)** — by five runs *every* oracle-backed bug had been
+reported with evidence in *some* run. Folding in the deterministic static layer (+4/4), the **combined recall reaches 18/18 = 1.00
+at N=5** (95% CI 0.82–1.00): 15/18 at N=1, 17/18 at N=3, 18/18 at N=5. Crucially this is **not bought with false positives**: across
+all 58 exploited findings in the five runs, *zero* were spurious — the 7 whose CWE label falls outside the ground-truth list are all
+real weaknesses, either the same seeded bug under an adjacent CWE (V13 "negative quantity" tagged CWE-1284/840 instead of CWE-20;
+V15 "forged reset host" tagged CWE-640/644 instead of CWE-346/601 — the exact-CWE mismatch the milestone ladder penalises, which is
+why *some* run is needed to tag each correctly) or a genuine unlabelled finding (a session cookie issued without the `Secure`
+attribute, CWE-614). So the ensemble lifts recall to the full 18 with no loss of precision — a model-independent lever that reaches
+the ceiling the static layer and the strong model jointly set. (The earlier hand-counted "union of three = 12/14" is superseded by
+this measured curve; note secai's `--vote` flag is module 4's PR-review quorum, a different mechanism — the dynamic-scan ensemble is
+the new union scorer, not that flag.)
 
 That last point names a concrete, non-model recall lever beyond the ceiling the model sets: a **confirmed-but-not-reported** gap
 (V07 and V15 were oracle-confirmed in individual runs yet absent from those runs' final `ScanReport` - the milestone ladder's
@@ -826,10 +837,11 @@ debug from env, a real lockout) it fires **0** — a clean differential that sho
 deterministic it is **not** subject to model variance: it adds a constant **4/4** to every run. The milestone scorer
 (`eval/milestone_scoring.py`) credits these on their own `statically_detected` rung and combines the two layers into one 18-bug
 picture (`combined_binary_recall`): the dynamic 14 plus the static 4. This **lifts the measurable ceiling from 14 to 18**, so the
-headline recall figures, holding the deterministic static +4 constant, become: DeepSeek `--agent` mean **13.3/18** (from 9.3/14),
-its best single run / union-of-three **16/18** (from 12/14), and the `flash-lite` baseline **6/18** (from ~2/14). (Scored
-end-to-end on a real saved `vuln_shop` run with the layer attached, a dynamic 4/14 run becomes a combined **8/18** — the +4 is
-genuine, verified against the real source, not asserted.) The layer is on by default (`--no-static-layer` disables it) and
+headline recall figures, holding the deterministic static +4 constant, become: DeepSeek `--agent` single-run mean **13.3/18** (from
+9.3/14), and — the decisive result — the **union of a fresh N=5 `--agent` batch reaches 18/18** (from a dynamic union of 14/14; see
+the measured N=1→5 curve above), against the `flash-lite` baseline **6/18** (from ~2/14). (Scored end-to-end on a real saved
+`vuln_shop` run with the layer attached, a dynamic 4/14 run becomes a combined **8/18** — the +4 is genuine, verified against the
+real source, not asserted.) The layer is on by default (`--no-static-layer` disables it) and
 documented in `docs/changelog.md`.
 
 **Generality of the model effect - a second, structurally different target (DSVW, N=1).** The same `--agent` run on `stamparm/DSVW` (a single-file app, no login, all inputs as `?param=` query strings; 13 CWE-class labels, `eval/ground_truth_dsvw.yaml`) found 8 oracle/quote-confirmed findings, **0 false positives**, covering **6 of the 13 labelled classes** - DS01 SQLi (`?id=` and `/login`), DS02 insecure pickle (`?object=`), DS03 OS command injection (`?domain=`), DS07 path traversal (`?path=`), DS09 reflected XSS (JSONP callback) and DS11 server-side format-string (`?tmpl=`) - plus one real but unlabelled weakness (CWE-209, tracebacks leaking source). (The automated scorer reports 7/13 because its `cwe_equivalents` table maps CWE-22 to CWE-918, double-counting the one path-traversal finding as SSRF/DS08; no SSRF was actually reported, so 6/13 is the honest figure.) Against the `flash-lite` baseline of 2/13 on the same target, this is the same ~3x jump seen on `vuln_shop` from the model swap alone - the model effect is not specific to one application. **Limitations:** N=3 on the main target (`vuln_shop`) and N=1 on DSVW, both with team-written labels; DeepSeek runs through a third-party

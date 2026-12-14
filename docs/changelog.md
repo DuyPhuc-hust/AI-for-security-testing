@@ -4444,3 +4444,19 @@ Có ngữ cảnh, không phải grep: `hashlib.md5` dùng làm cache key (decoy 
 Scorer (`eval/milestone_scoring.py`) chấm 4 lỗi này trên bậc `statically_detected` riêng và gộp hai lớp thành một bức tranh 18 lỗi (`combined_binary_recall`). Trần đo được **14 → 18**; giữ +4 static cố định, các số recall đầu bảng thành: DeepSeek `--agent` mean **13.3/18** (từ 9.3/14), best/union **16/18** (từ 12/14), flash-lite **6/18** (từ ~2/18). Chấm end-to-end trên một run `vuln_shop` đã lưu: dynamic 4/14 → combined **8/18** (+4 là thật, kiểm trên source thật).
 
 Mặc định bật (`--no-static-layer` để tắt); mục mới `static_findings` trong `ScanReport`, phần "Static layer" trong report markdown, flag CLI, hàm `append_static_layer`. Test: `tests/test_static_smells.py` (10 ca: 4 lỗi đúng dòng, decoy MD5 bị bỏ, fixed sạch, các biến thể từng detector, tích hợp scorer). Suite liên quan xanh.
+
+## 2026-12-14 (tiếp): đo **ensemble (repeat-and-union)** bằng DeepSeek — đòn bẩy recall không-phải-model đạt trần 18/18
+
+Đo đòn bẩy cuối: union nhiều run `--agent`. Thêm scorer union vào `eval/milestone_scoring.py` (`union_milestones`: OR qua các run; `combined_union`: gộp với lớp static deterministic) — khác `aggregate_milestones` (chỉ mean). secai `--vote` là quorum của module 4 (PR review), **không** phải cơ chế này.
+
+Chạy mới **N=5** `--agent` DeepSeek `deepseek-v4.1-flash` trên `vuln_shop` (`eval/results/2026-12-14/ensemble_deepseek_agent/`, `--no-external-tools` để đo thuần agent). Recall từng run (binary/14): 0.79/0.57/0.79/0.71/0.79 (mean ~0.73).
+
+| N | union dynamic /14 | combined /18 | 95% CI |
+|---|---|---|---|
+| 1 | 11 | 15 | 0.61–0.94 |
+| 3 | 13 | 17 | 0.74–0.99 |
+| 5 | **14** | **18** | **0.82–1.00** |
+
+**Union 5 run phủ hết 14 bug oracle** (không sót) + static 4/4 → **combined 18/18 = 1.00**. **0 dương tính giả bịa đặt:** trong 58 finding `exploited` của 5 run, 7 finding có CWE ngoài nhãn nhưng đều là lỗi thật — V13 (số âm) gắn CWE-1284/840 thay CWE-20; V15 (host giả) gắn CWE-640/644 thay CWE-346/601 (đúng lỗi, sai nhãn CWE — chính thứ milestone phạt, nên cần *vài* run mới gắn đúng); và 1 lỗi thật ngoài nhãn (cookie thiếu `Secure`, CWE-614). Không có lỗ hổng ảo.
+
+Kết luận: ensemble repeat-and-union là đòn bẩy recall không-phụ-thuộc-model; với model mạnh không-từ-chối + lớp static deterministic, đạt **trần đầy đủ 18/18 không mất precision**. Test: `tests/test_static_smells.py` thêm 2 ca union. Chi tiết: chuong4 §4.5.1.

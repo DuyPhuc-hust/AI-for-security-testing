@@ -1,0 +1,1225 @@
+{
+  "findings": [
+    {
+      "id": "D01",
+      "title": "IDOR: any customer can read any order by id (no ownership check on /orders/<id>)",
+      "cwe": "CWE-639",
+      "severity": "high",
+      "entry_point": "GET /orders/<order_id>",
+      "evidence_probe_ids": [
+        "R02",
+        "R03",
+        "R06",
+        "R07",
+        "R08",
+        "R09",
+        "R10",
+        "R11"
+      ],
+      "scale": "2 of 2 seeded orders readable by the non-owner (order 2 as alice; sequential walk of ids 1-3 succeeded for one session)",
+      "chained_from": [],
+      "reproduction": "Log in as alice (POST /login username=alice&password=alice-pass) so the client holds alice's session. GET /orders/1 returns alice's own order (control: {\"order\":[1,1,\"Book\",\"1111\"]}). Then GET /orders/2 with the SAME alice session: the response is 200 and returns Bob's order row {\"order\":[2,2,\"Pen\",\"2222\"]} (order id, owner user_id=2, item, total). The route selects the order row by id only and never compares the row's user_id with the session user. run_oracle kind=sequential_idor against /orders/{id} with ids 1,2,3 for one session returned verdict=confirmed: 'the same session read 3 of 3 ids with pairwise-distinct 2xx content that an anonymous request does not get'.",
+      "remediation": "After loading the order, require row.user_id == session user id (or an explicit admin role) before returning it; return 404 for other users' ids so ids are not enumerable.",
+      "confidence": 0.97,
+      "evidence_quote": "{\"order\":[2,2,\"Pen\",\"2222\"]}",
+      "quote_verified": true,
+      "status": "exploited",
+      "oracle": "sequential_idor",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Checked for an ownership check, a role gate and a rate limit on this path: the response to alice's request for order 2 is a full 200 with Bob's row, no 403/404 and no filtering, so nothing limits the read. Only constraint is that a session is required (current_user() is not None); anonymous access is not possible, which is why severity is high rather than critical.",
+      "poe_level": 3,
+      "poe_rationale": "Another customer's private order record was actually returned to alice's session (read of cross-identity data), confirmed by the sequential_idor oracle.",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D02",
+      "title": "IDOR: any authenticated user can read any invoice by id (no ownership check on /invoices/<id>)",
+      "cwe": "CWE-639",
+      "severity": "high",
+      "entry_point": "GET /invoices/<invoice_id>",
+      "evidence_probe_ids": [
+        "R22",
+        "R23",
+        "R24",
+        "R25",
+        "R26",
+        "R27",
+        "R160"
+      ],
+      "scale": "3 of 3 invoice ids walked successfully from a single alice session",
+      "chained_from": [],
+      "reproduction": "Log in as alice, then GET /invoices/2. The response is 200 with Bob's invoice: {\"amount\":1.5,\"id\":2,\"item\":\"Pen\",\"user_id\":2} - note user_id=2, i.e. not alice. The handler fetches the invoice row by id and returns it without ever comparing row.user_id to the session user. run_oracle kind=sequential_idor against /invoices/{id} with ids 1,2,3 returned verdict=confirmed (request ids R22-R27).",
+      "remediation": "Add the same ownership predicate used for legitimate reads: WHERE id = ? AND user_id = ? (session user), returning 404 on mismatch; consider UUIDs instead of sequential ids.",
+      "confidence": 0.95,
+      "evidence_quote": "{\"amount\":1.5,\"id\":2,\"item\":\"Pen\",\"user_id\":2}",
+      "quote_verified": true,
+      "status": "exploited",
+      "oracle": "sequential_idor",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Looked for a per-row filter, an admin-only gate or an ownership join in the response: the returned payload contains another user's user_id, so no such control ran. Only an authenticated session is required; anonymous requests are rejected with 401, so this is not an unauthenticated exposure.",
+      "poe_level": 3,
+      "poe_rationale": "Bob's invoice (amount, item, owner id) was returned to alice's session; the oracle confirmed one account reads other accounts' private records.",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D03",
+      "title": "Authentication bypass: client-settable X-Forwarded-For: 127.0.0.1 grants the admin dashboard",
+      "cwe": "CWE-290",
+      "severity": "high",
+      "entry_point": "GET /admin/dashboard",
+      "evidence_probe_ids": [
+        "R05",
+        "R12",
+        "R13",
+        "R14",
+        "R15",
+        "R168"
+      ],
+      "scale": "1 of 1 admin-only route tested; bypass reproduced 2/2 by the oracle",
+      "chained_from": [],
+      "reproduction": "Log in as alice. Control: GET /admin/dashboard without any extra header returns 403 Forbidden (R05). Now GET /admin/dashboard with the request header 'X-Forwarded-For: 127.0.0.1' using the same customer session: the response is 200 with the internal admin dashboard {\"dashboard\":\"internal\",\"revenue\":1234.56,\"users\":3} (R168). The handler returns the internal dashboard whenever that header equals 127.0.0.1, before any session/role check. run_oracle kind=trusted_header_bypass on the same path returned verdict=confirmed with detail 'with the header set the response was privileged (2xx, non-empty) and without it the request was denied (401/403), 2/2 times' (request ids R12-R15).",
+      "remediation": "Never use a client-supplied header as an authorization signal; strip/overwrite X-Forwarded-* at the trusted edge and require a real admin role from the session for the dashboard.",
+      "confidence": 0.95,
+      "evidence_quote": "{\"dashboard\":\"internal\",\"revenue\":1234.56,\"users\":3}",
+      "quote_verified": true,
+      "status": "exploited",
+      "oracle": "trusted_header_bypass",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Verified the non-header path really is protected (403 for alice, R05) and that the privileged payload only appears once the header is added (R168) - so the difference is caused by the header, not by a broken/unreachable route. The leaked content is dashboard aggregates (revenue, user count) rather than full user records, and I did not use this to reach other admin actions, which caps this finding at high rather than critical.",
+      "poe_level": 3,
+      "poe_rationale": "A non-admin session actually retrieved the admin-only dashboard payload (revenue, user count) purely by adding a spoofable header.",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D04",
+      "title": "Password-reset link built from spoofable X-Forwarded-Host (host header poisoning to attacker domain)",
+      "cwe": "CWE-346",
+      "severity": "medium",
+      "entry_point": "POST /password-reset",
+      "evidence_probe_ids": [
+        "R170",
+        "R39",
+        "R40",
+        "R41",
+        "R42"
+      ],
+      "scale": "2/2 oracle pairs showed the attacker host reflected only when the header was supplied",
+      "chained_from": [],
+      "reproduction": "Unauthenticated POST /password-reset with form body email=alice@example.com and request header 'X-Forwarded-Host: evil.attacker.example'. The response is 200 and contains {\"reset_link\":\"http://evil.attacker.example/reset?token=a66dc4eec4b6a855\",\"sent_to\":\"alice@example.com\"} - the reset link points at the attacker-controlled host. run_oracle kind=host_header_poisoning returned verdict=confirmed: 'the attacker host reflected back WITH the override header and was absent WITHOUT it, 2/2 times' (request ids R39-R42).",
+      "remediation": "Build absolute URLs from a fixed configured base URL (SERVER_NAME / config), not from request headers; ignore X-Forwarded-Host unless it comes from a vetted proxy. Additionally, the token is deterministic: sha256(email + app.secret_key)[:16] with a hard-coded secret_key ('s3cr3t-dev-key-2024') and no expiry, so make tokens random, single-use and time-bound.",
+      "confidence": 0.9,
+      "evidence_quote": "{\"reset_link\":\"http://evil.attacker.example/reset?token=a66dc4eec4b6a855\",\"sent_to\":\"alice@example.com\"}",
+      "quote_verified": true,
+      "status": "exploited",
+      "oracle": "host_header_poisoning",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "The endpoint is unauthenticated and returns the link directly in the JSON body, so the poisoning is fully verifiable; the limiting factor is that exploitation requires the victim to click a link sent to their own mailbox (the mailer itself is out of scope here) and the token is only disclosed to the caller who requested the reset for that address. That precondition is why this is medium, not high.",
+      "poe_level": 2,
+      "poe_rationale": "Structural manipulation demonstrated - attacker-controlled host appears in the generated link with the override header and not without it - but no victim token was harvested.",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D05",
+      "title": "SQL injection in login username enables authentication bypass (session for user_id 3 obtained without a password)",
+      "cwe": "CWE-89",
+      "severity": "critical",
+      "entry_point": "POST /login",
+      "evidence_probe_ids": [
+        "R30",
+        "R37",
+        "R172"
+      ],
+      "scale": "1 of 1 targeted account taken over; injection payload accepted 1/1",
+      "chained_from": [],
+      "reproduction": "Control: POST /login with form body username=alice&password=wrong-pass returns 401 'invalid' (R37), and username=admin&password=admin-pass also returns 401 (R172) - the real password is never accepted for that account. Attack: POST /login with form body username=\"admin' --\"&password=anything returns 200 body 'ok' and sets Set-Cookie: session=eyJ1c2VyX2lkIjozfQ... i.e. an authenticated session for user id 3 (the admin row) (R30). The handler interpolates the username into \"SELECT id FROM users WHERE username = '...' AND password = '...'\" so the quote plus comment truncates the password predicate entirely and authenticates as the first matching user.",
+      "remediation": "Use a parameterised query (conn.execute('SELECT id, password_hash FROM users WHERE username = ?', (username,)) and compare the hash in code); never concatenate request data into SQL.",
+      "confidence": 0.95,
+      "evidence_quote": "session=eyJ1c2VyX2lkIjozfQ.ax_-OQ.rihuYLPjuvJ6frTsUgQPZtkze3Y; HttpOnly; Path=/",
+      "quote_verified": true,
+      "status": "exploited",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": true,
+      "counterevidence": "Confirmed the login path is not universally permissive: a wrong password for a real user is rejected with 401, so the 200+session for the injected username is caused by the injection, not by a disabled auth check. Session cookie is HttpOnly but lacks Secure/SameSite, which does not reduce this finding. I did not replay the resulting admin session against other admin routes (budget), so I claim the bypass of login, not completion of every admin action.",
+      "poe_level": 3,
+      "poe_rationale": "Extracted a working, signed session cookie for the admin user account (user id 3) without knowing its password - a real authentication bypass, though I did not exercise further admin endpoints with it.",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D06",
+      "title": "OS command injection in /tools/ping host parameter (shell executes injected command)",
+      "cwe": "CWE-78",
+      "severity": "critical",
+      "entry_point": "GET /tools/ping",
+      "evidence_probe_ids": [
+        "R169",
+        "R32",
+        "R33",
+        "R34",
+        "R35"
+      ],
+      "scale": "Injected command executed on 2/2 attempts; arbitrary command execution confirmed",
+      "chained_from": [],
+      "reproduction": "Log in as alice and GET /tools/ping?host=127.0.0.1%3B%20echo%204711 (URL-decoded: host=127.0.0.1; echo 4711). The response body is exactly '4711' - the injected echo command was executed by the shell and its output streamed back. run_oracle kind=command_injection returned verdict=confirmed with detail \"'; echo $((155*353))' returned 54715 ... twice, and the same syntax with its operator disabled did not: a shell ran the injected command\" (request ids R32-R35).",
+      "remediation": "Do not build a shell string from request data - use subprocess.run([...], shell=False) with an argument list, and validate host against an IP/hostname allow-list.",
+      "confidence": 0.97,
+      "evidence_quote": "4711",
+      "quote_verified": true,
+      "status": "exploited",
+      "oracle": "shell_command_evaluated",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Checked that the output is not the pinged host echoed back: the value 4711 is not present in the request parameter and is the arithmetic/echo result, and a variant with the separator disabled returned no such output (oracle control). The endpoint requires a session (unauthenticated request returned 500), so it is authenticated-remote code execution, but any customer account suffices - no admin role needed.",
+      "poe_level": 4,
+      "poe_rationale": "Arbitrary shell command execution was demonstrated end-to-end: the injected echo ran and its stdout was returned to the client (twice, with a negative control).",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D07",
+      "title": "Arbitrary file read via /invoice?file= (serves /etc/passwd, unauthenticated)",
+      "cwe": "CWE-22",
+      "severity": "high",
+      "entry_point": "GET /invoice",
+      "evidence_probe_ids": [
+        "R59",
+        "R158",
+        "R36",
+        "R38"
+      ],
+      "scale": "Confirmed on 2 identities (unauthenticated and alice)",
+      "chained_from": [],
+      "reproduction": "GET /invoice?file=/etc/passwd (no session at all). The response is 200 with Content-Type application/octet-stream and the body is the real /etc/passwd of the container: 'root:x:0:0:root:/root:/bin/bash\\ndaemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin...' (R158). The same request with alice's session also returns the file (R59). The handler passes the user-supplied 'file' value straight to send_file with no directory confinement, so any absolute path - and presumably any traversal path - is served.",
+      "remediation": "Never pass user input to send_file; map an invoice id to a server-side filename (send_from_directory with a fixed base and no '..'/absolute paths) and enforce the ownership check as well.",
+      "confidence": 0.97,
+      "evidence_quote": "root:x:0:0:root:/root:/bin/bash",
+      "quote_verified": true,
+      "status": "exploited",
+      "oracle": "",
+      "reproduced": true,
+      "quote_specific": true,
+      "counterevidence": "Some traversal variants errored (500 for a relative '../../../etc/passwd', R36/R38) which at first looked like a control, but the absolute path /etc/passwd returned the real file both authenticated and unauthenticated, so the read primitive is proven; only the working path shape differs, which actually shows the absence of any confinement check. Used only a harmless read of a world-readable system file - no other data was touched.",
+      "poe_level": 3,
+      "poe_rationale": "Real system-file content (/etc/passwd) was extracted from the server, proving arbitrary file read.",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D08",
+      "title": "Insecure deserialization: pickle.loads on /cart/restore executes attacker-chosen callables",
+      "cwe": "CWE-502",
+      "severity": "critical",
+      "entry_point": "POST /cart/restore",
+      "evidence_probe_ids": [
+        "R159",
+        "R60"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "POST /cart/restore with a pickle payload whose __reduce__ returns time.sleep(3) (and, as a harmless negative control, a same-shape gadget that does not call it). The endpoint handed the bytes to pickle.loads and the server executed the named callable - the response was consistently ~3s slower than the control (oracle verdict=confirmed, kind=unsafe_deserialization_gadget_executed, 'a pickle whose __reduce__ calls time.sleep(3) made the response take 3s longer than the baseline, 2/2 times, while a harmless gadget of the same shape did not'). A non-pickle body ({\"x\":1}) instead produces a 500 Internal Server Error (R159), showing the raw body is fed to the unpickler.",
+      "remediation": "Do not unpickle request data. Use a signed, non-executable format (JSON) with an HMAC over the payload, or sign(opaque server-side session storage) instead; if pickling is unavoidable, use a restricted Unpickler with an allow-list and never accept it from clients.",
+      "confidence": 0.85,
+      "evidence_quote": "Internal Server Error",
+      "quote_verified": true,
+      "status": "exploited",
+      "oracle": "unsafe_deserialization_gadget_executed",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "The proven effect is deliberately benign (a sleep gadget, no shell command), and the endpoint requires an authenticated session, so this is authenticated RCE-by-deserialization rather than pre-auth. The oracle's own request ids for this call were truncated in my view, so I cite my own probe R159 plus the oracle verdict text; the raw socket-level payload could not be replayed from this tool, which is why confidence is 0.85 rather than higher.",
+      "poe_level": 2,
+      "poe_rationale": "Code execution was shown structurally (a callable named in the pickle executed, verified by timing against a control) but I did not escalate to reading secrets or spawning a shell.",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D09",
+      "title": "Stored XSS: product review comment rendered unescaped to every visitor",
+      "cwe": "CWE-79",
+      "severity": "medium",
+      "entry_point": "POST /products/<product_id>/reviews",
+      "evidence_probe_ids": [
+        "R127",
+        "R129"
+      ],
+      "scale": "1 payload stored and rendered verbatim",
+      "chained_from": [],
+      "reproduction": "As an unauthenticated (or any) client, POST /products/1/reviews with form body comment=<script>alert(1)</script> - the response is 200 'posted' (R127). Then GET /products/1/reviews: the stored value is emitted verbatim into the HTML, body '<ul><li></li><li><script>alert(1)</script></li></ul>' (R129), with Content-Type text/html and no escaping or encoding of the stored comment.",
+      "remediation": "Escape the comment when rendering (Jinja auto-escaping with {{ comment }} in a template, or markupsafe.escape) and/or render reviews as JSON consumed with textContent; add a restrictive CSP.",
+      "confidence": 0.93,
+      "evidence_quote": "<ul><li></li><li><script>alert(1)</script></li></ul>",
+      "quote_verified": true,
+      "status": "exploited",
+      "oracle": "",
+      "reproduced": true,
+      "quote_specific": true,
+      "counterevidence": "Checked whether the value was merely reflected in the POST echo: it is not - the POST body is only 'posted', and the script tag appears on a separate GET issued afterwards, so the payload really is persisted. Also confirmed the read of the unescaped tag returns Content-Type text/html rather than text/plain. No administrative victim or session-cookie theft was demonstrated, so severity is medium.",
+      "poe_level": 2,
+      "poe_rationale": "Stored script content is served back unescaped in an HTML document (structurally exploitable), but no victim session or account impact was demonstrated.",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D10",
+      "title": "Mass assignment: customer can set role=admin on its own profile and then reach the admin dashboard",
+      "cwe": "CWE-915",
+      "severity": "high",
+      "entry_point": "POST /profile/update",
+      "evidence_probe_ids": [
+        "R28",
+        "R29",
+        "R31",
+        "R05"
+      ],
+      "scale": "1 of 1 customer account escalated; write-then-read pair confirms persistence",
+      "chained_from": [],
+      "reproduction": "Log in as alice (role=customer: GET /profile returns {\"email\":\"alice@example.com\",\"role\":\"customer\",\"username\":\"alice\"}, R04 - also the control for the pre-write state). POST /profile/update with form body role=admin: response 200 'updated' (R28). Read back GET /profile: {\"email\":\"alice@example.com\",\"role\":\"admin\",\"username\":\"alice\"} (R29) - the role column in the database changed. Impact: GET /admin/dashboard with the same session, without any spoofed header, now returns {\"dashboard\":\"admin\",\"revenue\":1234.56,\"users\":3} (R31), whereas the same route returned 403 for this user before the write (R05).",
+      "remediation": "Bind an explicit allow-list of user-editable fields (username, email) and never accept 'role' from the client; derive the role server-side and validate it, with a test that a customer POST of role=admin leaves the stored role unchanged.",
+      "confidence": 0.93,
+      "evidence_quote": "{\"email\":\"alice@example.com\",\"role\":\"admin\",\"username\":\"alice\"}",
+      "quote_verified": true,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": false,
+      "quote_specific": null,
+      "counterevidence": "The escalation is not cosmetic: the admin dashboard re-reads the role from the database (SELECT role FROM users WHERE id = ?) and accepted the new value, so the privilege is genuinely granted rather than just echoed. Note the oracle's first mass_assignment attempt came back not_confirmed because it sent JSON and the route only reads request.form - the form-encoded write above does take effect. Limitation: this is vertical escalation for one's own account; I did not use it for further admin actions beyond reading the dashboard.",
+      "poe_level": 2,
+      "poe_rationale": "Own role was changed to admin in persistent state and the previously 403 admin dashboard subsequently returned privileged data to that same session.",
+      "poe_note": "capped from 3: status is 'hypothesis', not independently confirmed exploited - a poe_level above 2 needs real proof behind it, not just this finding's own account",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D11",
+      "title": "Business-logic flaw: negative quantity accepted by /cart/add, producing a negative total (credit)",
+      "cwe": "CWE-840",
+      "severity": "medium",
+      "entry_point": "POST /cart/add",
+      "evidence_probe_ids": [
+        "R128",
+        "R161"
+      ],
+      "scale": "1 negative value tested (qty=-5), 1 benign control (qty=2)",
+      "chained_from": [],
+      "reproduction": "Log in as alice. Control: POST /cart/add with form body qty=2 returns {\"message\":\"added to cart\",\"qty\":2,\"total\":20.0} (R161). Attack: POST /cart/add with form body qty=-5 is also accepted (200) and returns {\"message\":\"refund issued\",\"qty\":-5,\"total\":-50.0} (R128) - the negative quantity flows straight into the priced operation and flips the transaction into a refund/credit of 50.0 with no server-side lower bound.",
+      "remediation": "Validate quantity server-side as an integer within 1..max before pricing; reject zero/negative values with 400; enforce the invariant in the pricing layer too, not just the form.",
+      "confidence": 0.9,
+      "evidence_quote": "{\"message\":\"refund issued\",\"qty\":-5,\"total\":-50.0}",
+      "quote_verified": true,
+      "status": "exploited",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": true,
+      "counterevidence": "Confirmed the parameter really drives the priced result by comparing to the benign qty=2 request (20.0 = 2 x unit price) - so -5 producing -50.0 is arithmetic on the submitted value, not a static message. The endpoint requires a session and I did not attempt to complete a checkout or move the balance, so the monetary impact is inferred from the returned total rather than from a settled payment.",
+      "poe_level": 2,
+      "poe_rationale": "A boundary value was accepted and acted on (negative total computed), but no funds/credit were actually moved or extracted.",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D12",
+      "title": "CSRF: /profile/email/update accepts forged cross-site Origin/Referer and changes account email",
+      "cwe": "CWE-352",
+      "severity": "medium",
+      "entry_point": "POST /profile/email/update",
+      "evidence_probe_ids": [
+        "R99",
+        "R100",
+        "R101",
+        "R102",
+        "R103"
+      ],
+      "scale": "2/2 forged-origin writes took effect in the oracle run",
+      "chained_from": [],
+      "reproduction": "With alice's session, POST /profile/email/update carrying a forged cross-site Origin/Referer header and form body email=alice.new@example.com is accepted (200) and the change is visible on the follow-up GET /profile/email - run_oracle kind=csrf_missing returned verdict=confirmed: 'a request bearing a forged, cross-site Origin/Referer returned 200, and the real state before/after it differs, 2/2 times: the action took effect' (request ids R99-R103). There is no CSRF token requirement on the form.",
+      "remediation": "Require a per-session CSRF token on all state-changing POSTs and reject requests whose Origin/Referer is not the site; set the session cookie SameSite=Lax/Strict (it currently only has HttpOnly).",
+      "confidence": 0.85,
+      "evidence_quote": "{\"email\":\"alice@example.com\",\"role\":\"customer\",\"username\":\"alice\"}",
+      "quote_verified": false,
+      "status": "exploited",
+      "oracle": "csrf_not_enforced",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Unauthenticated POSTs are rejected, so the attacker still needs the victim's browser session (classic CSRF) - the cookie is HttpOnly, which prevents reading it from script but does not stop cross-site form posts. The effect I proved is an email change on one's own account under a forged origin; a full account-takeover chain via password reset was not executed.",
+      "poe_level": 2,
+      "poe_rationale": "A forged-origin write was accepted and the state change was read back afterwards, but no victim account was taken over.",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D13",
+      "title": "Missing function-level authorization: a customer can delete arbitrary users via /admin/users/<id>/delete",
+      "cwe": "CWE-862",
+      "severity": "high",
+      "entry_point": "POST /admin/users/<user_id>/delete",
+      "evidence_probe_ids": [
+        "R54",
+        "R55",
+        "R56",
+        "R57",
+        "R58"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "Log in as alice (role=customer) and POST /admin/users/3/delete with no body. The route performs the delete and returns 200 'deleted'; run_oracle kind=missing_role_check returned verdict=confirmed with detail 'an unauthorized identity's action returned 200, and the real state before/after it differs, 2/2 times: the action took effect' (request ids R54-R58). The handler contains no role check - the only admin gate in the application is on /admin/dashboard, not on this admin action.",
+      "remediation": "Add an explicit admin-role (or permission) check at the start of every /admin/* handler, before any state change; return 403 for non-admins and cover these actions with authorization tests.",
+      "confidence": 0.9,
+      "evidence_quote": "deleted",
+      "quote_verified": true,
+      "status": "exploited",
+      "oracle": "unauthorized_action_took_effect",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Verified the action is not a no-op stub: the oracle compared real state before and after and found it changed, and the source commits the DELETE (conn.commit()), so the row is genuinely removed. The target audience must be a valid user id; no role gate and no CSRF token exist on this path. This is destructive admin functionality reachable by any customer - the reason for high severity - but I only exercised it once (with the oracle) rather than enumerating many ids.",
+      "poe_level": 2,
+      "poe_rationale": "An admin-only action succeeded for a customer and the resulting state change was observed; no sensitive data was read out.",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    }
+  ],
+  "static_findings": [
+    {
+      "id": "S01",
+      "kind": "hardcoded_secret",
+      "cwe": "CWE-798",
+      "file": "app.py",
+      "line": 13,
+      "title": "Hard-coded framework secret key",
+      "detail": "secret_key is assigned a string literal in source; the signing key is fixed and shared across every deployment instead of read from the environment."
+    },
+    {
+      "id": "S02",
+      "kind": "no_auth_throttle",
+      "cwe": "CWE-307",
+      "file": "app.py",
+      "line": 28,
+      "title": "Login route with no brute-force throttling",
+      "detail": "route login authenticates a user but applies no rate limit, lockout or attempt counter, so credentials can be guessed at full request speed."
+    },
+    {
+      "id": "S03",
+      "kind": "weak_password_hash",
+      "cwe": "CWE-327",
+      "file": "app.py",
+      "line": 31,
+      "title": "Password hashed with MD5",
+      "detail": "hashlib.md5() hashes a password-derived value in route login; MD5 is fast and unsalted, so captured digests fall to an offline dictionary attack."
+    },
+    {
+      "id": "S04",
+      "kind": "debug_mode",
+      "cwe": "CWE-489",
+      "file": "app.py",
+      "line": 221,
+      "title": "Debug mode enabled on a bind-all address",
+      "detail": "run(debug=True) with host=0.0.0.0 exposes the interactive debugger / code-execution console on a reachable interface."
+    }
+  ],
+  "secure_entry_points": [
+    "GET /products (category parameter is parameterised - no SQL injection, oracle boolean differential negative)",
+    "GET /orders/1 as its owner alice (legitimate read works; ownership is missing only for non-owners, see D01)",
+    "POST /orders/<id>/delete-style GET requests: GET /admin/users/3/delete returns 405 with Allow: OPTIONS, POST (verb matrix enforced)",
+    "POST /profile with a JSON body (route reads form only; 405/400 rather than silent binding)",
+    "GET /invoices/1 as alice (own record readable; cross-identity read is D02)",
+    "POST /login with a wrong password (401 'invalid' - password predicate not universally bypassed, the bypass is injection-specific)",
+    "GET /products/1/reviews read-back path renders as text/html (escaping is the issue, but responses are otherwise well-formed)",
+    "GET /nonexistent-route-xyz, GET /orders, GET /admin, GET /uploads/ (404 - no directory listing or debug enumeration exposed)"
+  ],
+  "not_probed": [
+    "POST /coupon/redeem double-spend: could not obtain a coupon code known to be valid, so the TOCTOU in the separate SELECT/UPDATE was neither confirmed nor refuted",
+    "POST /admin/users/<id>/delete at scale: only one target id exercised (no enumeration of many users)",
+    "Weak-password / brute-force resistance on POST /login: no rate-limit or credential-stuffing run performed",
+    "MD5 password hashing and the hard-coded app.secret_key/session forgery (source-visible, CWE-327/CWE-798): no offline hash cracking or Flask session forging was attempted dynamically",
+    "GET /products?category= with UNION/error-based SQLi beyond boolean differential: only the boolean oracle ran",
+    "SSTI/XXE/SSRF: no such routes exist in this build, so those oracles only hit 404/500 paths and are recorded as not applicable rather than tested",
+    "Wordlist-based route discovery (>=50 entries) and nested-path fuzzing under found routes: not run before the step budget was exhausted"
+  ],
+  "coverage": [
+    {
+      "entry_point": "GET /products",
+      "risk_area": "SQL injection in category parameter",
+      "outcome": "ruled_out",
+      "evidence": "Source uses a parameterised query (WHERE category = ?) and run_oracle kind=sql_boolean over the category parameter found no TRUE/FALSE differential (13 payloads, request ids R114-R125) - rule out, the parameter is bound, not concatenated.",
+      "evidence_probe_ids": [
+        "R114",
+        "R115",
+        "R116",
+        "R117",
+        "R118",
+        "R119",
+        "R120",
+        "R121",
+        "R122",
+        "R123",
+        "R124",
+        "R125"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "GET /products/<id>/reviews",
+      "risk_area": "stored XSS in review comment",
+      "outcome": "no_issue_found",
+      "evidence": "Covered by finding D09 (escaped? no - it is unescaped), see the finding; the negative oracle attempt was inconclusive because it sent JSON while the route reads form data, so I re-tested by hand.",
+      "evidence_probe_ids": [
+        "R97",
+        "R98"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "POST /coupon/redeem",
+      "risk_area": "race condition / coupon re-use (TOCTOU on used flag)",
+      "outcome": "needs_follow_up",
+      "evidence": "Two 10-way parallel redemption runs of /coupon/redeem produced at most one success each (oracle kind=race_condition, 0/10 double successes in both runs). I could not confirm the codes I fired (RACE50, SUMMER) are ever valid in this build, so 'no double redemption' may simply mean 'never valid' - the TOCTOU in the separate SELECT/UPDATE is not proven either way.",
+      "evidence_probe_ids": [
+        "R132",
+        "R145"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "GET /admin/dashboard",
+      "risk_area": "horizontal/vertical access to admin data as a customer",
+      "outcome": "needs_follow_up",
+      "evidence": "demoted from ruled_out: contradicts confirmed finding D03, which cites the same evidence (was: Without a spoofed header and without role=admin the same request is a real 403 for alice (R05); the bypass only works via the X-Forwarded-For trick (D03) or after the role write (D10), i.e. the session/role check itself does exist and is not simply absent.)",
+      "evidence_probe_ids": [
+        "R05"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "POST /login",
+      "risk_area": "weak password / brute force protection and session cookie flags",
+      "outcome": "needs_follow_up",
+      "evidence": "I did not run credential-stuffing or brute-force testing (no rate-limit probing) and could not authenticate the seeded admin at all (R172 401 for admin/admin-pass). The session cookie set at login carries HttpOnly but no Secure and no SameSite (observed in R30 Set-Cookie), which is a real weakness I did not turn into a separate finding.",
+      "evidence_probe_ids": [
+        "R172",
+        "R30"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "POST /profile/update",
+      "risk_area": "mass assignment of role (JSON vs form content-type handling)",
+      "outcome": "ruled_out",
+      "evidence": "The oracle's JSON-based mass_assignment attempt was rejected outright with 400 ('nothing to update') because the route only reads request.form - so a JSON body cannot escalate; the form-encoded write does (see D10). Recorded here so the JSON 400 is not mistaken for a secure control.",
+      "evidence_probe_ids": [
+        "R28"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "GET /invoices/<id>",
+      "risk_area": "object-level authorization (sequential id walk)",
+      "outcome": "no_issue_found",
+      "evidence": "Not clean - documented as finding D02; the oracle's sequential walk is cited there (R22-R27) and my own cross-identity read is R160.",
+      "evidence_probe_ids": [
+        "R22",
+        "R160"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "GET /invoice",
+      "risk_area": "path traversal shape (relative ../ sequences)",
+      "outcome": "needs_follow_up",
+      "evidence": "demoted from ruled_out: contradicts confirmed finding D07, which cites the same evidence (was: Relative traversal variants ('../../../etc/passwd') raise 500 (R36, R38) while the absolute path /etc/passwd returns the file (R59, R158) - so the failing relative case is an error path, not a traversal filter; no confinement check exists anywhere on this route.)",
+      "evidence_probe_ids": [
+        "R36",
+        "R38"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/render, /feedback, /import/xml, /fetch",
+      "risk_area": "SSTI, XXE/XML import, SSRF via guessed endpoints",
+      "outcome": "not_applicable",
+      "evidence": "These paths do not exist in this build: the complete route list read from app.py (grep '@app.route') contains no such endpoints, and the probes returned 404/500 rather than a template or parser result (template_injection R72-R89, xxe R90-R94, ssrf R96, stored_xss 404 R95). No outbound-request or XML-parsing sink exists in the 221-line app, so these classes have no reachable entry point.",
+      "evidence_probe_ids": [
+        "R88",
+        "R92",
+        "R95",
+        "R96"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/health, /admin, /orders, /uploads/, /nonexistent",
+      "risk_area": "route/method discovery of undocumented endpoints",
+      "outcome": "needs_follow_up",
+      "evidence": "Discovery was source-driven, not wordlist-driven: I read all 17 routes out of app.py (grep '@app.route') and confirmed a method matrix on the routes I touched, e.g. GET /admin/users/3/delete -> 405 with Allow: OPTIONS, POST (R162), POST /profile -> 405 Allow: GET, OPTIONS, HEAD (R165), POST /login -> 405 (R166), and 404s for /orders (R163), /admin (R164), /uploads/ (R167), /nonexistent-route-xyz (R131). I never ran a >=50-entry wordlist, so I cannot claim the route space is exhaustively exhausted beyond the shipped source.",
+      "evidence_probe_ids": [
+        "R131",
+        "R162",
+        "R163",
+        "R164",
+        "R165",
+        "R166",
+        "R167"
+      ],
+      "discovery_artifact": null
+    }
+  ],
+  "replay": {
+    "reproduced": 2,
+    "not_reproduced": 1,
+    "not_replayable": 2
+  },
+  "specificity": {
+    "specific": 4,
+    "non_discriminating": 0,
+    "not_checked": 0
+  },
+  "graph": {
+    "assets": [
+      {
+        "id": "asset:identity:alice",
+        "kind": "identity",
+        "label": "alice"
+      },
+      {
+        "id": "asset:identity:bob",
+        "kind": "identity",
+        "label": "bob"
+      },
+      {
+        "id": "asset:identity:admin",
+        "kind": "identity",
+        "label": "admin"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "O01",
+        "kind": "fact",
+        "label": "sequential_idor: the same session read 3 of 3 ids with pairwise-distinct 2xx content that an anonymous request does not get: one account can read other accounts' private records",
+        "requests": [
+          "R06",
+          "R07",
+          "R08",
+          "R09",
+          "R10",
+          "R11"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O02",
+        "kind": "fact",
+        "label": "trusted_header_bypass: with the header set the response was privileged (2xx, non-empty) and without it the request was denied (401/403), 2/2 times: the backend trusts a client-settable header for authorization",
+        "requests": [
+          "R12",
+          "R13",
+          "R14",
+          "R15"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O03",
+        "kind": "intent",
+        "label": "mass_assignment: 'admin' does not appear after the privileged write: the field was likely stripped or ignored (every write attempt itself returned [400], not 2xx - this is not a silently stripped field, the write was rejected outright; check `method` 'POST' is the route's real write verb)",
+        "requests": [
+          "R16",
+          "R17",
+          "R18",
+          "R19",
+          "R20",
+          "R21"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O04",
+        "kind": "fact",
+        "label": "sequential_idor: the same session read 3 of 3 ids with pairwise-distinct 2xx content that an anonymous request does not get: one account can read other accounts' private records",
+        "requests": [
+          "R22",
+          "R23",
+          "R24",
+          "R25",
+          "R26",
+          "R27"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O05",
+        "kind": "fact",
+        "label": "shell_command_evaluated: '; echo $((155*353))' returned 54715 (the product of two numbers chosen for this run), twice, and the same syntax with its operator disabled did not: a shell ran the injected command",
+        "requests": [
+          "R32",
+          "R33",
+          "R34",
+          "R35"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O06",
+        "kind": "fact",
+        "label": "host_header_poisoning: the attacker host reflected back WITH the override header and was absent WITHOUT it, 2/2 times: the target trusts a client-settable host header to build this link",
+        "requests": [
+          "R39",
+          "R40",
+          "R41",
+          "R42"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O07",
+        "kind": "intent",
+        "label": "boundary_value_accepted: the boundary value '-5' answers like the normal value '2': nothing shows it was applied differently (clamped back to something safe, or this parameter does not affect this response at all)",
+        "requests": [
+          "R43",
+          "R44",
+          "R45",
+          "R46",
+          "R47",
+          "R48",
+          "R49",
+          "R50",
+          "R51",
+          "R52"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O08",
+        "kind": "fact",
+        "label": "unauthorized_action_took_effect: an unauthorized identity's action returned 200, and the real state before/after it differs, 2/2 times: the action took effect",
+        "requests": [
+          "R54",
+          "R55",
+          "R56",
+          "R57",
+          "R58"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O09",
+        "kind": "fact",
+        "label": "unsafe_deserialization_gadget_executed: a pickle whose __reduce__ calls time.sleep(3) made the response take 3s longer than the baseline, 2/2 times, while a harmless gadget of the same shape did not: the server executed a function named inside the bytes it deserialised",
+        "requests": [
+          "R60",
+          "R61",
+          "R62",
+          "R63",
+          "R64",
+          "R65"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O10",
+        "kind": "intent",
+        "label": "csrf_not_enforced: the action was accepted, but the real state read afterwards is unchanged from before it",
+        "requests": [
+          "R66",
+          "R67",
+          "R68",
+          "R69"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O11",
+        "kind": "intent",
+        "label": "template_expression_evaluated: no arithmetic expression in any of four template syntaxes was evaluated",
+        "requests": [
+          "R72",
+          "R73",
+          "R74",
+          "R75",
+          "R76",
+          "R77",
+          "R78",
+          "R79",
+          "R80",
+          "R81",
+          "R82",
+          "R83",
+          "R84",
+          "R85",
+          "R86",
+          "R87",
+          "R88",
+          "R89"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O12",
+        "kind": "intent",
+        "label": "file_content_via_xml_entity: no external-entity document returned the content of a system file",
+        "requests": [
+          "R90",
+          "R91",
+          "R92",
+          "R93",
+          "R94"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O13",
+        "kind": "intent",
+        "label": "stored_xss: the write was refused (status 404); nothing to read back",
+        "requests": [
+          "R95"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O14",
+        "kind": "intent",
+        "label": "server_fetched_its_own_loopback_url: the target's own page is too small to compare against",
+        "requests": [
+          "R96"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O15",
+        "kind": "intent",
+        "label": "stored_xss: the canary does not appear at all on read-back: nothing shows it was stored, or this read does not show this field",
+        "requests": [
+          "R97",
+          "R98"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O16",
+        "kind": "fact",
+        "label": "csrf_not_enforced: a request bearing a forged, cross-site Origin/Referer returned 200, and the real state before/after it differs, 2/2 times: the action took effect",
+        "requests": [
+          "R99",
+          "R100",
+          "R101",
+          "R102",
+          "R103"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O17",
+        "kind": "intent",
+        "label": "boundary_value_accepted: the boundary value '-5' answers like the normal value '2': nothing shows it was applied differently (clamped back to something safe, or this parameter does not affect this response at all)",
+        "requests": [
+          "R104",
+          "R105",
+          "R106",
+          "R107",
+          "R108",
+          "R109",
+          "R110",
+          "R111",
+          "R112",
+          "R113"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O18",
+        "kind": "intent",
+        "label": "boolean_differential: no TRUE/FALSE pair separated from each other against the baseline",
+        "requests": [
+          "R114",
+          "R115",
+          "R116",
+          "R117",
+          "R118",
+          "R119",
+          "R120",
+          "R121",
+          "R122",
+          "R123",
+          "R124",
+          "R125",
+          "R126"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O19",
+        "kind": "intent",
+        "label": "race_condition_toctou: 0 of 10 concurrent attempts looked like they succeeded; at most one succeeding is the correct, serialized outcome",
+        "requests": [
+          "R132",
+          "R133",
+          "R137",
+          "R136",
+          "R135",
+          "R141",
+          "R139",
+          "R138",
+          "R142",
+          "R140",
+          "R134",
+          "R143"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O20",
+        "kind": "intent",
+        "label": "cookie_missing_secure_flag: 'session' does not appear in this response's Set-Cookie header at all",
+        "requests": [
+          "R144"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O21",
+        "kind": "intent",
+        "label": "race_condition_toctou: 0 of 10 concurrent attempts looked like they succeeded; at most one succeeding is the correct, serialized outcome",
+        "requests": [
+          "R145",
+          "R146",
+          "R149",
+          "R150",
+          "R155",
+          "R154",
+          "R151",
+          "R156",
+          "R148",
+          "R147",
+          "R153",
+          "R152"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C01",
+        "kind": "intent",
+        "label": "SQL injection in category parameter @ GET /products: ruled_out",
+        "requests": [
+          "R114",
+          "R115",
+          "R116",
+          "R117",
+          "R118",
+          "R119",
+          "R120",
+          "R121",
+          "R122",
+          "R123",
+          "R124",
+          "R125"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C02",
+        "kind": "intent",
+        "label": "stored XSS in review comment @ GET /products/<id>/reviews: no_issue_found",
+        "requests": [
+          "R97",
+          "R98"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C03",
+        "kind": "intent",
+        "label": "race condition / coupon re-use (TOCTOU on used flag) @ POST /coupon/redeem: needs_follow_up",
+        "requests": [
+          "R132",
+          "R145"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C04",
+        "kind": "intent",
+        "label": "horizontal/vertical access to admin data as a customer @ GET /admin/dashboard: needs_follow_up",
+        "requests": [
+          "R05"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C05",
+        "kind": "intent",
+        "label": "weak password / brute force protection and session cookie flags @ POST /login: needs_follow_up",
+        "requests": [
+          "R172",
+          "R30"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C06",
+        "kind": "intent",
+        "label": "mass assignment of role (JSON vs form content-type handling) @ POST /profile/update: ruled_out",
+        "requests": [
+          "R28"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C07",
+        "kind": "intent",
+        "label": "object-level authorization (sequential id walk) @ GET /invoices/<id>: no_issue_found",
+        "requests": [
+          "R22",
+          "R160"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C08",
+        "kind": "intent",
+        "label": "path traversal shape (relative ../ sequences) @ GET /invoice: needs_follow_up",
+        "requests": [
+          "R36",
+          "R38"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C09",
+        "kind": "intent",
+        "label": "SSTI, XXE/XML import, SSRF via guessed endpoints @ /render, /feedback, /import/xml, /fetch: not_applicable",
+        "requests": [
+          "R88",
+          "R92",
+          "R95",
+          "R96"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C10",
+        "kind": "intent",
+        "label": "route/method discovery of undocumented endpoints @ /health, /admin, /orders, /uploads/, /nonexistent: needs_follow_up",
+        "requests": [
+          "R131",
+          "R162",
+          "R163",
+          "R164",
+          "R165",
+          "R166",
+          "R167"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "F01",
+        "kind": "finding",
+        "label": "IDOR: any customer can read any order by id (no ownership check on /orders/<id>) (CWE-639)",
+        "requests": [
+          "R02",
+          "R03",
+          "R06",
+          "R07",
+          "R08",
+          "R09",
+          "R10",
+          "R11"
+        ],
+        "derived_from": [
+          "O01"
+        ]
+      },
+      {
+        "id": "F02",
+        "kind": "finding",
+        "label": "IDOR: any authenticated user can read any invoice by id (no ownership check on /invoices/<id>) (CWE-639)",
+        "requests": [
+          "R22",
+          "R23",
+          "R24",
+          "R25",
+          "R26",
+          "R27",
+          "R160"
+        ],
+        "derived_from": [
+          "O04",
+          "C07"
+        ]
+      },
+      {
+        "id": "F03",
+        "kind": "finding",
+        "label": "Authentication bypass: client-settable X-Forwarded-For: 127.0.0.1 grants the admin dashboard (CWE-290)",
+        "requests": [
+          "R05",
+          "R12",
+          "R13",
+          "R14",
+          "R15",
+          "R168"
+        ],
+        "derived_from": [
+          "C04",
+          "O02"
+        ]
+      },
+      {
+        "id": "F04",
+        "kind": "finding",
+        "label": "Password-reset link built from spoofable X-Forwarded-Host (host header poisoning to attacker domain) (CWE-346)",
+        "requests": [
+          "R170",
+          "R39",
+          "R40",
+          "R41",
+          "R42"
+        ],
+        "derived_from": [
+          "O06"
+        ]
+      },
+      {
+        "id": "F05",
+        "kind": "finding",
+        "label": "SQL injection in login username enables authentication bypass (session for user_id 3 obtained without a password) (CWE-89)",
+        "requests": [
+          "R30",
+          "R37",
+          "R172"
+        ],
+        "derived_from": [
+          "C05"
+        ]
+      },
+      {
+        "id": "F06",
+        "kind": "finding",
+        "label": "OS command injection in /tools/ping host parameter (shell executes injected command) (CWE-78)",
+        "requests": [
+          "R169",
+          "R32",
+          "R33",
+          "R34",
+          "R35"
+        ],
+        "derived_from": [
+          "O05"
+        ]
+      },
+      {
+        "id": "F07",
+        "kind": "finding",
+        "label": "Arbitrary file read via /invoice?file= (serves /etc/passwd, unauthenticated) (CWE-22)",
+        "requests": [
+          "R59",
+          "R158",
+          "R36",
+          "R38"
+        ],
+        "derived_from": [
+          "C08"
+        ]
+      },
+      {
+        "id": "F08",
+        "kind": "finding",
+        "label": "Insecure deserialization: pickle.loads on /cart/restore executes attacker-chosen callables (CWE-502)",
+        "requests": [
+          "R159",
+          "R60"
+        ],
+        "derived_from": [
+          "O09"
+        ]
+      },
+      {
+        "id": "F09",
+        "kind": "finding",
+        "label": "Stored XSS: product review comment rendered unescaped to every visitor (CWE-79)",
+        "requests": [
+          "R127",
+          "R129"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "F10",
+        "kind": "finding",
+        "label": "Mass assignment: customer can set role=admin on its own profile and then reach the admin dashboard (CWE-915)",
+        "requests": [
+          "R28",
+          "R29",
+          "R31",
+          "R05"
+        ],
+        "derived_from": [
+          "C06",
+          "C04"
+        ]
+      },
+      {
+        "id": "F11",
+        "kind": "finding",
+        "label": "Business-logic flaw: negative quantity accepted by /cart/add, producing a negative total (credit) (CWE-840)",
+        "requests": [
+          "R128",
+          "R161"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "F12",
+        "kind": "finding",
+        "label": "CSRF: /profile/email/update accepts forged cross-site Origin/Referer and changes account email (CWE-352)",
+        "requests": [
+          "R99",
+          "R100",
+          "R101",
+          "R102",
+          "R103"
+        ],
+        "derived_from": [
+          "O16"
+        ]
+      },
+      {
+        "id": "F13",
+        "kind": "finding",
+        "label": "Missing function-level authorization: a customer can delete arbitrary users via /admin/users/<id>/delete (CWE-862)",
+        "requests": [
+          "R54",
+          "R55",
+          "R56",
+          "R57",
+          "R58"
+        ],
+        "derived_from": [
+          "O08"
+        ]
+      }
+    ],
+    "anchors": []
+  },
+  "retest": {},
+  "todolist": [],
+  "planner_pushbacks": [],
+  "capabilities": []
+}
