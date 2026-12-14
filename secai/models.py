@@ -427,6 +427,13 @@ class CoverageEntry(BaseModel):
 
 class ScanReport(BaseModel):
     findings: list[ScanFinding]
+    static_findings: list[dict] = Field(default_factory=list, description="Set by the tool, never by the model: the static "
+                                        "config/crypto/auth-policy layer (secai/static_smells.py) run over the target's own source, which "
+                                        "ships beside its HTTP manifest. These are facts of the source or deployment config that no HTTP "
+                                        "oracle can confirm from a response - a hard-coded framework secret (CWE-798), a password hashed "
+                                        "with a broken algorithm (CWE-327), debug mode left on (CWE-489), a login route with no brute-force "
+                                        "throttle (CWE-307) - so they are kept separate from the dynamically exploited `findings` above, each "
+                                        "{id, kind, cwe, file, line, title, detail}. Empty when no source was supplied or the layer was off")
     secure_entry_points: list[str] = Field(description="entry points probed with no finding")
     not_probed: list[str] = Field(default_factory=list, description="entry points the plan skipped and why (as 'route: reason')")
     coverage: list[CoverageEntry] = Field(default_factory=list, description="per (entry_point, risk_area) "

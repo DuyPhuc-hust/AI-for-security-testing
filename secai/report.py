@@ -587,6 +587,14 @@ def scan_markdown(report, tests_dir: Path) -> str:
                ""] + _finding_table(leads)
         for f in leads:
             out += [""] + _finding_detail(f)
+    static = getattr(report, "static_findings", None) or []
+    if static:
+        out += ["", "## Static layer (source config / crypto / auth policy)",
+               "Facts of the target's own source or deployment config that no HTTP oracle can confirm from a response "
+               "(secai/static_smells.py, deterministic - no model). Kept separate from the dynamically proven findings "
+               "above; the black-box agent never reads this source.", "",
+               "| ID | CWE | File:line | Weakness |", "|---|---|---|---|"]
+        out += [f"| {s['id']} | {s['cwe']} | `{s['file']}:{s['line']}` | {_cell(s['title'])} |" for s in static]
     if report.secure_entry_points:
         out += ["", "## Probed, no finding", ", ".join(f"`{e}`" for e in report.secure_entry_points)]
     if report.not_probed:

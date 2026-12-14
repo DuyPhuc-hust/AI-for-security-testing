@@ -807,6 +807,28 @@ def rescue_unreported_oracle_confirmations(report: ScanReport, http) -> int:
     return added
 
 
+def append_static_layer(report: ScanReport, source_root: Path | str) -> int:
+    """Run the deterministic static layer (secai/static_smells.py) over the target's own source - which ships
+    beside its HTTP manifest (samples/vuln_shop has both app.py and secai_target.yaml) - and record its findings
+    in `report.static_findings`, SEPARATE from the dynamically exploited `findings`. The black-box agent never
+    gets this source; this layer only covers the four config/crypto/auth-policy classes no HTTP oracle can
+    confirm from a response (a hard-coded secret, a weak password hash, debug mode, a login route with no
+    throttle). Each entry is given a stable id S01, S02, ... in file/line order. Deterministic: a repeated run
+    gives the same list. Returns the number added; leaves `static_findings` empty on a missing/empty source."""
+    from .static_smells import scan_tree
+    try:
+        smells = scan_tree(Path(source_root))
+    except (OSError, ValueError):
+        return 0
+    out = []
+    for i, s in enumerate(smells, 1):
+        d = s.as_dict()
+        d = {"id": f"S{i:02d}", **d}
+        out.append(d)
+    report.static_findings = out
+    return len(out)
+
+
 def specificity_check(report: ScanReport, texts: dict[str, str]) -> dict[str, int]:
     """A quote only proves something if it separates the cited response from the rest of what the target said. `keep_cited` only asks
     that the quote is IN a cited response, so `<!DOCTYPE html>` or a `Content-Type` header 'verifies' nearly any finding (seen live on

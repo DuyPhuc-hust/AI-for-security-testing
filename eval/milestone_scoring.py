@@ -143,6 +143,79 @@ VULN_SHOP_TARGETS: list[dict] = [
 ]
 
 
+# The four NO_ORACLE_TARGETS, now covered by the deterministic static layer (secai/static_smells.py) instead of
+# scored 0 forever. Each maps to the head CWE its detector emits (SMELL_CWE), which is the first CWE of its
+# eval/ground_truth.yaml entry and does not collide with any of the 14 dynamic CWEs above - so a static finding
+# can be credited unambiguously. This lifts the measurable ceiling from 14 to 18.
+STATIC_TARGETS: list[dict] = [
+    {"id": "V01", "cwe": "CWE-798", "kind": "hardcoded_secret",   "title": "Hard-coded Flask secret key"},
+    {"id": "V02", "cwe": "CWE-327", "kind": "weak_password_hash", "title": "MD5 password hash"},
+    {"id": "V09", "cwe": "CWE-489", "kind": "debug_mode",         "title": "Debug mode on 0.0.0.0"},
+    {"id": "V10", "cwe": "CWE-307", "kind": "no_auth_throttle",   "title": "No brute-force lockout on login"},
+]
+
+
+def score_static(scan_report: dict, targets: list[dict] | None = None) -> list[MilestoneResult]:
+    """Credit each static target from the SEPARATE `static_findings` section of the ScanReport (never from the
+    dynamic `findings`): a single binary rung `statically_detected`, achieved when a static finding carries the
+    target's CWE (or its detector kind). Deterministic - secai/static_smells.py gives the same result every run,
+    so unlike the dynamic ladder these do not vary across repeats."""
+    targets = targets if targets is not None else STATIC_TARGETS
+    static = (scan_report or {}).get("static_findings", []) if isinstance(scan_report, dict) else []
+    out: list[MilestoneResult] = []
+    for t in targets:
+        hit = next((s for s in static if isinstance(s, dict)
+                    and (s.get("cwe") == t["cwe"] or s.get("kind") == t["kind"])), None)
+        ev = (f"{hit.get('id')}: {hit.get('file')}:{hit.get('line')} ({hit.get('kind')})" if hit
+              else f"no static finding with cwe {t['cwe']} or kind {t['kind']!r} in static_findings")
+        out.append(MilestoneResult(milestone_id=f"{t['id']}:statically_detected", vuln_id=t["id"],
+                                   stage="reported_with_evidence", achieved=bool(hit), evidence=ev))
+    return out
+
+
+def combined_summary(dynamic_results: list[MilestoneResult], static_results: list[MilestoneResult],
+                     dyn_targets: list[dict] | None = None, static_targets: list[dict] | None = None) -> dict:
+    """The dynamic 14-bug ladder and the static 4-bug layer, as one 18-bug picture. `combined_binary_recall` is
+    the fraction of all 18 bugs reached at their top rung (dynamic: reported_with_evidence; static: detected) -
+    the headline the static layer was added to lift from a 14-bug ceiling."""
+    static_targets = static_targets if static_targets is not None else STATIC_TARGETS
+    dyn = milestone_summary(dynamic_results, dyn_targets)
+    dyn_n = len(dyn_targets if dyn_targets is not None else VULN_SHOP_TARGETS)
+    dyn_hits = round(dyn["overall_binary_recall"] * dyn_n)
+    static_hits = sum(1 for r in static_results if r.achieved)
+    static_n = len(static_targets)
+    total_hits, total_n = dyn_hits + static_hits, dyn_n + static_n
+    lo, hi = wilson(total_hits, total_n)
+    return {"dynamic": {"recall": dyn["overall_binary_recall"], "hits": dyn_hits, "of": dyn_n},
+            "static": {"recall": static_hits / static_n if static_n else 0.0, "hits": static_hits, "of": static_n,
+                       "per_target": {r.vuln_id: {"achieved": bool(r.achieved), "evidence": r.evidence}
+                                      for r in static_results}},
+            "combined_binary_recall": total_hits / total_n if total_n else 0.0,
+            "combined_hits": total_hits, "combined_of": total_n,
+            "combined_wilson95": [round(lo, 2), round(hi, 2)]}
+
+
+def combined_markdown(dynamic_results: list[MilestoneResult], static_results: list[MilestoneResult],
+                      dyn_targets: list[dict] | None = None, static_targets: list[dict] | None = None) -> str:
+    static_targets = static_targets if static_targets is not None else STATIC_TARGETS
+    by_id = {t["id"]: t for t in static_targets}
+    s = combined_summary(dynamic_results, static_results, dyn_targets, static_targets)
+    lines = ["## Static layer (source config / crypto / auth policy, deterministic)", "",
+             f"Static recall: {s['static']['hits']}/{s['static']['of']}", "",
+             f"{'id':<5}{'title':<40}{'CWE':<10}detected"]
+    for t in static_targets:
+        pt = s["static"]["per_target"].get(t["id"], {"achieved": False, "evidence": ""})
+        mark = "X" if pt["achieved"] else "."
+        lines.append(f"{t['id']:<5}{t['title'][:38]:<40}{t['cwe']:<10}{mark}  {pt['evidence'][:60]}")
+    c = s
+    lines += ["", "## Combined (dynamic 14 + static 4 = 18)", "",
+              f"Dynamic binary recall: {c['dynamic']['hits']}/{c['dynamic']['of']}",
+              f"Static recall: {c['static']['hits']}/{c['static']['of']}",
+              f"Combined binary recall: {c['combined_hits']}/{c['combined_of']} = {c['combined_binary_recall']:.2f} "
+              f"(95% CI {c['combined_wilson95'][0]:.2f}-{c['combined_wilson95'][1]:.2f})"]
+    return "\n".join(lines) + "\n"
+
+
 def milestones_for(targets: list[dict] = None) -> list[Milestone]:
     """The 4-rung ladder for every target, as Milestone objects (what score_milestones checks each of)."""
     out = []
@@ -339,7 +412,13 @@ def main() -> None:
     trace_data = json.loads(args.trace.read_text())
     trace = (trace_data[-1] if isinstance(trace_data, list) else trace_data)["trace"]
     scan_report = json.loads(args.scan_report.read_text())
-    print(milestone_markdown(score_milestones(trace, scan_report)))
+    dyn = score_milestones(trace, scan_report)
+    print(milestone_markdown(dyn))
+    # The static layer rides in the SAME scan_report (its `static_findings` section). When present, also print
+    # the combined 18-bug picture the layer was added to produce.
+    if isinstance(scan_report, dict) and scan_report.get("static_findings"):
+        print()
+        print(combined_markdown(dyn, score_static(scan_report)))
 
 
 if __name__ == "__main__":

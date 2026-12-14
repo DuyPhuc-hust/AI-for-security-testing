@@ -422,6 +422,17 @@ def _scan(args, llm):
             scan_report.not_probed.append(f"external tools skipped: {type(e).__name__}: {e}")
             print(f"[scan] warning: external tools skipped: {e}", file=sys.stderr)
 
+    # Static layer: the four config/crypto/auth-policy classes no HTTP oracle can confirm (CWE-798/327/489/307).
+    # The agent is black-box; this runs the deterministic secai/static_smells.py over the target's own source
+    # (which ships beside the HTTP manifest) and records it in a SEPARATE report section. On by default when the
+    # target is a source tree; --no-static-layer turns it off.
+    if not getattr(args, "no_static_layer", False):
+        from .dynamic_scan import append_static_layer
+        n_static = append_static_layer(scan_report, args.target)
+        if n_static:
+            print(f"[scan] static layer added {n_static} source-config finding(s) "
+                  f"({', '.join(sorted({f['cwe'] for f in scan_report.static_findings}))})", file=sys.stderr)
+
     paths = report.write(args.out, "dynamic_scan", report.scan_markdown(scan_report, work_dir), scan_report.model_dump())
     proven = sum(1 for f in scan_report.findings if f.status == "exploited")
     print(f"[scan] {proven} confirmed findings (quote verified in a real response, or an oracle), "
@@ -623,6 +634,11 @@ def main(argv: list[str] | None = None) -> int:
 
     sc.add_argument("--review", type=Path, default=Path("reports/code_review.json"),
                     help="code_review.json from module 4 (its attack-surface map drives the scan)")
+    sc.add_argument("--no-static-layer", action="store_true",
+                    help="do not run the deterministic static layer (secai/static_smells.py) over the target's source for "
+                         "the four config/crypto/auth-policy classes no HTTP oracle can confirm (hard-coded secret CWE-798, "
+                         "weak password hash CWE-327, debug mode CWE-489, no login throttle CWE-307). On by default; its "
+                         "findings go in the report's separate `static_findings` section, never mixed with the dynamic ones")
     sc.add_argument("--max-requests", type=int, default=800, help="hard cap on requests the scan may send")
     sc.add_argument("--max-probes", type=int, default=120, help="hard cap on total probes planned")
     sc.add_argument("--max-probes-per-entry", type=int, default=5, help="hard cap on probes per entry point")

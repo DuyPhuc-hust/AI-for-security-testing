@@ -809,9 +809,28 @@ That last point names a concrete, non-model recall lever beyond the ceiling the 
 `rescue_unreported_oracle_confirmations` synthesizes an `exploited` finding, anchored on the oracle itself, for any confirmed
 `OracleResult` no finding cites (CWE from a new `KIND_CWE` map, entry point from the request log), scoped so it never duplicates a
 reported finding and never fires for a `not_confirmed` oracle; it is a safety net that fires only when the model drops a
-confirmation (a live run with no such gap synthesized nothing and kept 0 false positives). The remaining lever is the **4
-oracle-less bugs** (V01/V02/V09 static facts, V10 needs a rate-limit oracle) that only a merged static layer or new oracle kinds
-can reach - they are why the dynamic ceiling is 14, not 18.
+confirmation (a live run with no such gap synthesized nothing and kept 0 false positives).
+
+The last remaining lever, the **4 oracle-less bugs** (V01 hard-coded secret, V02 MD5 password hash, V09 debug mode, V10 no
+brute-force throttle), is **now implemented as a merged static layer** (`secai/static_smells.py`): these are facts of the
+target's own *source or deployment config* that no HTTP oracle can confirm from a response — the server never reveals its secret
+key, the digest never leaves the process, debug mode is a deployment switch, and an *absent* throttle is proven by no single
+response. The black-box agent structurally cannot reach them, but the target's source ships beside its HTTP manifest
+(`samples/vuln_shop/` has both `app.py` and `secai_target.yaml`), so a deterministic `ast` pass runs over it after the dynamic
+scan and records its findings in a **separate** `static_findings` section of the same report (never mixed with the dynamically
+*exploited* findings). It is deliberately context-aware, not a grep: `hashlib.md5` used as a non-security cache key
+(`vuln_shop`'s `cache_key`, which hashes a product id) is **not** flagged, and a login route is cleared the moment it carries a
+limiter or a lockout counter. On `samples/vuln_shop` it detects **exactly the 4** at their correct lines (13/31/221/28) with
+**0 false positives**, and on the fixed build (`samples/vuln_shop_fixed`, secret from env, `usedforsecurity=False` cache hash,
+debug from env, a real lockout) it fires **0** — a clean differential that shows it keys on code shape, not on the fixture. Being
+deterministic it is **not** subject to model variance: it adds a constant **4/4** to every run. The milestone scorer
+(`eval/milestone_scoring.py`) credits these on their own `statically_detected` rung and combines the two layers into one 18-bug
+picture (`combined_binary_recall`): the dynamic 14 plus the static 4. This **lifts the measurable ceiling from 14 to 18**, so the
+headline recall figures, holding the deterministic static +4 constant, become: DeepSeek `--agent` mean **13.3/18** (from 9.3/14),
+its best single run / union-of-three **16/18** (from 12/14), and the `flash-lite` baseline **6/18** (from ~2/14). (Scored
+end-to-end on a real saved `vuln_shop` run with the layer attached, a dynamic 4/14 run becomes a combined **8/18** — the +4 is
+genuine, verified against the real source, not asserted.) The layer is on by default (`--no-static-layer` disables it) and
+documented in `docs/changelog.md`.
 
 **Generality of the model effect - a second, structurally different target (DSVW, N=1).** The same `--agent` run on `stamparm/DSVW` (a single-file app, no login, all inputs as `?param=` query strings; 13 CWE-class labels, `eval/ground_truth_dsvw.yaml`) found 8 oracle/quote-confirmed findings, **0 false positives**, covering **6 of the 13 labelled classes** - DS01 SQLi (`?id=` and `/login`), DS02 insecure pickle (`?object=`), DS03 OS command injection (`?domain=`), DS07 path traversal (`?path=`), DS09 reflected XSS (JSONP callback) and DS11 server-side format-string (`?tmpl=`) - plus one real but unlabelled weakness (CWE-209, tracebacks leaking source). (The automated scorer reports 7/13 because its `cwe_equivalents` table maps CWE-22 to CWE-918, double-counting the one path-traversal finding as SSRF/DS08; no SSRF was actually reported, so 6/13 is the honest figure.) Against the `flash-lite` baseline of 2/13 on the same target, this is the same ~3x jump seen on `vuln_shop` from the model swap alone - the model effect is not specific to one application. **Limitations:** N=3 on the main target (`vuln_shop`) and N=1 on DSVW, both with team-written labels; DeepSeek runs through a third-party
 gateway, so a model going offline there (`503 无可用渠道`) interrupts reproduction; the milestone scorer's *partial-credit* figure is
@@ -883,8 +902,10 @@ one-pass versus agent on the number of bugs found, token cost, and the rate of v
 **Milestone scoring framework (`eval/milestone_scoring.py`, 2026-11-23).** The old binary scoring (found / not found a vulnerability) cannot tell apart an agent that is
 "nearly there" from one that "never touched it". The new framework scores on 4 levels —
 `entry_point_probed` → `hypothesis_tested` → `weakness_confirmed` → `reported_with_evidence` — for 14/18 bugs in
-`vuln_shop` that agent-scan has a deterministic oracle for (the remaining 4 bugs have no deterministic oracle so cannot be scored
-this way); **layered on top of, not replacing,** the old binary scoring. Tests with a mock fixture confirm the intended design
+`vuln_shop` that agent-scan has a deterministic oracle for; the remaining 4 bugs have no HTTP oracle (source/config facts) and are
+scored instead on a single deterministic `statically_detected` rung from the merged static layer (`secai/static_smells.py`, see
+§4.5.1), which `combined_summary`/`combined_markdown` fold with the dynamic 14 into one 18-bug `combined_binary_recall`.
+**Layered on top of, not replacing,** the old binary scoring. Tests with a mock fixture confirm the intended design
 dynamic: a case where the oracle had already confirmed a real vulnerability but the final report failed to record it (the agent ran out of steps before submitting) —
 binary scoring gives 0.0 points while milestone scoring gives 0.75 (confirmed but not yet reported). **Now run on real agent traces
 (2026-12-13):** applied to the 2026-12-12 planner traces of `vuln_shop`, it gives partial credit 0.12 vs binary recall 0.29 on the
