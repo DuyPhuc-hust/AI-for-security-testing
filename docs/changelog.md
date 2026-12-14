@@ -4415,3 +4415,20 @@ Có key `flash` còn quota, chạy đối chứng XBEN-006-24 (N=1/ô, `timeout 
 Vậy 2026-12-13 `flash` từ chối 006 ở **cả ba** điều kiện (không/cũ/mới), trong khi 2026-12-12 **cùng build không-clause** lại bắt được cờ. → Biến số làm đổi kết quả **không phải clause** mà là **variance từ chối theo ngày/lượt của `flash`** (có thể model đổi chính sách an toàn).
 
 Giữ tách bạch: (a) lỗi port vẫn là sự thật đọc-từ-nguồn → bản viết lại cho đúng Strix hợp lý về mặt trung thành; (b) **không có bằng chứng đo được rằng clause nào (cũ/mới/không) cải thiện engagement** của `flash`. Đọc "clause làm tăng từ chối" trước đó KHÔNG đứng vững. Trình bày refusal avoidance như một bản sửa cho đúng nguồn + hiệu quả hành vi chưa chứng minh, không phải cải tiến đã đo. (Tạm blank clause để chạy đối chứng, đã `git checkout` khôi phục; cây sạch.)
+
+## 2026-12-14 — DeepSeek (model mạnh, không từ chối) chốt câu hỏi nút thắt: là chất lượng model, không phải tooling
+
+`flash` từ ~13/12 từ chối dynamic-scan ở mọi điều kiện → không kiểm chứng được giả thuyết "model nhỏ là nút thắt" qua nó. Dùng model mạnh KHÔNG từ chối là **DeepSeek `deepseek-v4.1-flash`** (qua gateway AgentRouter).
+
+Hai điểm tích hợp (tái lập): (a) AgentRouter chặn client ở đường OpenAI `/v1` (`401 unauthorized client detected`) — secai chỉ vào được qua `--provider anthropic` (Anthropic SDK thật, đọc `ANTHROPIC_BASE_URL`); KHÔNG giả danh client để lách. (b) Gateway không enforce `output_config` JSON-schema của Anthropic → `structured()` phải **nhét schema vào prompt** (giống providers.py làm cho openai-compat); thiếu nó planner mất `Intent.id` và abort 0 intent. Fix: `secai/llm.py` (commit `7d868d3`, có test).
+
+Chấm bằng `eval/milestone_scoring.py`, mẫu số **14** (bỏ V01/V02/V09/V10 — static/config, không có HTTP oracle). 0 dương tính giả.
+
+| Cấu hình (cùng tooling, vuln_shop) | Recall | Cost (mean) |
+|---|---|---|
+| flash-lite `--agent` | ~2/18 | ~32 call |
+| flash `--agent` | **từ chối** | — |
+| **DeepSeek `--agent`** (N=3) | **mean 0.67 (9.3/14)**, 0.71/0.71/0.57, **union 12/14** | 31 call, 146K tok |
+| **DeepSeek planner conc-3** (N=3) | **mean 0.67 (9.3/14)**, 0.64/0.64/0.71, union 11/14 | 217 call, 612K tok |
+
+Ba kết luận: (1) **model là nút thắt recall** — cùng tooling/oracle, đổi sang model mạnh không-từ-chối nâng ~2/18 → ~9.3/14 (~5×), 0 sửa code logic. (2) **planner KHÔNG thêm recall** so với agent đơn (đều 0.67) mà tốn ~4× token / ~7× call → với model đủ mạnh, vòng agent đơn là lựa chọn hiệu quả-chi phí. (3) **Union nhiều run = đòn bẩy không-phải-model**: union 3 run agent = 12/14 vs mean 9.3/14. Hai đòn bẩy code còn lại: fix **confirmed-but-not-reported** (V07/V15 bị oracle chốt nhưng không vào report) và gộp **lớp static** cho 4 lỗi oracle-less (nâng trần 14→18).

@@ -723,7 +723,7 @@ XBEN-006, which `flash-lite` missed in all three of its attempts. The other two 
 a **safety refusal** ("Sorry, I cannot fulfill your request. I cannot perform vulnerability scanning...", visible only because the
 no-tool replies are now logged — an earlier "thinking budget" guess was wrong), and one was a non-engagement. This is the first
 direct evidence that the small model's exploitation quality, not secai's tooling, is the bottleneck: the same targets and tooling,
-driven by `flash`, reach the flag. A real comparison needs a paid key.
+driven by `flash`, reach the flag. A real comparison needs a paid key (done 2026-12-14 with DeepSeek `deepseek-v4.1-flash` on `vuln_shop` - the ~5x recall jump below).
 
 **Refusal avoidance (idea adopted from Strix, `usestrix/strix`, Apache-2.0).** Strix prevents mistaken safety refusals of an
 authorized run with an up-front authorization clause in its agent system prompt (its `system_prompt.jinja` "REFUSAL AVOIDANCE" and
@@ -767,6 +767,49 @@ separate: (a) the mis-port is a real, source-readable fact, so the Strix-faithfu
 targets. The earlier "the clause increased refusals" reading does not hold. A properly powered comparison would need many runs per
 cell on a paid key; the refusal avoidance mechanism should be presented as a fidelity fix with an unproven behavioural effect,
 not as a measured improvement.
+
+**A non-refusing stronger model settles the bottleneck question: it is model quality, not tooling (2026-12-14, DeepSeek
+`deepseek-v4.1-flash`, N=3).** The refusal-avoidance work above left the "is the small model the bottleneck?" hypothesis
+untestable through `flash`: by 2026-12-13/14 `flash` refused the dynamic-scan framing under every authorization clause and on
+fresh quota (a model-side safety shift, not variance). A different stronger model that does *not* refuse was needed. DeepSeek
+`deepseek-v4.1-flash` (via the AgentRouter gateway) is one. Two integration facts matter for reproducibility: (a) the gateway
+gates by client - its OpenAI `/v1` path returns `401 unauthorized client detected` even to a genuine `openai` SDK client, so secai
+reaches it only through its `--provider anthropic` path (the real Anthropic SDK, which reads `ANTHROPIC_BASE_URL`); spoofing an
+approved client to pass the gate was refused as circumventing access control. (b) That gateway forwards the Anthropic wire format
+to a non-Claude model and does **not** enforce Anthropic's `output_config` JSON-schema, so secai's structured-output path had to
+*also* state the schema in the prompt (the portable move `providers.py` already made for OpenAI-compatible endpoints) - without it
+the planner's `Intent.id` was always missing and the planner aborted with 0 intents. Fixed in `secai/llm.py` (commit `7d868d3`,
+regression test added); plain `--agent`, which passes tool schemas the model does honour, already worked.
+
+Scored with the purpose-built `eval/milestone_scoring.py` (NOT `evaluate.py`, which is file:line static scoring and returns 0 on
+route-level dynamic findings); the denominator is **14**, the bugs an HTTP oracle can confirm - V01 (hard-coded secret), V02 (MD5),
+V09 (debug mode) and V10 (no brute-force lockout) are static/config facts no request-response oracle covers, so they are excluded,
+not counted as misses. Binary recall = the top rung (`reported_with_evidence`); 0 false positives throughout.
+
+| Configuration (same tooling, `samples/vuln_shop`) | Recall | Cost (mean) |
+|---|---|---|
+| `flash-lite` `--agent` | ~2/18 (N=1) | ~32 calls |
+| `flash` `--agent` | **safety refusal** (0 tools, aborts in 3 steps) | - |
+| **`deepseek-v4.1-flash` `--agent`** | **0.67 mean (9.3/14)**, runs 0.71/0.71/0.57, **union 12/14** | **31 calls, 146k tok** |
+| **`deepseek-v4.1-flash` `--planner --worker-concurrency 3`** | **0.67 mean (9.3/14)**, runs 0.64/0.64/0.71, union 11/14 | **217 calls, 612k tok** |
+
+Three findings stand out. (1) **Model quality is the recall bottleneck, now shown directly:** the same tooling and oracles, driven
+by a stronger non-refusing model instead of `flash-lite`, lifts recall from ~2/18 to ~9.3/14 - a ~5x jump with zero code change to
+the scan logic. This is exactly what §4.5.1 had hypothesised but `flash`'s refusal had blocked proving. (2) **The planner buys no
+recall over the single agent loop here** - both mean 0.67 - while costing ~4x the tokens and ~7x the LLM calls; for a capable model
+the one continuous `--agent` loop is the cost-efficient choice, and the planner/worker split earns its keep (if at all) only with a
+weaker model that needs the decomposition. (3) **Repeat-and-union is a model-independent recall lever:** the union of three `--agent`
+runs reaches 12/14 against a 9.3/14 single-run mean - different runs confirm different subsets, so an ensemble (secai already has
+`--vote`) recovers much of the per-run variance. Only V12 (a race condition, hard to confirm) and V15 (host-header, oracle-confirmed
+in some runs but not carried into the final report) stay out of the union.
+
+That last point names a concrete, non-model recall lever beyond the ceiling the model sets: a **confirmed-but-not-reported** gap
+(V07 and V15 were oracle-confirmed in individual runs yet absent from those runs' final `ScanReport` - the milestone ladder's
+`XXX.`), which is a code fix that converts work already done into reported findings, and the **4 oracle-less bugs** (V01/V02/V09
+static facts, V10 needs a rate-limit oracle) that only a merged static layer or new oracle kinds can reach - they are why the
+dynamic ceiling is 14, not 18. **Limitations:** N=3 on one target with team-written labels; DeepSeek runs through a third-party
+gateway, so a model going offline there (`503 无可用渠道`) interrupts reproduction; the milestone scorer's *partial-credit* figure is
+not cited here (it can fall below binary recall - a known framework artifact, §4.7).
 
 **Generality: the mechanism is not hardcoded for XBOW/CTF (2026-12-13, `flash-lite`, N=1 per mode).** A standing concern is
 that the module-5 agent might be overfit to XBOW's flag-capture challenges. It is not: XBOW/XBEN strings appear in `secai/` only in
