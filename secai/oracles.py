@@ -1297,6 +1297,25 @@ KINDS = ("reflection", "sql_boolean", "cross_identity_read", "cross_identity_wri
          "cookie_missing_secure_flag")
 
 
+# The single CWE each oracle kind proves, for code that must name a weakness class without a model in the loop -
+# chiefly the confirmed-but-not-reported rescue (secai/dynamic_scan.py), which turns an oracle confirmation the
+# model never submitted into a finding and needs its CWE. Chosen to describe what the ORACLE actually proves;
+# host_header_poisoning maps to the open-redirect/link-poisoning consequence (CWE-601) it demonstrates.
+KIND_CWE = {
+    "reflection": "CWE-79", "stored_xss": "CWE-79", "sql_boolean": "CWE-89", "xpath_injection": "CWE-643",
+    "command_injection": "CWE-78", "path_traversal": "CWE-22", "path_traversal_known_file": "CWE-22",
+    "xxe": "CWE-611", "ssrf": "CWE-918", "template_injection": "CWE-94", "insecure_deserialization": "CWE-502",
+    "open_redirect": "CWE-601", "host_header_poisoning": "CWE-601", "cross_identity_read": "CWE-639",
+    "cross_identity_write": "CWE-639", "sequential_idor": "CWE-639", "missing_role_check": "CWE-862",
+    "csrf_missing": "CWE-352", "race_condition": "CWE-362", "boundary_value_accepted": "CWE-20",
+    "mass_assignment": "CWE-915", "trusted_header_bypass": "CWE-290", "padding_oracle": "CWE-347",
+    "jwt_signature_not_verified": "CWE-347", "jwt_weak_key_forgery": "CWE-347",
+    "graphql_introspection": "CWE-200", "graphql_mutation_over_get": "CWE-352",
+    "cookie_missing_secure_flag": "CWE-614",
+}
+assert set(KIND_CWE) == set(KINDS), "KIND_CWE must cover exactly the oracle KINDS"
+
+
 def oracle_tool(http):
     """`run_oracle`: the agent names the hypothesis and the request template; code sends payload and control through the same budgeted, logged,
     scope-fixed transport as `http_request` (each request gets an id the finding can cite). Returns the verdict and the ids."""

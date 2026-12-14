@@ -758,6 +758,55 @@ SPECIFICITY_MIN_OTHERS = 2       # fewer uncited responses than this carrying th
 SPECIFICITY_MAX_SHARE = 0.5      # a quote in at least this share of the uncited responses does not tell the cited ones apart
 
 
+def _path_only(entry_point: str) -> str:
+    """The path of an entry_point, query string and fragment dropped, for comparing 'same endpoint'."""
+    return (entry_point or "").split("#", 1)[0].split("?", 1)[0].rstrip("/") or "/"
+
+
+def rescue_unreported_oracle_confirmations(report: ScanReport, http) -> int:
+    """A weakness an oracle CONFIRMED but that the model never turned into a finding - it ran out of steps, or
+    simply did not call submit_result for it - is real proof thrown away: the milestone ladder's
+    'confirmed-but-not-reported' gap (`XXX.`), seen on V07/V15 with a capable model on 2026-12-14. For each
+    confirmed OracleResult whose request ids NO existing exploited finding cites, and whose (entry_point, cwe) no
+    existing finding already covers, synthesize an `exploited` finding anchored on the oracle itself - the
+    trustworthy proof, more so than a model's quote, which is why secai already upgrades quote findings to
+    'exploited' when an oracle backs them. The synthesized finding carries `oracle=<kind>`, so replay_check and
+    specificity_check (which skip oracle-backed findings - the oracle ran its own control) leave it untouched.
+    Call AFTER keep_cited and the oracle-upgrade loop, BEFORE the coverage/secure-entry-point consistency passes
+    so they fold it in. Returns the number added."""
+    from .oracles import KIND_CWE
+    confirmed = [r for r in getattr(http, "oracle_results", []) if r.verdict == "confirmed" and r.requests]
+    if not confirmed:
+        return 0
+    cited = {rid for f in report.findings for rid in (f.evidence_probe_ids or [])}
+    covered = {(_path_only(f.entry_point), f.cwe) for f in report.findings if f.status == "exploited" and f.cwe}
+    existing_ids = {f.id for f in report.findings}
+    added = 0
+    for r in confirmed:
+        cwe = KIND_CWE.get(r.kind, "")
+        if not cwe or any(rid in cited for rid in r.requests):
+            continue
+        path = next((http.specs[rid]["path"] for rid in r.requests
+                     if rid in getattr(http, "specs", {}) and http.specs[rid].get("path")), "")
+        ep = _path_only(path)
+        if (ep, cwe) in covered:
+            continue
+        n = added + 1
+        fid = f"O{n:02d}"
+        while fid in existing_ids:
+            n += 1
+            fid = f"O{n:02d}"
+        existing_ids.add(fid)
+        report.findings.append(ScanFinding(
+            id=fid, title=f"{r.kind.replace('_', ' ')} confirmed by oracle at {ep}",
+            cwe=cwe, severity="high", entry_point=ep, evidence_probe_ids=list(r.requests), evidence_quote="",
+            reproduction=(r.detail or f"The {r.kind} oracle confirmed this from requests {', '.join(r.requests)}.")[:500],
+            remediation="", confidence=1.0, status="exploited", oracle=r.kind))
+        covered.add((ep, cwe))
+        added += 1
+    return added
+
+
 def specificity_check(report: ScanReport, texts: dict[str, str]) -> dict[str, int]:
     """A quote only proves something if it separates the cited response from the rest of what the target said. `keep_cited` only asks
     that the quote is IN a cited response, so `<!DOCTYPE html>` or a `Content-Type` header 'verifies' nearly any finding (seen live on

@@ -277,11 +277,17 @@ def test_agent_scan_planned_does_not_rescue_an_oracle_from_another_entry_point(t
     report, runs = agent_scan_planned(SAMPLE, llm, [{"route": "/admin/users/<int:user_id>/delete"}], tmp_path / "scan",
                                       max_requests=10, run_id="planner-test-oracle-rescue-scoped")
 
-    # The finding stands on its own real quote, but the dashboard's oracle is not its proof.
-    assert len(report.findings) == 1
-    f = report.findings[0]
-    assert f.oracle != "trusted_header_bypass"
-    assert f.evidence_probe_ids == ["R01", "R02"]
+    # The deletion finding stands on its own real quote, and the dashboard's oracle is NOT credited to it
+    # (the 2026-12-12 scoped-rescue fix): it keeps its own two request ids and does not borrow the oracle.
+    deletion = next(f for f in report.findings if f.id == "D01")
+    assert deletion.oracle != "trusted_header_bypass"
+    assert deletion.evidence_probe_ids == ["R01", "R02"]
+    # But the header-bypass the worker CONFIRMED and then never reported is recovered as its OWN finding
+    # (confirmed-but-not-reported rescue, 2026-12-14) - at the dashboard, not attached to the deletion.
+    rescued = [f for f in report.findings if f.oracle == "trusted_header_bypass"]
+    assert len(rescued) == 1 and rescued[0].id != "D01"
+    assert rescued[0].cwe == "CWE-290" and rescued[0].entry_point == "/admin/dashboard"
+    assert rescued[0].status == "exploited"
 
 
 @needs_docker
