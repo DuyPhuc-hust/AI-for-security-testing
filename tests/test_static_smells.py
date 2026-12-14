@@ -102,6 +102,38 @@ def test_no_auth_throttle_cleared_by_a_limiter():
     assert "no_auth_throttle" not in {f.kind for f in scan_source(counter)}
 
 
+def test_weak_random_needs_a_security_sink():
+    # a session id / token from the stdlib random module -> flagged
+    assert [f.kind for f in scan_source('import random\nsession_id = random.choices(abc, k=20)')] == ["weak_random"]
+    assert [f.kind for f in scan_source('import random\ncookie = "SESSIONID=%s" % random.choice(xs)')] == ["weak_random"]
+    assert "weak_random" in {f.kind for f in scan_source(
+        'import random\ndef reset_token():\n    return random.randint(0, 9999)')}
+    # jitter / sampling with no security context -> NOT flagged
+    assert scan_source('import random\ndelay = random.random() * 2') == []
+    assert scan_source('import random\npick = random.choice(menu_items)') == []
+    # secure sources are never flagged, even for a token
+    assert scan_source('import os\ntoken = os.urandom(16)') == []
+    assert scan_source('import secrets\nsession_token = secrets.token_hex(16)') == []
+    assert scan_source('import random\nsid = random.SystemRandom().randint(0, 9)') == []
+
+
+def test_weak_random_on_dsvw_fixture():
+    found = [f for f in scan_tree(ROOT / "targets" / "dsvw") if f.kind == "weak_random"]
+    # DSVW DS13: session id built with random.choices (dsvw.py line 62). targets/ is gitignored; skip if absent.
+    import pytest
+    dsvw = ROOT / "targets" / "dsvw" / "dsvw.py"
+    if not dsvw.exists():
+        pytest.skip("targets/dsvw not vendored in this checkout")
+    assert len(found) == 1 and found[0].cwe == "CWE-330"
+
+
+def test_broadened_debug_and_hash_variants():
+    assert [f.kind for f in scan_source('DEBUG = True')] == ["debug_mode"]
+    assert [f.kind for f in scan_source('import hashlib\npw_hash = hashlib.new("md5", pw)')] == ["weak_password_hash"]
+    # hashlib.new with a strong algo is not flagged
+    assert scan_source('import hashlib\nh = hashlib.new("sha256", password.encode())') == []
+
+
 def test_syntax_error_source_is_silent():
     assert scan_source("def oops(:\n") == []
 
@@ -115,7 +147,8 @@ def test_append_static_layer_populates_the_report_section():
     n = append_static_layer(rep, SAMPLE)
     assert n == 4
     assert [s["id"] for s in rep.static_findings] == ["S01", "S02", "S03", "S04"]
-    assert {s["cwe"] for s in rep.static_findings} == set(SMELL_CWE.values())
+    assert {s["cwe"] for s in rep.static_findings} == {"CWE-798", "CWE-327", "CWE-489", "CWE-307"}
+    assert {s["cwe"] for s in rep.static_findings} <= set(SMELL_CWE.values())
     # a missing source directory leaves the section empty, no crash
     rep2 = ScanReport(findings=[], secure_entry_points=[])
     assert append_static_layer(rep2, ROOT / "no" / "such" / "dir") == 0

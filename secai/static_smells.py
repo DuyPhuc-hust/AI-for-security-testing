@@ -2,18 +2,21 @@
 structurally cannot confirm on its own.
 
 The module-5 dynamic scan is black-box: it sends HTTP requests and asks deterministic oracles (secai/oracles.py)
-to confirm a hypothesis from a real request-response exchange. Four classes of weakness have no such exchange
-to confirm them - they are facts of the *source or deployment config*, not of any response:
+to confirm a hypothesis from a real request-response exchange. Several classes of weakness have no such
+exchange to confirm them - they are facts of the *source or deployment config*, not of any response:
 
   * a hard-coded framework secret key (CWE-798): the server never reveals it over HTTP;
   * a password hashed with a broken algorithm (CWE-327): the digest never leaves the process;
   * debug mode left on at bind-all (CWE-489): a deployment switch, not a request-response difference;
-  * a login route with no brute-force throttling (CWE-307): an *absent* control, which no single response proves.
+  * a login route with no brute-force throttling (CWE-307): an *absent* control, which no single response proves;
+  * a security token (session id, secret, ...) drawn from a non-cryptographic PRNG (CWE-330): the weakness is in
+    the generator, not in any one token a response reveals.
 
-eval/milestone_scoring.py's NO_ORACLE_TARGETS names exactly these four (V01, V02, V09, V10 of samples/vuln_shop)
-and, until now, scored them 0 forever. This module is the missing static layer that confirms them from the
-source the target ships alongside its HTTP manifest, so the combined dynamic+static scan can cover all 18
-seeded bugs instead of a 14-bug ceiling.
+The first four are exactly eval/milestone_scoring.py's NO_ORACLE_TARGETS (V01, V02, V09, V10 of samples/vuln_shop),
+scored 0 forever until this layer; the fifth (weak_random) generalises the same idea beyond that fixture and, for
+instance, confirms DSVW's DS13 (a session id built with `random.choices`). This is the missing static layer that
+confirms them from the source the target ships alongside its HTTP manifest, so the combined dynamic+static scan
+can cover all 18 seeded bugs of vuln_shop instead of a 14-bug ceiling.
 
 No LLM, no network, no SAST dependency: a Python `ast` walk with enough context to tell the real weakness from
 a decoy. In particular `hashlib.md5` used as a non-security cache key (samples/vuln_shop's `cache_key`, which
@@ -41,9 +44,22 @@ SMELL_CWE = {
     "weak_password_hash": "CWE-327",    # Use of a broken or risky cryptographic algorithm
     "debug_mode": "CWE-489",            # Active debug code
     "no_auth_throttle": "CWE-307",      # Improper restriction of excessive authentication attempts
+    "weak_random": "CWE-330",           # Use of insufficiently random values for a security token
 }
 
 WEAK_HASHES = {"md5", "sha1"}
+
+# Non-cryptographic PRNG functions of the stdlib `random` module (and numpy.random). Secure sources
+# (`os.urandom`, the `secrets` module, `random.SystemRandom`) are deliberately NOT here, so they never trip.
+WEAK_RANDOM_FNS = {"random", "choice", "choices", "randint", "randrange", "getrandbits", "sample",
+                   "uniform", "shuffle", "randbytes"}
+
+# A security-sensitive sink: when a weak PRNG's output lands in one of these (a variable name, a format string,
+# the enclosing function) the randomness is security-relevant and a weak source is a real weakness. A plain
+# `random.random()` for jitter / sampling / test data matches none of these and is left alone.
+_SECURITY_SINK = re.compile(
+    r"(?:\b|_)(?:session|sessionid|token|cookie|secret|csrf|nonce|otp|salt|passw|password|apikey|api_key|"
+    r"reset|auth|credential|jwt|seed_?key|private_?key|verification)(?:\b|_|$)", re.I)
 
 # An identifier that names a password / secret (so a weak hash OVER it, or a literal assigned TO it, is a real
 # weakness, not a cache key or an opaque id). Matches a whole word or an underscore-joined part: `password`,
@@ -186,6 +202,9 @@ def _weak_password_hash(tree: ast.Module, filename: str) -> list[SmellFinding]:
             continue
         callee = _attr_chain(node.func)              # 'hashlib.md5' or 'md5'
         algo = callee.split(".")[-1].lower()
+        if algo == "new" and node.args and isinstance(node.args[0], ast.Constant) \
+                and isinstance(node.args[0].value, str):
+            algo = node.args[0].value.lower()        # hashlib.new("md5", ...)
         if algo not in WEAK_HASHES:
             continue
         func = enclosing.get(id(node))
@@ -217,14 +236,19 @@ def _debug_mode(tree: ast.Module, filename: str) -> list[SmellFinding]:
                         "run(debug=True)" + (" with host=0.0.0.0" if bind_all else "") +
                         " exposes the interactive debugger / code-execution console on a reachable interface."))
                     break
-        # app.debug = True
+        # app.debug = True  /  DEBUG = True (Django settings)  /  app.config["DEBUG"] = True
         elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and node.value.value is True:
             for tgt in node.targets:
-                if isinstance(tgt, ast.Attribute) and tgt.attr == "debug":
+                name = (tgt.attr if isinstance(tgt, ast.Attribute)
+                        else tgt.id if isinstance(tgt, ast.Name)
+                        else tgt.slice.value if isinstance(tgt, ast.Subscript)
+                        and isinstance(tgt.slice, ast.Constant) and isinstance(tgt.slice.value, str) else "")
+                if name in ("debug", "DEBUG"):
                     out.append(SmellFinding(
                         "debug_mode", SMELL_CWE["debug_mode"], filename, node.lineno,
                         "Debug mode enabled",
-                        "the application sets debug = True, enabling the interactive debugger in a running server."))
+                        f"the application sets {name} = True, enabling the interactive debugger / verbose errors "
+                        "in a running server."))
                     break
     return out
 
@@ -259,6 +283,72 @@ def _no_auth_throttle(tree: ast.Module, filename: str) -> list[SmellFinding]:
 # Public entry points
 # ---------------------------------------------------------------------------
 
+def _enclosing(tree: ast.Module):
+    """A parent map (child node -> parent) and a node -> enclosing FunctionDef map, in one walk."""
+    parent: dict[int, ast.AST] = {}
+    func_of: dict[int, ast.FunctionDef] = {}
+    stack: list[ast.FunctionDef] = []
+
+    def visit(node, cur_func):
+        for child in ast.iter_child_nodes(node):
+            parent[id(child)] = node
+            nf = child if isinstance(child, ast.FunctionDef) else cur_func
+            if cur_func is not None:
+                func_of[id(child)] = cur_func
+            if isinstance(child, ast.FunctionDef):
+                func_of[id(child)] = cur_func  # the def itself belongs to the outer scope
+            visit(child, nf)
+
+    visit(tree, None)
+    return parent, func_of
+
+
+_STMT_TYPES = (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Return, ast.Expr, ast.If, ast.While)
+
+
+def _weak_random(tree: ast.Module, filename: str) -> list[SmellFinding]:
+    out: list[SmellFinding] = []
+    parent, func_of = _enclosing(tree)
+    seen_lines: set[int] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        callee = _attr_chain(node.func)                   # 'random.choices' / 'np.random.randint'
+        parts = callee.split(".")
+        if len(parts) < 2 or parts[-2] != "random" or parts[-1] not in WEAK_RANDOM_FNS:
+            continue                                      # require the `random.` module prefix (skips secrets/os.urandom)
+        if node.lineno in seen_lines:
+            continue
+        # climb to the nearest enclosing simple statement, collect its names + string literals as context
+        cur = node
+        stmt = None
+        while id(cur) in parent:
+            cur = parent[id(cur)]
+            if isinstance(cur, _STMT_TYPES):
+                stmt = cur
+                break
+        ctx_nodes = [stmt] if stmt is not None else [node]
+        names = set()
+        for cn in ctx_nodes:
+            names |= _names_in(cn)
+            for s in ast.walk(cn):
+                if isinstance(s, ast.Constant) and isinstance(s.value, str):
+                    names.add(s.value)
+        func = func_of.get(id(node))
+        if func is not None:
+            names.add(func.name)
+            for p in _route_paths(func):
+                names.add(p)
+        if any(_SECURITY_SINK.search(n) for n in names):
+            seen_lines.add(node.lineno)
+            out.append(SmellFinding(
+                "weak_random", SMELL_CWE["weak_random"], filename, node.lineno,
+                f"Security token from a non-cryptographic PRNG ({parts[-1]})",
+                f"{callee}() feeds a security-sensitive value (session id, token, secret, ...); the stdlib "
+                f"`random` module is predictable - use `secrets` or `os.urandom` instead."))
+    return out
+
+
 def scan_source(source: str, filename: str = "<source>") -> list[SmellFinding]:
     """Every config/crypto/auth-policy smell in one Python source string. A file that does not parse yields no
     findings (the dynamic scan still ran; a syntax error in the target's own source is not this layer's to
@@ -272,6 +362,7 @@ def scan_source(source: str, filename: str = "<source>") -> list[SmellFinding]:
     out += _weak_password_hash(tree, filename)
     out += _debug_mode(tree, filename)
     out += _no_auth_throttle(tree, filename)
+    out += _weak_random(tree, filename)
     return out
 
 
