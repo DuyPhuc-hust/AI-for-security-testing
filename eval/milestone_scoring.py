@@ -401,6 +401,53 @@ def aggregate_milestones(runs: list[list[MilestoneResult]], targets: list[dict] 
            "per_stage": per_stage, "per_vuln": per_vuln}
 
 
+def union_milestones(runs: list[list[MilestoneResult]], targets: list[dict] | None = None) -> dict:
+    """Ensemble recall by UNION (logical OR) across repeated runs: a bug counts at a stage if ANY run reached
+    that stage. This is the model-independent recall lever - one `--agent` run's misses are not the same as
+    another's, so the union covers more than any single run's mean (measured: union 12/14 vs single mean 9.3/14
+    on vuln_shop with DeepSeek). Returns per-stage union rate, per-vuln top-rung achieved, and the headline
+    `union_binary_recall` (fraction of bugs some run reported with evidence). Distinct from aggregate_milestones,
+    which reports the mean of independent runs, not their union."""
+    targets = targets if targets is not None else VULN_SHOP_TARGETS
+    per_vuln: dict[str, dict] = {}
+    for t in targets:
+        vid = t["id"]
+        achieved = {}
+        for stage in STAGES:
+            achieved[stage] = any(
+                any(r.vuln_id == vid and r.stage == stage and r.achieved for r in run) for run in runs)
+        reached = [s for s in STAGES if achieved[s]]
+        per_vuln[vid] = {"stages": achieved, "highest_stage": reached[-1] if reached else None}
+    per_stage = {}
+    for s in STAGES:
+        k = sum(1 for t in targets if per_vuln[t["id"]]["stages"][s])
+        n = len(targets)
+        lo, hi = wilson(k, n)
+        per_stage[s] = {"achieved": k, "of": n, "rate": k / n if n else 0.0, "wilson95": [round(lo, 2), round(hi, 2)]}
+    top = STAGES[-1]
+    return {"runs": len(runs), "per_vuln": per_vuln, "per_stage": per_stage,
+            "union_binary_recall": per_stage[top]["rate"],
+            "union_hits": per_stage[top]["achieved"], "of": per_stage[top]["of"]}
+
+
+def combined_union(dyn_runs: list[list[MilestoneResult]], static_results: list[MilestoneResult],
+                   dyn_targets: list[dict] | None = None, static_targets: list[dict] | None = None) -> dict:
+    """The ensemble (union across N dynamic runs) plus the deterministic static layer, as one 18-bug picture.
+    The static layer is deterministic (same 4/4 every run), so its union is itself - scored once."""
+    static_targets = static_targets if static_targets is not None else STATIC_TARGETS
+    u = union_milestones(dyn_runs, dyn_targets)
+    static_hits = sum(1 for r in static_results if r.achieved)
+    static_n = len(static_targets)
+    total_hits, total_n = u["union_hits"] + static_hits, u["of"] + static_n
+    lo, hi = wilson(total_hits, total_n)
+    return {"dynamic_union": {"recall": u["union_binary_recall"], "hits": u["union_hits"], "of": u["of"]},
+            "static": {"hits": static_hits, "of": static_n},
+            "combined_union_recall": total_hits / total_n if total_n else 0.0,
+            "combined_hits": total_hits, "combined_of": total_n,
+            "combined_wilson95": [round(lo, 2), round(hi, 2)],
+            "per_vuln": u["per_vuln"]}
+
+
 def main() -> None:
     import argparse
     from pathlib import Path

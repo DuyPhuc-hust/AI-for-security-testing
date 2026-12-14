@@ -122,6 +122,41 @@ def test_append_static_layer_populates_the_report_section():
     assert rep2.static_findings == []
 
 
+def test_union_recall_is_the_logical_or_across_runs():
+    import milestone_scoring as m
+    # Two runs, each reporting a different bug at the top rung: the union recalls both, neither single run does.
+    def run(vid_reported):
+        out = []
+        for t in m.VULN_SHOP_TARGETS:
+            top = (t["id"] == vid_reported)
+            out.append(m.MilestoneResult(milestone_id=f"{t['id']}:reported_with_evidence", vuln_id=t["id"],
+                                         stage="reported_with_evidence", achieved=top, evidence=""))
+        return out
+    runs = [run("V03"), run("V07")]
+    single = [m.milestone_summary(r)["overall_binary_recall"] for r in runs]
+    assert single == [1 / 14, 1 / 14]
+    u = m.union_milestones(runs)
+    assert u["union_hits"] == 2 and u["of"] == 14
+    assert u["per_vuln"]["V03"]["stages"]["reported_with_evidence"]
+    assert u["per_vuln"]["V07"]["stages"]["reported_with_evidence"]
+    assert not u["per_vuln"]["V04"]["stages"]["reported_with_evidence"]
+
+
+def test_combined_union_adds_the_deterministic_static_four():
+    import milestone_scoring as m
+    rep = ScanReport(findings=[], secure_entry_points=[])
+    append_static_layer(rep, SAMPLE)
+    st = m.score_static(rep.model_dump())
+    # one dynamic run reporting V03 only -> union 1/14; + static 4/4 = 5/18
+    one = [m.MilestoneResult(milestone_id=f"{t['id']}:reported_with_evidence", vuln_id=t["id"],
+                             stage="reported_with_evidence", achieved=(t["id"] == "V03"), evidence="")
+           for t in m.VULN_SHOP_TARGETS]
+    cu = m.combined_union([one], st)
+    assert cu["dynamic_union"]["hits"] == 1
+    assert cu["static"]["hits"] == 4
+    assert cu["combined_hits"] == 5 and cu["combined_of"] == 18
+
+
 def test_scorer_credits_all_four_and_combines_to_18():
     import milestone_scoring as m
     rep = ScanReport(findings=[], secure_entry_points=[])
