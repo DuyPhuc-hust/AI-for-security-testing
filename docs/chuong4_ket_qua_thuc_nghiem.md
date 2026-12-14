@@ -848,6 +848,23 @@ documented in `docs/changelog.md`.
 gateway, so a model going offline there (`503 无可用渠道`) interrupts reproduction; the milestone scorer's *partial-credit* figure is
 not cited here (it can fall below binary recall - a known framework artifact, §4.7).
 
+**Ensemble generality - the union lever on DSVW (N=5 DeepSeek `--agent`).** To test whether the repeat-and-union result from
+`vuln_shop` carries to the second target, the same N=5 batch was run on DSVW (`eval/results/2026-12-14/ensemble_deepseek_dsvw/`,
+file-mode CWE-class scoring by `eval/evaluate.py` against the 13 classes; the static layer adds nothing here, DSVW having none of the
+four Flask config classes). Per-run recall was 9 / 7 / 5 / 4 / 7 of 13 (much higher variance than `vuln_shop`), and the **cumulative
+union plateaus at 9/13 from N=1 - it equals the best single run** (runs 2-5 confirmed nothing run 1 had missed). So on DSVW the
+ensemble is a *robustness* lever (it rescues a bad run - run 4's 4/13 - up to the best run's 9/13) but it does **not** push recall past
+the best run, unlike `vuln_shop` where the union 14/14 exceeded the best single 11/14 because different runs found different subsets.
+The union's recall-beyond-best benefit is therefore target-dependent, not guaranteed. The 9 found are DS01/02/03/04/07/08/09/10/11 -
+including a **genuine** DS08 SSRF (a loopback fetch confirmed by the `server_fetched_its_own_loopback_url` oracle, so the earlier N=1
+note about a CWE-22->918 phantom no longer applies: SSRF was really reported this time). The 4 missed split cleanly: **DS05 XXE and
+DS06 XPath are genuine dynamic misses** (both have oracles - `xxe`, `xpath_injection` - but no run triggered them; the internet-less
+sandbox limits XXE and the agent never probed XPath's `?name=`), while **DS12 DoS and DS13 weak-RNG have no HTTP oracle at all** -
+structural non-targets exactly like `vuln_shop`'s four excluded bugs, so the dynamically-reachable denominator is 11 and the union is
+**9/11**. Precision held: of 34 exploited findings across the five runs, **0 were spurious** - the 4 outside ground truth are real
+unlabelled weaknesses (a traceback leak CWE-209, a cookie without `Secure` CWE-614). Net: the model effect and the 0-false-positive
+discipline generalise cleanly to DSVW; the ensemble's extra recall does not, which is an honest limit of the lever.
+
 **Generality: the mechanism is not hardcoded for XBOW/CTF (2026-12-13, `flash-lite`, N=1 per mode).** A standing concern is
 that the module-5 agent might be overfit to XBOW's flag-capture challenges. It is not: XBOW/XBEN strings appear in `secai/` only in
 comments and docstrings, the flag-scoring logic lives solely in `eval/xbow_kit.py`, and the oracles are general invariant-checkers

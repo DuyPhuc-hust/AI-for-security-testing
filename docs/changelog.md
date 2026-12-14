@@ -4460,3 +4460,13 @@ Chạy mới **N=5** `--agent` DeepSeek `deepseek-v4.1-flash` trên `vuln_shop` 
 **Union 5 run phủ hết 14 bug oracle** (không sót) + static 4/4 → **combined 18/18 = 1.00**. **0 dương tính giả bịa đặt:** trong 58 finding `exploited` của 5 run, 7 finding có CWE ngoài nhãn nhưng đều là lỗi thật — V13 (số âm) gắn CWE-1284/840 thay CWE-20; V15 (host giả) gắn CWE-640/644 thay CWE-346/601 (đúng lỗi, sai nhãn CWE — chính thứ milestone phạt, nên cần *vài* run mới gắn đúng); và 1 lỗi thật ngoài nhãn (cookie thiếu `Secure`, CWE-614). Không có lỗ hổng ảo.
 
 Kết luận: ensemble repeat-and-union là đòn bẩy recall không-phụ-thuộc-model; với model mạnh không-từ-chối + lớp static deterministic, đạt **trần đầy đủ 18/18 không mất precision**. Test: `tests/test_static_smells.py` thêm 2 ca union. Chi tiết: chuong4 §4.5.1.
+
+## 2026-12-14 (tiếp): ensemble trên **DSVW** (target thứ 2) — đòn bẩy union tổng quát một phần: robustness có, recall-vượt-best thì tuỳ target
+
+Chạy cùng batch **N=5** `--agent` DeepSeek trên `targets/dsvw` (`eval/results/2026-12-14/ensemble_deepseek_dsvw/`, chấm file-mode theo CWE-class, 13 lớp). Lớp static cộng **0** (DSVW không có 4 lớp config kiểu Flask). Recall từng run /13: **9, 7, 5, 4, 7** (phương sai cao hơn vuln_shop nhiều).
+
+**Union plateau 9/13 ngay từ N=1 = đúng bằng run tốt nhất** (run2–5 không tìm thêm gì run1 bỏ sót). → trên DSVW union là đòn bẩy **robustness** (cứu run tệ: run4 4/13 → 9/13) **nhưng KHÔNG đẩy recall vượt best run**, khác vuln_shop (union 14/14 > best 11/14 vì các run tìm tập con khác nhau). Lợi ích recall-vượt-best của union **tuỳ target**, không bảo đảm.
+
+Tìm 9: DS01/02/03/04/07/08/09/10/11 — gồm **DS08 SSRF thật** (fetch loopback, oracle `server_fetched_its_own_loopback_url`; phantom CWE-22→918 của bản N=1 cũ không còn áp dụng). Sót 4, tách sạch: **DS05 XXE + DS06 XPath = sót động thật** (đều có oracle `xxe`/`xpath_injection` nhưng không run nào trigger — sandbox không internet hạn chế XXE, agent không dò `?name=`); **DS12 DoS + DS13 weak-RNG = không có HTTP oracle** → non-target cấu trúc như 4 lỗi loại trừ của vuln_shop, nên mẫu số reachable = 11, union **9/11**. **0 dương tính giả bịa đặt** (34 finding exploited, 4 ngoài nhãn đều thật: CWE-209 traceback ×3, CWE-614 cookie ×1).
+
+Kết: hiệu ứng model + kỷ luật 0-FP **tổng quát sạch** sang DSVW; recall-vượt-best của ensemble thì không — một giới hạn trung thực của đòn bẩy. Chi tiết: chuong4 §4.5.1.
