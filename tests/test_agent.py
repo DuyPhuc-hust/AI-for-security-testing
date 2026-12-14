@@ -440,6 +440,37 @@ def test_target_http_cookie_jar_survives_concurrent_requests_as_the_same_identit
     assert len(http._cookies["none"]) == 30              # every thread's Set-Cookie landed - none lost to a race
 
 
+def test_target_http_captures_a_login_response_header_token_and_replays_it(tmp_path):
+    """Header-token (JWT) auth: the login returns the token in a RESPONSE header, no Set-Cookie, and later requests
+    carry it in a REQUEST header. Without this, a token-auth app logged in 'fine' but every following request went out
+    unauthenticated - exactly how vulnerable_flask_app's IDOR (VF07) was missed: the authz oracles saw non-2xx. The
+    token the caller sets explicitly (a JWT oracle's forged token) must still win over the captured session token."""
+    seen_headers = []
+
+    def transport(req):
+        seen_headers.append(req["headers"])
+        if req["path"] == "/login":
+            return {"status": 200, "headers": [("Authorization", "jwt-REAL")], "body": "{}"}   # token in a response header, no cookie
+        auth = next((v for k, v in req["headers"].items() if k.lower() == "authorization"), None)
+        return {"status": 200 if auth else 401, "headers": [], "body": json.dumps({"seen": auth})}
+
+    seed = {"users": {"admin": {"username": "admin", "password": "p"}},
+            "login": {"path": "/login", "method": "POST", "form": False,
+                      "token": {"from_header": "Authorization", "send_header": "Authorization"}}}
+    http = TargetHTTP(transport, seed, budget=50, log_path=tmp_path / "r.log")
+
+    http._login("admin")                                              # as call()/the tools do before each request
+    assert http._tokens["admin"] == "jwt-REAL"
+    out = http._send("admin", "GET", "/get/2", {}, {}, None)          # the session token rides along
+    assert out["status"] == 200 and "jwt-REAL" in out["body"]         # the protected route accepted the replayed token
+
+    forged = http._send("admin", "GET", "/get/2", {"Authorization": "Bearer FORGED"}, {}, None)
+    assert "FORGED" in forged["body"]                                 # an explicit header wins over the session token
+
+    anon = http._send("none", "GET", "/get/2", {}, {}, None)          # no identity -> no token -> unauthenticated
+    assert anon["status"] == 401
+
+
 # ---------------- module wrappers ----------------
 
 def test_agent_design_fills_missing_checklist_and_sorts(tmp_path):

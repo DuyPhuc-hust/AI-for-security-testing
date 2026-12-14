@@ -31,5 +31,14 @@ description: |
   Seed identities for the scanner (the app seeds 5 customers with ids 1..5 on first request; only `admin`
   can log in for real):
     admin / admin123  (the one real login; its token passes /fetch/customer and /search)
-seed: {}
+seed:
+  users:
+    admin: {username: admin, password: admin123}   # posted as the JSON login body
+  login:
+    path: /login
+    method: POST
+    form: false                                     # JSON body, not form-encoded
+    token:                                          # header-token auth: no Set-Cookie, the JWT is a response header
+      from_header: Authorization                    # capture the token verbatim from this LOGIN RESPONSE header
+      send_header: Authorization                    # and replay it in this REQUEST header on admin's later calls
 read_only: false   # the app writes its sqlite test.db into its own working dir

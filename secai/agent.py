@@ -845,6 +845,8 @@ class TargetHTTP:
         self.oracle_results: list = []         # what `run_oracle` confirmed or not (secai.oracles.OracleResult)
         self.specs: dict[str, dict] = {}       # request id -> the request as sent, so code can send a safe one again (`replay`)
         self._cookies: dict[str, dict[str, str]] = {}
+        self._tokens: dict[str, str] = {}      # identity -> a bearer token captured from a login RESPONSE header (not a cookie),
+                                               # replayed in a REQUEST header on that identity's later calls (JWT/header-auth APIs)
         self._logged_in: set[str] = set()
         # Guards login/cookies/the budget counter/the log file. A race-condition oracle fires _send from several threads
         # at once, often as the SAME identity; reentrant because _login holds it across its own call to _send.
@@ -859,20 +861,38 @@ class TargetHTTP:
         users, login = self.seed.get("users", {}), self.seed.get("login", {})
         if identity == "none" or identity not in users:
             return
+        token_spec = login.get("token") or {}
+        from_header = str(token_spec.get("from_header", "")).strip()
         with self._lock:
             if identity in self._logged_in:
                 return
             self._cookies.pop(identity, None)
+            self._tokens.pop(identity, None)
             out = self._send(identity, login.get("method", "POST"), login.get("path", "/login"), {}, {},
-                             users[identity], as_form=login.get("form", True), log=False)
+                             users[identity], as_form=login.get("form", True), log=False,
+                             capture_header=(from_header or None))
             if out["status"] >= 400:
                 self._cookies.pop(identity, None)
                 raise RuntimeError(f"login as {identity} failed with status {out['status']}")
+            if from_header:
+                # Header-token auth (e.g. a JWT returned in the Authorization RESPONSE header, no Set-Cookie): capture the
+                # token so later requests under this identity carry it. Without this, a token-auth app logs in "successfully"
+                # but every following request goes out unauthenticated, and every authz oracle (IDOR, mass-assignment, ...)
+                # sees non-2xx and reports not_confirmed - which is exactly how VF07 was missed on vulnerable_flask_app.
+                raw = out.get("captured") or ""
+                strip = str(token_spec.get("strip_prefix", ""))
+                if strip and raw.startswith(strip):
+                    raw = raw[len(strip):]
+                raw = raw.strip()
+                if not raw:
+                    self._cookies.pop(identity, None)
+                    raise RuntimeError(f"login as {identity} returned no token in the {from_header!r} response header")
+                self._tokens[identity] = raw
             self._logged_in.add(identity)
 
     def _send(self, identity: str, method: str, path: str, headers: dict, query: dict, body,
               as_form: bool = False, log: bool = True, raw: bytes | None = None, content_type: str | None = None,
-              cookie_override: dict[str, str] | None = None) -> dict:
+              cookie_override: dict[str, str] | None = None, capture_header: str | None = None) -> dict:
         if not path.startswith("/") or path.startswith("//") or "://" in path or any(c in path for c in "\r\n "):
             raise ValueError("path must be a path only, starting with a single '/' (no host, no spaces)")
         with self._lock:
@@ -887,8 +907,16 @@ class TargetHTTP:
             # exact bytes it built, not whatever the jar holds) without touching the jar itself - the next ordinary
             # request for this identity still sees its real session, unaffected by the one-off tamper.
             cookie_snapshot = dict(cookie_override) if cookie_override is not None else dict(self._cookies.setdefault(identity, {}))
+            token = self._tokens.get(identity)                   # a captured header-auth bearer token for this identity, if any
         full = path + (("&" if "?" in path else "?") + urllib.parse.urlencode(query) if query else "")
         hdrs = {str(k): str(v) for k, v in headers.items() if str(k).lower() not in ("host", "cookie")}
+        if token:
+            # Replay the captured token in the configured request header, but never clobber one the caller set explicitly
+            # (a JWT oracle sends its OWN forged token in that same header - that must win over the session token).
+            tok_spec = (self.seed.get("login", {}) or {}).get("token") or {}
+            send_header = str(tok_spec.get("send_header") or tok_spec.get("from_header") or "").strip()
+            if send_header and send_header.lower() not in {k.lower() for k in hdrs}:
+                hdrs[send_header] = f"{tok_spec.get('send_prefix', '')}{token}"
         if cookie_snapshot:
             hdrs["Cookie"] = "; ".join(f"{k}={v}" for k, v in cookie_snapshot.items())
         data, body_encoding = None, None
@@ -919,7 +947,10 @@ class TargetHTTP:
         for k, v in resp["headers"]:
             headers_out[k] = f"{headers_out[k]}, {v}" if k in headers_out else v
         shown = {k: v for k, v in headers_out.items() if k.lower() in EVIDENCE_HEADERS}
-        return {"n": n, "status": resp["status"], "headers": shown, "body": resp["body"][:BODY_CHARS]}
+        out = {"n": n, "status": resp["status"], "headers": shown, "body": resp["body"][:BODY_CHARS]}
+        if capture_header:   # the login flow asked for one response header verbatim (a bearer token), outside the shown subset
+            out["captured"] = next((v for k, v in headers_out.items() if k.lower() == capture_header.lower()), "")
+        return out
 
     def record(self, out: dict, spec: dict) -> str:
         """Give a response (the dict `_send` returns; its 'n' is removed) its request id, and keep what was shown and how it was sent."""
