@@ -248,6 +248,15 @@ class LLM:
 
     def _structured_once(self, system: str, user: str, schema: type[T]) -> T:
         messages = [{"role": "user", "content": user}]
+        # output_config below asks the API to enforce the JSON Schema, which native Claude does. A gateway that
+        # speaks the Anthropic wire format but forwards to another model (e.g. DeepSeek via a router) ignores
+        # output_config, so the schema must ALSO be stated in the prompt or the model never sees the required
+        # fields - the same portable move secai/providers.py makes for OpenAI-compatible endpoints.
+        schema_json = json.dumps(schema.model_json_schema(), ensure_ascii=False)
+        system_full = (f"{system}\n\n{DEFENSIVE_CONTEXT}\n\n"
+                       "Reply with ONE JSON object only - no markdown, no code fences, no prose - that "
+                       "validates against this JSON Schema. Every required field must be present on every "
+                       f"item:\n{schema_json}")
         last_error: ValidationError | None = None
         last_text: str | None = None
         for attempt in range(self._SCHEMA_ATTEMPTS):
@@ -257,7 +266,7 @@ class LLM:
                 response = self.client.beta.messages.create(
                     model=self.model,
                     max_tokens=16000,
-                    system=f"{system}\n\n{DEFENSIVE_CONTEXT}",
+                    system=system_full,
                     messages=messages,
                     output_config={"effort": self.effort, "format": {
                         "type": "json_schema", "schema": transform_schema(schema.model_json_schema())}},

@@ -242,3 +242,19 @@ def test_defensive_context_is_truthful_about_dynamic_paths():
     assert "marker file" not in text         # false once sqlmap / nuclei / shell can run
     assert "isolated" in text and "sandbox" in text and "internet" in text
     assert "real http" in text or "real security-scanning" in text  # states what actually happens
+
+
+def test_structured_states_the_schema_in_the_prompt_for_non_enforcing_gateways(mock_api):
+    # A gateway that speaks the Anthropic wire format but forwards to another model (e.g. DeepSeek via a
+    # router) ignores output_config's json_schema enforcement, so structured() must ALSO state the schema in
+    # the prompt or the model never sees the required fields. Regression for the planner's "missing id" schema
+    # failures observed against such a router (2026-12-14).
+    from secai.agents import PlannerOutput
+    client, seen, reply = mock_api
+    reply["body"] = message("end_turn", text="{}")
+    out = LLM(client=client).structured("plan the scan", "state", PlannerOutput)
+    assert out.intents == [] and out.done is False
+    sysprompt = seen[0]["system"]
+    assert "JSON Schema" in sysprompt                 # the portable instruction is present
+    assert "PlannerOutput" in sysprompt               # the schema itself (its title) is in the prompt
+    assert '"id"' in sysprompt                         # Intent's required field the router-forwarded model omitted
