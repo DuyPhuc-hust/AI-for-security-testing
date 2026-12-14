@@ -4470,3 +4470,13 @@ Chạy cùng batch **N=5** `--agent` DeepSeek trên `targets/dsvw` (`eval/result
 Tìm 9: DS01/02/03/04/07/08/09/10/11 — gồm **DS08 SSRF thật** (fetch loopback, oracle `server_fetched_its_own_loopback_url`; phantom CWE-22→918 của bản N=1 cũ không còn áp dụng). Sót 4, tách sạch: **DS05 XXE + DS06 XPath = sót động thật** (đều có oracle `xxe`/`xpath_injection` nhưng không run nào trigger — sandbox không internet hạn chế XXE, agent không dò `?name=`); **DS12 DoS + DS13 weak-RNG = không có HTTP oracle** → non-target cấu trúc như 4 lỗi loại trừ của vuln_shop, nên mẫu số reachable = 11, union **9/11**. **0 dương tính giả bịa đặt** (34 finding exploited, 4 ngoài nhãn đều thật: CWE-209 traceback ×3, CWE-614 cookie ×1).
 
 Kết: hiệu ứng model + kỷ luật 0-FP **tổng quát sạch** sang DSVW; recall-vượt-best của ensemble thì không — một giới hạn trung thực của đòn bẩy. Chi tiết: chuong4 §4.5.1.
+
+## 2026-12-14 (tiếp): khép 2 sót động DSVW (XXE, XPath) — hoá ra là 2 lỗi oracle chung, không phải payload agent
+
+Điều tra vì sao DSVW sót DS05 (XXE) và DS06 (XPath): agent **có** gọi đúng oracle trong các run ensemble nhưng oracle trả `not_confirmed`. Tái hiện trên container DSVW thật → **cả hai khai thác được**, nên lỗi ở oracle:
+- **`_PASSWD`** neo `(?m)^root:` (đầu dòng). XXE serialize document trả `/etc/passwd` **nhúng inline** trong tag (`<data>root:x:0:0:`), `root:` không ở đầu dòng → trượt dù nội dung file ngay đó. Sửa thành neo biên-không-phải-ký-tự-từ `(?<![A-Za-z0-9_])root:` (vẫn loại `proot:`). Dùng chung với path_traversal.
+- **`xpath_injection`** đòi FALSE giống baseline thô. Nếu caller truyền giá trị **có thật** (DSVW `?name=dian`/`admin`), baseline là match → FALSE (no match) khác baseline → trượt. Thêm tham chiếu không-match `base+canary`; FALSE chỉ cần giống **một trong hai** (baseline hoặc nomatch).
+
+Chứng minh deterministic trên DSVW thật: `xxe` confirm 3/3; `xpath` confirm với base=`dian`/`admin`/không-tồn-tại. Không hardcode DSVW. 48 oracle test pass + 1 regression (ca baseline-trùng-record). Commit `0f7d872`.
+
+**Đo lại N=3 (`eval/results/2026-12-14/dsvw_fixed_oracles_n3/`):** DS05 XXE **lần đầu bắt được end-to-end** (run3, CWE-611 tại `/?xml=`, quote-verified). DS06 XPath chưa bắt in-loop: cả 3 run chỉ gọi xpath 1 lần (run2) và trúng **429 throttling** của gateway — oracle confirm đúng call đó khi gọi trực tiếp, nên là giới hạn môi trường đo (gateway bên thứ 3), không phải secai. Net DSVW: oracle nay phủ DS01–DS11 trừ DS12 (DoS, không có oracle); DS13 phủ bằng static; chỉ DS12 không có detector nào.
