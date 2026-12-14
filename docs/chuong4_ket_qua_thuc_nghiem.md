@@ -807,7 +807,9 @@ That last point names a concrete, non-model recall lever beyond the ceiling the 
 (V07 and V15 were oracle-confirmed in individual runs yet absent from those runs' final `ScanReport` - the milestone ladder's
 `XXX.`), which is a code fix that converts work already done into reported findings, and the **4 oracle-less bugs** (V01/V02/V09
 static facts, V10 needs a rate-limit oracle) that only a merged static layer or new oracle kinds can reach - they are why the
-dynamic ceiling is 14, not 18. **Limitations:** N=3 on one target with team-written labels; DeepSeek runs through a third-party
+dynamic ceiling is 14, not 18.
+
+**Generality of the model effect - a second, structurally different target (DSVW, N=1).** The same `--agent` run on `stamparm/DSVW` (a single-file app, no login, all inputs as `?param=` query strings; 13 CWE-class labels, `eval/ground_truth_dsvw.yaml`) found 8 oracle/quote-confirmed findings, **0 false positives**, covering **6 of the 13 labelled classes** - DS01 SQLi (`?id=` and `/login`), DS02 insecure pickle (`?object=`), DS03 OS command injection (`?domain=`), DS07 path traversal (`?path=`), DS09 reflected XSS (JSONP callback) and DS11 server-side format-string (`?tmpl=`) - plus one real but unlabelled weakness (CWE-209, tracebacks leaking source). (The automated scorer reports 7/13 because its `cwe_equivalents` table maps CWE-22 to CWE-918, double-counting the one path-traversal finding as SSRF/DS08; no SSRF was actually reported, so 6/13 is the honest figure.) Against the `flash-lite` baseline of 2/13 on the same target, this is the same ~3x jump seen on `vuln_shop` from the model swap alone - the model effect is not specific to one application. **Limitations:** N=3 on the main target (`vuln_shop`) and N=1 on DSVW, both with team-written labels; DeepSeek runs through a third-party
 gateway, so a model going offline there (`503 无可用渠道`) interrupts reproduction; the milestone scorer's *partial-credit* figure is
 not cited here (it can fall below binary recall - a known framework artifact, §4.7).
 
