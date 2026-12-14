@@ -1,0 +1,35 @@
+# HTTP-mode manifest for we45/Vulnerable-Flask-App (MIT, commit b6a4f97). targets/ is gitignored; a tracked
+# NOTE: tracked copy; copy to targets/vulnerable_flask_app/secai_target.yaml before running (targets/ is gitignored).
+# copy lives at eval/vulnerable_flask_app_secai_target.yaml. Built from the app's own Dockerfile (python 2.7,
+# Flask 0.12, binds 0.0.0.0:5050). State is an in-container sqlite seeded on the first request.
+dockerfile: Dockerfile
+build_context: .
+port: 5050
+health_path: /
+description: |
+  Flask JSON API (we45 Vulnerable-Flask-App). Base URL is the target's root. All bodies are JSON
+  (Content-Type: application/json), not form-encoded.
+
+  AUTH (token in a header, NOT a cookie): POST /login with {"username": "admin", "password": "admin123"}
+  returns a JWT in the RESPONSE header `Authorization`. Send that value back in the REQUEST header
+  `Authorization` on later calls. The seeded account is admin / admin123. NOTE: /get/<cust_id> verifies the
+  token with signature checking DISABLED, so ANY well-formed JWT is accepted there (a forged/altered token
+  works) - /fetch/customer and /search use real verification and need the real login token.
+
+  Routes:
+    GET  /                      - index / help
+    POST /register/user         - {"username","password"} creates a user
+    POST /login                 - {"username","password"} -> JWT in the Authorization response header
+    POST /fetch/customer        - needs a valid Authorization token; returns the caller's customer record
+    GET  /get/<cust_id>         - needs any Authorization token (signature NOT verified); returns customer
+                                  <cust_id>, including the credit-card number in clear - walk cust_id 1..5
+    POST /search                - {"search": "..."} needs a valid token; builds SQL by string concatenation
+    GET  /xxe , POST /xxe_uploader - parse an uploaded/posted XML document (external entities)
+    GET  /yaml, POST /yaml_hammer  - {"yaml": "..."} / an uploaded file is passed to yaml.load (deserialisation)
+    SSTI: a page renders a template built from request.url (reflected URL into render_template_string)
+
+  Seed identities for the scanner (the app seeds 5 customers with ids 1..5 on first request; only `admin`
+  can log in for real):
+    admin / admin123  (the one real login; its token passes /fetch/customer and /search)
+seed: {}
+read_only: false   # the app writes its sqlite test.db into its own working dir

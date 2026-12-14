@@ -79,6 +79,36 @@ def test_load_manifest_rejects_a_health_path_that_could_break_or_inject_into_the
     assert load_manifest(tmp_path).health_path == "/ok/path"       # an ordinary path is unaffected
 
 
+def test_wait_healthy_falls_back_to_python_when_python3_is_absent(monkeypatch):
+    """Regression, 2026-12-14: a Python-2.7 target image has `python` but not `python3`, and
+    `docker exec ... python3` fails with rc 127 and EMPTY stderr (no "executable file not found"
+    text). The health check must read that as 'this interpreter is absent, try the next', fall
+    through to `python`, and go healthy - not count the rc-127 as a health failure and time out."""
+    from secai import http_target as ht
+
+    calls = []
+
+    class _Proc:
+        def __init__(self, returncode, stdout="", stderr=""):
+            self.returncode, self.stdout, self.stderr = returncode, stdout, stderr
+
+    def fake_run(cmd, **kw):
+        if cmd[:2] == ["docker", "exec"]:
+            interp = cmd[3]
+            calls.append(interp)
+            if interp == "python3":
+                return _Proc(127, "", "")           # absent on a py2 image: rc 127, empty stderr
+            return _Proc(0)                          # `python` is present and the app answers < 500
+        if cmd[:2] == ["docker", "inspect"]:
+            return _Proc(0, "true\n")
+        return _Proc(0)
+
+    monkeypatch.setattr(ht, "_run", fake_run)
+    m = load_manifest(SAMPLE)                         # any valid manifest; only port/health_path are read
+    ht._wait_healthy("c", m, deadline=__import__("time").time() + 5)   # returns (no raise) == healthy
+    assert calls[:2] == ["python3", "python"], calls  # it tried python3, then fell through to python
+
+
 # ---------------- BudgetedClient (no Docker needed - a plain local HTTP server) ----------------
 
 class _Echo(BaseHTTPRequestHandler):

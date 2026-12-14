@@ -131,16 +131,33 @@ def build_image(target: Path, manifest: TargetManifest, tag: str) -> None:
 
 
 def _wait_healthy(container: str, manifest: TargetManifest, deadline: float) -> None:
-    # any HTTP answer below 500 means the app is up (a 400/401/403/404 on the health path is an answer; `urlopen` raises on them)
-    probe = ("import urllib.request,urllib.error\n"
+    # any HTTP answer below 500 means the app is up (a 400/401/403/404 on the health path is an answer; `urlopen` raises on them).
+    # The probe imports work on BOTH Python 3 (urllib.request) and Python 2 (urllib2), and the exec tries `python3` then
+    # `python`, so a target whose own image is Python 2 (e.g. an old Flask app) is health-checked too, not just Python 3 ones.
+    probe = ("try:\n"
+             "    from urllib.request import urlopen\n"
+             "    from urllib.error import HTTPError\n"
+             "except ImportError:\n"
+             "    from urllib2 import urlopen, HTTPError\n"
              "try:\n"
-             f"    urllib.request.urlopen('http://127.0.0.1:{manifest.port}{manifest.health_path}', timeout=2)\n"
-             "except urllib.error.HTTPError as e:\n"
+             f"    urlopen('http://127.0.0.1:{manifest.port}{manifest.health_path}', timeout=2)\n"
+             "except HTTPError as e:\n"
              "    raise SystemExit(0 if e.code < 500 else 1)\n")
     last_err = ""
+    interpreter = None                                   # settled to the one the container has, after the first success
     while time.time() < deadline:
         try:
-            proc = _run(["docker", "exec", container, "python3", "-c", probe], timeout=HEALTH_EXEC_TIMEOUT)
+            tried = [interpreter] if interpreter else ["python3", "python"]
+            proc = None
+            for interp in tried:
+                proc = _run(["docker", "exec", container, interp, "-c", probe], timeout=HEALTH_EXEC_TIMEOUT)
+                # A missing interpreter surfaces as `docker exec` rc 126/127 (shell "command not found"), sometimes with the
+                # "executable file not found" text on stderr but sometimes with empty stderr - in either case it is the
+                # interpreter that is absent, not a health failure, so try the next one rather than counting it.
+                absent = proc.returncode in (126, 127) or "executable file not found" in (proc.stderr or "")
+                if not absent:
+                    interpreter = interp
+                    break
         except subprocess.TimeoutExpired:
             last_err = "health check command timed out"
             time.sleep(HEALTH_POLL_SECONDS)
