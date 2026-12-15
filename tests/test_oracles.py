@@ -930,6 +930,58 @@ def test_the_four_new_oracles_work_through_the_budgeted_transport(tmp_path):
         srv.shutdown()
 
 
+def test_yaml_deserialization_times_the_sleep_tag_against_a_zero_second_control():
+    """The YAML counterpart of insecure_deserialization: a `!!python/object/apply:time.sleep [s]` document is confirmed
+    only when the server actually executes it (an unsafe yaml.load), timed against the same tag with argument 0. A safe
+    loader ignores the tag and never sleeps. seconds is small here so the test is fast."""
+    import re
+    import time
+    from secai.oracles import yaml_deserialization
+
+    def unsafe(text):                       # emulates yaml.load running the apply tag: sleep the number named in it
+        m = re.search(r"time\.sleep \[([0-9.]+)\]", text)
+        if m:
+            time.sleep(float(m.group(1)))
+        return Resp(200, "parsed")
+
+    def safe(text):                         # safe_load / FullLoader: the tag is data, never executed
+        return Resp(200, "parsed")
+
+    assert yaml_deserialization(unsafe, seconds=0.2).verdict == "confirmed"
+    assert yaml_deserialization(safe, seconds=0.2).verdict == "not_confirmed"
+
+
+def test_sensitive_data_exposure_confirms_an_unmasked_card_or_a_marker_not_an_ordinary_number():
+    from secai.oracles import sensitive_data_exposure
+
+    card = sensitive_data_exposure(lambda: Resp(200, json.dumps({"cc_num": "4111111111111111", "name": "x"})))
+    assert card.verdict == "confirmed" and "card number" in card.detail and "4111111111111111" not in card.detail  # masked in our report
+
+    plain = sensitive_data_exposure(lambda: Resp(200, json.dumps({"id": 2, "amount": 10, "order": "100000"})))
+    assert plain.verdict == "not_confirmed"                           # an ordinary id/amount is not Luhn+prefix+length
+
+    secret = sensitive_data_exposure(lambda: Resp(200, "token=sk-LIVE-abc123 end"), marker="sk-LIVE-abc123")
+    assert secret.verdict == "confirmed" and "marker" in secret.detail
+
+    flips = iter(["4111111111111111", "5555555555554444"])
+    changing = sensitive_data_exposure(lambda: Resp(200, json.dumps({"cc_num": next(flips)})))
+    assert changing.verdict == "not_confirmed"                        # a value that differs between reads is not a stable secret
+
+
+def test_oracle_tool_wires_sensitive_data_exposure_end_to_end(tmp_path):
+    from secai.agent import TargetHTTP
+
+    def transport(req):
+        if req["path"].startswith("/get/2"):
+            return {"status": 200, "headers": [], "body": json.dumps({"id": 2, "cc_num": "4111111111111111"})}
+        return {"status": 200, "headers": [], "body": json.dumps({"id": 1, "amount": 7})}   # no card
+    http = TargetHTTP(transport, {}, budget=50, log_path=tmp_path / "r.log")
+    tool = oracle_tool(http)
+    run = lambda **a: json.loads(tool.handler(a).split("\n", 1)[1].rsplit("\n", 1)[0])        # noqa: E731
+    assert run(kind="sensitive_data_exposure", path="/get/2")["verdict"] == "confirmed"
+    assert run(kind="sensitive_data_exposure", path="/get/1")["verdict"] == "not_confirmed"
+
+
 def _padding_cookie(last_byte: int, block_size: int = 16) -> str:
     """base64 of a fake IV block + one ciphertext block, the byte just before the last block set to `last_byte` -
     the one position `padding_oracle` tampers (pos = len - block_size - 1 = block_size - 1 here)."""
