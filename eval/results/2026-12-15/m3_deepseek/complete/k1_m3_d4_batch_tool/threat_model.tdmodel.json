@@ -1,0 +1,828 @@
+{
+  "version": "2.4.0",
+  "summary": {
+    "title": "d4_batch_tool.md threat model",
+    "owner": "secai",
+    "description": "A nightly batch converter runs as a cron job on a single build server under a dedicated job account. It reads CSV files from a local input directory and writes Parquet files to a local output directory, with no users, no login, no database, no called services and no secrets; the job account's firewall blocks all inbound and outbound network traffic. The only artefacts outside the converter process are the input directory, the output directory and /var/log/converter.log, which records only file names and row counts. Because the design has no network surface, the realistic threat surface is the shared build server itself: local accounts and processes that can reach the job's directories, the cron entry that defines the job, and the integrity and confidentiality of the data at rest in the input and output directories.\n\nTrust boundaries: Untrusted CSV content | Converter CLI process; Upstream CSV Producer | Input CSV Directory (local filesystem write); Converter CLI process | build server filesystem (output and log directories); Job account privilege boundary on the shared build server; Build server host | network (stated to be closed for the job account; no modelled flow crosses it)\n\nAssumptions: The design does not describe how CSV files arrive in the input directory; an upstream producer (a local process or an operator) is assumed to place them there so that the input flow can be modelled.; The 'single build server' is assumed to be shared with other jobs and accounts, so a local, non-root actor on that host is in scope; if the host is dedicated to this job only, likelihoods for insider threats drop by one step.; The converter's language, CSV parsing library and error handling are not described; parser-level threats assume a conventional CSV parser and default exception handling.; The firewall rule blocking all inbound and outbound traffic for the job account is assumed to be correctly enforced, so no threat assumes plaintext network traffic, remote exploitation, SSRF or data exfiltration over the network.; The design states there are no users and no secrets; authentication, session, credential-theft and secret-storage threats are therefore treated as not applicable, except where the OS job account acts as the implicit principal.; Data classification of the CSV contents is not stated; impact ratings for disclosure assume the converted files carry business data of at least moderate sensitivity.; Cron's own syslog/cron.log records, backup agents and antivirus on the host are assumed to exist but are outside the modelled scope, since the design only names /var/log/converter.log.; Non-applicable STRIDE cells: no Spoofing or Repudiation threats are raised against Input CSV Directory and Output Parquet Directory because they are passive data stores (T, I, D only); Converter Log additionally gets Repudiation because it is an audit trail.; No component in this design calls a language model and no AI agent, tool, memory store or agent orchestration exists, so owasp_llm and owasp_asi are empty for every threat.; Reason not accepted for Cron Scheduler -> Converter CLI (Information Disclosure) (no sentence of the design backs it): The invocation carries only a command line, inherited environment and exit status, and the job neither stores nor reads any credential, so this flow has nothing sensitive that could be disclosed.; Reason not accepted for Upstream CSV Producer -> Input CSV Directory (Information Disclosure) (no sentence of the design backs it): The hand-off is a local filesystem write on the build server and the job account has no inbound or outbound connectivity, so CSV content on this flow cannot leave the host; local read access to the files is already modelled against the Input CSV Directory itself.; Reason not accepted for Upstream CSV Producer -> Input CSV Directory (Denial of Service) (no sentence of the design backs it): The hand-off is a local filesystem write with no network-reachable endpoint, queue or service on the flow itself that could be flooded, and exhaustion of the destination disk is already modelled against the Input CSV Directory.; No threat identified for Input CSV Directory -> Converter CLI (Information Disclosure): The CSV values read on this flow are never copied into the log, which records only file names and row counts, so the read itself exposes no data beyond what is already modelled against the source directory and the converter. [design: \"Logs go to `/var/log/converter.log` and contain only file names and row counts.\"]; Reason not accepted for Input CSV Directory -> Converter CLI (Denial of Service) (no sentence of the design backs it): The read is a purely local file read by a process with no network connectivity, so the flow presents no remotely reachable endpoint to flood; resource exhaustion from oversized or pathological input is already modelled against the Converter CLI.; Reason not accepted for Converter CLI -> Output Parquet Directory (Information Disclosure) (no sentence of the design backs it): The converted data is written to local disk on a host whose job account has no inbound or outbound connectivity, so this flow cannot carry data off the server; local read access to the files is already modelled against the Output Parquet Directory.; Reason not accepted for Converter CLI -> Output Parquet Directory (Denial of Service) (no sentence of the design backs it): The write is a local filesystem operation with no network-reachable endpoint on the flow itself, and exhaustion of free space at the destination is already modelled against the Output Parquet Directory.; No threat identified for Converter CLI -> Converter Log (Information Disclosure): The record written on this flow contains only file names and row counts, never CSV values, credentials or secrets, so the flow discloses nothing sensitive even though the log is a plain local file. [design: \"Logs go to `/var/log/converter.log` and contain only file names and row counts.\"]; No threat identified for Converter CLI -> Converter Log (Denial of Service): A run appends only file names and row counts rather than per-row or per-value output, so the volume this flow adds is small and proportional to the file count, and growth or exhaustion of the log file is already modelled against the Converter Log element. [design: \"Logs go to `/var/log/converter.log` and contain only file names and row counts.\"]"
+  },
+  "detail": {
+    "contributors": [],
+    "diagramTop": 1,
+    "reviewer": "",
+    "threatTop": 31,
+    "diagrams": [
+      {
+        "id": 0,
+        "title": "Main data flow diagram",
+        "diagramType": "STRIDE",
+        "placeholder": "New STRIDE diagram description",
+        "thumbnail": "./public/content/images/thumbnail.stride.jpg",
+        "version": "2.4.0",
+        "cells": [
+          {
+            "id": "d50453d1-ad9d-58e0-9d12-4189a127a46e",
+            "shape": "process",
+            "zIndex": 1,
+            "visible": true,
+            "position": {
+              "x": 60,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Process",
+              "name": "Cron Scheduler",
+              "description": "cron daemon and job entry on the build server (internal build server)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "internal build server",
+              "threats": [
+                {
+                  "id": "bde032e2-0a34-5df1-bdbe-7fd19d8e083d",
+                  "threatId": "bde032e2-0a34-5df1-bdbe-7fd19d8e083d",
+                  "number": 1,
+                  "title": "Writable cron entry lets a local user execute code as the job account",
+                  "type": "Elevation of Privilege",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "A malicious internal actor with write access to the job account's crontab or its /etc/cron.d entry can replace the scheduled command with an arbitrary executable, leading to code execution with the job account's permissions on the shared build server, negatively impacting Cron Scheduler.\n\nDesign evidence: A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+                  "mitigation": "Own the crontab and every path element it references by root (crontab mode 0644, /etc/cron.d mode 0755), run the job from a root-owned wrapper script under a dedicated account that is not shared with other jobs, and deploy AIDE or systemd path units to alert on changes to /etc/cron.d and the job account's home directory.",
+                  "score": "high severity; medium likelihood / high impact"
+                },
+                {
+                  "id": "95fff20d-099a-5b4b-9208-1fdde6b1c18e",
+                  "threatId": "95fff20d-099a-5b4b-9208-1fdde6b1c18e",
+                  "number": 16,
+                  "title": "Extra cron entry runs under the job account at conversion time",
+                  "type": "Spoofing",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "A local actor who can write an entry into the job account's crontab can schedule an additional command at the same time as the nightly conversion, leading to activity that is indistinguishable from the legitimate run in host logs, negatively impacting Cron Scheduler.\n\nDesign evidence: A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+                  "mitigation": "Restrict crontab writes to root, keep the job's schedule in a root-owned file under version control, and reconcile the processes observed running under the job account against an allowlist in the host audit pipeline.",
+                  "score": "medium severity; low likelihood / high impact"
+                },
+                {
+                  "id": "d0fef1f2-4ab4-5c07-acb5-0f33529c80c1",
+                  "threatId": "d0fef1f2-4ab4-5c07-acb5-0f33529c80c1",
+                  "number": 23,
+                  "title": "Schedule arguments redirected to attacker-chosen directories",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Low",
+                  "description": "A local actor with write access to the cron entry can change the input and output paths passed to the converter, leading to conversion of an attacker-selected directory whose output is then treated as the nightly product, negatively impacting Cron Scheduler.\n\nDesign evidence: A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+                  "mitigation": "Hard-code the input and output paths inside the root-owned binary or a root-owned read-only config file, validate them at startup against an allowlist, and monitor the cron entry with a file-integrity check.",
+                  "score": "low severity; low likelihood / medium impact"
+                },
+                {
+                  "id": "0f7f881a-4925-5786-aedc-6728cb987380",
+                  "threatId": "0f7f881a-4925-5786-aedc-6728cb987380",
+                  "number": 24,
+                  "title": "No record of whether a scheduled run happened at all",
+                  "type": "Repudiation",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Low",
+                  "description": "The build-server operator, because nothing in the stated log records the cron invocation itself (start time, exit status, whether the job ran), can deny that a run was scheduled or executed, leading to missed or silent conversions going unnoticed, negatively impacting Cron Scheduler.\n\nDesign evidence: Logs go to `/var/log/converter.log` and contain only file names and row counts.",
+                  "mitigation": "Emit a run-start record before parsing and a run-end record with exit code, and add a local dead-man's-switch watchdog (a second cron entry that alerts if no run record appeared in 24 hours) since no network alerting is possible.",
+                  "score": "low severity; medium likelihood / low impact"
+                },
+                {
+                  "id": "646ca567-05e7-5ae5-b8ab-359f212f146d",
+                  "threatId": "646ca567-05e7-5ae5-b8ab-359f212f146d",
+                  "number": 25,
+                  "title": "Overlapping cron invocations compete for build-server resources",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Low",
+                  "description": "An untrusted data supplier able to make one conversion run far longer than its nightly window can cause the next cron invocation to start while the previous one is still running, leading to several converter processes competing for the build server's CPU and disk, negatively impacting Cron Scheduler.\n\nDesign evidence: A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+                  "mitigation": "Wrap the job in flock -n on a lock file so a second invocation exits immediately, and enforce a hard timeout that terminates any run exceeding its scheduled window.",
+                  "score": "low severity; medium likelihood / low impact"
+                },
+                {
+                  "id": "3b35fa92-e2ba-5baf-8372-7e28adfd5e39",
+                  "threatId": "3b35fa92-e2ba-5baf-8372-7e28adfd5e39",
+                  "number": 26,
+                  "title": "Cron mail delivers job output to a local mailbox",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Low",
+                  "description": "The cron daemon, when it captures the job's stdout or stderr and MAILTO is not set, can deliver output containing file paths or CSV-derived error text to a local mailbox on the build server, leading to disclosure to any account that can read that mailbox, negatively impacting Cron Scheduler.\n\nDesign evidence: A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+                  "mitigation": "Set MAILTO=\"\" in the crontab and redirect stdout and stderr explicitly to the restricted log file under umask 077, so no cron-generated mail is ever produced.",
+                  "score": "low severity; low likelihood / low impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "20c3687e-6ae8-5353-a35f-2cfc49223724",
+            "shape": "process",
+            "zIndex": 2,
+            "visible": true,
+            "position": {
+              "x": 340,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Process",
+              "name": "Converter CLI",
+              "description": "command-line batch converter (CSV to Parquet) (internal build server)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "internal build server",
+              "threats": [
+                {
+                  "id": "06ae2442-d689-58d4-b9b0-883474124c77",
+                  "threatId": "06ae2442-d689-58d4-b9b0-883474124c77",
+                  "number": 3,
+                  "title": "Impostor converter binary is executed by the nightly schedule",
+                  "type": "Spoofing",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "An attacker with write access to any directory earlier in the job account's PATH, or to the converter's install directory, can place a binary with the same name that cron resolves and executes, leading to attacker code producing the Parquet output while appearing to be the legitimate converter, negatively impacting Converter CLI.\n\nDesign evidence: A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+                  "mitigation": "Invoke the converter by absolute path from a root-owned directory with mode 0755, set an explicit minimal PATH inside the cron entry, and have the wrapper verify a signed hash of the binary and its dependencies before each run.",
+                  "score": "high severity; medium likelihood / high impact"
+                },
+                {
+                  "id": "d0792964-8e25-5d00-96a6-52c89dafcdaa",
+                  "threatId": "d0792964-8e25-5d00-96a6-52c89dafcdaa",
+                  "number": 8,
+                  "title": "Non-atomic output writes leave truncated Parquet files that look complete",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "The Converter CLI, when it crashes or is killed mid-run because the design describes no atomic publication or checksum of its output, can leave a partially written Parquet file in the output directory, leading to consumers ingesting truncated data as a complete conversion, negatively impacting Converter CLI.\n\nDesign evidence: Output files are written with the permissions of the job account.",
+                  "mitigation": "Write each output to a temp file with a .part suffix, fsync it, rename atomically only on success, and emit a manifest plus a non-zero exit code on failure so partial files are never presented as complete.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                },
+                {
+                  "id": "d8df2e24-21c7-52c4-a526-89d735fdc3b2",
+                  "threatId": "d8df2e24-21c7-52c4-a526-89d735fdc3b2",
+                  "number": 11,
+                  "title": "Parser errors echo raw CSV values into stderr and the log",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "The Converter CLI, when it hits a malformed row and default exception handling prints the offending record, can write raw CSV values to stderr or /var/log/converter.log, leading to disclosure of data the design claims is not logged, negatively impacting Converter CLI.\n\nDesign evidence: Logs go to `/var/log/converter.log` and contain only file names and row counts.",
+                  "mitigation": "Catch parse errors and log only file name, line number and column index, never the value; redirect stderr to a restricted file and add an automated test asserting that no CSV field content appears in any log or console output.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                },
+                {
+                  "id": "cf2b67a5-7213-5971-9c99-421fdf5940bd",
+                  "threatId": "cf2b67a5-7213-5971-9c99-421fdf5940bd",
+                  "number": 12,
+                  "title": "Converter runs with the full privileges of the job account and no sandboxing",
+                  "type": "Elevation of Privilege",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker able to supply a crafted CSV that exploits a parser or path-handling flaw can execute code inside the converter process, leading to every filesystem right held by the job account on the shared build server, negatively impacting Converter CLI.\n\nDesign evidence: Output files are written with the permissions of the job account.",
+                  "mitigation": "Run the job under a dedicated account whose only rights are read on the input directory and write on its own output and log files, drop all capabilities, and use systemd sandboxing (ProtectSystem=strict, ProtectHome=yes, PrivateTmp=yes, NoNewPrivileges=yes, ReadOnlyPaths=/).",
+                  "score": "medium severity; low likelihood / high impact"
+                },
+                {
+                  "id": "363890be-be34-53f6-bb59-6bdda6cf9069",
+                  "threatId": "363890be-be34-53f6-bb59-6bdda6cf9069",
+                  "number": 13,
+                  "title": "Oversized or pathological CSV exhausts CPU and memory on the single build server",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An untrusted data supplier able to place a very wide or very long CSV in the input directory can force the converter to load it in full and exhaust memory or CPU, leading to failed conversions and degraded service for every other job on the same build server, negatively impacting Converter CLI.\n\nDesign evidence: A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+                  "mitigation": "Stream the conversion row by row with bounded buffers, cap input file size, row length and column count before parsing, and enforce CPU/memory limits and a wall-clock timeout via a systemd timer (MemoryMax, CPUQuota, RuntimeMaxSec).",
+                  "score": "medium severity; medium likelihood / medium impact"
+                },
+                {
+                  "id": "145bc6c8-fdbe-5666-bd72-650b1aed8241",
+                  "threatId": "145bc6c8-fdbe-5666-bd72-650b1aed8241",
+                  "number": 21,
+                  "title": "Manual invocations are indistinguishable from scheduled runs",
+                  "type": "Repudiation",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Low",
+                  "description": "A build-server operator with access to the job account, because a manual invocation writes the same file-name-and-row-count lines as the cron run, can claim that an output was produced by the nightly schedule when it was produced by hand, leading to disputed data provenance, negatively impacting Converter CLI.\n\nDesign evidence: Logs go to `/var/log/converter.log` and contain only file names and row counts.",
+                  "mitigation": "Record the invoking context in every run record (parent process, uid, whether started by the cron wrapper) and reject execution unless it is launched through the root-owned wrapper or a signed run token.",
+                  "score": "low severity; low likelihood / medium impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "741c558f-96fa-5fec-a3c8-40c48596c607",
+            "shape": "store",
+            "zIndex": 3,
+            "visible": true,
+            "position": {
+              "x": 620,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Store",
+              "name": "Input CSV Directory",
+              "description": "local filesystem directory holding source CSV files (internal build server)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "internal build server",
+              "threats": [
+                {
+                  "id": "184603dd-3dfc-5f17-a1b5-e95d165afc1b",
+                  "threatId": "184603dd-3dfc-5f17-a1b5-e95d165afc1b",
+                  "number": 4,
+                  "title": "Input CSV replaced between file drop and scheduled run",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "A local actor with write access to the input directory can replace or modify a CSV file after the upstream producer drops it and before the nightly cron run reads it, leading to attacker-controlled values in the Parquet output, negatively impacting Input CSV Directory.\n\nDesign evidence: A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+                  "mitigation": "Restrict the input directory to mode 0750 owned by a dedicated producer group with the job account read-only, require a manifest recording each file's SHA-256 and size, and re-verify the digest immediately before conversion.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                },
+                {
+                  "id": "48974a59-bc11-5084-96bd-abddaa9ba1dd",
+                  "threatId": "48974a59-bc11-5084-96bd-abddaa9ba1dd",
+                  "number": 10,
+                  "title": "Source CSV files left readable in the input directory after conversion",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "A local actor on the build server with filesystem read access can read the source CSV files that remain in the input directory after conversion, leading to disclosure of the raw data and every sensitive column it contains, negatively impacting Input CSV Directory.\n\nDesign evidence: A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+                  "mitigation": "Create the input directory as 0700 or 0750 with a dedicated producer group, move each input file out of the directory to a restricted archive (or delete it) after a successful conversion, and enforce a documented retention window.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                },
+                {
+                  "id": "1a6d0ac7-584a-5c47-84d9-c87e01652a2f",
+                  "threatId": "1a6d0ac7-584a-5c47-84d9-c87e01652a2f",
+                  "number": 27,
+                  "title": "Pending inputs deleted or the directory flooded before the run",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Low",
+                  "description": "A local actor with write access to the input directory can delete or truncate the pending CSV files or flood the directory with thousands of files, leading to a scheduled run that produces no output or runs far beyond its window, negatively impacting Input CSV Directory.\n\nDesign evidence: A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+                  "mitigation": "Restrict directory write access to the producer group only, process only files listed in a signed manifest so unlisted flood files are ignored, and alert when the expected file count or set differs from the manifest.",
+                  "score": "low severity; low likelihood / medium impact"
+                }
+              ],
+              "isALog": false
+            }
+          },
+          {
+            "id": "41a7aee3-7f8c-50d8-860c-3f77414d6e94",
+            "shape": "store",
+            "zIndex": 4,
+            "visible": true,
+            "position": {
+              "x": 60,
+              "y": 260
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Store",
+              "name": "Output Parquet Directory",
+              "description": "local filesystem directory holding converted Parquet files (internal build server)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "internal build server",
+              "threats": [
+                {
+                  "id": "1cd96e9b-eacc-56df-b466-54b040b7a89c",
+                  "threatId": "1cd96e9b-eacc-56df-b466-54b040b7a89c",
+                  "number": 7,
+                  "title": "Parquet output modified after the run and before downstream consumption",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "A local actor with write access to the output directory can alter or swap Parquet files produced by the nightly run before a consumer picks them up, leading to corrupted data consumed as genuine output, negatively impacting Output Parquet Directory.\n\nDesign evidence: Output files are written with the permissions of the job account.",
+                  "mitigation": "Keep the output directory non-writable by any account other than the job account (mode 0700), publish a per-file SHA-256 manifest alongside the output so consumers verify integrity, and have consumers read from an immutable snapshot rather than the live directory.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                },
+                {
+                  "id": "cb104506-5cdb-515d-952d-0e03e69cf419",
+                  "threatId": "cb104506-5cdb-515d-952d-0e03e69cf419",
+                  "number": 9,
+                  "title": "Converted data readable by any local account on the shared build server",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "A local actor holding an account on the shared build server with read access to the output directory can copy the Parquet files, leading to disclosure of the full converted dataset, negatively impacting Output Parquet Directory.\n\nDesign evidence: Output files are written with the permissions of the job account.",
+                  "mitigation": "Set umask 077 in the cron entry, create the output directory as 0700 owned by the job account, restrict build-server login accounts to those that genuinely need them, and delete converted files after their documented retention period.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                },
+                {
+                  "id": "36345e16-afc4-5f09-b20d-2febc14bbc69",
+                  "threatId": "36345e16-afc4-5f09-b20d-2febc14bbc69",
+                  "number": 17,
+                  "title": "Output directory grows without retention until the build server disk fills",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "The nightly schedule, because the design describes no retention, rotation or cleanup for the output directory, can keep adding Parquet files until the local filesystem is full, leading to failed conversions and failures in other jobs sharing the build server's disk, negatively impacting Output Parquet Directory.\n\nDesign evidence: A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+                  "mitigation": "Apply a documented retention policy enforced by the job (delete outputs older than N days after a successful run), check free space before starting and abort with a clear log record below a threshold, and apply a filesystem quota to the output directory.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                }
+              ],
+              "isALog": false
+            }
+          },
+          {
+            "id": "ee247df3-f35d-579e-b4be-0e929f24a1f8",
+            "shape": "store",
+            "zIndex": 5,
+            "visible": true,
+            "position": {
+              "x": 340,
+              "y": 260
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Store",
+              "name": "Converter Log",
+              "description": "log file /var/log/converter.log (file names and row counts) (internal build server)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "internal build server",
+              "threats": [
+                {
+                  "id": "bb772d7b-d5c0-5f4d-9848-1c90a2b4579c",
+                  "threatId": "bb772d7b-d5c0-5f4d-9848-1c90a2b4579c",
+                  "number": 14,
+                  "title": "Thin log content cannot attribute a conversion to a specific run",
+                  "type": "Repudiation",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "The build-server operator, because the log holds only file names and row counts with no run identifier, timestamp, code version or exit status, can deny that a given conversion produced a specific output, leading to unattributable data-quality disputes, negatively impacting Converter Log.\n\nDesign evidence: Logs go to `/var/log/converter.log` and contain only file names and row counts.",
+                  "mitigation": "Log a structured record per run with a run UUID, UTC start/end timestamps, input SHA-256, row count, exit code and converter version, and make the file append-only (chattr +a) so records cannot be rewritten retroactively.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                },
+                {
+                  "id": "cb9690f2-91d2-5bf0-9be7-b8d9f899ac46",
+                  "threatId": "cb9690f2-91d2-5bf0-9be7-b8d9f899ac46",
+                  "number": 15,
+                  "title": "Log entries edited or deleted to cover input tampering",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "A local actor with write access to /var/log/converter.log can delete or rewrite the entries for a run in which they also tampered with input files, leading to an audit trail that no longer reflects what was converted, negatively impacting Converter Log.\n\nDesign evidence: Logs go to `/var/log/converter.log` and contain only file names and row counts.",
+                  "mitigation": "Set the log file immutable-append (chattr +a) and rotate it with logrotate into a root-only directory, or emit records directly to journald so the converter process never owns its own audit trail.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                },
+                {
+                  "id": "d3d75c3c-c773-5e2d-8526-7daf73830e25",
+                  "threatId": "d3d75c3c-c773-5e2d-8526-7daf73830e25",
+                  "number": 20,
+                  "title": "Log file names disclose dataset and host details to other local accounts",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Low",
+                  "description": "A local actor with read access to /var/log/converter.log can read the recorded file names, leading to disclosure of dataset names and build-server activity patterns that support further targeted attacks, negatively impacting Converter Log.\n\nDesign evidence: Logs go to `/var/log/converter.log` and contain only file names and row counts.",
+                  "mitigation": "Create /var/log/converter.log with mode 0600 owned by the job account (or write to journald with a restricted ACL) and log stable file identifiers or hashes instead of full source file names where the name itself is sensitive.",
+                  "score": "low severity; medium likelihood / low impact"
+                },
+                {
+                  "id": "eecf8a18-9bbb-5fb3-a087-ca16c4e7c949",
+                  "threatId": "eecf8a18-9bbb-5fb3-a087-ca16c4e7c949",
+                  "number": 28,
+                  "title": "Unbounded log growth fills the /var partition on the shared host",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Low",
+                  "description": "The Converter CLI, when it writes an unbounded number of file-name records per run and the host has no rotation configured for /var/log/converter.log, can fill the /var filesystem, leading to failed conversions and failures in other services on the shared build server, negatively impacting Converter Log.\n\nDesign evidence: Logs go to `/var/log/converter.log` and contain only file names and row counts.",
+                  "mitigation": "Configure logrotate for /var/log/converter.log with a size cap, bounded rotation count and compression, place /var/log on a partition with a quota, and rate-limit per-run log lines in the converter.",
+                  "score": "low severity; low likelihood / medium impact"
+                }
+              ],
+              "isALog": true
+            }
+          },
+          {
+            "id": "f409f2f0-4b54-5ad8-a508-11701f4edabe",
+            "shape": "actor",
+            "zIndex": 6,
+            "visible": true,
+            "position": {
+              "x": 620,
+              "y": 260
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Actor",
+              "name": "Upstream CSV Producer",
+              "description": "local process or operator that places CSV files in the input directory (internal build server)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "internal build server",
+              "threats": [
+                {
+                  "id": "2f4f34d6-e272-5ac9-80ce-92c77e12a706",
+                  "threatId": "2f4f34d6-e272-5ac9-80ce-92c77e12a706",
+                  "number": 5,
+                  "title": "Unauthenticated file drop lets any local process impersonate the upstream producer",
+                  "type": "Spoofing",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An unauthorized local actor with write access to the shared input directory can drop CSV files that the converter processes exactly like the legitimate producer's files, leading to forged input being converted as genuine, negatively impacting Upstream CSV Producer.\n\nDesign evidence: A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+                  "mitigation": "Make the input directory group-owned by the producer with mode 0730 and the job account read-only, and accept only files listed in a producer-written manifest (checksum plus producing uid) so unsigned drops are rejected and alerted on.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                },
+                {
+                  "id": "22513eff-64e0-5777-8e12-f8b9f88f927c",
+                  "threatId": "22513eff-64e0-5777-8e12-f8b9f88f927c",
+                  "number": 29,
+                  "title": "No provenance record of which producer supplied a given file",
+                  "type": "Repudiation",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Low",
+                  "description": "The upstream producer, because the log records only file names and row counts with no producing uid or transfer time, can deny having supplied a malformed or late CSV, leading to disputes that cannot be resolved from the audit trail, negatively impacting Upstream CSV Producer.\n\nDesign evidence: Logs go to `/var/log/converter.log` and contain only file names and row counts.",
+                  "mitigation": "Record the producing uid, file mtime, size and SHA-256 from the producer manifest in each run record, and require files to be transferred through a staging directory owned by the producer so ownership is observable.",
+                  "score": "low severity; low likelihood / low impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "1bc80666-9e86-522b-a37f-3efb2631f050",
+            "shape": "flow",
+            "zIndex": 7,
+            "visible": true,
+            "source": {
+              "cell": "d50453d1-ad9d-58e0-9d12-4189a127a46e"
+            },
+            "target": {
+              "cell": "20c3687e-6ae8-5353-a35f-2cfc49223724"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "job invocation: command line, inherited environment, exit status"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "job invocation: command line, inherited environment, exit status (local process execution (cron))",
+              "protocol": "local process execution (cron)",
+              "isEncrypted": false,
+              "isPublicNetwork": true,
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "8b7298af-cc53-5390-b1fb-446220a5e178",
+                  "threatId": "8b7298af-cc53-5390-b1fb-446220a5e178",
+                  "number": 22,
+                  "title": "Inherited cron environment changes how the converter resolves libraries and locale",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Low",
+                  "description": "A local actor who can influence the job account's cron environment (PATH, PYTHONPATH, LD_PRELOAD, LC_ALL, TZ) can change how the converter resolves libraries or parses numbers and dates, leading to subtly wrong Parquet output with no visible error, negatively impacting Cron Scheduler -> Converter CLI.\n\nDesign evidence: A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+                  "mitigation": "Set an explicit minimal environment in the cron entry (PATH=/usr/local/bin:/usr/bin, LC_ALL=C.UTF-8, TZ=UTC), have the wrapper clear LD_PRELOAD and PYTHONPATH, and resolve all dependencies through absolute paths.",
+                  "score": "low severity; low likelihood / medium impact"
+                },
+                {
+                  "id": "efb8558b-9522-5f35-99f3-f13dfec5d7b0",
+                  "threatId": "efb8558b-9522-5f35-99f3-f13dfec5d7b0",
+                  "number": 30,
+                  "title": "Overlapping cron runs exhaust the single build server",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Low",
+                  "description": "The job is launched by cron with no lock file, single-instance guard or runtime timeout stated in the design, so a conversion that runs long overlaps the next scheduled start; several converter processes then compete for CPU, memory and disk on the one build server and each run slows the others until the nightly window is missed.\n\nDesign evidence: A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+                  "mitigation": "Start the job under a single-instance lock (flock(1) or a systemd unit with one instance), add a runtime timeout and stale-lock handling, and alert when a scheduled run is skipped because a previous one is still running.",
+                  "score": "low severity; low likelihood / medium impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "27a58250-e59f-51ab-8fbf-643ad49d7c62",
+            "shape": "flow",
+            "zIndex": 8,
+            "visible": true,
+            "source": {
+              "cell": "f409f2f0-4b54-5ad8-a508-11701f4edabe"
+            },
+            "target": {
+              "cell": "741c558f-96fa-5fec-a3c8-40c48596c607"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "CSV files to be converted"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "CSV files to be converted (local filesystem write)",
+              "protocol": "local filesystem write",
+              "isEncrypted": false,
+              "isPublicNetwork": true,
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "c4871c2b-9ea3-5e8a-97af-349399da83ca",
+                  "threatId": "c4871c2b-9ea3-5e8a-97af-349399da83ca",
+                  "number": 18,
+                  "title": "Half-written or substituted CSV is converted as genuine producer output",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "Files are dropped into the input directory by a local process or operator and the design states no checksum, signature or atomic write-then-rename hand-off, so a file that was modified after the producer wrote it, or only partially written when the producer crashed, is picked up by the converter and published as valid Parquet with no way to tell it apart from good input.\n\nDesign evidence: A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+                  "mitigation": "Have the producer write to a temporary name and rename() into the input directory atomically, publish a per-file SHA-256 manifest, and have the converter verify the digest and reject or quarantine mismatched or incomplete files before converting.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "ae7e4174-ffd2-5bbf-a020-984ffb7fcdfc",
+            "shape": "flow",
+            "zIndex": 9,
+            "visible": true,
+            "source": {
+              "cell": "741c558f-96fa-5fec-a3c8-40c48596c607"
+            },
+            "target": {
+              "cell": "20c3687e-6ae8-5353-a35f-2cfc49223724"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "CSV file contents (untrusted data)"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "CSV file contents (untrusted data) (local filesystem read)",
+              "protocol": "local filesystem read",
+              "isEncrypted": false,
+              "isPublicNetwork": true,
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "344d3a40-8851-5064-8dd8-c2d90408115e",
+                  "threatId": "344d3a40-8851-5064-8dd8-c2d90408115e",
+                  "number": 6,
+                  "title": "Crafted CSV content silently tampers with the converted output",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An untrusted supplier of CSV data able to place a file in the input directory can embed unescaped delimiters, embedded newlines, NUL bytes or oversized fields that the parser mis-assigns, leading to wrong columns and values in the Parquet output that no one detects, negatively impacting Input CSV Directory -> Converter CLI.\n\nDesign evidence: A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+                  "mitigation": "Enforce a strict CSV dialect and schema in the Converter CLI: RFC 4180 quoting, header allowlist, per-field type and length limits, rejection of NUL bytes and unbalanced quotes, and a hard failure of the run on any validation error instead of coercion.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "191b2b5f-15bf-5c47-bc00-615b4f7c682c",
+            "shape": "flow",
+            "zIndex": 10,
+            "visible": true,
+            "source": {
+              "cell": "20c3687e-6ae8-5353-a35f-2cfc49223724"
+            },
+            "target": {
+              "cell": "41a7aee3-7f8c-50d8-860c-3f77414d6e94"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "converted Parquet data"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "converted Parquet data (local filesystem write)",
+              "protocol": "local filesystem write",
+              "isEncrypted": false,
+              "isPublicNetwork": true,
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "09d2828d-c6c7-54a0-81d0-447a21cd8617",
+                  "threatId": "09d2828d-c6c7-54a0-81d0-447a21cd8617",
+                  "number": 2,
+                  "title": "Symlink planted in the output directory redirects job-account writes outside the output tree",
+                  "type": "Elevation of Privilege",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "A local actor with write access to the output directory can pre-create a symbolic link named like an expected Parquet file so the converter, running as the job account, follows it and creates or overwrites a file elsewhere on the host, leading to arbitrary file write with the job account's privileges, negatively impacting Output Parquet Directory.\n\nDesign evidence: Output files are written with the permissions of the job account.",
+                  "mitigation": "Create the output directory as 0700 owned by the job account so no other principal can plant entries, open every output file with O_CREAT|O_EXCL|O_NOFOLLOW and mode 0600, fstat the descriptor to confirm it is a regular file, and publish via an atomic rename from a temp file in the same directory.",
+                  "score": "high severity; medium likelihood / high impact"
+                },
+                {
+                  "id": "44c696f5-1ff9-557f-9971-5a9ed6a692e6",
+                  "threatId": "44c696f5-1ff9-557f-9971-5a9ed6a692e6",
+                  "number": 19,
+                  "title": "Non-atomic Parquet write leaves truncated output that looks complete",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "The converter writes Parquet output directly into the final directory and the design describes no temporary-file/rename step, no checksum and no post-write validation, so a run killed mid-write, a crash or a full disk leaves a truncated or partial Parquet file that downstream readers accept as a finished conversion.\n\nDesign evidence: A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+                  "mitigation": "Write each output to a temporary file in the destination, fsync and rename atomically, record row counts, size and digest in a run manifest, verify before publishing, and delete partial outputs when a run fails.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "2f804ba1-6dc6-54a4-80db-e52cff90643c",
+            "shape": "flow",
+            "zIndex": 11,
+            "visible": true,
+            "source": {
+              "cell": "20c3687e-6ae8-5353-a35f-2cfc49223724"
+            },
+            "target": {
+              "cell": "ee247df3-f35d-579e-b4be-0e929f24a1f8"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "run record: file names and row counts"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "run record: file names and row counts (local file append)",
+              "protocol": "local file append",
+              "isEncrypted": false,
+              "isPublicNetwork": true,
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "98ad2f5f-789f-5713-ae3e-bee1052376e1",
+                  "threatId": "98ad2f5f-789f-5713-ae3e-bee1052376e1",
+                  "number": 31,
+                  "title": "Unprotected append lets the run record be rewritten",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Low",
+                  "description": "The run record is a plain local append to /var/log/converter.log with no integrity protection, per-run identifier or second copy, so any local process or operator able to write that path can edit, truncate or delete entries and leave a run history that no longer matches the files actually converted.\n\nDesign evidence: Logs go to `/var/log/converter.log` and contain only file names and row counts.",
+                  "mitigation": "Restrict write access to the file to the job account, make the log append-only (chattr +a) or forward each record off-host immediately, and emit structured entries with run id, UTC timestamp and a per-run hash so gaps or rewrites are detectable.",
+                  "score": "low severity; low likelihood / low impact"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

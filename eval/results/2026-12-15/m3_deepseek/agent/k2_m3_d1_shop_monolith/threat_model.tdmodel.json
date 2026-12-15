@@ -1,0 +1,878 @@
+{
+  "version": "2.4.0",
+  "summary": {
+    "title": "d1_shop_monolith.md threat model",
+    "owner": "secai",
+    "description": "A Flask monolith (\"Shopfront\") serves the customer storefront and the admin area behind a load balancer. Customers register with email and password (bcrypt + per-user salt) and get a server-side session in an HttpOnly/Secure/SameSite=Lax cookie with a 30-minute idle timeout. Orders and profiles live in PostgreSQL accessed only through the SQLAlchemy ORM, with per-order ownership checks and an admin-role decorator on every /admin route. Browsers reach the load balancer over HTTPS; the monolith reaches PostgreSQL over plain TCP inside a private subnet and calls a third-party payment provider API. DB credentials and the payment API key come from environment variables. The design describes no audit logging, no CSRF tokens, no rate limiting and no protection for the app-to-DB link.\n\nTrust boundaries: internet | DMZ (load balancer); DMZ | private subnet (load balancer to Flask monolith); private subnet | third-party payment provider; application process | PostgreSQL database (data-access boundary); unauthenticated customer | admin role (privilege boundary)\n\nAssumptions: The load balancer forwards requests to Flask over plain HTTP unless stated otherwise; the design is silent, so interception between them is treated as possible.; TLS to the payment provider is neither confirmed nor pinned, so provider traffic confidentiality and authenticity are unknown.; No HSTS header, TLS version policy or redirect enforcement is described for the HTTPS storefront.; No WAF, rate limiting, request-size or connection limits are described on the load balancer or the application.; No audit or application logging component is described anywhere, so its absence is treated as an omission rather than a deliberate control.; No CSRF tokens or origin checks are described; only the SameSite=Lax cookie attribute is stated.; No network policy isolating Flask from other hosts in the private subnet is described.; How roles are assigned and whether profile updates are field-whitelisted is not described.; Administrators are modelled as external users reaching the admin area through the same internet-facing load balancer.; Session storage and the load balancer management plane are not named; both are treated as part of their host component.; Load Balancer and Flask Monolith are customer-controlled; provider-side platform controls are out of scope.; SQL injection is not modelled because the design states no handwritten SQL is used; PostgreSQL denial of service is covered via the monolith's unbounded query load."
+  },
+  "detail": {
+    "contributors": [],
+    "diagramTop": 1,
+    "reviewer": "",
+    "threatTop": 35,
+    "diagrams": [
+      {
+        "id": 0,
+        "title": "Main data flow diagram",
+        "diagramType": "STRIDE",
+        "placeholder": "New STRIDE diagram description",
+        "thumbnail": "./public/content/images/thumbnail.stride.jpg",
+        "version": "2.4.0",
+        "cells": [
+          {
+            "id": "e9ca01c0-0b8a-5ba6-9f4f-3e14932eecac",
+            "shape": "actor",
+            "zIndex": 1,
+            "visible": true,
+            "position": {
+              "x": 60,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Actor",
+              "name": "Customers",
+              "description": "web browser user (internet)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "internet",
+              "threats": [
+                {
+                  "id": "184603dd-3dfc-5f17-a1b5-e95d165afc1b",
+                  "threatId": "184603dd-3dfc-5f17-a1b5-e95d165afc1b",
+                  "number": 4,
+                  "title": "Credential stuffing and throwaway accounts against password-only registration",
+                  "type": "Spoofing",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "An unauthenticated attacker, with only an email and password needed to register and no throttling described, can replay breached credential pairs at the login form, leading to impersonation of real customers and access to their orders and profiles.\n\nDesign evidence: Customers register with an email and a password.",
+                  "mitigation": "Add email verification, breached-password screening, per-account and per-IP login throttling with lockout, and require MFA for admin accounts.",
+                  "score": "high severity; high likelihood / high impact"
+                },
+                {
+                  "id": "1247a2fb-c477-5e48-b547-a481d7bc445b",
+                  "threatId": "1247a2fb-c477-5e48-b547-a481d7bc445b",
+                  "number": 34,
+                  "title": "Customer disputes account creation or credential change",
+                  "type": "Repudiation",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Low",
+                  "description": "A registered customer, with registration requiring only an unverified email and no audit trail of signup or password change, can later deny having created an account or changed credentials, leading to disputed account ownership and unrecoverable investigation of misuse.\n\nDesign evidence: Customers register with an email and a password.",
+                  "mitigation": "Verify email ownership at signup, record signup, password change and email change events with timestamps and source IP, and notify the user by email on each of those events.",
+                  "score": "low severity; medium likelihood / low impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "380c79e0-38bf-5bd4-adc9-9d4bc7864b99",
+            "shape": "actor",
+            "zIndex": 2,
+            "visible": true,
+            "position": {
+              "x": 340,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Actor",
+              "name": "Administrators",
+              "description": "staff user of the admin area (internet)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "internet",
+              "threats": [
+                {
+                  "id": "cb104506-5cdb-515d-952d-0e03e69cf419",
+                  "threatId": "cb104506-5cdb-515d-952d-0e03e69cf419",
+                  "number": 9,
+                  "title": "Admin account impersonation through stolen or phished password-only credentials",
+                  "type": "Spoofing",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "The only gate on the admin area described in the design is a role check on the session, and administrators authenticate with the same email-and-password mechanism as customers, with no second factor, no step-up authentication and no re-authentication before sensitive admin actions. An attacker who phishes, reuses or credential-stuffs an administrator's password obtains a fully privileged admin session and can read all users, orders and profiles and change store data while appearing as that administrator.\n\nDesign evidence: The `/admin` pages require the `admin` role, which is checked in a decorator on every admin route.",
+                  "mitigation": "Require phishing-resistant multi-factor authentication (WebAuthn/passkeys) for every account holding the admin role, enforce step-up re-authentication for privileged actions, use separate admin credentials from any customer identity, apply login rate limiting and anomaly detection on admin sessions, and support immediate session revocation for administrators.",
+                  "score": "high severity; medium likelihood / high impact"
+                },
+                {
+                  "id": "363890be-be34-53f6-bb59-6bdda6cf9069",
+                  "threatId": "363890be-be34-53f6-bb59-6bdda6cf9069",
+                  "number": 13,
+                  "title": "Admin actions without an audit trail",
+                  "type": "Repudiation",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "A malicious or careless administrator, with legitimate admin role and no audit logging described, can alter orders or customer records and later deny it, leading to unprovable disputes and undetected insider abuse of order and profile integrity.\n\nDesign evidence: The `/admin` pages require the `admin` role, which is checked in a decorator on every admin route.",
+                  "mitigation": "Write append-only, tamper-evident audit records for every admin action and login (actor, time, target, before/after) to a separate log store and alert on anomalies.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "ecc123f4-dd4e-5554-9a4f-3bde3ea6780d",
+            "shape": "process",
+            "zIndex": 3,
+            "visible": true,
+            "position": {
+              "x": 620,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Process",
+              "name": "Load Balancer",
+              "description": "TLS-terminating load balancer (DMZ)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "DMZ",
+              "threats": [
+                {
+                  "id": "bb772d7b-d5c0-5f4d-9848-1c90a2b4579c",
+                  "threatId": "bb772d7b-d5c0-5f4d-9848-1c90a2b4579c",
+                  "number": 14,
+                  "title": "Volumetric flood on the internet-facing load balancer",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An unauthenticated attacker, with the load balancer internet-facing and no protective controls described, can send HTTP and TLS-handshake floods, leading to storefront unavailability and cost spikes on the serving tier.\n\nDesign evidence: Browsers reach the load balancer over HTTPS.",
+                  "mitigation": "Front the load balancer with a managed DDoS and anti-bot layer, set connection and request-rate limits at the edge, and add autoscaling with budget alarms.",
+                  "score": "medium severity; high likelihood / medium impact"
+                },
+                {
+                  "id": "1a6d0ac7-584a-5c47-84d9-c87e01652a2f",
+                  "threatId": "1a6d0ac7-584a-5c47-84d9-c87e01652a2f",
+                  "number": 27,
+                  "title": "Storefront impersonation via DNS or certificate hijack",
+                  "type": "Spoofing",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker who hijacks DNS or obtains a misissued certificate for the shopfront, with no HSTS, CAA or certificate-pinning mention, can impersonate the storefront endpoint, leading to credential and card capture from customers.\n\nDesign evidence: Browsers reach the load balancer over HTTPS.",
+                  "mitigation": "Publish CAA records, enable DNSSEC, use HSTS with preload, and monitor Certificate Transparency for certificates issued for the shopfront domain.",
+                  "score": "medium severity; low likelihood / high impact"
+                },
+                {
+                  "id": "eecf8a18-9bbb-5fb3-a087-ca16c4e7c949",
+                  "threatId": "eecf8a18-9bbb-5fb3-a087-ca16c4e7c949",
+                  "number": 28,
+                  "title": "Load balancer configuration changed to redirect or downgrade traffic",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker with access to the load balancer's management plane, whose change control and IaC management are not described, can re-point backends or disable TLS enforcement, leading to traffic interception and tampering of customer sessions.\n\nDesign evidence: Browsers reach the load balancer over HTTPS.",
+                  "mitigation": "Manage load balancer configuration as reviewed IaC with drift detection, require MFA and least privilege on the management plane, and alert on listener, TLS-policy or backend changes.",
+                  "score": "medium severity; low likelihood / high impact"
+                },
+                {
+                  "id": "22513eff-64e0-5777-8e12-f8b9f88f927c",
+                  "threatId": "22513eff-64e0-5777-8e12-f8b9f88f927c",
+                  "number": 29,
+                  "title": "No edge request logging to attribute traffic",
+                  "type": "Repudiation",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker using the storefront, with no load balancer access-log or retention control described, can act and later deny it because traffic arriving through the edge leaves no attributable record, leading to failed incident reconstruction.\n\nDesign evidence: Browsers reach the load balancer over HTTPS.",
+                  "mitigation": "Enable load balancer access logs to a tamper-evident, retention-policy-controlled store with request id, source IP and authenticated user, and ship them to a SIEM.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                },
+                {
+                  "id": "efb8558b-9522-5f35-99f3-f13dfec5d7b0",
+                  "threatId": "efb8558b-9522-5f35-99f3-f13dfec5d7b0",
+                  "number": 30,
+                  "title": "Sensitive data captured in edge access logs",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An operator or attacker with log access, with no redaction described for URLs and headers, can read emails, order ids and session cookies captured in edge logs, leading to privacy breach and session takeover.\n\nDesign evidence: Browsers reach the load balancer over HTTPS.",
+                  "mitigation": "Redact query strings, cookies and Authorization headers before log write, restrict log access to a small role, and set short retention for raw edge logs.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                },
+                {
+                  "id": "98ad2f5f-789f-5713-ae3e-bee1052376e1",
+                  "threatId": "98ad2f5f-789f-5713-ae3e-bee1052376e1",
+                  "number": 31,
+                  "title": "Load balancer management plane reachable with weak authentication",
+                  "type": "Elevation of Privilege",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker who obtains management credentials, with no MFA or network restriction on the load balancer's control interface specified, can administer listeners and backends, leading to full control of storefront traffic and of the private subnet paths behind it.\n\nDesign evidence: Browsers reach the load balancer over HTTPS.",
+                  "mitigation": "Require MFA and least-privilege roles on the management plane, restrict it to an administrative network path, and log and alert on every configuration change.",
+                  "score": "medium severity; low likelihood / high impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "ebff3c8f-84c4-5a96-be9e-fa2fce637f19",
+            "shape": "process",
+            "zIndex": 4,
+            "visible": true,
+            "position": {
+              "x": 60,
+              "y": 260
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Process",
+              "name": "Flask Monolith",
+              "description": "web application (storefront + admin) (private subnet)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "private subnet",
+              "threats": [
+                {
+                  "id": "2f4f34d6-e272-5ac9-80ce-92c77e12a706",
+                  "threatId": "2f4f34d6-e272-5ac9-80ce-92c77e12a706",
+                  "number": 5,
+                  "title": "Mass assignment of the admin role through profile updates",
+                  "type": "Elevation of Privilege",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "An authenticated customer, with a writable profile model and authorization derived only from the stored role, can submit extra fields such as a role attribute during profile update, leading to admin-area access and control of all orders on administrative assets.\n\nDesign evidence: The `/admin` pages require the `admin` role, which is checked in a decorator on every admin route.",
+                  "mitigation": "Whitelist assignable profile fields explicitly, make the role column unwritable from request data, and test every admin route with a non-admin session in CI.",
+                  "score": "high severity; medium likelihood / high impact"
+                },
+                {
+                  "id": "344d3a40-8851-5064-8dd8-c2d90408115e",
+                  "threatId": "344d3a40-8851-5064-8dd8-c2d90408115e",
+                  "number": 6,
+                  "title": "Secrets in process environment readable from the app host",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "An attacker who obtains code execution or a debug page dump on the app host, with DB credentials and the payment key sitting in plain environment variables, can read those secrets, leading to full database and payment-provider compromise on order and payment assets.\n\nDesign evidence: Database credentials and the payment API key are read from environment variables injected at deploy time.",
+                  "mitigation": "Fetch secrets at runtime from a secrets manager with short-lived per-instance credentials, disable Flask debug in production, and rotate the payment key on any host compromise.",
+                  "score": "high severity; medium likelihood / high impact"
+                },
+                {
+                  "id": "48974a59-bc11-5084-96bd-abddaa9ba1dd",
+                  "threatId": "48974a59-bc11-5084-96bd-abddaa9ba1dd",
+                  "number": 10,
+                  "title": "bcrypt work factor exhausted by unthrottled login flood",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An unauthenticated attacker, with no rate limit in front of the login and registration endpoints, can flood them so each request forces an expensive bcrypt hash, leading to CPU exhaustion and storefront unavailability for all customers.\n\nDesign evidence: Passwords are hashed with bcrypt and a per-user salt before they are stored in the `users` table.",
+                  "mitigation": "Rate-limit authentication and registration per IP and per account at the load balancer and in Flask (Flask-Limiter), and cap concurrent hashing workers.",
+                  "score": "medium severity; high likelihood / medium impact"
+                },
+                {
+                  "id": "d8df2e24-21c7-52c4-a526-89d735fdc3b2",
+                  "threatId": "d8df2e24-21c7-52c4-a526-89d735fdc3b2",
+                  "number": 11,
+                  "title": "Session fixation via pre-set session id",
+                  "type": "Spoofing",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker who can make a victim authenticate with a session id the attacker already knows, with session-id rotation on login unmentioned, can ride the victim's authenticated session, leading to access to that customer's orders and profile.\n\nDesign evidence: A signed-in user gets a server-side session; the session id travels in a cookie",
+                  "mitigation": "Regenerate the session id on login and privilege change, invalidate server-side sessions on logout, and ignore client-supplied session identifiers.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                },
+                {
+                  "id": "cf2b67a5-7213-5971-9c99-421fdf5940bd",
+                  "threatId": "cf2b67a5-7213-5971-9c99-421fdf5940bd",
+                  "number": 12,
+                  "title": "Cross-site request forgery on state-changing GET requests",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An external attacker who lures a signed-in customer to a hostile page, with SameSite=Lax still permitting top-level GET navigations and no CSRF token described, can trigger state-changing requests, leading to unauthorised order creation or profile changes.\n\nDesign evidence: has a SameSite=Lax attribute",
+                  "mitigation": "Require synchroniser anti-CSRF tokens on all state-changing routes, restrict state changes to POST/PUT/DELETE, and validate Origin and Referer.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                },
+                {
+                  "id": "c6a586cf-51ff-5dec-8e7e-0a001064177a",
+                  "threatId": "c6a586cf-51ff-5dec-8e7e-0a001064177a",
+                  "number": 33,
+                  "title": "No application audit logging of customer actions",
+                  "type": "Repudiation",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "A customer or insider, with no application audit trail described for order placement, login or profile changes, can perform those actions and later deny them, leading to unprovable fraud claims and failed investigations of account misuse.\n\nDesign evidence: Every `/orders/<id>` request checks on the server that the order belongs to the signed-in user.",
+                  "mitigation": "Emit structured audit events for login, session termination, order placement and profile changes to an append-only store with user id, IP and request id, and retain them per policy.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "3245e0a4-ab37-541d-812a-a3689688aebc",
+            "shape": "store",
+            "zIndex": 5,
+            "visible": true,
+            "position": {
+              "x": 340,
+              "y": 260
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Store",
+              "name": "PostgreSQL Database",
+              "description": "database holding users, orders, profiles (private subnet)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "private subnet",
+              "threats": [
+                {
+                  "id": "1cd96e9b-eacc-56df-b466-54b040b7a89c",
+                  "threatId": "1cd96e9b-eacc-56df-b466-54b040b7a89c",
+                  "number": 7,
+                  "title": "Direct database writes bypassing application authorization",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "An insider or attacker holding the shared application DB credential, which grants whole-table write access, can write directly to the orders and profiles tables, leading to altered prices, ownership and order state that never passes the application ownership check.\n\nDesign evidence: Orders and profiles are stored in PostgreSQL through the SQLAlchemy ORM; no handwritten SQL is used.",
+                  "mitigation": "Use least-privilege per-service roles with no DDL rights, add an append-only order-event table enforced by triggers, and alert on price or ownership changes.",
+                  "score": "high severity; medium likelihood / high impact"
+                },
+                {
+                  "id": "d0792964-8e25-5d00-96a6-52c89dafcdaa",
+                  "threatId": "d0792964-8e25-5d00-96a6-52c89dafcdaa",
+                  "number": 8,
+                  "title": "Connection and CPU exhaustion of the single PostgreSQL instance by unthrottled storefront queries",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "All storefront and admin reads/writes go to one PostgreSQL database reached over a plain TCP link from the monolith, and the design states no query timeouts, statement timeouts, connection-pool caps, pagination limits or request rate limiting. An unauthenticated or low-privilege attacker can issue bursts of expensive requests (large order-history or profile views, repeated login attempts that each hit the users table) that saturate the database's connections and CPU, making the whole shop and the admin area unavailable to all users, including administrators who need to react.\n\nDesign evidence: Orders and profiles are stored in PostgreSQL through the SQLAlchemy ORM; no handwritten SQL is used.",
+                  "mitigation": "Bound the SQLAlchemy engine pool (pool_size, max_overflow, pool_timeout, pool_recycle), set a server-side statement_timeout and idle_in_transaction_session_timeout, paginate all list endpoints, apply per-IP/per-session rate limits and query cost limits at the load balancer and in Flask, and alert on connection-slot and CPU saturation so the database cannot be driven to exhaustion by request volume.",
+                  "score": "high severity; medium likelihood / high impact"
+                },
+                {
+                  "id": "1229c60f-c327-5697-aafd-e8d8f6b37b6d",
+                  "threatId": "1229c60f-c327-5697-aafd-e8d8f6b37b6d",
+                  "number": 32,
+                  "title": "Stored customer data readable at rest and from backups",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker with backup, replica or volume-level access, with no encryption at rest mentioned for the profiles and orders tables, can read stored customer PII and email addresses, leading to a bulk privacy breach from offline data.\n\nDesign evidence: Orders and profiles are stored in PostgreSQL through the SQLAlchemy ORM; no handwritten SQL is used.",
+                  "mitigation": "Enable storage-level encryption for volumes and backups, restrict backup access to a dedicated role, and consider column encryption for profile PII.",
+                  "score": "medium severity; low likelihood / high impact"
+                }
+              ],
+              "isALog": false
+            }
+          },
+          {
+            "id": "e85c0d29-77e5-5411-a7f6-79c95c120164",
+            "shape": "actor",
+            "zIndex": 6,
+            "visible": true,
+            "position": {
+              "x": 620,
+              "y": 260
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Actor",
+              "name": "Payment Provider API",
+              "description": "third-party payment API (third-party)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "third-party",
+              "threats": [
+                {
+                  "id": "cb9690f2-91d2-5bf0-9be7-b8d9f899ac46",
+                  "threatId": "cb9690f2-91d2-5bf0-9be7-b8d9f899ac46",
+                  "number": 15,
+                  "title": "Impersonated payment provider endpoint accepts payment data",
+                  "type": "Spoofing",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker who can hijack name resolution or a proxy on the outbound path, with neither certificate pinning nor mutual authentication described, can present a fake payment endpoint to the monolith, leading to theft of payment data and forged successful authorisations.\n\nDesign evidence: the application talks to PostgreSQL and to the payment provider's API",
+                  "mitigation": "Validate the provider certificate against a pinned CA, verify signed provider responses, and reconcile order status against provider settlement reports.",
+                  "score": "medium severity; low likelihood / high impact"
+                },
+                {
+                  "id": "fd8e8ff8-61f8-5636-b4da-36f052a2a1b0",
+                  "threatId": "fd8e8ff8-61f8-5636-b4da-36f052a2a1b0",
+                  "number": 35,
+                  "title": "Customer disputes an order with no non-repudiable record",
+                  "type": "Repudiation",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Low",
+                  "description": "A customer, with a legitimate account and no non-repudiable proof of order placement described, can dispute an order or payment they did authorise, leading to chargebacks and disputed financial records on order and billing data.\n\nDesign evidence: Every `/orders/<id>` request checks on the server that the order belongs to the signed-in user.",
+                  "mitigation": "Store immutable order-confirmation events with timestamp, session id and provider transaction reference, and send a per-order confirmation email as corroborating evidence.",
+                  "score": "low severity; medium likelihood / low impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "902fb61b-2b0a-53d3-a43d-b7f24811b975",
+            "shape": "flow",
+            "zIndex": 7,
+            "visible": true,
+            "source": {
+              "cell": "e9ca01c0-0b8a-5ba6-9f4f-3e14932eecac"
+            },
+            "target": {
+              "cell": "ecc123f4-dd4e-5554-9a4f-3bde3ea6780d"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "credentials, session cookie, order and profile data"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "credentials, session cookie, order and profile data (HTTPS)",
+              "protocol": "HTTPS",
+              "isEncrypted": true,
+              "isPublicNetwork": true,
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "95fff20d-099a-5b4b-9208-1fdde6b1c18e",
+                  "threatId": "95fff20d-099a-5b4b-9208-1fdde6b1c18e",
+                  "number": 16,
+                  "title": "HTTPS downgrade or SSL-strip between browser and load balancer",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "A network attacker on the customer's path, with no HSTS, TLS-version policy or HTTP-to-HTTPS redirect described, can strip or downgrade HTTPS on the first request, leading to theft of credentials and session cookies and to altered order pages.\n\nDesign evidence: Browsers reach the load balancer over HTTPS.",
+                  "mitigation": "Serve HSTS with a long max-age and includeSubDomains, require TLS 1.2+ with modern cipher suites at the load balancer, and 301-redirect all plain HTTP before handling any credential.",
+                  "score": "medium severity; low likelihood / high impact"
+                },
+                {
+                  "id": "c4871c2b-9ea3-5e8a-97af-349399da83ca",
+                  "threatId": "c4871c2b-9ea3-5e8a-97af-349399da83ca",
+                  "number": 18,
+                  "title": "Stolen session cookie replayable for the full idle window",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker who has stolen a session cookie, with only idle-based expiry and no device binding or revocation described, can replay it for the whole 30-minute idle window, leading to disclosure of the victim's order and profile data.\n\nDesign evidence: Sessions expire after 30 minutes of inactivity.",
+                  "mitigation": "Add absolute session lifetime and server-side revocation, bind sessions to a rotating client fingerprint, and let users terminate all sessions from their profile.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                },
+                {
+                  "id": "44c696f5-1ff9-557f-9971-5a9ed6a692e6",
+                  "threatId": "44c696f5-1ff9-557f-9971-5a9ed6a692e6",
+                  "number": 19,
+                  "title": "Slow-request and oversized-request exhaustion at the edge",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An unauthenticated attacker, with no request-size or connection limits described at the edge, can open many slow or oversized requests against the load balancer, leading to connection-table and worker exhaustion that denies the storefront to legitimate customers.\n\nDesign evidence: Browsers reach the load balancer over HTTPS.",
+                  "mitigation": "Set header/body size caps, client timeouts and per-IP concurrent-connection limits on the load balancer, and enable slowloris protections.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "2cc6d6f8-79bd-583e-b4d6-a7287eada1a7",
+            "shape": "flow",
+            "zIndex": 8,
+            "visible": true,
+            "source": {
+              "cell": "ecc123f4-dd4e-5554-9a4f-3bde3ea6780d"
+            },
+            "target": {
+              "cell": "ebff3c8f-84c4-5a96-be9e-fa2fce637f19"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "HTTP requests incl. session cookie and login credentials"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "HTTP requests incl. session cookie and login credentials (HTTP) [encryption not stated]",
+              "protocol": "HTTP",
+              "isEncrypted": false,
+              "isPublicNetwork": true,
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "06ae2442-d689-58d4-b9b0-883474124c77",
+                  "threatId": "06ae2442-d689-58d4-b9b0-883474124c77",
+                  "number": 3,
+                  "title": "Session cookie interception between load balancer and app",
+                  "type": "Spoofing",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "An attacker positioned in the private subnet, with the unspecified encryption of the load-balancer-to-app hop as prerequisite, can capture session ids and login credentials and replay them, leading to takeover of customer and admin sessions on storefront and admin assets.\n\nDesign evidence: the session id travels in a cookie that is marked HttpOnly and Secure",
+                  "mitigation": "Re-encrypt the hop with TLS or mTLS between load balancer and Flask, rotate the session id on login, and bind sessions to client characteristics.",
+                  "score": "high severity; medium likelihood / high impact"
+                },
+                {
+                  "id": "d3d75c3c-c773-5e2d-8526-7daf73830e25",
+                  "threatId": "d3d75c3c-c773-5e2d-8526-7daf73830e25",
+                  "number": 20,
+                  "title": "Client-controlled proxy headers trusted from the backend hop",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An external attacker, with the monolith behind a TLS-terminating proxy that must be relied on for client identity, can forge Host and X-Forwarded-For headers, leading to poisoned absolute links (password reset, redirects) and spoofed source addresses in records.\n\nDesign evidence: Behind the load balancer the application talks to PostgreSQL and to the payment provider's API",
+                  "mitigation": "Have the load balancer overwrite (not append) Host and X-Forwarded-* headers, configure a fixed trusted-proxy list, and build all absolute URLs from a server-side constant.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                },
+                {
+                  "id": "145bc6c8-fdbe-5666-bd72-650b1aed8241",
+                  "threatId": "145bc6c8-fdbe-5666-bd72-650b1aed8241",
+                  "number": 21,
+                  "title": "Response bodies with order and profile data readable on the backend hop",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker with a position on the private subnet, given the unencrypted backend hop, can passively read full HTTP responses including other customers' order and profile bodies, leading to bulk PII disclosure even without replaying credentials.\n\nDesign evidence: the application-to-database link is a plain TCP connection inside the private subnet",
+                  "mitigation": "Encrypt the load-balancer-to-app hop with TLS, segment the subnet so only the load balancer can reach Flask, and minimise sensitive fields in responses.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                },
+                {
+                  "id": "8b7298af-cc53-5390-b1fb-446220a5e178",
+                  "threatId": "8b7298af-cc53-5390-b1fb-446220a5e178",
+                  "number": 22,
+                  "title": "Direct-to-application flood bypassing the load balancer",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker in the private subnet, with no network policy restricting direct access to the Flask listener described, can bypass the load balancer's controls and flood the app directly, leading to worker exhaustion and storefront outage without passing edge rate limits.\n\nDesign evidence: A Flask monolith serves the storefront and the admin area.",
+                  "mitigation": "Restrict the Flask security group to the load balancer only, require a shared secret or mTLS header from the proxy, and apply app-level rate limits independent of the edge.",
+                  "score": "medium severity; low likelihood / medium impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "ef3a526c-05cb-5994-ad25-2598094be2fe",
+            "shape": "flow",
+            "zIndex": 9,
+            "visible": true,
+            "source": {
+              "cell": "ebff3c8f-84c4-5a96-be9e-fa2fce637f19"
+            },
+            "target": {
+              "cell": "3245e0a4-ab37-541d-812a-a3689688aebc"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "users, orders, profiles, password hashes, DB credentials"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "users, orders, profiles, password hashes, DB credentials (TCP (PostgreSQL wire protocol, plain))",
+              "protocol": "TCP (PostgreSQL wire protocol, plain)",
+              "isEncrypted": false,
+              "isPublicNetwork": false,
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "bde032e2-0a34-5df1-bdbe-7fd19d8e083d",
+                  "threatId": "bde032e2-0a34-5df1-bdbe-7fd19d8e083d",
+                  "number": 1,
+                  "title": "Plaintext app-to-database link exposes customer PII and DB credentials",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "An attacker with a foothold in the private subnet, given the plaintext database link, can sniff traffic and connection credentials, leading to disclosure of all customer PII and password hashes on the users, orders and profiles data.\n\nDesign evidence: the application-to-database link is a plain TCP connection inside the private subnet",
+                  "mitigation": "Require TLS on the PostgreSQL connection (sslmode=verify-full with a pinned CA) and give the app a least-privilege per-service DB role so a sniffed credential is narrow.",
+                  "score": "high severity; medium likelihood / high impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "628c1fd7-7393-5e64-943c-898446d81854",
+            "shape": "flow",
+            "zIndex": 10,
+            "visible": true,
+            "source": {
+              "cell": "ebff3c8f-84c4-5a96-be9e-fa2fce637f19"
+            },
+            "target": {
+              "cell": "e85c0d29-77e5-5411-a7f6-79c95c120164"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "payment API key, order amount, payment/cardholder data"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "payment API key, order amount, payment/cardholder data (HTTPS/API (not specified)) [encryption not stated]",
+              "protocol": "HTTPS/API (not specified)",
+              "isEncrypted": false,
+              "isPublicNetwork": true,
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "09d2828d-c6c7-54a0-81d0-447a21cd8617",
+                  "threatId": "09d2828d-c6c7-54a0-81d0-447a21cd8617",
+                  "number": 2,
+                  "title": "Cardholder data and payment API key exposed on provider call",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "An attacker able to intercept the monolith's outbound call, with no TLS enforcement or certificate validation specified, can read the payment API key and payment payloads, leading to cardholder data disclosure and fraudulent charges on payment assets.\n\nDesign evidence: Behind the load balancer the application talks to PostgreSQL and to the payment provider's API",
+                  "mitigation": "Enforce HTTPS with certificate validation for the provider client, keep the API key out of logs, and scope it to the minimum required operations.",
+                  "score": "high severity; medium likelihood / high impact"
+                },
+                {
+                  "id": "d0fef1f2-4ab4-5c07-acb5-0f33529c80c1",
+                  "threatId": "d0fef1f2-4ab4-5c07-acb5-0f33529c80c1",
+                  "number": 23,
+                  "title": "Outbound payment amount or payee rewritten in transit",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker able to modify the outbound request, with integrity of the provider call unspecified, can rewrite the amount or payee before authorisation, leading to underpayment or misdirected funds and corrupted order totals.\n\nDesign evidence: the application talks to PostgreSQL and to the payment provider's API",
+                  "mitigation": "Use HTTPS with certificate validation, compute the amount server-side from stored order data only, and verify the provider echo of amount and currency before marking paid.",
+                  "score": "medium severity; low likelihood / high impact"
+                },
+                {
+                  "id": "0f7f881a-4925-5786-aedc-6728cb987380",
+                  "threatId": "0f7f881a-4925-5786-aedc-6728cb987380",
+                  "number": 24,
+                  "title": "Synchronous provider call ties up application workers",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker who can make the provider slow or unavailable, with a synchronous provider call and no timeouts or circuit breaker described, can tie up all Flask workers waiting on the call, leading to storefront unavailability for all customers.\n\nDesign evidence: Behind the load balancer the application talks to PostgreSQL and to the payment provider's API",
+                  "mitigation": "Set aggressive connect/read timeouts, an idempotency key per attempt, a circuit breaker and a bounded pool for provider calls, and queue checkout work asynchronously.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "573beee4-f2c3-58ce-9e0b-f3e2123ba3d9",
+            "shape": "flow",
+            "zIndex": 11,
+            "visible": true,
+            "source": {
+              "cell": "e85c0d29-77e5-5411-a7f6-79c95c120164"
+            },
+            "target": {
+              "cell": "ebff3c8f-84c4-5a96-be9e-fa2fce637f19"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "payment authorisation results and transaction payloads"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "payment authorisation results and transaction payloads (HTTPS/API (not specified)) [encryption not stated]",
+              "protocol": "HTTPS/API (not specified)",
+              "isEncrypted": false,
+              "isPublicNetwork": true,
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "36345e16-afc4-5f09-b20d-2febc14bbc69",
+                  "threatId": "36345e16-afc4-5f09-b20d-2febc14bbc69",
+                  "number": 17,
+                  "title": "Unverified provider authorisation response treated as payment confirmation",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "A compromised or malicious payment provider returning unverified authorisation payloads can make the monolith treat unpaid orders as settled, leading to goods shipped without payment and falsified order status on order and billing data.\n\nDesign evidence: Behind the load balancer the application talks to PostgreSQL and to the payment provider's API",
+                  "mitigation": "Verify a signature or MAC on every provider response and callback, re-query settlement before fulfilment, and alert on amount or currency mismatches.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                },
+                {
+                  "id": "646ca567-05e7-5ae5-b8ab-359f212f146d",
+                  "threatId": "646ca567-05e7-5ae5-b8ab-359f212f146d",
+                  "number": 25,
+                  "title": "Provider payment detail persisted and rendered on order pages",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker or insider who reads order records, with full provider responses persisted in the orders table and no tokenisation or field restriction described, can see card data returned to /orders/<id>, leading to cardholder data exposure through the storefront.\n\nDesign evidence: Orders and profiles are stored in PostgreSQL through the SQLAlchemy ORM; no handwritten SQL is used.",
+                  "mitigation": "Store only the provider transaction reference and last-4 values, never full PAN or CVC, and mask payment fields in every order view and API response.",
+                  "score": "medium severity; low likelihood / high impact"
+                },
+                {
+                  "id": "3b35fa92-e2ba-5baf-8372-7e28adfd5e39",
+                  "threatId": "3b35fa92-e2ba-5baf-8372-7e28adfd5e39",
+                  "number": 26,
+                  "title": "Duplicate retries and replayed callbacks exhaust provider quota",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker who replays provider callbacks or triggers repeated checkout retries, with no idempotency key or callback deduplication described, can exhaust the provider's rate quota, leading to failed payments and degraded checkout for all customers.\n\nDesign evidence: Behind the load balancer the application talks to PostgreSQL and to the payment provider's API",
+                  "mitigation": "Key every provider call with a per-order idempotency token, deduplicate callbacks by provider event id, and cap retries with exponential backoff.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

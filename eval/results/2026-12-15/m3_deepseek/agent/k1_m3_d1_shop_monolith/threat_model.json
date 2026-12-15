@@ -1,0 +1,1543 @@
+{
+  "system_summary": "Shopfront is a Flask monolith serving a customer storefront and an admin area, reached through a load balancer over HTTPS. Customers register with email and password (bcrypt-hashed in the `users` table), get server-side sessions in HttpOnly/Secure/SameSite=Lax cookies with 30-minute idle expiry, and order ownership is checked server-side. Orders and profiles live in PostgreSQL accessed via SQLAlchemy ORM over a plain TCP link inside the private subnet; the monolith also calls the payment provider's API. Database credentials and the payment API key come from environment variables injected at deploy time.",
+  "components": [
+    {
+      "name": "Customer",
+      "kind": "browser user",
+      "trust_zone": "internet",
+      "element_type": "external",
+      "is_log": false
+    },
+    {
+      "name": "Admin user",
+      "kind": "privileged browser user",
+      "trust_zone": "internet",
+      "element_type": "external",
+      "is_log": false
+    },
+    {
+      "name": "Load balancer",
+      "kind": "TLS-terminating reverse proxy / load balancer",
+      "trust_zone": "DMZ",
+      "element_type": "process",
+      "is_log": false
+    },
+    {
+      "name": "Shopfront Flask monolith",
+      "kind": "web application (storefront + admin)",
+      "trust_zone": "private subnet",
+      "element_type": "process",
+      "is_log": false
+    },
+    {
+      "name": "PostgreSQL",
+      "kind": "relational database (users, profiles, orders)",
+      "trust_zone": "private subnet",
+      "element_type": "datastore",
+      "is_log": false
+    },
+    {
+      "name": "Server-side session store",
+      "kind": "server-side session data store",
+      "trust_zone": "private subnet",
+      "element_type": "datastore",
+      "is_log": false
+    },
+    {
+      "name": "Deployment secret configuration",
+      "kind": "environment-injected secrets (DB credentials, payment API key)",
+      "trust_zone": "deployment plane",
+      "element_type": "datastore",
+      "is_log": false
+    },
+    {
+      "name": "Payment provider API",
+      "kind": "third-party payment service",
+      "trust_zone": "third-party",
+      "element_type": "external",
+      "is_log": false
+    }
+  ],
+  "data_flows": [
+    {
+      "source": "Customer",
+      "destination": "Load balancer",
+      "data": "credentials, session cookie, profile and order data",
+      "protocol": "HTTPS",
+      "crosses_trust_boundary": true,
+      "encrypted": "yes"
+    },
+    {
+      "source": "Admin user",
+      "destination": "Load balancer",
+      "data": "admin credentials, admin session cookie, admin actions",
+      "protocol": "HTTPS",
+      "crosses_trust_boundary": true,
+      "encrypted": "yes"
+    },
+    {
+      "source": "Load balancer",
+      "destination": "Shopfront Flask monolith",
+      "data": "session cookie and requests with user-supplied parameters",
+      "protocol": "HTTP (scheme behind the load balancer not stated)",
+      "crosses_trust_boundary": true,
+      "encrypted": "unknown"
+    },
+    {
+      "source": "Shopfront Flask monolith",
+      "destination": "PostgreSQL",
+      "data": "credentials hash, profiles, orders, payment-related order data",
+      "protocol": "plain TCP",
+      "crosses_trust_boundary": true,
+      "encrypted": "no"
+    },
+    {
+      "source": "Shopfront Flask monolith",
+      "destination": "Server-side session store",
+      "data": "session id and session state",
+      "protocol": "not stated",
+      "crosses_trust_boundary": false,
+      "encrypted": "unknown"
+    },
+    {
+      "source": "Shopfront Flask monolith",
+      "destination": "Payment provider API",
+      "data": "payment API key, order and payment data",
+      "protocol": "HTTP API (encryption not stated)",
+      "crosses_trust_boundary": true,
+      "encrypted": "unknown"
+    },
+    {
+      "source": "Payment provider API",
+      "destination": "Shopfront Flask monolith",
+      "data": "payment results and provider responses",
+      "protocol": "HTTP API response",
+      "crosses_trust_boundary": true,
+      "encrypted": "unknown"
+    },
+    {
+      "source": "Deployment secret configuration",
+      "destination": "Shopfront Flask monolith",
+      "data": "database credentials, payment API key",
+      "protocol": "environment variables",
+      "crosses_trust_boundary": true,
+      "encrypted": "unknown"
+    }
+  ],
+  "trust_boundaries": [
+    "internet | DMZ (load balancer)",
+    "DMZ | private subnet (load balancer to Flask monolith)",
+    "private subnet application host | PostgreSQL private subnet",
+    "internal | third-party (payment provider API)",
+    "deployment/administration plane | application runtime (environment-injected secrets)",
+    "unauthenticated users | authenticated users | admin role"
+  ],
+  "assumptions": [
+    "No WAF, rate limiting, lockout, MFA or CAPTCHA is described for login/registration, so automated credential attacks are assumed unimplemented.",
+    "The design never states that the load-balancer-to-monolith hop uses HTTPS, nor that the payment provider API is called over verified TLS, so both are treated as unknown.",
+    "Session id rotation on login/role change and CSRF tokens are not mentioned; SameSite=Lax is the only CSRF control stated.",
+    "Session data is assumed stored server-side without stated encryption; the store's protocol is not given, so that flow is internal and encryption-unknown.",
+    "PostgreSQL at-rest encryption, backups and audit logging are not described, so they are treated as absent controls.",
+    "Secret rotation, a secrets manager and least-privilege DB grants are not described; environment variables are the only stated mechanism.",
+    "The load balancer is assumed customer-configured; provider-side infrastructure, hypervisor and platform patching are out of scope, and no spoofing/elevation threat is raised for platform internals.",
+    "Payment provider inbound callbacks/webhooks are not described; the only modelled inbound provider interaction is the response to the monolith's outbound call.",
+    "Categories not raised: Spoofing and Elevation of Privilege on Load balancer, PostgreSQL, Server-side session store and Deployment secret configuration (datastores face only T/I/D; the LB is a stateless TLS pass-through); Repudiation on PostgreSQL and session store (no log function stated); Denial of Service on the external Customer, Admin user and Payment provider API entities (outside our control).",
+    "Every `/orders/<id>` request is stated to check order ownership server-side, so IDOR on order ids is treated as controlled and not reported.",
+    "No threat identified for Customer -> Load balancer (Information Disclosure): The design states that browsers reach the load balancer over HTTPS, so credentials, session cookies and profile or order data are encrypted in transit on this hop. [design: \"Browsers reach the load balancer over HTTPS.\"]",
+    "No threat identified for Customer -> Load balancer (Denial of Service): Customer traffic reaches the same HTTPS load balancer whose denial-of-service threat is already modeled as T14; the design describes no separate customer-facing listener or rate-limit control to threaten independently. [design: \"Browsers reach the load balancer over HTTPS.\"]",
+    "No threat identified for Admin user -> Load balancer (Tampering): The browser-to-load-balancer path is HTTPS, which provides integrity for admin credentials, cookies and admin actions in transit. [design: \"Browsers reach the load balancer over HTTPS.\"]",
+    "No threat identified for Admin user -> Load balancer (Information Disclosure): The browser-to-load-balancer path is HTTPS, so admin credentials and session cookies are encrypted in transit. [design: \"Browsers reach the load balancer over HTTPS.\"]",
+    "No threat identified for Admin user -> Load balancer (Denial of Service): Admin traffic uses the same HTTPS load-balancer entry point whose denial-of-service threat is already modeled as T14; the design states no separate admin listener. [design: \"Browsers reach the load balancer over HTTPS.\"]",
+    "Reason not accepted for Load balancer -> Shopfront Flask monolith (Denial of Service) (no sentence of the design backs it): Forwarded traffic volume is the application-level denial-of-service threat already modeled as T13 at the monolith; the design states no separate load-balancer-to-application queue or service.",
+    "Reason not accepted for Shopfront Flask monolith -> PostgreSQL (Denial of Service) (no sentence of the design backs it): PostgreSQL availability is already modeled as T23; the plain TCP link adds no separate denial-of-service element beyond database connection exhaustion covered there.",
+    "Reason not accepted for Deployment secret configuration -> Shopfront Flask monolith (Tampering) (no sentence of the design backs it): Tampering with secret configuration is already modeled as T19; the design injects the secrets as environment variables at deploy time rather than sending them over a network protocol.",
+    "Reason not accepted for Deployment secret configuration -> Shopfront Flask monolith (Denial of Service) (no sentence of the design backs it): This path is deploy-time environment-variable injection, not a runtime service that can be independently flooded; loss of secrets is an availability consequence of the tampering already modeled as T19.",
+    "No threat identified for Load balancer (Spoofing): Browsers reach the load balancer over HTTPS, so the load-balancer endpoint is authenticated by TLS and there is no unauthenticated load-balancer identity to spoof. [design: \"Browsers reach the load balancer over HTTPS.\"]",
+    "Reason not accepted for Load balancer (Repudiation) (no sentence of the design backs it): The load balancer only forwards traffic, while the user-facing storefront and admin actions are served by the monolith whose repudiation threat is T15; the load balancer has no user action to deny.",
+    "Reason not accepted for Deployment secret configuration (Denial of Service) (no sentence of the design backs it): The deployment secret configuration is injected at deploy time, not a runtime service that can be independently flooded; availability loss from missing secrets is a tampering consequence already modeled as T19."
+  ],
+  "threats": [
+    {
+      "id": "T01",
+      "title": "Credential stuffing and brute force against the customer login",
+      "stride": "Spoofing",
+      "component": "Shopfront Flask monolith",
+      "description": "An unauthenticated internet attacker with a credential list and no lockout, rate limit or MFA in the design can submit unlimited login attempts against customer accounts, leading to account takeover and access to those customers' profiles and orders held in PostgreSQL.",
+      "design_evidence": "Customers register with an email and a password.",
+      "evidence_verified": true,
+      "likelihood": "high",
+      "impact": "high",
+      "severity": "critical",
+      "mitigation": "Add per-account and per-IP throttling with exponential backoff on login and registration, lockout after N failures, breached-password screening, and optional TOTP MFA for customers.",
+      "references": [
+        "CWE-307",
+        "CWE-521",
+        "CAPEC-49",
+        "ASVS-2.2.1"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T02",
+      "title": "Brute force or credential reuse against the exposed admin login",
+      "stride": "Spoofing",
+      "component": "Admin user -> Load balancer",
+      "description": "An external attacker with no lockout, rate limit or MFA gate on the admin sign-in path can brute force or reuse leaked admin credentials against the exposed admin area, leading to full control of orders, profiles and pricing on the storefront.",
+      "design_evidence": "The `/admin` pages require the `admin` role, which is checked in a decorator on every admin route.",
+      "evidence_verified": true,
+      "likelihood": "high",
+      "impact": "high",
+      "severity": "critical",
+      "mitigation": "Require phishing-resistant MFA (WebAuthn) for admin sign-in, restrict admin access by network policy or VPN, throttle and lock admin accounts, and alert on failed admin logins.",
+      "references": [
+        "CWE-307",
+        "CWE-308",
+        "CAPEC-49",
+        "CAPEC-98",
+        "ASVS-2.2.1"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T03",
+      "title": "Eavesdropping on the plaintext application-to-database link",
+      "stride": "Information Disclosure",
+      "component": "Shopfront Flask monolith -> PostgreSQL",
+      "description": "A network attacker able to sniff the private subnet with the plain TCP database session can read password hashes, profiles, orders and payment-related order data, leading to mass disclosure of customer PII and credential material stored in PostgreSQL.",
+      "design_evidence": "Behind the load balancer the application talks to PostgreSQL and to the payment provider's API; the application-to-database link is a plain TCP connection inside the private subnet.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Enforce TLS on the SQLAlchemy connection string with server certificate verification (sslmode=verify-full), or place the monolith and database in one isolated security group with mesh mTLS, and alert on plaintext connections.",
+      "references": [
+        "CWE-319",
+        "CWE-311",
+        "CAPEC-94",
+        "ASVS-6.2.1"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T04",
+      "title": "Role escalation to admin through unvalidated profile or registration fields",
+      "stride": "Elevation of Privilege",
+      "component": "Shopfront Flask monolith",
+      "description": "A registered customer with a valid session can submit extra fields such as role=admin to profile or registration routes if ORM objects are populated from request data, leading to full administrative access over orders, profiles and admin pages.",
+      "design_evidence": "The `/admin` pages require the `admin` role, which is checked in a decorator on every admin route.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Whitelist assignable fields explicitly, never bind request form/JSON into ORM models, keep roles in an admin-managed table changed only through an audited workflow, and assert role is never self-assignable.",
+      "references": [
+        "CWE-915",
+        "CWE-269",
+        "CAPEC-1",
+        "ASVS-4.1.1"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T05",
+      "title": "Payment API key and database credentials exposed from environment variables",
+      "stride": "Information Disclosure",
+      "component": "Shopfront Flask monolith",
+      "description": "An attacker who gains code execution, a Flask debug traceback or process-environment access on the app host can read the environment variables holding the payment key and DB credentials, leading to impersonation of the shop at the payment provider and full database access.",
+      "design_evidence": "Database credentials and the payment API key are read from environment variables injected at deploy time.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Fetch secrets from a managed secrets manager using a scoped workload identity, disable debug mode and exception dumps in production, scrub the environment from error reports, and use least-privilege database users with automatic key rotation.",
+      "references": [
+        "CWE-522",
+        "CWE-214",
+        "CWE-532",
+        "CAPEC-37",
+        "ASVS-6.4.1"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T06",
+      "title": "Forged payment confirmations accepted from an unverified payment provider endpoint",
+      "stride": "Spoofing",
+      "component": "Payment provider API",
+      "description": "An attacker who controls DNS, a proxy or a compromised provider endpoint, with no stated signature verification of payment responses, can return a forged 'paid' result that the monolith accepts, leading to unshipped goods or falsely settled orders recorded in PostgreSQL.",
+      "design_evidence": "Behind the load balancer the application talks to PostgreSQL and to the payment provider's API; the application-to-database link is a plain TCP connection inside the private subnet.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Verify provider TLS certificates and hostnames, validate the provider's signed transaction reference and amount server-side, reconcile every order against the provider's settlement report before fulfilment, and reject unsigned responses.",
+      "references": [
+        "CWE-345",
+        "CWE-295",
+        "CAPEC-89",
+        "ASVS-6.2.1"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T07",
+      "title": "Plaintext secret capture while credentials are injected into the runtime",
+      "stride": "Information Disclosure",
+      "component": "Deployment secret configuration -> Shopfront Flask monolith",
+      "description": "An internal actor or co-tenant process on the deployment plane with read access to injected environment variables can capture the plaintext database credentials and payment API key as they are injected, leading to direct database access and fraudulent payment calls outside the monolith's controls.",
+      "design_evidence": "Database credentials and the payment API key are read from environment variables injected at deploy time.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Inject short-lived secrets at runtime from a vault via workload identity instead of plain environment blocks, restrict deployment-plane read access, and rotate any secret exposed in process metadata.",
+      "references": [
+        "CWE-522",
+        "CWE-526",
+        "CAPEC-37",
+        "ASVS-6.4.1"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T08",
+      "title": "Client-side tampering with order price or quantity at checkout",
+      "stride": "Tampering",
+      "component": "Shopfront Flask monolith",
+      "description": "A customer with a valid session and control of the checkout request can alter price, quantity or total fields if the monolith persists client-supplied amounts, leading to underpayment and corrupted order records in PostgreSQL.",
+      "design_evidence": "Orders and profiles are stored in PostgreSQL through the SQLAlchemy ORM; no handwritten SQL is used.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Recalculate prices, discounts and totals server-side from the catalogue at order creation, accept only product ids and quantities from the client, and compare the server total with the provider's authorised amount before fulfilment.",
+      "references": [
+        "CWE-472",
+        "CWE-840",
+        "CAPEC-10",
+        "ASVS-4.1.1"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T09",
+      "title": "Cleartext backend hop allows request alteration",
+      "stride": "Tampering",
+      "component": "Load balancer -> Shopfront Flask monolith",
+      "description": "TLS terminates at the load balancer and the design does not state that the load-balancer-to-monolith hop is encrypted; an attacker with access to that path could modify user-supplied parameters or the session cookie before the monolith processes it.",
+      "design_evidence": "Browsers reach the load balancer over HTTPS.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Encrypt the load-balancer-to-application hop with TLS or mTLS, validate forwarded-header integrity, and enforce network policy limiting who can reach the monolith.",
+      "references": [
+        "CWE-319",
+        "CWE-345",
+        "CAPEC-94"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T10",
+      "title": "Payment request tampering on unstated encrypted API path",
+      "stride": "Tampering",
+      "component": "Shopfront Flask monolith -> Payment provider API",
+      "description": "The application sends the payment API key, order data and payment data to the provider over an API whose encryption is not stated; an on-path attacker could alter amounts, order references or payment status in transit.",
+      "design_evidence": "Behind the load balancer the application talks to PostgreSQL and to the payment provider's API; the application-to-database link is a plain TCP connection inside the private subnet.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Require TLS with certificate validation for all payment API calls, sign sensitive payment requests, and verify signed provider responses.",
+      "references": [
+        "CWE-319",
+        "CWE-345"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T11",
+      "title": "Payment responses exposed on unstated encrypted return path",
+      "stride": "Information Disclosure",
+      "component": "Payment provider API -> Shopfront Flask monolith",
+      "description": "Payment results and provider responses return over an API whose encryption is not stated; an attacker on that path could read payment status, order references or other payment-related data.",
+      "design_evidence": "Behind the load balancer the application talks to PostgreSQL and to the payment provider's API; the application-to-database link is a plain TCP connection inside the private subnet.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Require TLS with certificate validation for provider responses, minimize sensitive data in responses, and avoid logging payment payloads.",
+      "references": [
+        "CWE-319",
+        "CWE-311"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T12",
+      "title": "Load balancer configuration or traffic can be tampered with",
+      "stride": "Tampering",
+      "component": "Load balancer",
+      "description": "The load balancer terminates TLS and forwards requests, but the design states no configuration integrity, least-privilege administration or mutual authentication to the monolith; a compromised or misconfigured load balancer can redirect or alter traffic.",
+      "design_evidence": "Browsers reach the load balancer over HTTPS.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Use immutable infrastructure and signed configuration, restrict administrative access, and authenticate the load balancer to the monolith with mTLS.",
+      "references": [
+        "CWE-345",
+        "CWE-494",
+        "CWE-269"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T13",
+      "title": "TLS termination exposes plaintext customer data at the load balancer",
+      "stride": "Information Disclosure",
+      "component": "Load balancer",
+      "description": "The load balancer terminates HTTPS, so credentials, session cookies and profile or order data exist in plaintext in its memory; the design states no prohibition on payload logging, no memory protection and no core-dump restriction.",
+      "design_evidence": "Browsers reach the load balancer over HTTPS.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Disable payload logging and core dumps, harden and isolate the load balancer, restrict memory access, and minimize the plaintext data handled at TLS termination.",
+      "references": [
+        "CWE-311",
+        "CWE-316",
+        "CWE-532"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T14",
+      "title": "Load balancer compromise grants private-subnet reach",
+      "stride": "Elevation of Privilege",
+      "component": "Load balancer",
+      "description": "An attacker who compromises the load balancer gains a trusted position from which to reach the monolith and, because the database link is plain TCP inside the private subnet, potentially observe or attack internal traffic.",
+      "design_evidence": "Behind the load balancer the application talks to PostgreSQL and to the payment provider's API; the application-to-database link is a plain TCP connection inside the private subnet.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Segment the load balancer from the application subnet, apply least-privilege egress rules, and require authenticated encrypted connections to internal services.",
+      "references": [
+        "CWE-269",
+        "CWE-284"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T15",
+      "title": "Session state tampering enables privilege changes",
+      "stride": "Tampering",
+      "component": "Server-side session store",
+      "description": "A signed-in user's server-side session is stored and retrieved by the monolith; if an attacker can modify session state such as the user id or role in the store, the application may accept escalated privileges.",
+      "design_evidence": "A signed-in user gets a server-side session; the session id travels in a cookie that is marked HttpOnly and Secure and has a SameSite=Lax attribute.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Integrity-protect session records, enforce strict access control on the session store, and re-check authorization from trusted server-side data on each request.",
+      "references": [
+        "CWE-345",
+        "CWE-565"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T16",
+      "title": "Session store outage or exhaustion invalidates all sessions",
+      "stride": "Denial of Service",
+      "component": "Server-side session store",
+      "description": "Because every signed-in user depends on the server-side session store, exhausting or taking down that store can force logouts and block authenticated storefront and admin use.",
+      "design_evidence": "A signed-in user gets a server-side session; the session id travels in a cookie that is marked HttpOnly and Secure and has a SameSite=Lax attribute.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Provide redundant or highly available session storage, enforce resource limits, and design graceful degradation for session-store outages.",
+      "references": [
+        "CWE-400",
+        "CWE-770"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T17",
+      "title": "Secrets exposed through environment variables",
+      "stride": "Information Disclosure",
+      "component": "Deployment secret configuration",
+      "description": "Database credentials and the payment API key are read from environment variables injected at deploy time; environment variables can be exposed through process inspection, crash dumps or deployment tooling, giving an attacker direct access to the database and payment API.",
+      "design_evidence": "Database credentials and the payment API key are read from environment variables injected at deploy time.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Use a dedicated secret manager with short-lived credentials, restrict process and deployment access, disable crash dumps, and avoid exposing secrets in environment variables where possible.",
+      "references": [
+        "CWE-526",
+        "CWE-312"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T18",
+      "title": "Customer account takeover through password-only authentication",
+      "stride": "Spoofing",
+      "component": "Customer",
+      "description": "Customers register with an email and a password; without MFA, lockout or breached-password checks stated, an attacker can use credential stuffing or password reuse to impersonate a customer.",
+      "design_evidence": "Customers register with an email and a password.",
+      "evidence_verified": true,
+      "likelihood": "high",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Offer MFA, apply rate limiting and account lockout, screen passwords against breach lists, and detect anomalous login patterns.",
+      "references": [
+        "CWE-307",
+        "CWE-522",
+        "CWE-287"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T19",
+      "title": "Admin actions lack an audit trail",
+      "stride": "Repudiation",
+      "component": "Admin user",
+      "description": "Admin routes are protected by a role decorator, but the design states no audit logging of admin actions; an admin can deny having made a change and the organization cannot reconstruct who did what.",
+      "design_evidence": "The `/admin` pages require the `admin` role, which is checked in a decorator on every admin route.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Write append-only, tamper-evident audit logs for all admin actions with actor identity, timestamp and changed resource.",
+      "references": [
+        "CWE-778",
+        "CWE-117"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T20",
+      "title": "Capture of session cookies on the unencrypted load-balancer-to-application hop",
+      "stride": "Information Disclosure",
+      "component": "Load balancer -> Shopfront Flask monolith",
+      "description": "A network attacker with a position between the load balancer and the monolith can sniff backend requests because the hop behind the load balancer is not stated as TLS, leading to theft of session cookies and takeover of customer and admin sessions.",
+      "design_evidence": "Browsers reach the load balancer over HTTPS.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Re-encrypt backend traffic (HTTPS from the load balancer to the monolith) or terminate TLS at the application, and mark the session cookie __Host- prefixed with HttpOnly, Secure and SameSite.",
+      "references": [
+        "CWE-319",
+        "CWE-522",
+        "CAPEC-102",
+        "ASVS-6.2.1"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T21",
+      "title": "Session fixation because the session id is not rotated at login",
+      "stride": "Spoofing",
+      "component": "Server-side session store",
+      "description": "An attacker who plants a known session id in a victim's browser before login, with no stated rotation of the server-side session at authentication or role change, can reuse that id afterwards, leading to impersonation of customer or admin sessions.",
+      "design_evidence": "A signed-in user gets a server-side session; the session id travels in a cookie that is marked HttpOnly and Secure and has a SameSite=Lax attribute.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Regenerate the session id on login, password change and privilege change, delete the old record, and enforce idle and absolute expiry server-side on every lookup.",
+      "references": [
+        "CWE-384",
+        "CWE-613",
+        "CAPEC-61",
+        "ASVS-3.2.1"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T22",
+      "title": "Alteration of database records over the plaintext SQL link",
+      "stride": "Tampering",
+      "component": "Shopfront Flask monolith -> PostgreSQL",
+      "description": "A network attacker on the plain TCP database path with no integrity protection can inject or rewrite SQL session traffic, leading to falsified order status, changed prices or persistent tampering with profiles and orders in PostgreSQL.",
+      "design_evidence": "Behind the load balancer the application talks to PostgreSQL and to the payment provider's API; the application-to-database link is a plain TCP connection inside the private subnet.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Require TLS on the database connection with certificate verification, restrict the database port to the application security group, and monitor for unexpected database peers.",
+      "references": [
+        "CWE-345",
+        "CWE-319",
+        "CAPEC-94",
+        "ASVS-6.2.1"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T23",
+      "title": "Payment data and API key sent to the payment provider without stated transport protection",
+      "stride": "Information Disclosure",
+      "component": "Shopfront Flask monolith -> Payment provider API",
+      "description": "An attacker on the path to the third-party endpoint, where HTTPS and certificate validation for the payment call are not stated, can intercept the payment API key and order payment data, leading to fraudulent charges and disclosure of customer payment details.",
+      "design_evidence": "Behind the load balancer the application talks to PostgreSQL and to the payment provider's API; the application-to-database link is a plain TCP connection inside the private subnet.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Call the provider only over HTTPS with certificate and hostname verification in the HTTP client, pin the provider host, and use provider-hosted tokenisation instead of sending raw card data.",
+      "references": [
+        "CWE-295",
+        "CWE-319",
+        "CAPEC-94",
+        "ASVS-6.2.1"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T24",
+      "title": "Login endpoint used for bcrypt-driven resource exhaustion",
+      "stride": "Denial of Service",
+      "component": "Shopfront Flask monolith",
+      "description": "An unauthenticated attacker who submits a high volume of login and registration requests with no stated concurrency limit can force many bcrypt verifications per second, leading to CPU saturation of the monolith and storefront unavailability for all customers.",
+      "design_evidence": "Passwords are hashed with bcrypt and a per-user salt before they are stored in the `users` table.",
+      "evidence_verified": true,
+      "likelihood": "high",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Cap bcrypt cost at a measured value, apply request rate limits and 429 shedding at the load balancer, and run password verification in bounded worker processes with queue limits.",
+      "references": [
+        "CWE-770",
+        "CWE-400",
+        "CAPEC-125",
+        "ASVS-2.2.1"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T25",
+      "title": "Denial of service against the public load balancer",
+      "stride": "Denial of Service",
+      "component": "Load balancer",
+      "description": "An external attacker on the internet with no WAF, connection limit or traffic shaping described in front of the load balancer can flood it with requests, leading to the storefront and admin area being unavailable to customers.",
+      "design_evidence": "Browsers reach the load balancer over HTTPS.",
+      "evidence_verified": true,
+      "likelihood": "high",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Front the load balancer with a managed DDoS/WAF service and per-IP rate limits, set connection and request-size limits on the listener, and configure health-check failover across zones.",
+      "references": [
+        "CWE-770",
+        "CWE-400",
+        "CAPEC-125",
+        "CAPEC-469",
+        "ASVS-13.1.1"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T26",
+      "title": "Admin actions not attributable because no audit trail is described",
+      "stride": "Repudiation",
+      "component": "Shopfront Flask monolith",
+      "description": "A malicious or careless admin with a valid admin session can change orders, profiles or pricing and later deny it because the design describes only a role decorator and no immutable audit log of admin actions, leading to unprovable disputes over orders and customer data.",
+      "design_evidence": "The `/admin` pages require the `admin` role, which is checked in a decorator on every admin route.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Emit an append-only audit record for every admin route (actor id, route, target object, before/after values, source IP) to a write-once store with separate credentials, and alert on anomalous admin activity.",
+      "references": [
+        "CWE-778",
+        "CWE-117",
+        "CAPEC-93",
+        "ASVS-16.3.3"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T27",
+      "title": "Session records readable by an insider enabling impersonation",
+      "stride": "Information Disclosure",
+      "component": "Server-side session store",
+      "description": "An internal actor or compromised host process with access to the server-side session data, where no encryption or access restriction is stated, can read active session identifiers, leading to impersonation of customer and admin sessions.",
+      "design_evidence": "A signed-in user gets a server-side session; the session id travels in a cookie that is marked HttpOnly and Secure and has a SameSite=Lax attribute.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Store only hashed, high-entropy session ids, restrict store access to the application identity, encrypt session data at rest, and invalidate sessions on logout and on idle expiry.",
+      "references": [
+        "CWE-311",
+        "CWE-522",
+        "CAPEC-593",
+        "ASVS-3.2.1"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T28",
+      "title": "Database contents and backups readable at rest",
+      "stride": "Information Disclosure",
+      "component": "PostgreSQL",
+      "description": "An attacker who obtains a volume snapshot, backup file or read-only credential, with no encryption at rest or restore-access control described, can copy password hashes, profiles and orders, leading to offline cracking and mass PII disclosure.",
+      "design_evidence": "Orders and profiles are stored in PostgreSQL through the SQLAlchemy ORM; no handwritten SQL is used.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Enable storage and backup encryption with customer-managed keys, restrict snapshot restore to a break-glass role, and give the monolith a least-privilege user without DDL or backup rights.",
+      "references": [
+        "CWE-311",
+        "CWE-916",
+        "CAPEC-497",
+        "ASVS-6.1.1"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T29",
+      "title": "Admin credential phishing bypasses password and role checks",
+      "stride": "Spoofing",
+      "component": "Admin user",
+      "description": "An external attacker who lures an admin to a cloned admin sign-in page can steal the admin's email and password, leading to full administrative control of the storefront because no phishing-resistant factor is stated for the admin role.",
+      "design_evidence": "The `/admin` pages require the `admin` role, which is checked in a decorator on every admin route.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Require WebAuthn/passkey MFA for admin accounts, restrict `/admin` to a management network, and alert on new-device or new-ASN admin logins.",
+      "references": [
+        "CWE-308",
+        "CWE-287",
+        "CAPEC-98",
+        "ASVS-2.4.1"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T30",
+      "title": "Payment API key or database credentials altered in the deployment configuration",
+      "stride": "Tampering",
+      "component": "Deployment secret configuration",
+      "description": "A privileged internal actor or a compromised CI pipeline that can change injected environment variables can point the payment API key or DB credentials at attacker-controlled values, leading to diversion of payments and exposure of customer data.",
+      "design_evidence": "Database credentials and the payment API key are read from environment variables injected at deploy time.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Store secrets in a secrets manager with signed, reviewed deployments, restrict who may change deployment variables, and alert on secret-value or provider-endpoint changes.",
+      "references": [
+        "CWE-522",
+        "CWE-345",
+        "CAPEC-639",
+        "ASVS-6.4.1"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T31",
+      "title": "Replayed payment provider response accepted as a new authorisation",
+      "stride": "Tampering",
+      "component": "Payment provider API -> Shopfront Flask monolith",
+      "description": "An attacker who can capture or replay a genuine provider response, with no stated replay protection or message signing on the inbound payment result, can have the monolith re-apply an old authorisation, leading to duplicate fulfilment and mismatched settled orders in PostgreSQL.",
+      "design_evidence": "Behind the load balancer the application talks to PostgreSQL and to the payment provider's API; the application-to-database link is a plain TCP connection inside the private subnet.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Process each provider transaction reference exactly once with an idempotency key, verify signed webhook/response payloads against the provider's public key, reject responses with stale timestamps or nonces, and reconcile against settlement reports.",
+      "references": [
+        "CWE-294",
+        "CWE-345",
+        "CAPEC-60",
+        "ASVS-6.2.1"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T32",
+      "title": "Payment provider dependency exhausts checkout workers",
+      "stride": "Denial of Service",
+      "component": "Shopfront Flask monolith -> Payment provider API",
+      "description": "The monolith calls the payment provider API on the checkout path and the design states no timeout, retry cap or circuit breaker; an outage or rate-limit response can consume application workers and make checkout unavailable.",
+      "design_evidence": "Behind the load balancer the application talks to PostgreSQL and to the payment provider's API; the application-to-database link is a plain TCP connection inside the private subnet.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Set strict connect and read timeouts, use circuit breakers and bounded retries, and decouple payment confirmation from the synchronous request path.",
+      "references": [
+        "CWE-400",
+        "CWE-770"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T33",
+      "title": "Slow payment provider responses exhaust request handling",
+      "stride": "Denial of Service",
+      "component": "Payment provider API -> Shopfront Flask monolith",
+      "description": "The return path from the payment provider is consumed by the monolith without stated response-size or time limits; slow or oversized provider responses could tie up application workers and block checkout for other users.",
+      "design_evidence": "Behind the load balancer the application talks to PostgreSQL and to the payment provider's API; the application-to-database link is a plain TCP connection inside the private subnet.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Enforce response-size limits, read timeouts and circuit breakers for provider responses, and isolate payment processing from request workers.",
+      "references": [
+        "CWE-400",
+        "CWE-770"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T34",
+      "title": "Payment provider can deny a transaction result",
+      "stride": "Repudiation",
+      "component": "Payment provider API",
+      "description": "The application relies on payment provider responses but the design states no signed receipts, nonces or idempotency keys; the provider or an intermediary can later dispute what result was returned.",
+      "design_evidence": "Behind the load balancer the application talks to PostgreSQL and to the payment provider's API; the application-to-database link is a plain TCP connection inside the private subnet.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Verify signed provider receipts or webhooks, use idempotency keys, and reconcile payment records independently.",
+      "references": [
+        "CWE-345",
+        "CWE-778"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T35",
+      "title": "Cross-site request forgery through top-level GET navigation",
+      "stride": "Tampering",
+      "component": "Customer -> Load balancer",
+      "description": "An attacker who hosts a page that triggers a top-level GET navigation to a state-changing storefront route can have the victim's SameSite=Lax cookie sent along, leading to unauthorised changes to the victim's profile or orders because no anti-CSRF token is described.",
+      "design_evidence": "A signed-in user gets a server-side session; the session id travels in a cookie that is marked HttpOnly and Secure and has a SameSite=Lax attribute.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "medium",
+      "severity": "low",
+      "mitigation": "Use per-request synchroniser CSRF tokens on all state-changing forms, allow state changes only on POST/PUT/DELETE, and reject state-changing GET handlers.",
+      "references": [
+        "CWE-352",
+        "CAPEC-62",
+        "ASVS-3.5.1"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T36",
+      "title": "Insider tampering with orders and profiles via direct database access",
+      "stride": "Tampering",
+      "component": "PostgreSQL",
+      "description": "A malicious internal actor holding database credentials taken from the environment can update order totals, statuses or profiles directly, bypassing the monolith's ownership check, leading to financial loss and corrupted customer records.",
+      "design_evidence": "Database credentials and the payment API key are read from environment variables injected at deploy time.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "medium",
+      "severity": "low",
+      "mitigation": "Grant the application role only required DML rights, keep human and application credentials separate, enable pgaudit on the users and orders tables, and reconcile order totals with provider reports daily.",
+      "references": [
+        "CWE-269",
+        "CWE-778",
+        "CAPEC-563",
+        "ASVS-4.1.1"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T37",
+      "title": "Connection or disk exhaustion against PostgreSQL",
+      "stride": "Denial of Service",
+      "component": "PostgreSQL",
+      "description": "An attacker who drives the unauthenticated storefront into opening many database sessions, with no pooling limit stated, can exhaust PostgreSQL connection slots or fill its disk, leading to storefront outage for all users.",
+      "design_evidence": "Behind the load balancer the application talks to PostgreSQL and to the payment provider's API; the application-to-database link is a plain TCP connection inside the private subnet.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "medium",
+      "severity": "low",
+      "mitigation": "Bound the SQLAlchemy pool (pool_size, max_overflow, timeouts) behind a connection proxy, set statement and request timeouts, and alert on connection and disk thresholds.",
+      "references": [
+        "CWE-770",
+        "CWE-400",
+        "CAPEC-125",
+        "ASVS-13.1.1"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T38",
+      "title": "Customer denies placing an order",
+      "stride": "Repudiation",
+      "component": "Customer",
+      "description": "A customer with a valid session can place or cancel an order and later deny it because the design describes no attributable order history or confirmation record, leading to disputed charges and chargebacks against the shop.",
+      "design_evidence": "Every `/orders/<id>` request checks on the server that the order belongs to the signed-in user.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "low",
+      "severity": "low",
+      "mitigation": "Record an immutable order event trail (session id, timestamp, IP, itemised total, provider transaction reference) retained per financial-record policy, and email a signed confirmation.",
+      "references": [
+        "CWE-778",
+        "CWE-117",
+        "CAPEC-93",
+        "ASVS-16.3.3"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    }
+  ],
+  "checks": {
+    "stride_cells": {
+      "expected": 48,
+      "missing": [
+        [
+          "Load balancer",
+          "process",
+          "Repudiation"
+        ],
+        [
+          "Deployment secret configuration",
+          "datastore",
+          "Denial of Service"
+        ],
+        [
+          "Load balancer -> Shopfront Flask monolith",
+          "flow",
+          "Denial of Service"
+        ],
+        [
+          "Shopfront Flask monolith -> PostgreSQL",
+          "flow",
+          "Denial of Service"
+        ],
+        [
+          "Deployment secret configuration -> Shopfront Flask monolith",
+          "flow",
+          "Tampering"
+        ],
+        [
+          "Deployment secret configuration -> Shopfront Flask monolith",
+          "flow",
+          "Denial of Service"
+        ]
+      ],
+      "ruled_out": 6
+    },
+    "rules": [
+      {
+        "rule": "dos-risky-access-across-trust-boundary",
+        "cwe": "CWE-400",
+        "element": "Customer -> Load balancer",
+        "expected": [
+          "Denial of Service"
+        ],
+        "met": true,
+        "why": "an untrusted source reaches a process across a trust boundary"
+      },
+      {
+        "rule": "missing-authentication",
+        "cwe": "CWE-306",
+        "element": "Customer -> Load balancer",
+        "expected": [
+          "Spoofing",
+          "Elevation of Privilege"
+        ],
+        "met": true,
+        "why": "who is calling must be established where an untrusted source reaches a process"
+      },
+      {
+        "rule": "dos-risky-access-across-trust-boundary",
+        "cwe": "CWE-400",
+        "element": "Admin user -> Load balancer",
+        "expected": [
+          "Denial of Service"
+        ],
+        "met": true,
+        "why": "an untrusted source reaches a process across a trust boundary"
+      },
+      {
+        "rule": "missing-authentication",
+        "cwe": "CWE-306",
+        "element": "Admin user -> Load balancer",
+        "expected": [
+          "Spoofing",
+          "Elevation of Privilege"
+        ],
+        "met": true,
+        "why": "who is calling must be established where an untrusted source reaches a process"
+      },
+      {
+        "rule": "unencrypted-communication",
+        "cwe": "CWE-319",
+        "element": "Load balancer -> Shopfront Flask monolith",
+        "expected": [
+          "Information Disclosure",
+          "Tampering"
+        ],
+        "met": true,
+        "why": "the flow carries session cookie and requests with user-supplied parameters and the design does not say if it is encrypted"
+      },
+      {
+        "rule": "unencrypted-communication",
+        "cwe": "CWE-319",
+        "element": "Shopfront Flask monolith -> PostgreSQL",
+        "expected": [
+          "Information Disclosure",
+          "Tampering"
+        ],
+        "met": true,
+        "why": "the flow carries credentials hash, profiles, orders, payment-related order data over plain TCP"
+      },
+      {
+        "rule": "unguarded-direct-datastore-access",
+        "cwe": "CWE-501",
+        "element": "Shopfront Flask monolith -> PostgreSQL",
+        "expected": [
+          "Elevation of Privilege",
+          "Tampering",
+          "Information Disclosure"
+        ],
+        "met": true,
+        "why": "a flow reaches a data store directly across a trust boundary"
+      },
+      {
+        "rule": "unencrypted-communication",
+        "cwe": "CWE-319",
+        "element": "Shopfront Flask monolith -> Payment provider API",
+        "expected": [
+          "Information Disclosure",
+          "Tampering"
+        ],
+        "met": true,
+        "why": "the flow carries payment API key, order and payment data and the design does not say if it is encrypted"
+      },
+      {
+        "rule": "unencrypted-communication",
+        "cwe": "CWE-319",
+        "element": "Payment provider API -> Shopfront Flask monolith",
+        "expected": [
+          "Information Disclosure",
+          "Tampering"
+        ],
+        "met": true,
+        "why": "the flow carries payment results and provider responses and the design does not say if it is encrypted"
+      },
+      {
+        "rule": "dos-risky-access-across-trust-boundary",
+        "cwe": "CWE-400",
+        "element": "Payment provider API -> Shopfront Flask monolith",
+        "expected": [
+          "Denial of Service"
+        ],
+        "met": true,
+        "why": "an untrusted source reaches a process across a trust boundary"
+      },
+      {
+        "rule": "missing-authentication",
+        "cwe": "CWE-306",
+        "element": "Payment provider API -> Shopfront Flask monolith",
+        "expected": [
+          "Spoofing",
+          "Elevation of Privilege"
+        ],
+        "met": true,
+        "why": "who is calling must be established where an untrusted source reaches a process"
+      },
+      {
+        "rule": "unencrypted-communication",
+        "cwe": "CWE-319",
+        "element": "Deployment secret configuration -> Shopfront Flask monolith",
+        "expected": [
+          "Information Disclosure",
+          "Tampering"
+        ],
+        "met": true,
+        "why": "the flow carries database credentials, payment API key and the design does not say if it is encrypted"
+      },
+      {
+        "rule": "unencrypted-asset",
+        "cwe": "CWE-311",
+        "element": "PostgreSQL",
+        "expected": [
+          "Information Disclosure"
+        ],
+        "met": true,
+        "why": "the store receives credentials or personal/payment data"
+      },
+      {
+        "rule": "unencrypted-asset",
+        "cwe": "CWE-311",
+        "element": "Server-side session store",
+        "expected": [
+          "Information Disclosure"
+        ],
+        "met": true,
+        "why": "the store receives credentials or personal/payment data"
+      }
+    ],
+    "references": {
+      "checked": 130,
+      "unknown": [
+        [
+          "T08",
+          "CWE-840"
+        ]
+      ]
+    },
+    "llm": {
+      "components": [],
+      "invalid": []
+    },
+    "asi": {
+      "components": [],
+      "invalid": []
+    }
+  },
+  "input_notes": [
+    "Threat evidence found verbatim in the design: 38/38."
+  ],
+  "unaddressed": [],
+  "ruled_out": [
+    "customer -> load balancer|information disclosure",
+    "customer -> load balancer|denial of service",
+    "admin user -> load balancer|tampering",
+    "admin user -> load balancer|information disclosure",
+    "admin user -> load balancer|denial of service",
+    "load balancer|spoofing"
+  ],
+  "library_gaps": [
+    {
+      "sid": "AC06",
+      "title": "Using Malicious Files",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: Enforce principle of least privilegeDesign: Run server interfaces with a non-root account and/or utilize chroot jails or other configuration techniques to constrain privileges even if attacker gains some limited access to commands.I",
+      "capec": [
+        "17"
+      ],
+      "cwe": [
+        "732",
+        "272",
+        "270"
+      ]
+    },
+    {
+      "sid": "AC24",
+      "title": "Use of hardcoded credentials",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Avoid hardcoded credentials. If you have to use hardcoded credentials make is possible to change the credentials or to deactivate them. A typical design is to use a \"first login\"-mode which forces the user to create new credentials, on the ",
+      "capec": [],
+      "cwe": [
+        "798",
+        "259",
+        "321"
+      ]
+    },
+    {
+      "sid": "HA01",
+      "title": "Path Traversal",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: Configure the access control correctly. Design: Enforce principle of least privilege. Design: Execute programs with constrained privileges, so parent process does not open up further vulnerabilities. Ensure that all directories, tem",
+      "capec": [
+        "126"
+      ],
+      "cwe": [
+        "22"
+      ]
+    },
+    {
+      "sid": "INP05",
+      "title": "Command Line Execution through SQL Injection",
+      "severity": "Very High",
+      "likelihood": "Low",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Disable MSSQL xp_cmdshell directive on the databaseProperly validate the data (syntactically and semantically) before writing it to the database. Do not implicitly trust the data stored in the database. Re-validate it prior to usage to make",
+      "capec": [
+        "108"
+      ],
+      "cwe": [
+        "89",
+        "74",
+        "20",
+        "78",
+        "114"
+      ]
+    },
+    {
+      "sid": "INP06",
+      "title": "SQL Injection through SOAP Parameter Tampering",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Properly validate and sanitize/reject user input at the service provider. Ensure that prepared statements or other mechanism that enables parameter binding is used when accessing the database in a way that would prevent the attackers' suppl",
+      "capec": [
+        "110"
+      ],
+      "cwe": [
+        "89",
+        "20"
+      ]
+    },
+    {
+      "sid": "SC02",
+      "title": "XSS Targeting Non-Script Elements",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "In addition to the traditional input fields, all other user controllable inputs, such as image tags within messages or the likes, must also be subjected to input validation. Such validation should ensure that content that can be potentially",
+      "capec": [
+        "18"
+      ],
+      "cwe": [
+        "80"
+      ]
+    },
+    {
+      "sid": "AA03",
+      "title": "Exploitation of Trusted Credentials",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: utilize strong federated identity such as SAML to encrypt and sign identity tokens in transit.Implementation: Use industry standards session key generation mechanisms that utilize high amount of entropy to generate the session key. ",
+      "capec": [
+        "21"
+      ],
+      "cwe": [
+        "290",
+        "346",
+        "664"
+      ]
+    },
+    {
+      "sid": "AC10",
+      "title": "Exploiting Incorrectly Configured SSL",
+      "severity": "High",
+      "likelihood": "Low",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Usage of configuration settings, such as stream ciphers vs. block ciphers and setting timeouts on SSL sessions to extremely low values lessens the potential impact. Use of later versions of TLS (e.g. TLS 1.1+) can also be effective, but not",
+      "capec": [
+        "217"
+      ],
+      "cwe": [
+        "201"
+      ]
+    },
+    {
+      "sid": "AC16",
+      "title": "Session Credential Falsification through Prediction",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Use a strong source of randomness to generate a session ID.Use adequate length session IDs. Do not use information available to the user in order to generate session ID (e.g., time).Ideas for creating random numbers are offered by Eastlake ",
+      "capec": [
+        "59"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "CR06",
+      "title": "Communication Channel Manipulation",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Encrypt all sensitive communications using properly-configured cryptography.Design the communication system such that it associates proper authentication/authorization with each channel/message.",
+      "capec": [
+        "216"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP03",
+      "title": "Server Side Include (SSI) Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Set the OPTIONS IncludesNOEXEC in the global access.conf file or local .htaccess (Apache) file to deny SSI execution in directories that do not need them. All user controllable input must be appropriately sanitized before use in the applica",
+      "capec": [
+        "101"
+      ],
+      "cwe": [
+        "97",
+        "74",
+        "20",
+        "713"
+      ]
+    },
+    {
+      "sid": "INP04",
+      "title": "HTTP Request Splitting",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Make sure to install the latest vendor security patches available for the web server. If possible, make use of SSL. Install a web application firewall that has been secured against HTTP Request Splitting. Use web servers that employ a tight",
+      "capec": [
+        "105"
+      ],
+      "cwe": [
+        "436",
+        "444"
+      ]
+    },
+    {
+      "sid": "INP08",
+      "title": "Format String Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Lambda",
+        "Process",
+        "Server"
+      ],
+      "mitigation": "Limit the usage of formatting string functions. Strong input validation - All user-controllable input must be validated and filtered for illegal formatting characters.",
+      "capec": [
+        "135"
+      ],
+      "cwe": [
+        "134",
+        "133"
+      ]
+    },
+    {
+      "sid": "INP09",
+      "title": "LDAP Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Strong input validation - All user-controllable input must be validated and filtered for illegal characters as well as LDAP content. Use of custom error pages - Attackers can glean information about the nature of queries from descriptive er",
+      "capec": [
+        "136"
+      ],
+      "cwe": [
+        "77",
+        "90",
+        "20"
+      ]
+    },
+    {
+      "sid": "INP11",
+      "title": "Relative Path Traversal",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: Input validation. Assume that user inputs are malicious. Utilize strict type, character, and encoding enforcement. Implementation: Perform input validation for all remote content, including remote and user-generated content. Impleme",
+      "capec": [
+        "139"
+      ],
+      "cwe": [
+        "23"
+      ]
+    },
+    {
+      "sid": "INP16",
+      "title": "PHP Remote File Inclusion",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Implementation: Perform input validation for all remote content, including remote and user-generated contentImplementation: Only allow known files to be included (whitelist)Implementation: Make use of indirect references passed in URL param",
+      "capec": [
+        "193"
+      ],
+      "cwe": [
+        "98",
+        "80",
+        "714"
+      ]
+    },
+    {
+      "sid": "INP28",
+      "title": "XSS Targeting URI Placeholders",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server",
+        "Process"
+      ],
+      "mitigation": "Design: Use browser technologies that do not allow client side scripting.Design: Utilize strict type, character, and encoding enforcement.Implementation: Ensure all content that is delivered to client is sanitized against an acceptable cont",
+      "capec": [
+        "244"
+      ],
+      "cwe": [
+        "83"
+      ]
+    },
+    {
+      "sid": "INP34",
+      "title": "SOAP Array Overflow",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "If the server either verifies the correctness of the stated array size or if the server stops processing an array once the stated number of elements have been read, regardless of the actual array size, then this attack will fail. The former",
+      "capec": [
+        "256"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP37",
+      "title": "HTTP Request Smuggling",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "HTTP Request Smuggling is usually targeted at web servers. Therefore, in such cases, careful analysis of the entities must occur during system design prior to deployment. If there are known differences in the way the entities parse HTTP req",
+      "capec": [
+        "33"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "SC04",
+      "title": "XSS Using Alternate Syntax",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: Use browser technologies that do not allow client side scripting.Design: Utilize strict type, character, and encoding enforcementImplementation: Ensure all content that is delivered to client is sanitized against an acceptable conte",
+      "capec": [
+        "199"
+      ],
+      "cwe": [
+        "87"
+      ]
+    },
+    {
+      "sid": "SC05",
+      "title": "Removing Important Client Functionality",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: For any security checks that are performed on the client side, ensure that these checks are duplicated on the server side.Design: Ship client-side application with integrity checks (code signing) when possible.Design: Use obfuscatio",
+      "capec": [],
+      "cwe": [
+        "602"
+      ]
+    }
+  ]
+}

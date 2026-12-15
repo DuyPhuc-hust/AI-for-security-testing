@@ -1,0 +1,1648 @@
+{
+  "system_summary": "A partner-facing REST API (v2) that lets third-party partner systems create and query shipments. Partners authenticate with a static API key plus a bearer JWT signed with HS256. The design states that tokens never expire, that the signing key lives in the main repository and is shared by every environment, that the API accepts whatever algorithm the token header names, that API keys are stored as unsalted MD5 hashes, that shipment search formats the partner's filter string directly into SQL, and that any valid token may read any shipment by id. Transport is HTTPS for partners but plain HTTP between services inside the cluster. The analysis covers the Partner System, the Partner API, the Partner Database, the Internal Services the API calls, and the shared Signing Key Configuration.",
+  "components": [
+    {
+      "name": "Partner System",
+      "kind": "third-party partner application",
+      "trust_zone": "partner organisation (internet)",
+      "element_type": "external",
+      "is_log": false
+    },
+    {
+      "name": "Partner API",
+      "kind": "REST API service",
+      "trust_zone": "internet-facing (DMZ)",
+      "element_type": "process",
+      "is_log": false
+    },
+    {
+      "name": "Partner Database",
+      "kind": "relational database storing shipments and API key hashes",
+      "trust_zone": "internal data tier",
+      "element_type": "datastore",
+      "is_log": false
+    },
+    {
+      "name": "Internal Services",
+      "kind": "backend cluster services called by the API",
+      "trust_zone": "internal cluster",
+      "element_type": "process",
+      "is_log": false
+    },
+    {
+      "name": "Signing Key Configuration",
+      "kind": "configuration file / secret store in the main repository",
+      "trust_zone": "source repository and shared configuration",
+      "element_type": "datastore",
+      "is_log": false
+    }
+  ],
+  "data_flows": [
+    {
+      "source": "Partner System",
+      "destination": "Partner API",
+      "data": "bearer JWT, static API key, shipment creation payload and search filter string",
+      "protocol": "HTTPS",
+      "crosses_trust_boundary": true,
+      "encrypted": "yes"
+    },
+    {
+      "source": "Partner API",
+      "destination": "Partner System",
+      "data": "issued JWT, shipment records and search results",
+      "protocol": "HTTPS",
+      "crosses_trust_boundary": true,
+      "encrypted": "yes"
+    },
+    {
+      "source": "Partner API",
+      "destination": "Partner Database",
+      "data": "SQL statement built from the partner filter string, shipment records for insert",
+      "protocol": "SQL over TCP",
+      "crosses_trust_boundary": true,
+      "encrypted": "unknown"
+    },
+    {
+      "source": "Partner Database",
+      "destination": "Partner API",
+      "data": "shipment rows, API key hashes",
+      "protocol": "SQL over TCP",
+      "crosses_trust_boundary": true,
+      "encrypted": "unknown"
+    },
+    {
+      "source": "Partner API",
+      "destination": "Signing Key Configuration",
+      "data": "HS256 signing key read at startup/deploy",
+      "protocol": "config file load from repository",
+      "crosses_trust_boundary": true,
+      "encrypted": "unknown"
+    },
+    {
+      "source": "Partner API",
+      "destination": "Internal Services",
+      "data": "bearer token, shipment request and identifiers",
+      "protocol": "HTTP",
+      "crosses_trust_boundary": true,
+      "encrypted": "no"
+    },
+    {
+      "source": "Internal Services",
+      "destination": "Partner API",
+      "data": "shipment data and status responses",
+      "protocol": "HTTP",
+      "crosses_trust_boundary": true,
+      "encrypted": "no"
+    }
+  ],
+  "trust_boundaries": [
+    "internet | cluster (Partner System to Partner API)",
+    "partner organisation | our organisation",
+    "application layer | data tier (Partner API to Partner Database)",
+    "application code | source repository and shared configuration (Partner API to Signing Key Configuration)",
+    "service-to-service inside the cluster (Partner API to Internal Services)"
+  ],
+  "assumptions": [
+    "The Partner API is reachable from the internet by all partner organisations; no API gateway, WAF or rate limiter is described.",
+    "The Partner Database is a single shared relational database used by the API with one credential; encryption at rest and per-tenant row isolation are not described, so they are not assumed.",
+    "The main repository and config/settings.py are readable and writable by all developers and CI jobs and are deployed to every environment.",
+    "No per-request audit trail or request signing is described; provenance of a shipment action rests only on the bearer token.",
+    "Internal Services is a placeholder for the backend cluster services the Partner API calls; its internal behaviour is not described.",
+    "Data stores are assessed for Tampering, Information Disclosure and Denial of Service only, and external entities for Spoofing and Repudiation only, per the modelling convention; the absence of other categories is by convention, not an oversight.",
+    "Tampering and information disclosure for Internal Services are assessed on the two data flows to and from it (T09, T11) rather than duplicated as component threats.",
+    "Tampering on the Partner API -> Partner Database flow is assessed as T06 on the Partner API, where the injectable query is built.",
+    "The Partner System <-> Partner API flows are stated to use HTTPS, so no eavesdropping threat is raised on those paths; residual risk there is token replay (T05) and static key loss (T08).",
+    "Transport encryption to the Partner Database and the configuration source is not stated (unknown); no plaintext-eavesdropping threat is claimed for those two paths.",
+    "Denial of service against the Signing Key Configuration is assessed once (T21) rather than separately for tampering and availability loss.",
+    "No threat identified for Partner System -> Partner API (Tampering): The partner-facing call is carried over TLS, so the request payload and credentials cannot be altered in transit by a third party on the path. [design: \"The API is served over HTTPS.\"]",
+    "Reason not accepted for Partner System -> Partner API (Information Disclosure) (no sentence of the design backs it): The bearer token, static API key and payload on this inbound flow are protected in transit by TLS.",
+    "No threat identified for Partner API -> Partner System (Tampering): The issued JWT, shipment records and search results are protected in transit over TLS, so the response cannot be modified on the path; the authorisation gap is modelled on the API itself. [design: \"The API is served over HTTPS.\"]",
+    "No threat identified for Partner API -> Partner System (Information Disclosure): The issued JWT and shipment records leave the service over TLS, so they are not readable on the wire; the missing per-caller authorisation is recorded against the API. [design: \"The API is served over HTTPS.\"]",
+    "No threat identified for Partner Database -> Partner API (Tampering): Partner-controlled input only reaches the database on the outgoing query flow; this return flow carries stored rows and key hashes, so there is no partner write path to tamper with here. [design: \"Shipment search builds its SQL by formatting the partner's filter string into the query, which lets partners use flexible filters.\"]",
+    "Reason not accepted for Partner Database -> Partner API (Information Disclosure) (no sentence of the design backs it): The only credential material moving on this flow is stored hashes rather than plaintext API keys, and the row-level exposure to callers is the API's authorisation gap already recorded.",
+    "No threat identified for Partner Database -> Partner API (Denial of Service): Rows move here only in answer to a query the API itself issued, so response volume is fixed by the outgoing query flow rather than by anything a partner addresses to this path. [design: \"A REST API lets partner systems create and query shipments.\"]",
+    "No threat identified for Partner API -> Signing Key Configuration (Tampering): The signing key is a static value defined in a repository file that the API only reads at startup or deploy, so partner traffic has no write path into this flow. [design: \"The signing key is defined in `config/settings.py` in the main repository so that all environments share it.\"]",
+    "No threat identified for Partner API -> Signing Key Configuration (Information Disclosure): The key is a fixed repository value loaded into the process rather than data exchanged with a caller; its exposure is the repository-wide sharing already recorded at the configuration element. [design: \"The signing key is defined in `config/settings.py` in the main repository so that all environments share it.\"]",
+    "Reason not accepted for Partner API -> Signing Key Configuration (Denial of Service) (no sentence of the design backs it): This flow is a local configuration read performed at startup or deploy, with no runtime request path a partner can drive to exhaust it."
+  ],
+  "threats": [
+    {
+      "id": "T01",
+      "title": "JWT algorithm confusion allows forged tokens",
+      "stride": "Elevation of Privilege",
+      "component": "Partner API",
+      "description": "An unauthenticated external attacker, with network access to the API and knowledge that the verifier trusts the token header, can submit a token declaring alg none or a downgraded algorithm and have it accepted, leading to full impersonation of any partner and unrestricted access to shipment data on the Partner API.",
+      "design_evidence": "The API accepts whatever algorithm the token header names.",
+      "evidence_verified": true,
+      "likelihood": "high",
+      "impact": "high",
+      "severity": "critical",
+      "mitigation": "Pin the verification algorithm to HS256 in the JWT library configuration (and migrate to RS256/ES256 with per-environment keys), ignore and reject the token's alg header value, explicitly reject alg none and any unexpected algorithm, and add negative tests asserting that a token with alg none or an asymmetric-to-symmetric switch is rejected.",
+      "references": [
+        "CWE-347",
+        "CWE-757",
+        "CAPEC-473",
+        "ASVS-6.2.1"
+      ],
+      "actor": "opportunistic",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T02",
+      "title": "Signing key shared across all environments in the main repository",
+      "stride": "Information Disclosure",
+      "component": "Signing Key Configuration",
+      "description": "An attacker with read access to the main repository (a developer, a CI job, a third-party dependency, or a leaked clone), because the HS256 signing key is committed to config/settings.py and reused by every environment, can read the key and mint valid production tokens, leading to complete authentication bypass and disclosure of all shipments on the Partner API.",
+      "design_evidence": "The signing key is defined in `config/settings.py` in the main repository so that all environments share it.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "critical",
+      "mitigation": "Remove the key from source control, generate a distinct key per environment in a secrets manager (AWS Secrets Manager, Vault) and inject it at runtime, rotate the current key now, purge the secret from repository history, and add secret scanning (gitleaks/trufflehog) as a blocking CI check.",
+      "references": [
+        "CWE-321",
+        "CWE-798",
+        "CWE-522",
+        "CAPEC-191"
+      ],
+      "actor": "insider",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T03",
+      "title": "SQL injection in shipment search exposes every partner's data",
+      "stride": "Information Disclosure",
+      "component": "Partner API -> Partner Database",
+      "description": "A partner holding a valid token, supplying a crafted filter string that the API interpolates into the search statement, can inject UNION/SELECT clauses that return every row of the shipments table, leading to disclosure of all partners' shipment data and API-key hashes over the Partner API to Partner Database flow.",
+      "design_evidence": "Shipment search builds its SQL by formatting the partner's filter string into the query, which lets partners use flexible filters.",
+      "evidence_verified": true,
+      "likelihood": "high",
+      "impact": "high",
+      "severity": "critical",
+      "mitigation": "Replace string formatting with parameterized queries or an ORM using bound parameters for every filter value, expose only an allowlisted set of filterable columns and sort keys, run search under a read-only database role limited to the columns the API returns, and add sqlmap-style injection tests to CI.",
+      "references": [
+        "CWE-89",
+        "CAPEC-66",
+        "ASVS-5.3.4"
+      ],
+      "actor": "crime",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T04",
+      "title": "Missing object-level authorization lets any partner read any shipment",
+      "stride": "Information Disclosure",
+      "component": "Partner API",
+      "description": "Any partner with a valid token, knowing or enumerating a shipment id, can request that shipment and receive another partner's record, leading to cross-tenant disclosure of shipment contents, addresses and statuses on the Partner API.",
+      "design_evidence": "Any caller with a valid token can read any shipment by id.",
+      "evidence_verified": true,
+      "likelihood": "high",
+      "impact": "high",
+      "severity": "critical",
+      "mitigation": "Put the partner identifier in a signed token claim and enforce it in every query as a mandatory predicate (WHERE partner_id = :caller_partner), return 404 instead of 403 for objects outside the caller's tenant, use unguessable identifiers, and add per-endpoint authorization tests that replay one partner's token against another partner's objects.",
+      "references": [
+        "CWE-639",
+        "CWE-566",
+        "CAPEC-1",
+        "ASVS-4.2.1"
+      ],
+      "actor": "crime",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T05",
+      "title": "Non-expiring bearer tokens allow indefinite replay",
+      "stride": "Spoofing",
+      "component": "Partner API",
+      "description": "An attacker who obtains a partner's bearer token from a log, a compromised partner host or the plaintext internal HTTP hop, because tokens do not expire and no revocation is described, can replay it indefinitely, leading to persistent impersonation of that partner on the Partner API.",
+      "design_evidence": "To keep partner integration simple, tokens do not expire.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Issue short-lived access tokens (15 minutes or less) with exp, iat, jti, aud and partner_id claims, validate exp server-side on every request, add a refresh flow bound to the client credential, and keep a jti denylist with a documented revocation runbook per partner.",
+      "references": [
+        "CWE-613",
+        "CWE-294",
+        "CAPEC-60",
+        "ASVS-3.3.1"
+      ],
+      "actor": "opportunistic",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T06",
+      "title": "SQL injection allows tampering with shipment records",
+      "stride": "Tampering",
+      "component": "Partner API",
+      "description": "A partner with a valid token and a crafted search filter, exploiting the query that is assembled by string formatting, can inject UPDATE/DELETE statements or stacked queries against the shared tables, leading to modification or destruction of shipment records belonging to any partner in the Partner Database.",
+      "design_evidence": "Shipment search builds its SQL by formatting the partner's filter string into the query, which lets partners use flexible filters.",
+      "evidence_verified": true,
+      "likelihood": "high",
+      "impact": "medium",
+      "severity": "high",
+      "mitigation": "Use parameterized statements for every filter value, disable multi-statement execution in the database driver, give the API a least-privilege role with no DDL and no write access to the credential table, add a WAF SQLi ruleset in front of the API as defence in depth, and retain database audit logs for shipment writes.",
+      "references": [
+        "CWE-89",
+        "CWE-564",
+        "CAPEC-66"
+      ],
+      "actor": "crime",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T07",
+      "title": "Unsalted MD5 API-key hashes are recoverable offline",
+      "stride": "Information Disclosure",
+      "component": "Partner Database",
+      "description": "An attacker who gains read access to the Partner Database through the SQL injection or a stolen backup can crack the unsalted MD5 hashes of the static partner keys with rainbow tables and GPU rigs, leading to recovery of partner credentials and impersonation of those partners against the Partner API.",
+      "design_evidence": "Keys are stored as MD5 hashes in the database.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Store API keys as Argon2id or scrypt hashes with a per-key salt and a pepper held in a secrets manager, keep only a short public key prefix for lookup, rotate every existing partner key after migration, and restrict read access to the credential table to a single service account.",
+      "references": [
+        "CWE-916",
+        "CWE-759",
+        "CWE-328",
+        "ASVS-6.1.1"
+      ],
+      "actor": "crime",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T08",
+      "title": "Static partner API keys enable long-term impersonation",
+      "stride": "Spoofing",
+      "component": "Partner System",
+      "description": "An unauthorised external user who obtains a partner's static API key from a leaked configuration, log or database dump can present it as that partner indefinitely, because the design issues long-lived static keys with no rotation, scope or binding, leading to unauthorised shipment creation and data access on the Partner API.",
+      "design_evidence": "Partners also get a static API key.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Move partners to OAuth2 client credentials with rotatable, scoped secrets (or at least per-environment keys with an expiry and key id), support overlapping rotation, bind keys to an allowlisted source IP or mTLS client certificate where partners can support it, and alert on anomalous per-key volume and geolocation.",
+      "references": [
+        "CWE-798",
+        "CWE-522",
+        "CAPEC-49",
+        "ASVS-2.10.4"
+      ],
+      "actor": "crime",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T09",
+      "title": "Plain HTTP between services exposes bearer tokens and shipment data",
+      "stride": "Information Disclosure",
+      "component": "Partner API -> Internal Services",
+      "description": "An attacker with a foothold on the cluster network, such as a compromised pod or a node-level intruder, can sniff the plain HTTP request from the Partner API to Internal Services, leading to theft of partner bearer tokens and disclosure of shipment data carried on that flow.",
+      "design_evidence": "Inside the cluster the services call each other over HTTP.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Enable mTLS for all service-to-service traffic through a service mesh or built-in TLS, apply default-deny NetworkPolicies so only the Partner API can reach internal endpoints, and stop forwarding the partner's bearer token to internal services by exchanging it for a short-lived, narrowly scoped internal token.",
+      "references": [
+        "CWE-319",
+        "CWE-522",
+        "CAPEC-117",
+        "ASVS-9.1.1"
+      ],
+      "actor": "opportunistic",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T10",
+      "title": "Repository write access can replace the shared signing key",
+      "stride": "Tampering",
+      "component": "Signing Key Configuration",
+      "description": "A malicious insider or a compromised developer or CI account with write access to the main repository can change the signing key in config/settings.py that every environment shares, leading to forged tokens accepted in production or a simultaneous authentication outage for all partners on the Partner API.",
+      "design_evidence": "The signing key is defined in `config/settings.py` in the main repository so that all environments share it.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Take the key out of source control entirely, place it in a per-environment secrets manager with access logging and break-glass approval, require signed commits plus two-person review and branch protection for configuration changes, and alert on any commit touching secret material.",
+      "references": [
+        "CWE-284",
+        "CWE-798",
+        "CAPEC-1"
+      ],
+      "actor": "insider",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T11",
+      "title": "Never-expiring partner tokens allow unlimited replay flooding of the partner endpoint",
+      "stride": "Denial of Service",
+      "component": "Partner System -> Partner API",
+      "description": "Every inbound partner call carries a bearer JWT that is valid forever, and the design states no rate limit, quota or request-size cap on the internet-facing REST endpoint, so a single partner — or anyone who once obtained a token — can replay shipment-create and search calls indefinitely and saturate the API for all other partners.",
+      "design_evidence": "To keep partner integration simple, tokens do not expire.",
+      "evidence_verified": true,
+      "likelihood": "high",
+      "impact": "medium",
+      "severity": "high",
+      "mitigation": "Enforce per-partner and per-IP rate limits, concurrency caps and request-size limits at the edge; issue short-lived access tokens with refresh and support revocation.",
+      "references": [
+        "CWE-770",
+        "CWE-799",
+        "CAPEC-125"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T12",
+      "title": "Injected SQL in the filter string can rewrite or delete shipment rows on the way to the database",
+      "stride": "Tampering",
+      "component": "Partner API -> Partner Database",
+      "description": "The statement sent on this flow is assembled by formatting the partner-supplied filter, so a partner can break out of the filter clause and append UPDATE, DELETE or DDL statements that alter or destroy other partners' shipment records before the query ever returns.",
+      "design_evidence": "Shipment search builds its SQL by formatting the partner's filter string into the query, which lets partners use flexible filters.",
+      "evidence_verified": true,
+      "likelihood": "high",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Use parameterised queries or an ORM for every statement, run the API under a least-privilege database account without DDL rights, and allow-list permitted filter operators.",
+      "references": [
+        "CWE-89",
+        "CWE-943",
+        "CAPEC-66"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T13",
+      "title": "Cleartext intra-cluster HTTP lets a workload rewrite forwarded tokens and shipment requests",
+      "stride": "Tampering",
+      "component": "Partner API -> Internal Services",
+      "description": "The API forwards the bearer token and shipment request to the backend over plain HTTP inside the cluster, so any compromised workload or host on that network segment can intercept and rewrite the request — changing shipment fields or substituting the forwarded token — before the services act on it.",
+      "design_evidence": "Inside the cluster the services call each other over HTTP.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Use mTLS with workload identity between the API and the services, sign or authenticate each request, and apply network policies limiting which workloads may reach the services.",
+      "references": [
+        "CWE-319",
+        "CWE-345",
+        "CAPEC-94"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T14",
+      "title": "Shipment data and status responses return over plain HTTP inside the cluster",
+      "stride": "Information Disclosure",
+      "component": "Internal Services -> Partner API",
+      "description": "Responses carrying shipment records and processing status travel from the backend services back to the API unencrypted, so any host able to sniff or mirror traffic on the cluster network reads partner shipment data without holding any token.",
+      "design_evidence": "Inside the cluster the services call each other over HTTP.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Encrypt service-to-service traffic with mTLS or a service mesh and segment the cluster network so unrelated workloads cannot observe these flows.",
+      "references": [
+        "CWE-319",
+        "CWE-311",
+        "CAPEC-157"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T15",
+      "title": "Backend services accept unauthenticated cluster requests and trust caller-supplied shipment state",
+      "stride": "Tampering",
+      "component": "Internal Services",
+      "description": "The services sit behind a plain-HTTP hop with no stated caller authentication or request integrity check, so a workload that can reach them can submit or alter shipment requests directly, bypassing the API's token check and rewriting shipment state for other partners.",
+      "design_evidence": "Inside the cluster the services call each other over HTTP.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Authenticate every internal caller (mTLS or signed service tokens), re-check authorisation at the service tier, and validate and constrain all request fields.",
+      "references": [
+        "CWE-306",
+        "CWE-345",
+        "CAPEC-94"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T16",
+      "title": "Backend services return shipment data for any identifier without ownership checks",
+      "stride": "Information Disclosure",
+      "component": "Internal Services",
+      "description": "The services return shipment records for whatever identifier the API forwards and apply no partner-ownership check at this tier, so every request reaching them — including one made with a token that is valid but belongs to another partner — pulls a foreign partner's shipment straight out of the backend.",
+      "design_evidence": "Any caller with a valid token can read any shipment by id.",
+      "evidence_verified": true,
+      "likelihood": "high",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Scope every backend lookup to the authenticated partner identity passed from the API and enforce object-level authorisation in the services, not only at the edge.",
+      "references": [
+        "CWE-639",
+        "CWE-284",
+        "CAPEC-122"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T17",
+      "title": "On-path attacker can tamper with plaintext internal responses",
+      "stride": "Tampering",
+      "component": "Internal Services -> Partner API",
+      "description": "An attacker positioned on the cluster network, exploiting the plain HTTP response path from Internal Services back to the Partner API, can modify shipment statuses and identifiers in transit, leading to corrupted or forged data being returned to partners on the Internal Services to Partner API flow.",
+      "design_evidence": "Inside the cluster the services call each other over HTTP.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Enforce mTLS on all intra-cluster calls, validate internal responses against a strict schema before use, add end-to-end integrity checks (signed payloads or HMACs) for shipment state changes, and segment the network so no unrelated workload shares the path.",
+      "references": [
+        "CWE-319",
+        "CAPEC-94",
+        "ASVS-9.1.1"
+      ],
+      "actor": "insider",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T18",
+      "title": "Database write access allows replacement of API-key hashes",
+      "stride": "Tampering",
+      "component": "Partner Database",
+      "description": "An attacker who can write to the Partner Database, through the SQL injection or stolen database credentials, can overwrite a stored MD5 hash with the hash of a key they control, leading to persistent impersonation of that partner even after the legitimate key is rotated, on the Partner Database.",
+      "design_evidence": "Keys are stored as MD5 hashes in the database.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Restrict the API's database role to the shipment tables and forbid writes to the credential table, hold partner credentials in a dedicated secret store rather than the application database, add audit triggers and integrity monitoring on credential rows, and rotate all partner keys after any suspected database compromise.",
+      "references": [
+        "CWE-284",
+        "CWE-345",
+        "CAPEC-1"
+      ],
+      "actor": "crime",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T19",
+      "title": "Unbounded search filters exhaust API capacity",
+      "stride": "Denial of Service",
+      "component": "Partner API",
+      "description": "An attacker or a misbehaving partner, exploiting the free-form filter string that is formatted into SQL with no stated rate limit, pagination cap or query-cost limit, can submit expensive wildcard and join queries in bulk, leading to CPU and connection-pool exhaustion and unavailability of the Partner API for every partner.",
+      "design_evidence": "Shipment search builds its SQL by formatting the partner's filter string into the query, which lets partners use flexible filters.",
+      "evidence_verified": true,
+      "likelihood": "high",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Put an API gateway with per-partner rate limits and quotas in front of the service, replace the free-form filter with an allowlisted query DSL, cap page size and total result count, set database statement timeouts, and cache common searches.",
+      "references": [
+        "CWE-770",
+        "CWE-400",
+        "CAPEC-130"
+      ],
+      "actor": "hacktivist",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T20",
+      "title": "Adversarial filters saturate the shared database",
+      "stride": "Denial of Service",
+      "component": "Partner Database",
+      "description": "A partner with a valid token, issuing unindexed wildcard filters and large result sets that force full table scans, can saturate connections and IO on the single shared database, leading to degraded or unavailable shipment service for every partner and any other consumer of the Partner Database.",
+      "design_evidence": "Shipment search builds its SQL by formatting the partner's filter string into the query, which lets partners use flexible filters.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Enforce per-partner connection pool quotas and statement timeouts, index every supported filter column, cap returned rows, and move heavy reporting queries to a read replica so transactional traffic is isolated.",
+      "references": [
+        "CWE-400",
+        "CAPEC-125"
+      ],
+      "actor": "opportunistic",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T21",
+      "title": "Shared signing key prevents attributing actions to an environment",
+      "stride": "Repudiation",
+      "component": "Partner API",
+      "description": "A partner that created or queried shipments can later dispute the action, because the same signing key is used in every environment and tokens never expire, so a token minted in a test environment is indistinguishable from one used in production, leading to unresolvable repudiation of shipment transactions on the Partner API.",
+      "design_evidence": "The signing key is defined in `config/settings.py` in the main repository so that all environments share it.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Use a separate signing key per environment, include env, partner_id, jti and iat claims, and write an append-only audit record (partner id, jti, endpoint, object id, timestamp, source IP, request hash) for every create and query, retained for the contractual period and shipped to immutable storage.",
+      "references": [
+        "CWE-778",
+        "CWE-223",
+        "ASVS-7.1.1"
+      ],
+      "actor": "negligent",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T22",
+      "title": "Actions under one static partner key cannot be attributed",
+      "stride": "Repudiation",
+      "component": "Partner System",
+      "description": "A partner organisation whose systems all authenticate with a single static API key can dispute individual shipment creations, because the design provides no per-request identity, nonce or signed request, leading to disputed shipments and billing disagreements over the Partner System.",
+      "design_evidence": "Partners also get a static API key.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Issue a distinct credential per partner integration, require an idempotency key and a signed timestamp/nonce on mutating requests, return a signed receipt containing the request id that the partner must retain, and record it server-side in the immutable audit log.",
+      "references": [
+        "CWE-778",
+        "CWE-223"
+      ],
+      "actor": "negligent",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T23",
+      "title": "Cluster workloads can impersonate the Partner API to Internal Services",
+      "stride": "Spoofing",
+      "component": "Internal Services",
+      "description": "Any workload running in the cluster, having network reachability but no credential, can call Internal Services directly over plain HTTP while claiming to be the Partner API, because no service authentication is described, leading to unauthorised shipment operations on Internal Services.",
+      "design_evidence": "Inside the cluster the services call each other over HTTP.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Require mTLS with per-service identities (SPIFFE/SPIRE or a service mesh) on every internal endpoint, authorize the caller identity per route, and apply default-deny NetworkPolicies so only the Partner API's service account can reach shipment endpoints.",
+      "references": [
+        "CWE-306",
+        "CWE-290",
+        "CAPEC-151"
+      ],
+      "actor": "opportunistic",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T24",
+      "title": "Compromised low-privilege workload can pivot to Internal Services",
+      "stride": "Elevation of Privilege",
+      "component": "Internal Services",
+      "description": "An attacker who compromises any pod in a flat cluster network can invoke internal endpoints that require no additional authorization, leading to escalation from a low-value workload to full shipment-processing capability on Internal Services.",
+      "design_evidence": "Inside the cluster the services call each other over HTTP.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Segment namespaces and apply NetworkPolicies and service mesh authorization policies, require service identity on every internal call, disable automounted service-account tokens where unused, and enforce least-privilege Kubernetes RBAC.",
+      "references": [
+        "CWE-923",
+        "CWE-284",
+        "CAPEC-1"
+      ],
+      "actor": "opportunistic",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T25",
+      "title": "Internal endpoints can be flooded from any cluster workload",
+      "stride": "Denial of Service",
+      "component": "Internal Services",
+      "description": "An attacker with any foothold in the cluster can send high volumes of plain HTTP requests to Internal Services, which has no stated service-to-service rate limiting or circuit breaking, leading to exhausted worker pools and degraded shipment processing on Internal Services.",
+      "design_evidence": "Inside the cluster the services call each other over HTTP.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Apply per-caller rate limits, request timeouts, circuit breakers and bulkheads on internal endpoints, set resource quotas and limit ranges per namespace, and alert on latency and error-budget burn per internal route.",
+      "references": [
+        "CWE-770",
+        "CAPEC-125"
+      ],
+      "actor": "hacktivist",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T26",
+      "title": "Unbounded result sets returned to partners exhaust API workers",
+      "stride": "Denial of Service",
+      "component": "Partner API -> Partner System",
+      "description": "Because the partner's filter string drives the query, a partner can ask for a result set covering the whole shipments table; each small request then produces a maximal response, and repeating it consumes API worker memory and egress until legitimate partners time out.",
+      "design_evidence": "Shipment search builds its SQL by formatting the partner's filter string into the query, which lets partners use flexible filters.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Enforce pagination and a maximum result size, cap response payloads, and apply per-partner quotas on search calls.",
+      "references": [
+        "CWE-400",
+        "CWE-770",
+        "CAPEC-125"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T27",
+      "title": "Partner-shaped queries pin database resources",
+      "stride": "Denial of Service",
+      "component": "Partner API -> Partner Database",
+      "description": "Whatever filter the partner supplies becomes the SQL executed on this flow, so a deliberately expensive predicate, unbounded join or repeated heavy statement can hold database CPU, locks and connections until searches fail for every partner.",
+      "design_evidence": "Shipment search builds its SQL by formatting the partner's filter string into the query, which lets partners use flexible filters.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Apply statement timeouts and per-partner query budgets, cap result-set size, restrict the database account and consider read replicas for search.",
+      "references": [
+        "CWE-400",
+        "CWE-770",
+        "CAPEC-130"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T28",
+      "title": "Unauthenticated plain-HTTP internal calls let any workload flood the backend services",
+      "stride": "Denial of Service",
+      "component": "Partner API -> Internal Services",
+      "description": "The internal hop is plain HTTP with no caller authentication or timeout budget stated, so anything that can reach the services on the cluster network can push its own request stream straight at them, bypassing the internet-facing tier and exhausting the backend cluster.",
+      "design_evidence": "Inside the cluster the services call each other over HTTP.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Require mTLS/workload identity for every internal call, add timeouts and concurrency limits on the services, and restrict reachability with network policies.",
+      "references": [
+        "CWE-306",
+        "CWE-770",
+        "CAPEC-125"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T29",
+      "title": "Stalled backend responses hold API request threads open",
+      "stride": "Denial of Service",
+      "component": "Internal Services -> Partner API",
+      "description": "Every partner request depends on this backend response arriving over plain HTTP, and the design states no timeout, retry budget or circuit breaker, so a slow or wedged internal service keeps API worker threads blocked until the internet-facing API stops answering partners.",
+      "design_evidence": "Inside the cluster the services call each other over HTTP.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Set aggressive timeouts and bounded retries on internal calls, add circuit breakers and bulkheads, and shed load at the API when the backend degrades.",
+      "references": [
+        "CWE-400",
+        "CWE-1088",
+        "CAPEC-125"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T30",
+      "title": "No audit trail for internal service calls",
+      "stride": "Repudiation",
+      "component": "Internal Services",
+      "description": "An internal service that processes a shipment request cannot later prove what it received or returned, because the design describes no correlation identifiers or audit logging for the plain HTTP calls between services, leading to an inability to reconstruct who changed a shipment on Internal Services.",
+      "design_evidence": "Inside the cluster the services call each other over HTTP.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "low",
+      "severity": "low",
+      "mitigation": "Propagate a W3C traceparent/request id through every internal call, emit structured logs with caller identity, route, object id and outcome to an append-only store, and correlate them with the partner-facing audit record.",
+      "references": [
+        "CWE-778",
+        "CWE-223"
+      ],
+      "actor": "negligent",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T31",
+      "title": "Loss of the shared key file breaks authentication everywhere at once",
+      "stride": "Denial of Service",
+      "component": "Signing Key Configuration",
+      "description": "An operator or CI pipeline that removes or corrupts config/settings.py, the single source of the signing key for all environments, can cause token validation to fail simultaneously, leading to a total authentication outage for every partner on the Partner API.",
+      "design_evidence": "The signing key is defined in `config/settings.py` in the main repository so that all environments share it.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "medium",
+      "severity": "low",
+      "mitigation": "Move the key into a versioned, replicated secrets manager read at startup with a fail-fast health check, document and rehearse rotation with an overlap window, and decouple environments so a bad configuration change cannot break all of them at once.",
+      "references": [
+        "CWE-798",
+        "CWE-1188"
+      ],
+      "actor": "negligent",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    }
+  ],
+  "checks": {
+    "stride_cells": {
+      "expected": 41,
+      "missing": [
+        [
+          "Partner System -> Partner API",
+          "flow",
+          "Information Disclosure"
+        ],
+        [
+          "Partner Database -> Partner API",
+          "flow",
+          "Information Disclosure"
+        ],
+        [
+          "Partner API -> Signing Key Configuration",
+          "flow",
+          "Denial of Service"
+        ]
+      ],
+      "ruled_out": 7
+    },
+    "rules": [
+      {
+        "rule": "dos-risky-access-across-trust-boundary",
+        "cwe": "CWE-400",
+        "element": "Partner System -> Partner API",
+        "expected": [
+          "Denial of Service"
+        ],
+        "met": true,
+        "why": "an untrusted source reaches a process across a trust boundary"
+      },
+      {
+        "rule": "missing-authentication",
+        "cwe": "CWE-306",
+        "element": "Partner System -> Partner API",
+        "expected": [
+          "Spoofing",
+          "Elevation of Privilege"
+        ],
+        "met": true,
+        "why": "who is calling must be established where an untrusted source reaches a process"
+      },
+      {
+        "rule": "unguarded-direct-datastore-access",
+        "cwe": "CWE-501",
+        "element": "Partner API -> Partner Database",
+        "expected": [
+          "Elevation of Privilege",
+          "Tampering",
+          "Information Disclosure"
+        ],
+        "met": true,
+        "why": "a flow reaches a data store directly across a trust boundary"
+      },
+      {
+        "rule": "unencrypted-communication",
+        "cwe": "CWE-319",
+        "element": "Partner Database -> Partner API",
+        "expected": [
+          "Information Disclosure",
+          "Tampering"
+        ],
+        "met": false,
+        "why": "the flow carries shipment rows, API key hashes and the design does not say if it is encrypted"
+      },
+      {
+        "rule": "unguarded-direct-datastore-access",
+        "cwe": "CWE-501",
+        "element": "Partner API -> Signing Key Configuration",
+        "expected": [
+          "Elevation of Privilege",
+          "Tampering",
+          "Information Disclosure"
+        ],
+        "met": true,
+        "why": "a flow reaches a data store directly across a trust boundary"
+      },
+      {
+        "rule": "unencrypted-communication",
+        "cwe": "CWE-319",
+        "element": "Partner API -> Internal Services",
+        "expected": [
+          "Information Disclosure",
+          "Tampering"
+        ],
+        "met": true,
+        "why": "the flow carries bearer token, shipment request and identifiers over HTTP"
+      },
+      {
+        "rule": "dos-risky-access-across-trust-boundary",
+        "cwe": "CWE-400",
+        "element": "Partner API -> Internal Services",
+        "expected": [
+          "Denial of Service"
+        ],
+        "met": true,
+        "why": "an untrusted source reaches a process across a trust boundary"
+      },
+      {
+        "rule": "missing-authentication",
+        "cwe": "CWE-306",
+        "element": "Partner API -> Internal Services",
+        "expected": [
+          "Spoofing",
+          "Elevation of Privilege"
+        ],
+        "met": true,
+        "why": "who is calling must be established where an untrusted source reaches a process"
+      },
+      {
+        "rule": "unencrypted-communication",
+        "cwe": "CWE-319",
+        "element": "Internal Services -> Partner API",
+        "expected": [
+          "Information Disclosure",
+          "Tampering"
+        ],
+        "met": true,
+        "why": "the flow carries shipment data and status responses over HTTP"
+      }
+    ],
+    "references": {
+      "checked": 95,
+      "unknown": [
+        [
+          "T03",
+          "ASVS-5.3.4"
+        ],
+        [
+          "T08",
+          "ASVS-2.10.4"
+        ]
+      ]
+    },
+    "llm": {
+      "components": [],
+      "invalid": []
+    },
+    "asi": {
+      "components": [],
+      "invalid": []
+    }
+  },
+  "input_notes": [
+    "Threat evidence found verbatim in the design: 31/31."
+  ],
+  "unaddressed": [
+    "Partner Database -> Partner API",
+    "Partner API -> Signing Key Configuration"
+  ],
+  "ruled_out": [
+    "partner system -> partner api|tampering",
+    "partner api -> partner system|tampering",
+    "partner api -> partner system|information disclosure",
+    "partner database -> partner api|tampering",
+    "partner database -> partner api|denial of service",
+    "partner api -> signing key configuration|tampering",
+    "partner api -> signing key configuration|information disclosure"
+  ],
+  "library_gaps": [
+    {
+      "sid": "AC03",
+      "title": "Subverting Environment Variable Values",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process",
+        "Lambda"
+      ],
+      "mitigation": "Protect environment variables against unauthorized read and write access. Protect the configuration files which contain environment variables against illegitimate read and write access. Assume all input is malicious. Create a white list tha",
+      "capec": [
+        "13"
+      ],
+      "cwe": [
+        "353",
+        "15",
+        "74",
+        "302"
+      ]
+    },
+    {
+      "sid": "AC06",
+      "title": "Using Malicious Files",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: Enforce principle of least privilegeDesign: Run server interfaces with a non-root account and/or utilize chroot jails or other configuration techniques to constrain privileges even if attacker gains some limited access to commands.I",
+      "capec": [
+        "17"
+      ],
+      "cwe": [
+        "732",
+        "272",
+        "270"
+      ]
+    },
+    {
+      "sid": "AC14",
+      "title": "Catching exception throw/signal from privileged block",
+      "severity": "Very High",
+      "likelihood": "Low",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Application Architects must be careful to design callback, signal, and similar asynchronous constructs such that they shed excess privilege prior to handing control to user-written (thus untrusted) code.Application Architects must be carefu",
+      "capec": [
+        "236"
+      ],
+      "cwe": [
+        "270"
+      ]
+    },
+    {
+      "sid": "AC17",
+      "title": "Session Hijacking - ServerSide",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Properly encrypt and sign identity tokens in transit, and use industry standard session key generation mechanisms that utilize high amount of entropy to generate the session key. Many standard web and application servers will perform this t",
+      "capec": [
+        "593"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "AC18",
+      "title": "Session Hijacking - ClientSide",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Properly encrypt and sign identity tokens in transit, and use industry standard session key generation mechanisms that utilize high amount of entropy to generate the session key. Many standard web and application servers will perform this t",
+      "capec": [
+        "593"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "AC21",
+      "title": "Cross Site Request Forgery",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Use cryptographic tokens to associate a request with a specific action. The token can be regenerated at every request so that if a request with an invalid token is encountered, it can be reliably discarded. The token is considered invalid i",
+      "capec": [
+        "62"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "CR02",
+      "title": "Cross Site Tracing",
+      "severity": "Very High",
+      "likelihood": "Medium",
+      "targets": [
+        "Dataflow",
+        "Server"
+      ],
+      "mitigation": "Administrators should disable support for HTTP TRACE at the destination's web server. Vendors should disable TRACE by default. Patch web browser against known security origin policy bypass exploits.",
+      "capec": [
+        "107"
+      ],
+      "cwe": [
+        "693",
+        "648"
+      ]
+    },
+    {
+      "sid": "HA01",
+      "title": "Path Traversal",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: Configure the access control correctly. Design: Enforce principle of least privilege. Design: Execute programs with constrained privileges, so parent process does not open up further vulnerabilities. Ensure that all directories, tem",
+      "capec": [
+        "126"
+      ],
+      "cwe": [
+        "22"
+      ]
+    },
+    {
+      "sid": "INP02",
+      "title": "Overflow Buffers",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Use a language or compiler that performs automatic bounds checking. Use secure functions not vulnerable to buffer overflow. If you have to use dangerous functions, make sure that you do boundary checking. Compiler-based canary mechanisms su",
+      "capec": [
+        "100"
+      ],
+      "cwe": [
+        "120",
+        "119",
+        "680"
+      ]
+    },
+    {
+      "sid": "INP07",
+      "title": "Buffer Manipulation",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "To help protect an application from buffer manipulation attacks, a number of potential mitigations can be leveraged. Before starting the development of the application, consider using a code language (e.g., Java) or compiler that limits the",
+      "capec": [
+        "123"
+      ],
+      "cwe": [
+        "119"
+      ]
+    },
+    {
+      "sid": "INP23",
+      "title": "File Content Injection",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Design: Enforce principle of least privilegeDesign: Validate all input for content including files. Ensure that if files and remote content must be accepted that once accepted, they are placed in a sandbox type location so that lower assura",
+      "capec": [
+        "23"
+      ],
+      "cwe": [
+        "20"
+      ]
+    },
+    {
+      "sid": "INP38",
+      "title": "DOM-Based XSS",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Use browser technologies that do not allow client-side scripting.Utilize proper character encoding for all output produced within client-site scripts manipulating the DOM.Ensure that all user-supplied input is validated before use.",
+      "capec": [
+        "588"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP39",
+      "title": "Reflected XSS",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Use browser technologies that do not allow client-side scripting.Utilize strict type, character, and encoding enforcement.Ensure that all user-supplied input is validated before use.",
+      "capec": [
+        "591"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP40",
+      "title": "Stored XSS",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Use browser technologies that do not allow client-side scripting.Utilize strict type, character, and encoding enforcement.Ensure that all user-supplied input is validated before being stored.",
+      "capec": [
+        "592"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "SC02",
+      "title": "XSS Targeting Non-Script Elements",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "In addition to the traditional input fields, all other user controllable inputs, such as image tags within messages or the likes, must also be subjected to input validation. Such validation should ensure that content that can be potentially",
+      "capec": [
+        "18"
+      ],
+      "cwe": [
+        "80"
+      ]
+    },
+    {
+      "sid": "AA04",
+      "title": "Exploiting Trust in Client",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: Ensure that client process and/or message is authenticated so that anonymous communications and/or messages are not accepted by the system.Design: Do not rely on client validation or encoding for security purposes.Design: Utilize di",
+      "capec": [
+        "22"
+      ],
+      "cwe": [
+        "287"
+      ]
+    },
+    {
+      "sid": "AC04",
+      "title": "XML Schema Poisoning",
+      "severity": "High",
+      "likelihood": "Low",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Design: Protect the schema against unauthorized modification. Implementation: For applications that use a known schema, use a local copy or a known good repository instead of the schema reference supplied in the XML document. Additionally, ",
+      "capec": [
+        "146"
+      ],
+      "cwe": [
+        "15",
+        "472"
+      ]
+    },
+    {
+      "sid": "AC10",
+      "title": "Exploiting Incorrectly Configured SSL",
+      "severity": "High",
+      "likelihood": "Low",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Usage of configuration settings, such as stream ciphers vs. block ciphers and setting timeouts on SSL sessions to extremely low values lessens the potential impact. Use of later versions of TLS (e.g. TLS 1.1+) can also be effective, but not",
+      "capec": [
+        "217"
+      ],
+      "cwe": [
+        "201"
+      ]
+    },
+    {
+      "sid": "AC15",
+      "title": "Schema Poisoning",
+      "severity": "High",
+      "likelihood": "Low",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Design: Protect the schema against unauthorized modification.Implementation: For applications that use a known schema, use a local copy or a known good repository instead of the schema reference supplied in the schema document.Implementatio",
+      "capec": [
+        "271"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "AC16",
+      "title": "Session Credential Falsification through Prediction",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Use a strong source of randomness to generate a session ID.Use adequate length session IDs. Do not use information available to the user in order to generate session ID (e.g., time).Ideas for creating random numbers are offered by Eastlake ",
+      "capec": [
+        "59"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "AC23",
+      "title": "Credentials Disclosure",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Long living credentials need to have high entropy and length to be future proof, especially if it is unknwon how long these credentials will be used. Further should there be a mechanism to revoke the credentials immediately if a disclosure ",
+      "capec": [],
+      "cwe": []
+    },
+    {
+      "sid": "CR03",
+      "title": "Dictionary-based Password Attack",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Process",
+        "Server"
+      ],
+      "mitigation": "Create a strong password policy and ensure that your system enforces this policy.Implement an intelligent password throttling mechanism. Care must be taken to assure that these mechanisms do not excessively enable account lockout attacks su",
+      "capec": [
+        "16"
+      ],
+      "cwe": [
+        "521",
+        "262",
+        "263"
+      ]
+    },
+    {
+      "sid": "CR06",
+      "title": "Communication Channel Manipulation",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Encrypt all sensitive communications using properly-configured cryptography.Design the communication system such that it associates proper authentication/authorization with each channel/message.",
+      "capec": [
+        "216"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "DE04",
+      "title": "Audit Log Manipulation",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Datastore"
+      ],
+      "mitigation": "Use Principle of Least Privilege to avoid unauthorized access to log files leading to manipulation/injection on those files. Do not allow tainted data to be written in the log file without prior input validation. Whitelisting may be used to",
+      "capec": [
+        "268",
+        "93"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP01",
+      "title": "Buffer Overflow via Environment Variables",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Lambda",
+        "Process"
+      ],
+      "mitigation": "Do not expose environment variable to the user.Do not use untrusted data in your environment variables. Use a language or compiler that performs automatic bounds checking. There are tools such as Sharefuzz [R.10.3] which is an environment v",
+      "capec": [
+        "10"
+      ],
+      "cwe": [
+        "120",
+        "119",
+        "680"
+      ]
+    },
+    {
+      "sid": "INP03",
+      "title": "Server Side Include (SSI) Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Set the OPTIONS IncludesNOEXEC in the global access.conf file or local .htaccess (Apache) file to deny SSI execution in directories that do not need them. All user controllable input must be appropriately sanitized before use in the applica",
+      "capec": [
+        "101"
+      ],
+      "cwe": [
+        "97",
+        "74",
+        "20",
+        "713"
+      ]
+    },
+    {
+      "sid": "INP09",
+      "title": "LDAP Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Strong input validation - All user-controllable input must be validated and filtered for illegal characters as well as LDAP content. Use of custom error pages - Attackers can glean information about the nature of queries from descriptive er",
+      "capec": [
+        "136"
+      ],
+      "cwe": [
+        "77",
+        "90",
+        "20"
+      ]
+    },
+    {
+      "sid": "INP11",
+      "title": "Relative Path Traversal",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: Input validation. Assume that user inputs are malicious. Utilize strict type, character, and encoding enforcement. Implementation: Perform input validation for all remote content, including remote and user-generated content. Impleme",
+      "capec": [
+        "139"
+      ],
+      "cwe": [
+        "23"
+      ]
+    },
+    {
+      "sid": "INP12",
+      "title": "Client-side Injection-induced Buffer Overflow",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Lambda",
+        "Process"
+      ],
+      "mitigation": "The client software should not install untrusted code from a non-authenticated server. The client software should have the latest patches and should be audited for vulnerabilities before being used to communicate with potentially hostile se",
+      "capec": [
+        "14"
+      ],
+      "cwe": [
+        "74",
+        "353"
+      ]
+    },
+    {
+      "sid": "INP13",
+      "title": "Command Delimiters",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Lambda",
+        "Process"
+      ],
+      "mitigation": "Design: Perform whitelist validation against a positive specification for command length, type, and parameters.Design: Limit program privileges, so if commands circumvent program input validation or filter routines then commands do not runn",
+      "capec": [
+        "15"
+      ],
+      "cwe": [
+        "146",
+        "77",
+        "157",
+        "154"
+      ]
+    },
+    {
+      "sid": "INP16",
+      "title": "PHP Remote File Inclusion",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Implementation: Perform input validation for all remote content, including remote and user-generated contentImplementation: Only allow known files to be included (whitelist)Implementation: Make use of indirect references passed in URL param",
+      "capec": [
+        "193"
+      ],
+      "cwe": [
+        "98",
+        "80",
+        "714"
+      ]
+    },
+    {
+      "sid": "INP20",
+      "title": "iFrame Overlay",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Configuration: Disable iFrames in the Web browser.Operation: When maintaining an authenticated session with a privileged target system, do not use the same browser to navigate to unfamiliar sites to perform other activities. Finish working ",
+      "capec": [
+        "222"
+      ],
+      "cwe": [
+        "1021"
+      ]
+    },
+    {
+      "sid": "INP24",
+      "title": "Filter Failure through Buffer Overflow",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process",
+        "Lambda"
+      ],
+      "mitigation": "Make sure that ANY failure occurring in the filtering or input validation routine is properly handled and that offending input is NOT allowed to go through. Basically make sure that the vault is closed when failure occurs.Pre-design: Use a ",
+      "capec": [
+        "24"
+      ],
+      "cwe": [
+        "120",
+        "680",
+        "20"
+      ]
+    },
+    {
+      "sid": "INP25",
+      "title": "Resource Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process",
+        "Lambda"
+      ],
+      "mitigation": "Ensure all input content that is delivered to client is sanitized against an acceptable content specification.Perform input validation for all content.Enforce regular patching of software.",
+      "capec": [
+        "240",
+        "240"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP26",
+      "title": "Code Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process",
+        "Lambda"
+      ],
+      "mitigation": "Utilize strict type, character, and encoding enforcementEnsure all input content that is delivered to client is sanitized against an acceptable content specification.Perform input validation for all content.Enforce regular patching of softw",
+      "capec": [
+        "242"
+      ],
+      "cwe": [
+        "94"
+      ]
+    },
+    {
+      "sid": "INP28",
+      "title": "XSS Targeting URI Placeholders",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server",
+        "Process"
+      ],
+      "mitigation": "Design: Use browser technologies that do not allow client side scripting.Design: Utilize strict type, character, and encoding enforcement.Implementation: Ensure all content that is delivered to client is sanitized against an acceptable cont",
+      "capec": [
+        "244"
+      ],
+      "cwe": [
+        "83"
+      ]
+    },
+    {
+      "sid": "INP31",
+      "title": "Command Injection",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "All user-controllable input should be validated and filtered for potentially unwanted characters. Whitelisting input is desired, but if a blacklisting approach is necessary, then focusing on command related terms and delimiters is necessary",
+      "capec": [
+        "248"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP32",
+      "title": "XML Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Strong input validation - All user-controllable input must be validated and filtered for illegal characters as well as content that can be interpreted in the context of an XML data or a query. Use of custom error pages - Attackers can glean",
+      "capec": [
+        "250"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP33",
+      "title": "Remote Code Inclusion",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Minimize attacks by input validation and sanitization of any user data that will be used by the target application to locate a remote file to be included.",
+      "capec": [
+        "253"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP34",
+      "title": "SOAP Array Overflow",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "If the server either verifies the correctness of the stated array size or if the server stops processing an array once the stated number of elements have been read, regardless of the actual array size, then this attack will fail. The former",
+      "capec": [
+        "256"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP35",
+      "title": "Leverage Alternate Encoding",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Assume all input might use an improper representation. Use canonicalized data inside the application; all data must be converted into the representation used inside the application (UTF-8, UTF-16, etc.)Assume all input is malicious. Create ",
+      "capec": [
+        "267"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP41",
+      "title": "Argument Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Design: Do not program input values directly on command shell, instead treat user input as guilty until proven innocent. Build a function that takes user input and converts it to applications specific types and values, stripping or filterin",
+      "capec": [
+        "6"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "SC04",
+      "title": "XSS Using Alternate Syntax",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: Use browser technologies that do not allow client side scripting.Design: Utilize strict type, character, and encoding enforcementImplementation: Ensure all content that is delivered to client is sanitized against an acceptable conte",
+      "capec": [
+        "199"
+      ],
+      "cwe": [
+        "87"
+      ]
+    },
+    {
+      "sid": "SC05",
+      "title": "Removing Important Client Functionality",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: For any security checks that are performed on the client side, ensure that these checks are duplicated on the server side.Design: Ship client-side application with integrity checks (code signing) when possible.Design: Use obfuscatio",
+      "capec": [],
+      "cwe": [
+        "602"
+      ]
+    }
+  ]
+}

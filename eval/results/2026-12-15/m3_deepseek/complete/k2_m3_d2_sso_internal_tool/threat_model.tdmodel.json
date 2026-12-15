@@ -1,0 +1,1012 @@
+{
+  "version": "2.4.0",
+  "summary": {
+    "title": "d2_sso_internal_tool.md threat model",
+    "owner": "secai",
+    "description": "An internal reporting tool for company staff. A browser single-page application obtains an OpenID Connect token from the corporate identity provider and calls a REST API, which validates the JWT (RS256, exp/iss/aud) and forwards the request over mesh mTLS to a report service. The report service checks the caller's team claim against each report's owning team and reads reports from a managed PostgreSQL instance using parameterised queries over TLS. The database password and the export signing key are fetched at start-up from the cloud secret manager. No LLM or agentic components are present.\n\nTrust boundaries: Internet / corporate user network | DMZ (REST API); DMZ (REST API) | internal service mesh (Report service); Internal service mesh (Report service) | data tier (Managed PostgreSQL); Internal service mesh (Report service) | cloud management plane (Cloud secret manager); Corporate network | third-party Corporate identity provider; User browser | corporate network\n\nAssumptions: The design contains no language-model or AI-agent component, so no OWASP LLM or Agentic threats are reported.; Export generation and delivery are referenced only through the export signing key; the export pipeline and its downstream consumers are not described and are not modelled.; The design does not state whether the report service re-validates the JWT itself or trusts a claim forwarded by the REST API; the weaker case is assumed.; The design does not state where bearer tokens are stored in the browser or how long the identity provider's session and access tokens live.; Rate limiting, WAF and ingress protections for the REST API and the report service are not described and are assumed absent.; No audit-log or log-store component is described anywhere in the design; per-read audit trails are assumed missing.; Transport eavesdropping is ruled out: TLS is stated for all traffic and mesh mTLS is stated between services.; JWT algorithm confusion is ruled out because the API accepts only RS256; SQL injection is ruled out because the service issues parameterised queries only.; Denial of service against the Single-page application is not modelled: it is static content whose availability does not depend on the API.; Elevation of privilege through the Single-page application is treated on the Single-page application -> REST API flow, because the SPA holds no authorisation logic of its own.; The Corporate identity provider's internal patching, key custody and log retention are the provider's responsibility and are out of scope; only the tool's reliance on it is modelled.; Reports are assumed to hold sensitive internal business data, so disclosure and tampering impacts default to high.; Reason not accepted for Single-page application -> Corporate identity provider (Tampering) (no sentence of the design backs it): The authorization request is a browser redirect whose query parameters are carried end to end over TLS, so no party on the path can alter client_id, redirect_uri or scopes; the session-binding weakness on the return leg is recorded once in T23.; Reason not accepted for Single-page application -> Corporate identity provider (Information Disclosure) (no sentence of the design backs it): The request carries no credential and no token, only the client identifier, redirect URI and requested scopes, and the whole hop is TLS-protected, so an eavesdropper gains nothing usable.; Reason not accepted for Single-page application -> Corporate identity provider (Denial of Service) (no sentence of the design backs it): This is a single interactive browser redirect to an identity provider operated outside the tool's boundary; it consumes no resource of the application itself, so flooding it is a load question for the provider, not for this design.; Reason not accepted for Staff member -> Corporate identity provider (Tampering) (no sentence of the design backs it): Credentials are submitted over a TLS-protected hop directly to the identity provider; there is no unencrypted segment in which an intermediary could alter them.; Reason not accepted for Staff member -> Corporate identity provider (Information Disclosure) (no sentence of the design backs it): The tool never sees or retains the credentials: it presents no login form and stores none, so the only copy travels over TLS to the provider itself.; No threat identified for Staff member -> Corporate identity provider (Denial of Service): The interaction is one interactive sign-in against an externally operated provider and consumes nothing in the tool's own resources, so there is no component here that this flow can exhaust. [design: \"Sign-in is delegated entirely to the corporate identity provider (OpenID Connect).\"]; No threat identified for REST API -> Single-page application (Tampering): Report content and error responses are returned over a TLS-protected hop to the browser that made the request, so an on-path party cannot modify the response. [design: \"All traffic, including calls between the API, the report service and the database, uses TLS.\"]; No threat identified for REST API -> Single-page application (Information Disclosure): The response crosses the trust boundary only inside TLS and contains just the report the server-side team-claim check already authorised, so there is no cleartext path on which content could be read. [design: \"All traffic, including calls between the API, the report service and the database, uses TLS.\"]; Reason not accepted for REST API -> Single-page application (Denial of Service) (no sentence of the design backs it): The flow is a point-to-point reply to the caller's own request, so consuming it degrades only that one browser; the API's own availability exposure is already recorded in T13.; No threat identified for Report service -> REST API (Tampering): The reply runs over the mutually authenticated service mesh, so only mesh identities holding a valid certificate can participate on the channel and alter what is returned. [design: \"The service mesh enforces mutual TLS between services.\"]; No threat identified for Report service -> REST API (Information Disclosure): Report content crosses a single mesh hop to the API that requested it, protected by mutual TLS, so there is no unauthenticated or cleartext segment to read from. [design: \"The service mesh enforces mutual TLS between services.\"]; No threat identified for Report service -> REST API (Denial of Service): Only the API, an authenticated mesh identity, can be the peer on this channel, so the service sees exactly the volume the API admits; that admission gap is recorded once in T13. [design: \"The service mesh enforces mutual TLS between services.\"]; No threat identified for Report service -> Managed PostgreSQL (Tampering): The service issues parameterised queries only, so a report parameter supplied by a user cannot rewrite the SQL statement that reaches the database. [design: \"Reports are kept in a managed PostgreSQL instance; the service issues parameterised queries only.\"]; No threat identified for Report service -> Managed PostgreSQL (Information Disclosure): Queries and returned rows travel over TLS on the service-to-database hop; exposure of the stored reports at rest is recorded once in T02. [design: \"All traffic, including calls between the API, the report service and the database, uses TLS.\"]; No threat identified for Report service -> Managed PostgreSQL (Denial of Service): The channel carries only the service's own parameterised queries under one shared database credential, and the data tier's availability exposure is recorded once in T17. [design: \"Reports are kept in a managed PostgreSQL instance; the service issues parameterised queries only.\"]; Reason not accepted for Corporate identity provider -> Single-page application (Information Disclosure) (no sentence of the design backs it): The authorization code and tokens are returned over TLS to the browser that initiated the request, with no other party on the path, so they cannot be read in transit.; Reason not accepted for Corporate identity provider -> Single-page application (Denial of Service) (no sentence of the design backs it): The response is a single redirect from an externally operated provider and consumes none of the tool's own resources, so there is no component here whose exhaustion this flow could cause.; No threat identified for Single-page application -> REST API (Tampering): The only claim-bearing element is the JWT, whose signature the API verifies with RS256 only on every request, so a client cannot alter the team claim it presents. [design: \"The API receives a JWT issued by the identity provider and validates the signature against the provider's published keys, accepts only RS256, and verifies the `exp`, `iss` and `aud` claims on every request.\"]; No threat identified for Single-page application -> REST API (Information Disclosure): The bearer token and report identifiers travel to the API over a TLS-protected hop, so neither can be read from the network. [design: \"All traffic, including calls between the API, the report service and the database, uses TLS.\"]; Reason not accepted for Single-page application -> REST API (Denial of Service) (no sentence of the design backs it): The flow terminates at the API, whose admission and availability exposure is recorded once in T13; the client-facing hop adds no separate resource to exhaust.; No threat identified for REST API -> Corporate identity provider (Tampering): The API fetches the provider's published signing keys over TLS, so a party on the path cannot substitute a key set and thereby forge tokens. [design: \"All traffic, including calls between the API, the report service and the database, uses TLS.\"]; No threat identified for REST API -> Corporate identity provider (Information Disclosure): What is fetched is the provider's public key set, which is not secret, and it is carried over TLS. [design: \"All traffic, including calls between the API, the report service and the database, uses TLS.\"]; No threat identified for REST API -> Report service (Information Disclosure): The team claim and the report request cross a single mutually authenticated mesh hop to one fixed peer, so no third party can intercept or alter them. [design: \"The service mesh enforces mutual TLS between services.\"]; Reason not accepted for REST API -> Report service (Denial of Service) (no sentence of the design backs it): The API is the only peer that can use this channel, so the load the report service receives is the load the API admits; that admission gap is recorded once in T13.; Reason not accepted for Single-page application (Spoofing) (no sentence of the design backs it): The client presents no login form and stores no credential, so there is no credential of its own that an attacker could impersonate.; Reason not accepted for Single-page application (Repudiation) (no sentence of the design backs it): The browser keeps no authoritative record: every action on a report is a request the API checks against the caller's JWT, so attribution rests on that token rather than on the client.; Reason not accepted for Single-page application (Information Disclosure) (no sentence of the design backs it): No credential material exists in the client for an attacker to read, and script-driven modification of the content it displays is recorded once in T08.; No threat identified for Single-page application (Denial of Service): The client runs in the staff member's own browser and serves only that user, so exhausting it degrades one person's session rather than a shared resource. [design: \"Staff of the company use a single-page application backed by a REST API to read internal reports.\"]; Reason not accepted for Single-page application (Elevation of Privilege) (no sentence of the design backs it): Privilege is decided on the server, not in the client: the team-claim check is made in the report service, so altering the browser application grants nothing.; No threat identified for REST API (Tampering): A tampered request cannot change the outcome, because the report returned is selected by a server-side comparison of the caller's team claim with the owning team. [design: \"The API returns a report only if the caller's team claim matches the owning team; the check is made on the server in the report service.\"]; No threat identified for REST API (Information Disclosure): The API releases a report only after the server-side team-claim check, so changing the request cannot make it return another team's content. [design: \"The API returns a report only if the caller's team claim matches the owning team; the check is made on the server in the report service.\"]; No threat identified for Report service (Spoofing): The service accepts callers only across the mutually authenticated service mesh, so the caller's identity is the mesh identity of the API rather than anything a client can assert. [design: \"The service mesh enforces mutual TLS between services.\"]; No threat identified for Report service (Tampering): The service's only data operation is a parameterised query, so its inputs cannot be turned into statement or row changes against the data tier. [design: \"Reports are kept in a managed PostgreSQL instance; the service issues parameterised queries only.\"]; No threat identified for Report service (Repudiation): The access decision is taken inside the service against the caller's team claim, so the acting subject is known from the JWT; the missing record of those decisions is a single logging gap already represented by the existing repudiation threats. [design: \"The API returns a report only if the caller's team claim matches the owning team; the check is made on the server in the report service.\"]; No threat identified for Report service (Denial of Service): Requests reach the service only from the API over the mesh, so the volume it receives is the volume the API admits; that admission gap is recorded once in T13. [design: \"The service mesh enforces mutual TLS between services.\"]; No threat identified for Report service -> Cloud secret manager (Tampering): The secret is a read fetched over TLS at start-up, and nothing on that path can substitute the returned password or signing key. [design: \"All traffic, including calls between the API, the report service and the database, uses TLS.\"]; No threat identified for Report service -> Cloud secret manager (Information Disclosure): The password and signing key are fetched once at start-up over TLS directly by the service; disclosure at the store, or after retrieval, is recorded once in T05. [design: \"The database password and the key used to sign exports are stored in the cloud secret manager and are fetched at start-up.\"]; No threat identified for Report service -> Cloud secret manager (Denial of Service): The fetch happens only at start-up rather than per request, and unavailability of the secret store is recorded once in T20. [design: \"The database password and the key used to sign exports are stored in the cloud secret manager and are fetched at start-up.\"]\n\nStill unaddressed: Single-page application -> Corporate identity provider; Staff member -> Corporate identity provider; REST API -> Single-page application; Report service -> REST API; Report service -> Managed PostgreSQL; Report service -> Cloud secret manager"
+  },
+  "detail": {
+    "contributors": [],
+    "diagramTop": 1,
+    "reviewer": "",
+    "threatTop": 24,
+    "diagrams": [
+      {
+        "id": 0,
+        "title": "Main data flow diagram",
+        "diagramType": "STRIDE",
+        "placeholder": "New STRIDE diagram description",
+        "thumbnail": "./public/content/images/thumbnail.stride.jpg",
+        "version": "2.4.0",
+        "cells": [
+          {
+            "id": "2514e638-242b-5f8f-9da5-0977212529a8",
+            "shape": "actor",
+            "zIndex": 1,
+            "visible": true,
+            "position": {
+              "x": 60,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Actor",
+              "name": "Staff member",
+              "description": "corporate employee using the reporting tool (corporate user network / internet)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "corporate user network / internet",
+              "threats": [
+                {
+                  "id": "cf2b67a5-7213-5971-9c99-421fdf5940bd",
+                  "threatId": "cf2b67a5-7213-5971-9c99-421fdf5940bd",
+                  "number": 12,
+                  "title": "Report reads cannot be attributed to a staff member",
+                  "type": "Repudiation",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "A staff member who has read a report, because the design describes no per-user access log or audit trail, can later deny having accessed it, leading to an inability to attribute disclosure of internal reports.\n\nDesign evidence: Staff of the company use a single-page application backed by a REST API to read internal reports.",
+                  "mitigation": "Emit an append-only audit event for every report read (identity-provider subject, team claim, report id, decision, timestamp, request id, source IP) to an immutable/WORM store with defined retention, writable only by the report service and readable only by a separate audit role.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                },
+                {
+                  "id": "44c696f5-1ff9-557f-9971-5a9ed6a692e6",
+                  "threatId": "44c696f5-1ff9-557f-9971-5a9ed6a692e6",
+                  "number": 19,
+                  "title": "Session reuse on a shared or unlocked workstation",
+                  "type": "Spoofing",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "A colleague or visitor with physical access to an unlocked or shared workstation, because the tool has no login form of its own and re-authentication is left entirely to the identity provider's session, can operate the SPA as the signed-in staff member, leading to disclosure of the reports that staff member can read.\n\nDesign evidence: The tool has no login form and stores no credentials.",
+                  "mitigation": "Configure a short identity-provider session lifetime and require re-authentication for the tool's client; enforce screen lock and device compliance through conditional access; bind refresh tokens to the device; show the signed-in user prominently and make log-out revoke the token.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fba9fb2b-cf3d-56b7-a5ad-f0a55be5df27",
+            "shape": "process",
+            "zIndex": 2,
+            "visible": true,
+            "position": {
+              "x": 340,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Process",
+              "name": "Single-page application",
+              "description": "browser single-page application (user browser on corporate workstation)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "user browser on corporate workstation",
+              "threats": [
+                {
+                  "id": "cb104506-5cdb-515d-952d-0e03e69cf419",
+                  "threatId": "cb104506-5cdb-515d-952d-0e03e69cf419",
+                  "number": 9,
+                  "title": "Tampered SPA bundle runs with the staff member's token",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker who can alter the SPA bundle (a compromised npm dependency, build pipeline or hosting origin), because the design describes no CSP, subresource integrity or bundle signing, can inject code that reads and exfiltrates report content with the staff member's token, leading to disclosure and manipulation of internal reports.\n\nDesign evidence: Staff of the company use a single-page application backed by a REST API to read internal reports.",
+                  "mitigation": "Serve the SPA with a strict CSP (script-src 'self' with hashes, no unsafe-inline), self-host and integrity-pin all third-party scripts, sign build artefacts in CI with provenance attestation, pin dependency versions and run software composition analysis on the bundle.",
+                  "score": "medium severity; low likelihood / high impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "292bc7c5-4bc1-5df6-ad3c-974cd823e19e",
+            "shape": "actor",
+            "zIndex": 3,
+            "visible": true,
+            "position": {
+              "x": 620,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Actor",
+              "name": "Corporate identity provider",
+              "description": "OpenID Connect identity provider (third-party / corporate identity)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "third-party / corporate identity",
+              "threats": [
+                {
+                  "id": "1cd96e9b-eacc-56df-b466-54b040b7a89c",
+                  "threatId": "1cd96e9b-eacc-56df-b466-54b040b7a89c",
+                  "number": 7,
+                  "title": "Corporate SSO account compromise yields valid report tokens",
+                  "type": "Spoofing",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "An external attacker who phishes or password-sprays corporate credentials, because the tool delegates sign-in entirely to the identity provider and adds no authentication control of its own, can authenticate as a staff member, leading to a valid JWT and unauthorised access to that team's internal reports.\n\nDesign evidence: Sign-in is delegated entirely to the corporate identity provider (OpenID Connect).",
+                  "mitigation": "Require phishing-resistant MFA (FIDO2/passkeys) and device-compliant conditional access for this OIDC client at the identity provider; request and enforce acr/amr values proving MFA in the REST API; monitor token issuance anomalies and impossible travel for the tool's client_id.",
+                  "score": "high severity; medium likelihood / high impact"
+                },
+                {
+                  "id": "d0fef1f2-4ab4-5c07-acb5-0f33529c80c1",
+                  "threatId": "d0fef1f2-4ab4-5c07-acb5-0f33529c80c1",
+                  "number": 23,
+                  "title": "Authentication events are outside the tool's audit control",
+                  "type": "Repudiation",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Low",
+                  "description": "A staff member whose account was used by another party, because the tool keeps no authentication record of its own and relies on identity-provider logs it does not control or retain, can dispute involvement, leading to unattributable access to internal reports.\n\nDesign evidence: Sign-in is delegated entirely to the corporate identity provider (OpenID Connect).",
+                  "mitigation": "Ingest the identity provider's sign-in and token-issuance events into the tool's own retained audit store, correlate them with API request ids, and agree a retention period with the identity team that matches the report retention policy.",
+                  "score": "low severity; low likelihood / medium impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "c3fdc8a7-60db-5afb-ac8a-59431152c520",
+            "shape": "process",
+            "zIndex": 4,
+            "visible": true,
+            "position": {
+              "x": 60,
+              "y": 260
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Process",
+              "name": "REST API",
+              "description": "public-facing web API (DMZ)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "DMZ",
+              "threats": [
+                {
+                  "id": "184603dd-3dfc-5f17-a1b5-e95d165afc1b",
+                  "threatId": "184603dd-3dfc-5f17-a1b5-e95d165afc1b",
+                  "number": 4,
+                  "title": "Token of a deprovisioned user stays valid until expiry",
+                  "type": "Spoofing",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "A departing employee or an attacker holding a token issued before the account was disabled, because the API checks only the signature and the exp/iss/aud claims and no revocation, introspection or session-state check is described, can keep calling the API, leading to continued unauthorised access to internal reports.\n\nDesign evidence: The API receives a JWT issued by the identity provider and validates the signature against the provider's published keys, accepts only RS256, and verifies the `exp`, `iss` and `aud` claims on every request.",
+                  "mitigation": "Cap access-token lifetime at 15 minutes; subscribe to the identity provider's back-channel logout / session-revoked events and keep a jti revocation list checked by the API; call the introspection endpoint for reads of restricted reports; alert when a token subject is inactive at the identity provider.",
+                  "score": "high severity; medium likelihood / high impact"
+                },
+                {
+                  "id": "344d3a40-8851-5064-8dd8-c2d90408115e",
+                  "threatId": "344d3a40-8851-5064-8dd8-c2d90408115e",
+                  "number": 6,
+                  "title": "Team claim self-asserted through identity provider group membership",
+                  "type": "Elevation of Privilege",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "A staff member who can change their own team or group membership at the identity provider (self-service groups, or a delegated group owner), since authorisation rests entirely on the team claim carried in the token, can obtain a token whose claim matches another team and read that team's reports, leading to unauthorised access to internal reports.\n\nDesign evidence: The API returns a report only if the caller's team claim matches the owning team; the check is made on the server in the report service.",
+                  "mitigation": "Map teams to identity-provider groups that staff cannot self-join (owner-approved membership with change auditing); restrict the team/groups claim to the reporting tool's client scope; cross-check the claim against an authoritative server-side team roster before returning a report; alert on team-claim changes for a subject.",
+                  "score": "high severity; medium likelihood / high impact"
+                },
+                {
+                  "id": "bb772d7b-d5c0-5f4d-9848-1c90a2b4579c",
+                  "threatId": "bb772d7b-d5c0-5f4d-9848-1c90a2b4579c",
+                  "number": 14,
+                  "title": "Unauthenticated request flood forces per-request RSA verification",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An unauthenticated network attacker with a path to the REST API, because every request triggers signature verification against the published keys and no rate limit is described, can flood the API with malformed or unsigned JWTs, leading to CPU exhaustion and unavailability of report access for staff.\n\nDesign evidence: The API receives a JWT issued by the identity provider and validates the signature against the provider's published keys, accepts only RS256, and verifies the `exp`, `iss` and `aud` claims on every request.",
+                  "mitigation": "Apply per-source rate and connection limits at the ingress; reject tokens failing cheap structural checks (alg, typ, kid, exp) before signature verification; keep the JWKS cached in-process with a background refresher; set request timeouts, body-size limits and autoscaling caps.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                },
+                {
+                  "id": "0f7f881a-4925-5786-aedc-6728cb987380",
+                  "threatId": "0f7f881a-4925-5786-aedc-6728cb987380",
+                  "number": 24,
+                  "title": "API authorisation failures and probing are not recorded",
+                  "type": "Repudiation",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Low",
+                  "description": "An attacker probing report identifiers with a valid token, because the API records no structured decision log of denials, can deny having made the requests and the activity cannot be reconstructed, leading to undetected attempts to reach other teams' internal reports.\n\nDesign evidence: Staff of the company use a single-page application backed by a REST API to read internal reports.",
+                  "mitigation": "Log every authorisation decision (allow and deny) with subject, team claim, report id, request id and source, ship it to an append-only store, and alert on a single subject generating repeated denials or enumerating sequential report identifiers.",
+                  "score": "low severity; medium likelihood / low impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "dd981c2f-ed17-5279-9d46-e732e4c987d4",
+            "shape": "process",
+            "zIndex": 5,
+            "visible": true,
+            "position": {
+              "x": 340,
+              "y": 260
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Process",
+              "name": "Report service",
+              "description": "backend microservice performing report authorisation and retrieval (internal service mesh)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "internal service mesh",
+              "threats": [
+                {
+                  "id": "bde032e2-0a34-5df1-bdbe-7fd19d8e083d",
+                  "threatId": "bde032e2-0a34-5df1-bdbe-7fd19d8e083d",
+                  "number": 1,
+                  "title": "Mesh workload bypasses API authorization at the report service",
+                  "type": "Elevation of Privilege",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "A workload inside the service mesh with a valid mTLS certificate, which the mesh issues to any service it admits, can call the report service directly and skip the REST API's JWT validation and team-claim check, leading to read access to every team's reports on the internal report data.\n\nDesign evidence: The service mesh enforces mutual TLS between services.",
+                  "mitigation": "Apply a deny-by-default mesh AuthorizationPolicy that permits only the REST API's service account to reach the report service port; have the report service validate the JWT signature, iss, aud and exp itself and derive the team claim from the verified token rather than the caller; log mTLS identities and alert on calls from unexpected workloads.",
+                  "score": "high severity; medium likelihood / high impact"
+                },
+                {
+                  "id": "d8df2e24-21c7-52c4-a526-89d735fdc3b2",
+                  "threatId": "d8df2e24-21c7-52c4-a526-89d735fdc3b2",
+                  "number": 11,
+                  "title": "Team-level authorisation over-exposes reports within a team",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "A staff member who belongs to a report's owning team, because authorisation is decided only at team granularity and no per-report entitlement is described, can read every report owned by that team, leading to disclosure of sensitive internal report content to people without a need to know.\n\nDesign evidence: Each report has an owning team.",
+                  "mitigation": "Add a per-report classification and an explicit reader entitlement (a report ACL or a report-readers role per report) checked in the report service; require an additional entitlement for restricted reports; report on reads of restricted reports to the owning team lead.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "052843a1-9455-5421-95be-fb356a3e2a38",
+            "shape": "store",
+            "zIndex": 6,
+            "visible": true,
+            "position": {
+              "x": 620,
+              "y": 260
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Store",
+              "name": "Managed PostgreSQL",
+              "description": "managed relational database holding reports (data tier)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "data tier",
+              "threats": [
+                {
+                  "id": "09d2828d-c6c7-54a0-81d0-447a21cd8617",
+                  "threatId": "09d2828d-c6c7-54a0-81d0-447a21cd8617",
+                  "number": 2,
+                  "title": "Single database role exposes every team's reports",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "An attacker who obtains the report service's database credential or reads a backup or read replica, because team isolation exists only in application code and no row-level security or per-team database role is described, can read the reports of every team, leading to disclosure of all internal reports in the managed PostgreSQL instance.\n\nDesign evidence: Reports are kept in a managed PostgreSQL instance; the service issues parameterised queries only.",
+                  "mitigation": "Enable PostgreSQL row-level security on the reports table filtered by a per-request session variable set from the verified team claim; grant the service role SELECT only on that view; store backups and replicas with customer-managed keys and restrict restore to a break-glass role; rotate the database credential on a schedule.",
+                  "score": "high severity; medium likelihood / high impact"
+                },
+                {
+                  "id": "cb9690f2-91d2-5bf0-9be7-b8d9f899ac46",
+                  "threatId": "cb9690f2-91d2-5bf0-9be7-b8d9f899ac46",
+                  "number": 15,
+                  "title": "Report content can be altered without detection",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker who obtains the database credential or direct database access, because the design describes no integrity control such as change auditing, append-only history or signed report snapshots, can modify report rows and remove evidence of it, leading to undetected tampering with internal reports.\n\nDesign evidence: Reports are kept in a managed PostgreSQL instance; the service issues parameterised queries only.",
+                  "mitigation": "Restrict the application role to SELECT on reports and keep writes in a separate audited ingestion path; enable pgaudit plus periodic table checksums or a versioned report-history table; take frequent point-in-time backups; alert on out-of-band changes to the reports table.",
+                  "score": "medium severity; low likelihood / high impact"
+                },
+                {
+                  "id": "c4871c2b-9ea3-5e8a-97af-349399da83ca",
+                  "threatId": "c4871c2b-9ea3-5e8a-97af-349399da83ca",
+                  "number": 18,
+                  "title": "Destructive database operations remove report availability",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker who has obtained the database password, because the service uses a single credential and no role separation or statement timeouts are described, can drop, truncate or lock report tables or run resource-heavy queries, leading to loss of availability of the internal reports.\n\nDesign evidence: Reports are kept in a managed PostgreSQL instance; the service issues parameterised queries only.",
+                  "mitigation": "Give the service a least-privilege role with no DDL or DELETE rights; set statement_timeout, lock_timeout and per-role connection limits; enable point-in-time recovery with regularly tested restores; alert on DDL and bulk-delete statements.",
+                  "score": "medium severity; low likelihood / high impact"
+                }
+              ],
+              "isALog": false
+            }
+          },
+          {
+            "id": "d1e768c9-a116-5d99-a74e-e57ed7e9dafc",
+            "shape": "store",
+            "zIndex": 7,
+            "visible": true,
+            "position": {
+              "x": 60,
+              "y": 460
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Store",
+              "name": "Cloud secret manager",
+              "description": "managed secret store holding the database password and export signing key (cloud management plane)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "cloud management plane",
+              "threats": [
+                {
+                  "id": "2f4f34d6-e272-5ac9-80ce-92c77e12a706",
+                  "threatId": "2f4f34d6-e272-5ac9-80ce-92c77e12a706",
+                  "number": 5,
+                  "title": "Database password and export signing key exposed in the service runtime",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "An attacker with read access to the report service's runtime (environment variables, process memory, a heap dump, or verbose start-up logs), because the database password and export signing key are pulled into the process at start-up, can obtain both secrets, leading to full read access to all reports and the ability to sign arbitrary exports.\n\nDesign evidence: The database password and the key used to sign exports are stored in the cloud secret manager and are fetched at start-up.",
+                  "mitigation": "Mount secrets as in-memory files with restrictive permissions instead of environment variables; use short-lived, dynamically issued database credentials rather than a static password; keep the export signing key in a KMS/HSM and sign through an API so the key material never enters the process; disable heap dumps and secret-bearing start-up logging.",
+                  "score": "high severity; medium likelihood / high impact"
+                },
+                {
+                  "id": "95fff20d-099a-5b4b-9208-1fdde6b1c18e",
+                  "threatId": "95fff20d-099a-5b4b-9208-1fdde6b1c18e",
+                  "number": 16,
+                  "title": "Secret replacement redirects the service or forges exports",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker with write access to the secret path (a permissive secret policy or a compromised deployment pipeline), because the report service reads the database password and signing key from the secret manager at start-up, can replace them, leading to the service connecting to an attacker-controlled database or signing exports with an attacker-held key.\n\nDesign evidence: The database password and the key used to sign exports are stored in the cloud secret manager and are fetched at start-up.",
+                  "mitigation": "Restrict write on the secret path to a dedicated break-glass role with change approval and secret versioning; monitor secret version changes and the service restarts they cause; pin the expected database host and signing key id in service configuration so a swapped secret fails closed.",
+                  "score": "medium severity; low likelihood / high impact"
+                },
+                {
+                  "id": "36345e16-afc4-5f09-b20d-2febc14bbc69",
+                  "threatId": "36345e16-afc4-5f09-b20d-2febc14bbc69",
+                  "number": 17,
+                  "title": "Workload identity abuse yields the export signing key",
+                  "type": "Spoofing",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker who can assume the report service's workload identity or is granted read on its secret path, because the export signing key is retrievable rather than used in place, can retrieve the key, leading to forged exports that downstream consumers accept as genuine.\n\nDesign evidence: The database password and the key used to sign exports are stored in the cloud secret manager and are fetched at start-up.",
+                  "mitigation": "Use a non-exportable KMS asymmetric key and call the sign API instead of reading key material; scope the secret resource policy to the report service's workload identity only; enable secret-access audit logging and alert on reads from unexpected identities.",
+                  "score": "medium severity; low likelihood / high impact"
+                },
+                {
+                  "id": "8b7298af-cc53-5390-b1fb-446220a5e178",
+                  "threatId": "8b7298af-cc53-5390-b1fb-446220a5e178",
+                  "number": 22,
+                  "title": "Start-up dependency on the secret manager blocks the service",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Low",
+                  "description": "An attacker or an outage that makes the secret manager unavailable, because the database password and signing key are fetched only at start-up, can prevent the report service from starting or restarting, leading to unavailability of internal reports.\n\nDesign evidence: The database password and the key used to sign exports are stored in the cloud secret manager and are fetched at start-up.",
+                  "mitigation": "Serve secrets through the platform's local secret cache or CSI driver with a short TTL so a running pod survives a control-plane outage; add retry with backoff and a circuit breaker at start-up; keep a last-known-good secret in an encrypted local volume with a rotation-safe fallback path.",
+                  "score": "low severity; low likelihood / medium impact"
+                }
+              ],
+              "isALog": false
+            }
+          },
+          {
+            "id": "89779cdc-2465-58e5-907a-70247046ab9a",
+            "shape": "flow",
+            "zIndex": 8,
+            "visible": true,
+            "source": {
+              "cell": "2514e638-242b-5f8f-9da5-0977212529a8"
+            },
+            "target": {
+              "cell": "fba9fb2b-cf3d-56b7-a5ad-f0a55be5df27"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "user actions and rendered report content"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "user actions and rendered report content (HTTPS (browser session))",
+              "protocol": "HTTPS (browser session)",
+              "isEncrypted": true,
+              "isPublicNetwork": false,
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          },
+          {
+            "id": "b0b2e44c-377b-5117-91e7-545f0e19d3bd",
+            "shape": "flow",
+            "zIndex": 9,
+            "visible": true,
+            "source": {
+              "cell": "fba9fb2b-cf3d-56b7-a5ad-f0a55be5df27"
+            },
+            "target": {
+              "cell": "292bc7c5-4bc1-5df6-ad3c-974cd823e19e"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "OIDC authorization request (client_id, redirect_uri, scopes)"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "OIDC authorization request (client_id, redirect_uri, scopes) (HTTPS)",
+              "protocol": "HTTPS",
+              "isEncrypted": true,
+              "isPublicNetwork": true,
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          },
+          {
+            "id": "2685facb-9cae-5d3d-9317-dd8cca6f29e2",
+            "shape": "flow",
+            "zIndex": 10,
+            "visible": true,
+            "source": {
+              "cell": "292bc7c5-4bc1-5df6-ad3c-974cd823e19e"
+            },
+            "target": {
+              "cell": "fba9fb2b-cf3d-56b7-a5ad-f0a55be5df27"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "authorization code, ID token, access token (JWT) with team claim"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "authorization code, ID token, access token (JWT) with team claim (HTTPS)",
+              "protocol": "HTTPS",
+              "isEncrypted": true,
+              "isPublicNetwork": true,
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "d0792964-8e25-5d00-96a6-52c89dafcdaa",
+                  "threatId": "d0792964-8e25-5d00-96a6-52c89dafcdaa",
+                  "number": 8,
+                  "title": "Authorization response is not bound to the browser session that started sign-in (login CSRF / token injection)",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "Sign-in is delegated to OIDC, but the only parameters the authorization request carries are client_id, redirect_uri and scopes, and on the return leg the application only checks that a JWT is signed by the provider with RS256 and has valid exp/iss/aud. Nothing binds the returned authorization code or tokens to the user agent that initiated the flow (no state, nonce or PKCE verifier is described), so an attacker can complete an authorization flow with their own identity and deliver the resulting code/token into a victim's session, or replay a captured code into another browser, leaving the victim operating inside an identity the attacker controls.\n\nDesign evidence: Sign-in is delegated entirely to the corporate identity provider (OpenID Connect).",
+                  "mitigation": "Send an unguessable state value and store it server-side or in the session, use PKCE (S256) for the public SPA client, request and validate the ID token nonce, and verify azp/aud on the returned tokens before establishing the session.",
+                  "score": "high severity; medium likelihood / high impact"
+                },
+                {
+                  "id": "d3d75c3c-c773-5e2d-8526-7daf73830e25",
+                  "threatId": "d3d75c3c-c773-5e2d-8526-7daf73830e25",
+                  "number": 20,
+                  "title": "Untrusted redirect target intercepts the OIDC authorization code",
+                  "type": "Spoofing",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker who can register or manipulate a redirect URI (an open redirect on the SPA's origin, or loosely validated redirect_uri registration), because the design does not describe exact redirect-URI matching or PKCE, can intercept the authorization code and exchange it for tokens, leading to impersonation of a staff member and disclosure of their team's reports.\n\nDesign evidence: Sign-in is delegated entirely to the corporate identity provider (OpenID Connect).",
+                  "mitigation": "Use the authorization code flow with PKCE for the SPA; register exact-match redirect URIs at the identity provider with no wildcards; eliminate open redirects on the SPA origin; keep the issued token's audience limited to the reporting tool's API.",
+                  "score": "medium severity; low likelihood / high impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "abcf22e7-50ea-5f63-bc01-b0175aa1135a",
+            "shape": "flow",
+            "zIndex": 11,
+            "visible": true,
+            "source": {
+              "cell": "2514e638-242b-5f8f-9da5-0977212529a8"
+            },
+            "target": {
+              "cell": "292bc7c5-4bc1-5df6-ad3c-974cd823e19e"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "corporate credentials and MFA response"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "corporate credentials and MFA response (HTTPS)",
+              "protocol": "HTTPS",
+              "isEncrypted": true,
+              "isPublicNetwork": true,
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          },
+          {
+            "id": "e60140bd-2938-5ad7-b644-de211bcd5d3a",
+            "shape": "flow",
+            "zIndex": 12,
+            "visible": true,
+            "source": {
+              "cell": "fba9fb2b-cf3d-56b7-a5ad-f0a55be5df27"
+            },
+            "target": {
+              "cell": "c3fdc8a7-60db-5afb-ac8a-59431152c520"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "bearer JWT and report identifiers"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "bearer JWT and report identifiers (HTTPS)",
+              "protocol": "HTTPS",
+              "isEncrypted": true,
+              "isPublicNetwork": true,
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "06ae2442-d689-58d4-b9b0-883474124c77",
+                  "threatId": "06ae2442-d689-58d4-b9b0-883474124c77",
+                  "number": 3,
+                  "title": "Bearer JWT replayed from a compromised browser session",
+                  "type": "Spoofing",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "An attacker who steals a staff member's bearer JWT (script injection in the SPA, a shared workstation, or a proxy that logs the Authorization header), since the token is a plain bearer credential with no proof-of-possession, can replay it to the REST API and read every report the victim's team claim allows, leading to disclosure of internal reports.\n\nDesign evidence: The API receives a JWT issued by the identity provider and validates the signature against the provider's published keys, accepts only RS256, and verifies the `exp`, `iss` and `aud` claims on every request.",
+                  "mitigation": "Use sender-constrained tokens for the API (DPoP or mTLS-bound access tokens per RFC 9449/8705); cap access-token lifetime at 15 minutes with rotating refresh tokens; keep tokens in memory only with a strict CSP and no third-party script; never log the Authorization header in the API, the mesh or the SPA host.",
+                  "score": "high severity; medium likelihood / high impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "64946060-1e26-5ecb-91ff-80c435597b3b",
+            "shape": "flow",
+            "zIndex": 13,
+            "visible": true,
+            "source": {
+              "cell": "c3fdc8a7-60db-5afb-ac8a-59431152c520"
+            },
+            "target": {
+              "cell": "fba9fb2b-cf3d-56b7-a5ad-f0a55be5df27"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "report content and error responses"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "report content and error responses (HTTPS)",
+              "protocol": "HTTPS",
+              "isEncrypted": true,
+              "isPublicNetwork": true,
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          },
+          {
+            "id": "62dd682f-7e31-559e-b265-d79153bbd674",
+            "shape": "flow",
+            "zIndex": 14,
+            "visible": true,
+            "source": {
+              "cell": "c3fdc8a7-60db-5afb-ac8a-59431152c520"
+            },
+            "target": {
+              "cell": "292bc7c5-4bc1-5df6-ad3c-974cd823e19e"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "JWKS published signing keys"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "JWKS published signing keys (HTTPS)",
+              "protocol": "HTTPS",
+              "isEncrypted": true,
+              "isPublicNetwork": true,
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "363890be-be34-53f6-bb59-6bdda6cf9069",
+                  "threatId": "363890be-be34-53f6-bb59-6bdda6cf9069",
+                  "number": 13,
+                  "title": "Signing key substitution on the identity provider key set",
+                  "type": "Spoofing",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker who can intercept or redirect the JWKS retrieval (DNS or BGP hijack, or a compromised identity-provider endpoint or CDN), because the API trusts whatever keys the provider publishes at runtime, can substitute their own RSA key, leading to acceptance of forged JWTs and impersonation of any staff member.\n\nDesign evidence: The API receives a JWT issued by the identity provider and validates the signature against the provider's published keys, accepts only RS256, and verifies the `exp`, `iss` and `aud` claims on every request.",
+                  "mitigation": "Pin the JWKS URI and TLS trust anchors, validate the key-set response (RSA >= 2048 bits, expected kid set, expected issuer) before use, cache keys with a bounded refresh interval and rate-limit refreshes, and alert on unexpected key-set changes rather than silently trusting a refetch.",
+                  "score": "medium severity; low likelihood / high impact"
+                },
+                {
+                  "id": "145bc6c8-fdbe-5666-bd72-650b1aed8241",
+                  "threatId": "145bc6c8-fdbe-5666-bd72-650b1aed8241",
+                  "number": 21,
+                  "title": "Token validation depends on fetching the identity provider's published keys on every request, with no stated caching or failure mode",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "The API validates each incoming JWT against the provider's published keys and the design states this happens on every request, with no key cache, fetch timeout or stale-key fallback described. Key retrieval is therefore in the synchronous path of every report request: a slow or unavailable JWKS endpoint at the third-party provider (or a burst of requests that forces repeated fetches) makes the API unable to validate tokens and it will refuse all authenticated report access, taking the tool down for every team without any attack on the tool itself.\n\nDesign evidence: The API receives a JWT issued by the identity provider and validates the signature against the provider's published keys, accepts only RS256, and verifies the `exp`, `iss` and `aud` claims on every request.",
+                  "mitigation": "Cache the provider's JWKS with a bounded TTL, refresh it asynchronously in the background, honour the endpoint's cache headers, keep serving the last known good key set when a refresh fails, and put short timeouts plus a circuit breaker on the outbound key fetch.",
+                  "score": "medium severity; medium likelihood / high impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "133eb807-6a45-5bdd-a50d-236b9ae5ff04",
+            "shape": "flow",
+            "zIndex": 15,
+            "visible": true,
+            "source": {
+              "cell": "c3fdc8a7-60db-5afb-ac8a-59431152c520"
+            },
+            "target": {
+              "cell": "dd981c2f-ed17-5279-9d46-e732e4c987d4"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "JWT / caller team claim and report request"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "JWT / caller team claim and report request (HTTP over mutual TLS)",
+              "protocol": "HTTP over mutual TLS",
+              "isEncrypted": true,
+              "isPublicNetwork": true,
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "48974a59-bc11-5084-96bd-abddaa9ba1dd",
+                  "threatId": "48974a59-bc11-5084-96bd-abddaa9ba1dd",
+                  "number": 10,
+                  "title": "Team claim forwarded to the report service as trusted data",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "A caller that can reach the report service inside the mesh, or influence the claim the API forwards, can set an arbitrary team claim because the design does not state that the report service re-validates the JWT itself, leading to tampering with the authorisation decision and unauthorised reading of another team's reports.\n\nDesign evidence: The API returns a report only if the caller's team claim matches the owning team; the check is made on the server in the report service.",
+                  "mitigation": "Forward the original signed JWT end-to-end and have the report service verify signature, iss, aud and exp and derive the team claim from the verified token; strip any client-supplied team header at the API edge and reject requests carrying one; bind the internal claim envelope to the mTLS identity.",
+                  "score": "medium severity; low likelihood / high impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "98350ad6-f0f2-5102-aa24-77e40d3a801d",
+            "shape": "flow",
+            "zIndex": 16,
+            "visible": true,
+            "source": {
+              "cell": "dd981c2f-ed17-5279-9d46-e732e4c987d4"
+            },
+            "target": {
+              "cell": "c3fdc8a7-60db-5afb-ac8a-59431152c520"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "report content"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "report content (HTTP over mutual TLS)",
+              "protocol": "HTTP over mutual TLS",
+              "isEncrypted": true,
+              "isPublicNetwork": true,
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          },
+          {
+            "id": "b4477c7f-6d38-5c96-82a5-0b3f422695d7",
+            "shape": "flow",
+            "zIndex": 17,
+            "visible": true,
+            "source": {
+              "cell": "dd981c2f-ed17-5279-9d46-e732e4c987d4"
+            },
+            "target": {
+              "cell": "052843a1-9455-5421-95be-fb356a3e2a38"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "parameterised SQL queries and report rows"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "parameterised SQL queries and report rows (PostgreSQL over TLS)",
+              "protocol": "PostgreSQL over TLS",
+              "isEncrypted": true,
+              "isPublicNetwork": true,
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          },
+          {
+            "id": "fd0aaee7-5934-5de0-ae02-2e6c31e8d0fb",
+            "shape": "flow",
+            "zIndex": 18,
+            "visible": true,
+            "source": {
+              "cell": "dd981c2f-ed17-5279-9d46-e732e4c987d4"
+            },
+            "target": {
+              "cell": "d1e768c9-a116-5d99-a74e-e57ed7e9dafc"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "database password and export signing key"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "database password and export signing key (HTTPS)",
+              "protocol": "HTTPS",
+              "isEncrypted": true,
+              "isPublicNetwork": true,
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
