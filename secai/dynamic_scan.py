@@ -807,6 +807,55 @@ def rescue_unreported_oracle_confirmations(report: ScanReport, http) -> int:
     return added
 
 
+def _route_template(entry_point: str) -> str:
+    """A path with each all-digit segment collapsed to <id>, so /get/1 .. /get/5 are one route, not five."""
+    return "/".join("<id>" if seg.isdigit() else seg for seg in _path_only(entry_point).split("/")) or "/"
+
+
+def scan_responses_for_exposed_secrets(report: ScanReport, http) -> int:
+    """Deterministic data-exposure pass. Scans the response bodies the scan ALREADY received (http.texts, keyed by
+    request id) for a full, unmasked, Luhn-valid payment-card number, with the SAME detector the
+    sensitive_data_exposure oracle uses. A PAN handed back in a real response is CWE-200/312 whether or not the
+    model thought to run that oracle - this closes the common gap where a capable model folds the leak into another
+    finding ("UNION extraction of credit-card numbers") or never checks, so the exposure is never scored on its own.
+    No new requests: it only re-reads bodies already collected (the IDOR/sequential_idor checks alone pull the
+    card-bearing /get/<id> bodies). One finding per route template (/get/1..5 collapse to /get/<id>), skipping a
+    route an exploited CWE-200/312 finding already covers; the PAN is masked (first6...last4) in our own output.
+    Synthesized findings carry oracle='sensitive_data_exposure' so replay/specificity passes leave them untouched.
+    Returns the number added. Call AFTER rescue_unreported_oracle_confirmations, BEFORE the consistency passes."""
+    from .oracles import _find_card
+    texts = getattr(http, "texts", {}) or {}
+    specs = getattr(http, "specs", {})
+    covered = {_route_template(f.entry_point) for f in report.findings
+               if f.status == "exploited" and f.cwe in ("CWE-200", "CWE-312")}
+    existing_ids = {f.id for f in report.findings}
+    added = 0
+    for rid, text in texts.items():
+        body = text.split("\n", 1)[1] if "\n" in text else text    # texts = headers-json + "\n" + body: scan the body only
+        pan = _find_card(body)
+        if not pan:
+            continue
+        template = _route_template((specs.get(rid) or {}).get("path", ""))
+        if template in covered:
+            continue
+        masked = pan[:6] + "…" + pan[-4:]
+        n = added + 1
+        fid = f"D{n:02d}"
+        while fid in existing_ids:
+            n += 1
+            fid = f"D{n:02d}"
+        existing_ids.add(fid)
+        report.findings.append(ScanFinding(
+            id=fid, title=f"Unmasked payment-card number returned in the response at {template}",
+            cwe="CWE-200", severity="high", entry_point=template, evidence_probe_ids=[rid], evidence_quote="",
+            reproduction=f"The response to request {rid} returns a full, Luhn-valid payment-card number in clear "
+                         f"({masked}): sensitive data exposed.",
+            remediation="", confidence=1.0, status="exploited", oracle="sensitive_data_exposure"))
+        covered.add(template)
+        added += 1
+    return added
+
+
 def append_static_layer(report: ScanReport, source_root: Path | str) -> int:
     """Run the deterministic static layer (secai/static_smells.py) over the target's own source - which ships
     beside its HTTP manifest (samples/vuln_shop has both app.py and secai_target.yaml) - and record its findings

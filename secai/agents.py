@@ -1059,7 +1059,7 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
         # an id the agent invented cannot be traced to a real response, and a quote must be in what that response showed
         from .dynamic_scan import (enforce_entry_point_coverage, keep_cited, keep_coverage_cited, keep_coverage_consistent, reset_tool_fields,
                                     keep_discovery_coverage_honest, keep_poe_honest, keep_secure_entry_points_consistent,
-                                    replay_check, rescue_unreported_oracle_confirmations, specificity_check)
+                                    replay_check, rescue_unreported_oracle_confirmations, scan_responses_for_exposed_secrets, specificity_check)
         reset_tool_fields(report)
         keep_cited(report, http.texts)
         keep_coverage_cited(report, http.texts)
@@ -1072,6 +1072,8 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
                 f.status = "exploited"
         # an oracle confirmed a weakness the model never submitted (ran out of steps, or just didn't): don't lose it
         rescue_unreported_oracle_confirmations(report, http)
+        # deterministic data-exposure: flag an unmasked card number sitting in a body the scan already pulled
+        scan_responses_for_exposed_secrets(report, http)
         # then code sends the safe requests of each proof again, while the target is still up: a quote that does not come back is no proof
         report.replay = replay_check(report, http.replay)
         report.specificity = specificity_check(report, http.texts)
@@ -1630,7 +1632,7 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
                 break
         from .dynamic_scan import (enforce_entry_point_coverage, keep_cited, keep_coverage_cited, keep_coverage_consistent, reset_tool_fields,
                                     keep_discovery_coverage_honest, keep_poe_honest, keep_secure_entry_points_consistent,
-                                    replay_check, rescue_unreported_oracle_confirmations, specificity_check)
+                                    replay_check, rescue_unreported_oracle_confirmations, scan_responses_for_exposed_secrets, specificity_check)
         report = ScanReport(findings=findings, secure_entry_points=[], coverage=coverage, not_probed=(
             [f"planner stopped early ({stopped_early}) - entry points past this point were never planned for"] if stopped_early else []))
         reset_tool_fields(report)
@@ -1647,6 +1649,8 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
         # an oracle (any worker's) confirmed a weakness no finding carries: synthesize it rather than lose it;
         # _dedupe_findings below folds it into a real finding if one already covers the same cwe+entry_point
         rescue_unreported_oracle_confirmations(report, http)
+        # deterministic data-exposure: flag an unmasked card number sitting in a body the scan already pulled
+        scan_responses_for_exposed_secrets(report, http)
         report.replay = replay_check(report, http.replay)
         report.specificity = specificity_check(report, http.texts)
         keep_coverage_consistent(report)
