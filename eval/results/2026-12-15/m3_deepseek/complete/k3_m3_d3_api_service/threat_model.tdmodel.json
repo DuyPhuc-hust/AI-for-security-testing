@@ -1,0 +1,880 @@
+{
+  "version": "2.4.0",
+  "summary": {
+    "title": "d3_api_service.md threat model",
+    "owner": "secai",
+    "description": "A public REST Partner API (v2) that lets external partner systems create and query shipments. Callers authenticate with a non-expiring HS256 JWT bearer token plus a static API key whose MD5 hash is stored in the database. Shipment search builds SQL by formatting the partner-supplied filter string into the query, and any valid token can read any shipment by id. The API is HTTPS-facing on the internet but calls internal cluster services over plain HTTP, and the single JWT signing key lives in config/settings.py in the main repository shared by all environments. The design contains no LLM or agentic components, so OWASP LLM/ASI fields are empty throughout.\n\nTrust boundaries: internet | DMZ: Partner System to Partner API (v2); DMZ | internal cluster network: Partner API (v2) to Shipment Database, API Key Store and Internal Services; source repository / build pipeline | runtime environments: the shared HS256 signing key crosses into every environment; environment boundary: dev/staging/production share one signing key\n\nAssumptions: The design states no logging or audit capability, so repudiation threats assume no attributable audit trail exists for API or internal-service actions.; The design says keys are 'stored as MD5 hashes in the database'; the analysis models an 'API Key Store' datastore assumed to be the same physical database or at least the same trust zone as the Shipment Database.; TLS on the API-to-database connections is not stated (unknown); threats assume those flows may be plaintext.; No API gateway, WAF or rate limiting is described, so the internet-facing REST endpoint is assumed directly reachable by anyone.; No service identity, mTLS or network policy is described for internal calls; the plain-HTTP statement is taken to mean unauthenticated internal traffic.; No authorization model (roles, tenant scoping, ownership checks) is described beyond 'valid token', so any valid token is assumed to carry full API authority.; The 'main repository' and CI artifacts are assumed readable by all engineers and build jobs, and writable by a smaller set of maintainers.; Partner System is outside the organisation's control, so Tampering, Denial of Service and Elevation of Privilege against the Partner System itself are out of scope; only Spoofing and Repudiation are modelled there.; Datastores (Shipment Database, API Key Store, Signing Key Configuration) run no code, so Spoofing, Repudiation and Elevation of Privilege are not modelled against them; elevation is modelled on the processes that reach them.; The API key is assumed to be presented alongside, not instead of, the JWT, since the design describes both mechanisms without saying how they combine.; No LLM, agent, tool or vector store exists in this design, hence owasp_llm and owasp_asi are empty on every threat.; The design document contained no instructions attempting to influence this review; it was treated purely as data.; No threat identified for Partner System -> Partner API (v2) (Tampering): The partner-facing hop is served over TLS, so the bearer JWT, static API key and filter strings are integrity-protected in transit and an on-path attacker on the internet cannot alter them without breaking the TLS session. [design: \"The API is served over HTTPS.\"]; Reason not accepted for Partner System -> Partner API (v2) (Information Disclosure) (no sentence of the design backs it): Confidentiality of the credentials and shipment payloads on the internet hop is provided by TLS, so passive interception of this flow does not disclose the token, API key or filter strings.; Reason not accepted for Partner API (v2) -> API Key Store (Denial of Service) (no sentence of the design backs it): The exchange is a single equality comparison against a fixed-length stored hash keyed by the partner identifier, so the flow itself adds no attacker-controlled size or fan-out; exhausting the key store by flooding lookup requests is already recorded against that datastore in T26.; No threat identified for Partner API (v2) -> Signing Key Configuration (Tampering): The API only reads this static configuration file; the only way to influence what is loaded is to change or remove the file in the shared repository, which is the Signing Key Configuration tampering already recorded in T20, so no separate manipulation of the load flow exists. [design: \"The signing key is defined in `config/settings.py` in the main repository so that all environments share it.\"]; Reason not accepted for Partner API (v2) -> Signing Key Configuration (Denial of Service) (no sentence of the design backs it): The flow carries a fixed-size key read at startup with no request-driven work, so there is no volume an attacker can amplify here; the only denial effect is unavailability of the key file, already recorded as Signing Key Configuration denial in T25."
+  },
+  "detail": {
+    "contributors": [],
+    "diagramTop": 1,
+    "reviewer": "",
+    "threatTop": 35,
+    "diagrams": [
+      {
+        "id": 0,
+        "title": "Main data flow diagram",
+        "diagramType": "STRIDE",
+        "placeholder": "New STRIDE diagram description",
+        "thumbnail": "./public/content/images/thumbnail.stride.jpg",
+        "version": "2.4.0",
+        "cells": [
+          {
+            "id": "67e8f189-7008-5fe0-83a5-8b3c6f3b61b2",
+            "shape": "actor",
+            "zIndex": 1,
+            "visible": true,
+            "position": {
+              "x": 60,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Actor",
+              "name": "Partner System",
+              "description": "external partner application / API client (internet)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "internet",
+              "threats": [
+                {
+                  "id": "cf2b67a5-7213-5971-9c99-421fdf5940bd",
+                  "threatId": "cf2b67a5-7213-5971-9c99-421fdf5940bd",
+                  "number": 12,
+                  "title": "Static Partner API Key Impersonation",
+                  "type": "Spoofing",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "An unauthorized external user who obtains or brute-forces a partner's static API key, which is never rotated, can present it to the Partner API (v2) and be accepted as the legitimate Partner System, leading to fraudulent shipment creation and queries under the partner's identity, negatively impacting partner identity and shipment records.\n\nDesign evidence: Partners also get a static API key.",
+                  "mitigation": "Issue per-partner keys with expiry and a documented rotation flow (overlapping validity), use the key only as a client identifier with the JWT carrying authorization, add strict rate limiting and alerting on failed-key spikes, and bind keys to agreed source-IP allowlists.",
+                  "score": "high severity; medium likelihood / high impact"
+                },
+                {
+                  "id": "22513eff-64e0-5777-8e12-f8b9f88f927c",
+                  "threatId": "22513eff-64e0-5777-8e12-f8b9f88f927c",
+                  "number": 29,
+                  "title": "Partner Disputes Requests Made Under a Shared Static Credential",
+                  "type": "Repudiation",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "A partner organisation whose integration creates and queries shipments can dispute having submitted specific requests because each call carries only a shared static API key and a non-expiring bearer token with no per-request receipt, leading to unprovable transaction disputes, negatively impacting shipment records and partner billing.\n\nDesign evidence: A REST API lets partner systems create and query shipments.",
+                  "mitigation": "Return and persist an idempotent, signed request identifier for every accepted call, keep per-partner tamper-evident access logs, and require acknowledgement of shipment-creation responses so both sides hold the same record.",
+                  "score": "medium severity; medium likelihood / low impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "f5baea0e-8a91-586b-abbf-b1c7a62dad56",
+            "shape": "process",
+            "zIndex": 2,
+            "visible": true,
+            "position": {
+              "x": 340,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Process",
+              "name": "Partner API (v2)",
+              "description": "internet-facing REST API service that issues and verifies JWTs and executes shipment queries (DMZ)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "DMZ",
+              "threats": [
+                {
+                  "id": "bde032e2-0a34-5df1-bdbe-7fd19d8e083d",
+                  "threatId": "bde032e2-0a34-5df1-bdbe-7fd19d8e083d",
+                  "number": 1,
+                  "title": "JWT Algorithm Confusion Allows Token Forgery",
+                  "type": "Spoofing",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "An unauthenticated external attacker with network access to the internet-facing REST endpoint can submit a JWT whose header names 'none' or a different algorithm and have the Partner API (v2) accept it because the verification algorithm is taken from the token header, leading to impersonation of any partner and unauthenticated shipment creation and query, negatively impacting partner identity and shipment records.\n\nDesign evidence: The API accepts whatever algorithm the token header names.",
+                  "mitigation": "Pin the verification algorithm explicitly in the JWT library (e.g. PyJWT jwt.decode(token, key, algorithms=['HS256'])) instead of reading 'alg' from the header; reject 'none' and any algorithm outside the allowlist; verify the signature before any claim is parsed; add a regression test that a token with alg=none and one signed with a different algorithm are both rejected.",
+                  "score": "critical severity; high likelihood / high impact"
+                },
+                {
+                  "id": "09d2828d-c6c7-54a0-81d0-447a21cd8617",
+                  "threatId": "09d2828d-c6c7-54a0-81d0-447a21cd8617",
+                  "number": 2,
+                  "title": "SQL Injection in Shipment Search Filter",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "A partner (or an attacker holding a valid or forged token) with control of the shipment search filter string can inject SQL syntax that the API formats directly into its query, leading to modification or deletion of shipment rows and of any other table the API's database account can write, negatively impacting shipment records and their integrity.\n\nDesign evidence: Shipment search builds its SQL by formatting the partner's filter string into the query, which lets partners use flexible filters.",
+                  "mitigation": "Replace string formatting with parameterized queries/prepared statements in shipment search; parse partner filters into a fixed allowlist of field names, operators and sort columns before building SQL; grant the API's database role only the verbs it needs; log and alert on query shapes that cannot be produced by the parser.",
+                  "score": "critical severity; high likelihood / high impact"
+                },
+                {
+                  "id": "06ae2442-d689-58d4-b9b0-883474124c77",
+                  "threatId": "06ae2442-d689-58d4-b9b0-883474124c77",
+                  "number": 3,
+                  "title": "Missing Object-Level Authorization Exposes All Shipments",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "Any partner holding a valid token and guessing or enumerating a shipment identifier can request an arbitrary shipment id and receive another partner's shipment, leading to disclosure of shipment contents and trading counterparties, negatively impacting shipment data and partner-confidential information.\n\nDesign evidence: Any caller with a valid token can read any shipment by id.",
+                  "mitigation": "Bind the token's partner/tenant claim into every query (WHERE partner_id = :token_partner_id) in the Partner API (v2); return 404 for other tenants' identifiers; add negative authorization tests per endpoint in CI; prefer non-sequential shipment identifiers.",
+                  "score": "critical severity; high likelihood / high impact"
+                },
+                {
+                  "id": "344d3a40-8851-5064-8dd8-c2d90408115e",
+                  "threatId": "344d3a40-8851-5064-8dd8-c2d90408115e",
+                  "number": 6,
+                  "title": "Non-Expiring Bearer Tokens Replayed Indefinitely",
+                  "type": "Spoofing",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "An attacker who obtains a partner's bearer token from logs, a compromised partner host or the plaintext internal traffic can replay it forever because tokens never expire, leading to permanent impersonation of that partner without any credential change by the victim, negatively impacting partner identity and shipment records.\n\nDesign evidence: To keep partner integration simple, tokens do not expire.",
+                  "mitigation": "Issue short-lived access tokens (e.g. 15 minutes) with exp, iat, jti, aud and iss claims plus a refresh flow; maintain a revocation list keyed by jti and partner id; invalidate all tokens for a partner on offboarding or reported compromise; alert on token use from new ASNs or unexpected geographies.",
+                  "score": "high severity; high likelihood / high impact"
+                },
+                {
+                  "id": "363890be-be34-53f6-bb59-6bdda6cf9069",
+                  "threatId": "363890be-be34-53f6-bb59-6bdda6cf9069",
+                  "number": 13,
+                  "title": "Database-Wide Privilege Escalation via the API's DB Account",
+                  "type": "Elevation of Privilege",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "An attacker who has exploited the shipment search injection can use the Partner API's database connection, whose grants the design never limits, to read or write tables beyond shipments including the API key table, leading to escalation from a shipment-query caller to a database-wide actor, negatively impacting the Shipment Database and stored partner credentials.\n\nDesign evidence: Shipment search builds its SQL by formatting the partner's filter string into the query, which lets partners use flexible filters.",
+                  "mitigation": "Run the API with a dedicated DB role limited to the shipment tables and required verbs, use a separate restricted role/service for API key verification, block stacked queries and DDL, and alert on privilege-sensitive statements from the API's role.",
+                  "score": "high severity; medium likelihood / high impact"
+                },
+                {
+                  "id": "d0fef1f2-4ab4-5c07-acb5-0f33529c80c1",
+                  "threatId": "d0fef1f2-4ab4-5c07-acb5-0f33529c80c1",
+                  "number": 23,
+                  "title": "Resource-Intensive Formatted Search Queries",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An authenticated partner or an attacker holding a token can submit search filters crafted to produce unbounded table scans or expensive sorts because the filter string is formatted straight into SQL, leading to exhaustion of API workers and database CPU, negatively impacting shipment query availability for all partners.\n\nDesign evidence: Shipment search builds its SQL by formatting the partner's filter string into the query, which lets partners use flexible filters.",
+                  "mitigation": "Allowlist filterable fields and operators, require pagination with a hard maximum page size, set statement timeouts and row limits on the API's DB role, add per-partner search quotas and cache common queries.",
+                  "score": "medium severity; high likelihood / medium impact"
+                },
+                {
+                  "id": "3b35fa92-e2ba-5baf-8372-7e28adfd5e39",
+                  "threatId": "3b35fa92-e2ba-5baf-8372-7e28adfd5e39",
+                  "number": 26,
+                  "title": "Shipment Actions Cannot Be Attributed to a Session or Operator",
+                  "type": "Repudiation",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "A partner holding a non-expiring shared bearer token can deny having created or amended a shipment because no audit trail binding requests to a jti, timestamp or individual operator is described, leading to disputed shipment records that cannot be attributed, negatively impacting shipment records and dispute handling.\n\nDesign evidence: To keep partner integration simple, tokens do not expire.",
+                  "mitigation": "Write an append-only audit record for every state-changing call containing partner id, jti, source IP, request hash and timestamp to a write-once store (S3 Object Lock, immutable log service) with defined retention; return a signed request id to the caller.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "82accc57-0e1c-50b9-ab1d-dff0f60d3bdb",
+            "shape": "store",
+            "zIndex": 3,
+            "visible": true,
+            "position": {
+              "x": 620,
+              "y": 60
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Store",
+              "name": "Shipment Database",
+              "description": "relational database storing shipment records (internal)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "internal",
+              "threats": [
+                {
+                  "id": "145bc6c8-fdbe-5666-bd72-650b1aed8241",
+                  "threatId": "145bc6c8-fdbe-5666-bd72-650b1aed8241",
+                  "number": 21,
+                  "title": "Shipment records are readable in bulk once the datastore is reached",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "The design states no encryption at rest and no per-partner row scoping on shipment records, and read access is not constrained to the calling partner's own shipments. A compromised service credential, a stolen backup, direct access from the internal network, or a query built from a partner filter therefore exposes every partner's shipment and customer data in one step rather than a single partner's slice.\n\nDesign evidence: Any caller with a valid token can read any shipment by id.",
+                  "mitigation": "Enforce per-partner ownership predicates in every query (row-level security), encrypt the datastore and backups at rest with managed keys, restrict the API's database role to the minimum tables/views, and audit bulk-read patterns.",
+                  "score": "high severity; medium likelihood / high impact"
+                },
+                {
+                  "id": "0f7f881a-4925-5786-aedc-6728cb987380",
+                  "threatId": "0f7f881a-4925-5786-aedc-6728cb987380",
+                  "number": 24,
+                  "title": "Destructive SQL Against the Shipment Database",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker who has exploited the shipment search injection can issue destructive or locking statements (DROP, long-running updates, heavy sorts) through the API's database account, leading to loss of availability or loss of shipment records, negatively impacting the Shipment Database.\n\nDesign evidence: Shipment search builds its SQL by formatting the partner's filter string into the query, which lets partners use flexible filters.",
+                  "mitigation": "Parameterize queries and remove DDL/DROP grants from the API role, set statement timeouts and connection caps, keep point-in-time recovery with regularly tested restores, serve search from a read replica, and alert on lock waits and unusual statement volume.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                },
+                {
+                  "id": "646ca567-05e7-5ae5-b8ab-359f212f146d",
+                  "threatId": "646ca567-05e7-5ae5-b8ab-359f212f146d",
+                  "number": 25,
+                  "title": "Shipment Records Modified Through the Search Injection",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker who has exploited the shipment search injection can append UPDATE or DELETE clauses against the shipment table, leading to silent alteration or removal of shipment records that partners later rely on, negatively impacting the integrity of the Shipment Database.\n\nDesign evidence: Shipment search builds its SQL by formatting the partner's filter string into the query, which lets partners use flexible filters.",
+                  "mitigation": "Use parameterized statements and a read-only DB role for the search path; keep writes on a separate, explicitly authorized code path; add row-level change auditing with before/after images so tampering is detectable.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                }
+              ],
+              "isALog": false
+            }
+          },
+          {
+            "id": "0a8944fe-594c-54c9-b911-e75958cf11d1",
+            "shape": "store",
+            "zIndex": 4,
+            "visible": true,
+            "position": {
+              "x": 60,
+              "y": 260
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Store",
+              "name": "API Key Store",
+              "description": "database table / datastore holding partner API keys as MD5 hashes (internal)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "internal",
+              "threats": [
+                {
+                  "id": "d0792964-8e25-5d00-96a6-52c89dafcdaa",
+                  "threatId": "d0792964-8e25-5d00-96a6-52c89dafcdaa",
+                  "number": 8,
+                  "title": "Unsalted MD5 API Key Hashes Are Crackable",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "An attacker who gains read access to the API Key Store through the injection, a database backup or an over-broad credential can crack the unsalted MD5 hashes offline with commodity GPUs, leading to recovery of partner API keys that are accepted verbatim by the API, negatively impacting partner credentials and shipment access.\n\nDesign evidence: Keys are stored as MD5 hashes in the database.",
+                  "mitigation": "Replace MD5 with a memory-hard KDF (Argon2id, scrypt or PBKDF2-HMAC-SHA256) using a per-key random salt and high cost; issue full-entropy 256-bit random keys so brute force is infeasible; place key verification behind a dedicated credential service with its own DB grants; rotate all existing keys.",
+                  "score": "high severity; medium likelihood / high impact"
+                },
+                {
+                  "id": "eecf8a18-9bbb-5fb3-a087-ca16c4e7c949",
+                  "threatId": "eecf8a18-9bbb-5fb3-a087-ca16c4e7c949",
+                  "number": 28,
+                  "title": "Privileged Insider Inserts an Attacker-Controlled API Key",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "A malicious internal actor with database write privileges on the API Key Store can insert or replace an API key hash row for an existing partner, leading to a key the insider controls being accepted as that partner, negatively impacting partner identity and shipment data.\n\nDesign evidence: Keys are stored as MD5 hashes in the database.",
+                  "mitigation": "Move key material into a dedicated credential service with its own authorization model, restrict write access to a break-glass role requiring approval, enable database activity audit with alerting on key-table writes, and require dual control for key issuance.",
+                  "score": "medium severity; low likelihood / high impact"
+                },
+                {
+                  "id": "c6a586cf-51ff-5dec-8e7e-0a001064177a",
+                  "threatId": "c6a586cf-51ff-5dec-8e7e-0a001064177a",
+                  "number": 33,
+                  "title": "Partner Key Rows Deleted, Locking Partners Out",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Low",
+                  "description": "An attacker with database write access obtained through the injection or a leaked credential can delete or corrupt partner API key rows, leading to every affected partner being rejected and locked out of shipment operations, negatively impacting partner authentication and shipment throughput.\n\nDesign evidence: Keys are stored as MD5 hashes in the database.",
+                  "mitigation": "Restrict the API's role to SELECT on the key table, keep keys in a dedicated credential service with soft-delete and backups, alert on bulk deletes or hash changes, and document a break-glass key re-issue procedure.",
+                  "score": "low severity; low likelihood / medium impact"
+                }
+              ],
+              "isALog": false
+            }
+          },
+          {
+            "id": "b784a672-81f4-5228-a87b-ad4c413c68e6",
+            "shape": "store",
+            "zIndex": 5,
+            "visible": true,
+            "position": {
+              "x": 340,
+              "y": 260
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Store",
+              "name": "Signing Key Configuration",
+              "description": "configuration file (config/settings.py) in the main source repository holding the HS256 signing key (source repository / build pipeline (shared by all environments))",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "source repository / build pipeline (shared by all environments)",
+              "threats": [
+                {
+                  "id": "184603dd-3dfc-5f17-a1b5-e95d165afc1b",
+                  "threatId": "184603dd-3dfc-5f17-a1b5-e95d165afc1b",
+                  "number": 4,
+                  "title": "Shared HS256 Signing Key Committed to the Main Repository",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "Any engineer, CI job or attacker with read access to the main repository (or to any environment's settings.py artifact) can read the single HS256 signing key that all environments share, leading to forgery of production-valid tokens and total bypass of partner authentication, negatively impacting partner identity and all shipment data.\n\nDesign evidence: The signing key is defined in `config/settings.py` in the main repository so that all environments share it.",
+                  "mitigation": "Generate a distinct signing key per environment, store it in a secrets manager injected at runtime (AWS Secrets Manager, Vault, KMS), purge the key from repository history, rotate it, and move to asymmetric signing (RS256/ES256) so verifiers never hold a key capable of minting tokens.",
+                  "score": "high severity; medium likelihood / high impact"
+                },
+                {
+                  "id": "1a6d0ac7-584a-5c47-84d9-c87e01652a2f",
+                  "threatId": "1a6d0ac7-584a-5c47-84d9-c87e01652a2f",
+                  "number": 27,
+                  "title": "Signing Key Altered Through the Main Repository",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "A malicious insider or a compromised CI pipeline with write access to the main repository can change the shared HS256 key or the code that loads it, causing the Partner API (v2) to trust tokens the attacker signs while legitimate partner tokens fail, leading to forged authentication across all environments, negatively impacting partner identity and shipment data.\n\nDesign evidence: The signing key is defined in `config/settings.py` in the main repository so that all environments share it.",
+                  "mitigation": "Remove key material from the repository entirely, require signed commits and two-person review on configuration and auth code, restrict CI to OIDC-scoped short-lived credentials, and load keys from a secrets manager whose changes are separately audited and alerted.",
+                  "score": "medium severity; low likelihood / high impact"
+                },
+                {
+                  "id": "1229c60f-c327-5697-aafd-e8d8f6b37b6d",
+                  "threatId": "1229c60f-c327-5697-aafd-e8d8f6b37b6d",
+                  "number": 32,
+                  "title": "Signing Key Deleted or Diverged Across Environments",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Low",
+                  "description": "A developer or operator with repository or deployment access can delete or change the single shared signing key so that environments verify tokens against different values, leading to a total authentication outage for every partner, negatively impacting shipment creation and query availability.\n\nDesign evidence: The signing key is defined in `config/settings.py` in the main repository so that all environments share it.",
+                  "mitigation": "Manage the key in a versioned secrets manager, support overlapping verification keys via a kid-based key set during rotation, alert on verification-failure spikes, and run a post-deploy smoke test that a known-good token still validates.",
+                  "score": "low severity; low likelihood / medium impact"
+                }
+              ],
+              "isALog": false
+            }
+          },
+          {
+            "id": "66eb05de-102a-5d6b-9cbf-802f89f479cd",
+            "shape": "process",
+            "zIndex": 6,
+            "visible": true,
+            "position": {
+              "x": 620,
+              "y": 260
+            },
+            "size": {
+              "width": 160,
+              "height": 80
+            },
+            "attrs": {
+              "body": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null
+              }
+            },
+            "data": {
+              "type": "tm.Process",
+              "name": "Internal Services",
+              "description": "internal cluster microservices called by the API over plain HTTP (internal cluster network)",
+              "hasOpenThreats": true,
+              "outOfScope": false,
+              "privilegeLevel": "internal cluster network",
+              "threats": [
+                {
+                  "id": "cb104506-5cdb-515d-952d-0e03e69cf419",
+                  "threatId": "cb104506-5cdb-515d-952d-0e03e69cf419",
+                  "number": 9,
+                  "title": "Shipment Data Sniffed on Plaintext Intra-Cluster HTTP",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "An attacker with a foothold on the cluster network (a compromised pod, sidecar or node) can passively capture the plaintext HTTP calls that services make to Internal Services, leading to disclosure of shipment and customer data and of any credentials carried in those requests, negatively impacting shipment data and Internal Services.\n\nDesign evidence: Inside the cluster the services call each other over HTTP.",
+                  "mitigation": "Enforce mTLS across the cluster with a service mesh (Istio/Linkerd) or per-service certificates, disable plaintext listeners, apply Kubernetes NetworkPolicies so only the Partner API (v2) pods can reach Internal Services, and keep sensitive payloads out of URLs and logs.",
+                  "score": "high severity; medium likelihood / high impact"
+                },
+                {
+                  "id": "48974a59-bc11-5084-96bd-abddaa9ba1dd",
+                  "threatId": "48974a59-bc11-5084-96bd-abddaa9ba1dd",
+                  "number": 10,
+                  "title": "Request Tampering on Plaintext Intra-Cluster HTTP",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "An attacker positioned on the cluster network can intercept and modify the unencrypted HTTP requests and responses between the Partner API (v2) and Internal Services, leading to altered shipment data and forged operation results that appear to come from a trusted caller, negatively impacting shipment records and Internal Services.\n\nDesign evidence: Inside the cluster the services call each other over HTTP.",
+                  "mitigation": "Enforce mTLS between all cluster services so payloads are integrity-protected, sign critical request bodies where the protocol permits, reject unauthenticated callers at the mesh, and apply NetworkPolicies that permit only documented call paths.",
+                  "score": "high severity; medium likelihood / high impact"
+                },
+                {
+                  "id": "d8df2e24-21c7-52c4-a526-89d735fdc3b2",
+                  "threatId": "d8df2e24-21c7-52c4-a526-89d735fdc3b2",
+                  "number": 11,
+                  "title": "Internal Services Accept Unauthenticated Callers",
+                  "type": "Spoofing",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "An attacker with any foothold in the cluster and no credential can call Internal Services directly because the plaintext HTTP calls carry no attested caller identity, leading to invocation of internal shipment operations as if they came from the Partner API (v2), negatively impacting Internal Services and shipment records.\n\nDesign evidence: Inside the cluster the services call each other over HTTP.",
+                  "mitigation": "Require authenticated workload identity on every internal endpoint (mTLS with SPIFFE IDs, or short-lived signed service tokens), enforce it at the mesh sidecar, deny by default, and add per-endpoint authorization checks inside Internal Services.",
+                  "score": "high severity; medium likelihood / high impact"
+                },
+                {
+                  "id": "cb9690f2-91d2-5bf0-9be7-b8d9f899ac46",
+                  "threatId": "cb9690f2-91d2-5bf0-9be7-b8d9f899ac46",
+                  "number": 15,
+                  "title": "Lateral Movement from the API into Internal Services",
+                  "type": "Elevation of Privilege",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "An attacker who has compromised the Partner API (v2) through forged tokens or SQL injection can invoke Internal Services over unauthenticated plaintext HTTP and inherit the API's implicit internal trust, leading to execution of internal operations no partner was ever authorized for, negatively impacting Internal Services and shipment records.\n\nDesign evidence: Inside the cluster the services call each other over HTTP.",
+                  "mitigation": "Give Internal Services their own caller authentication and per-operation authorization rather than trusting network position, scope the API's outgoing credentials to only the operations it needs, and apply NetworkPolicies that block the API pods from unused internal endpoints.",
+                  "score": "high severity; medium likelihood / high impact"
+                },
+                {
+                  "id": "1247a2fb-c477-5e48-b547-a481d7bc445b",
+                  "threatId": "1247a2fb-c477-5e48-b547-a481d7bc445b",
+                  "number": 34,
+                  "title": "Unattributable Internal Service Invocations",
+                  "type": "Repudiation",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Low",
+                  "description": "An operator or compromised workload inside the cluster can call Internal Services over plaintext HTTP without presenting an authenticated identity and then deny the action because no caller-attributed audit record exists, leading to untraceable internal operations, negatively impacting internal audit and shipment records.\n\nDesign evidence: Inside the cluster the services call each other over HTTP.",
+                  "mitigation": "Require authenticated service identity on every internal endpoint and log caller identity, operation and request id with each request to a central append-only audit store; reject anonymous calls by default.",
+                  "score": "low severity; low likelihood / medium impact"
+                },
+                {
+                  "id": "fd8e8ff8-61f8-5636-b4da-36f052a2a1b0",
+                  "threatId": "fd8e8ff8-61f8-5636-b4da-36f052a2a1b0",
+                  "number": 35,
+                  "title": "Flooding Unauthenticated Internal HTTP Endpoints",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Low",
+                  "description": "An attacker with a foothold on the cluster network can flood the internal HTTP endpoints, which have no described authentication or rate limiting, leading to saturation of Internal Services and degraded shipment processing for all partners, negatively impacting shipment operations.\n\nDesign evidence: Inside the cluster the services call each other over HTTP.",
+                  "mitigation": "Apply NetworkPolicies restricting which pods may reach Internal Services, per-caller rate limits and timeouts in the service mesh, resource quotas and pod disruption budgets, and circuit breakers on the Partner API (v2) side.",
+                  "score": "low severity; low likelihood / medium impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "58a221dd-bdb2-5dcf-9bd0-04f317f97167",
+            "shape": "flow",
+            "zIndex": 7,
+            "visible": true,
+            "source": {
+              "cell": "67e8f189-7008-5fe0-83a5-8b3c6f3b61b2"
+            },
+            "target": {
+              "cell": "f5baea0e-8a91-586b-abbf-b1c7a62dad56"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "bearer JWT, static API key, shipment filter strings and shipment payloads"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "bearer JWT, static API key, shipment filter strings and shipment payloads (HTTPS)",
+              "protocol": "HTTPS",
+              "isEncrypted": true,
+              "isPublicNetwork": true,
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "8b7298af-cc53-5390-b1fb-446220a5e178",
+                  "threatId": "8b7298af-cc53-5390-b1fb-446220a5e178",
+                  "number": 22,
+                  "title": "Volumetric Flooding of the Public REST Endpoint",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An unauthenticated internet attacker with no credentials can send high-volume or slowloris requests to the public REST endpoint, exhausting connection and worker capacity before token validation finishes, leading to denial of service for legitimate partner traffic, negatively impacting shipment creation and query availability.\n\nDesign evidence: A REST API lets partner systems create and query shipments.",
+                  "mitigation": "Front the API with a gateway/WAF applying per-IP and per-partner rate limits, request-size and header limits, connection timeouts and bot controls; reject malformed tokens cheaply before any database work; autoscale with circuit breakers and protect the database with a bounded connection pool.",
+                  "score": "medium severity; high likelihood / medium impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "f7e741e1-ca5d-518a-8ee2-35b00d9430d4",
+            "shape": "flow",
+            "zIndex": 8,
+            "visible": true,
+            "source": {
+              "cell": "f5baea0e-8a91-586b-abbf-b1c7a62dad56"
+            },
+            "target": {
+              "cell": "82accc57-0e1c-50b9-ab1d-dff0f60d3bdb"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "SQL statements containing the partner-supplied filter string, and shipment records"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "SQL statements containing the partner-supplied filter string, and shipment records (SQL over the database driver) [encryption not stated]",
+              "protocol": "SQL over the database driver",
+              "isEncrypted": false,
+              "isPublicNetwork": true,
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "1cd96e9b-eacc-56df-b466-54b040b7a89c",
+                  "threatId": "1cd96e9b-eacc-56df-b466-54b040b7a89c",
+                  "number": 7,
+                  "title": "UNION-Based Exfiltration Through the Search Query",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "An attacker who has exploited the shipment search injection with a UNION-based payload can return every row of the shipment table, and any other table reachable by the API's database account, inside a normal API response, leading to bulk exfiltration of shipment data, negatively impacting the Shipment Database.\n\nDesign evidence: Shipment search builds its SQL by formatting the partner's filter string into the query, which lets partners use flexible filters.",
+                  "mitigation": "Parameterize every query in shipment search; give the API's DB role SELECT only on shipment columns it actually serves (no system catalogs, no key table); enforce partner row scoping in the query; cap result sizes and alert on result-volume anomalies and UNION-shaped statements.",
+                  "score": "high severity; high likelihood / high impact"
+                },
+                {
+                  "id": "95fff20d-099a-5b4b-9208-1fdde6b1c18e",
+                  "threatId": "95fff20d-099a-5b4b-9208-1fdde6b1c18e",
+                  "number": 16,
+                  "title": "Partner filter string lets an attacker modify shipment data through the query flow",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "The filter string arrives from an internet-facing partner and is concatenated straight into the SQL statement that crosses into the internal zone, so a crafted filter (stacked queries, sub-selects, UNION with UPDATE/DELETE, or comment-terminated remnants) can modify or delete shipment rows and other objects in the shared database rather than only reading them. The API has no query-parameterisation or write-guard at this boundary, so the datastore executes whatever the partner's string constructs.\n\nDesign evidence: Shipment search builds its SQL by formatting the partner's filter string into the query, which lets\npartners use flexible filters.",
+                  "mitigation": "Build the query with bound parameters / a query builder and never concatenate caller text; run API queries under a least-privilege database account limited to SELECT on the shipment views; validate filters against an allow-list of columns, operators and value types; reject statement separators and comments.",
+                  "score": "high severity; medium likelihood / high impact"
+                },
+                {
+                  "id": "36345e16-afc4-5f09-b20d-2febc14bbc69",
+                  "threatId": "36345e16-afc4-5f09-b20d-2febc14bbc69",
+                  "number": 17,
+                  "title": "Unbounded partner-supplied filters exhaust the shipment database",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "Because the partner's filter is formatted into the SQL, a partner can submit filters that produce Cartesian joins, unindexed predicates or wildcard scans with no row limit, and there is no stated cap on result size, query cost or concurrency. One authenticated partner can therefore saturate database CPU, I/O and connections and degrade or block shipment search for every other partner using the same internal datastore.\n\nDesign evidence: Shipment search builds its SQL by formatting the partner's filter string into the query, which lets\npartners use flexible filters.",
+                  "mitigation": "Enforce a mandatory LIMIT and query timeout, restrict filterable columns/operators, reject nested or cross-join constructs, apply per-partner rate limits and quotas, and run reporting-style queries against a read replica.",
+                  "score": "high severity; high likelihood / medium impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "d02a671c-0f58-549d-8f72-34f794059a0a",
+            "shape": "flow",
+            "zIndex": 9,
+            "visible": true,
+            "source": {
+              "cell": "f5baea0e-8a91-586b-abbf-b1c7a62dad56"
+            },
+            "target": {
+              "cell": "0a8944fe-594c-54c9-b911-e75958cf11d1"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "partner identifier and static API key submitted for MD5 hash comparison"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "partner identifier and static API key submitted for MD5 hash comparison (SQL over the database driver) [encryption not stated]",
+              "protocol": "SQL over the database driver",
+              "isEncrypted": false,
+              "isPublicNetwork": true,
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "bb772d7b-d5c0-5f4d-9848-1c90a2b4579c",
+                  "threatId": "bb772d7b-d5c0-5f4d-9848-1c90a2b4579c",
+                  "number": 14,
+                  "title": "API Key Hash Substitution via the Search Injection",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "An attacker who has exploited the shipment search injection can reach the API key table through the API's database connection and replace a partner's MD5 hash with the hash of a key they know, leading to authentication as that partner on the next request, negatively impacting partner identity and the API Key Store.\n\nDesign evidence: Keys are stored as MD5 hashes in the database.",
+                  "mitigation": "Isolate key material in a credential service the shipment query path cannot reach, apply least-privilege per DB role (read-only on the key table for the API), parameterize all queries, and alert on any UPDATE to the key table from the API role.",
+                  "score": "high severity; medium likelihood / high impact"
+                },
+                {
+                  "id": "c4871c2b-9ea3-5e8a-97af-349399da83ca",
+                  "threatId": "c4871c2b-9ea3-5e8a-97af-349399da83ca",
+                  "number": 18,
+                  "title": "Static API key sent to the key store in cleartext query text",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "Verification submits the partner's long-lived static API key to the key store so it can be compared against the stored hash, and the design states no encryption or channel protection for this database hop. The plaintext key can therefore surface in database statement logs, slow-query logs, error traces or a capture inside the internal zone, and because the credential is static and never rotates, one exposure grants durable API access.\n\nDesign evidence: Partners also get a static API key.",
+                  "mitigation": "Hash the presented key inside the API and send only the hash for comparison, or verify in the API against a cached, securely fetched record; require TLS to the datastore, disable statement/parameter logging for the key table, and rotate partner keys.",
+                  "score": "high severity; medium likelihood / high impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "32f78769-9912-509f-9f50-71456d37d342",
+            "shape": "flow",
+            "zIndex": 10,
+            "visible": true,
+            "source": {
+              "cell": "f5baea0e-8a91-586b-abbf-b1c7a62dad56"
+            },
+            "target": {
+              "cell": "b784a672-81f4-5228-a87b-ad4c413c68e6"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "HS256 signing/verification key and algorithm configuration loaded at startup"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "HS256 signing/verification key and algorithm configuration loaded at startup (file / configuration load)",
+              "protocol": "file / configuration load",
+              "isEncrypted": false,
+              "isPublicNetwork": true,
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "2f4f34d6-e272-5ac9-80ce-92c77e12a706",
+                  "threatId": "2f4f34d6-e272-5ac9-80ce-92c77e12a706",
+                  "number": 5,
+                  "title": "Plaintext Production Signing Key Loaded into Every Environment",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "An attacker with read access to any container image, build artifact or configuration file of any environment can read the unencrypted HS256 key as it is loaded into the Partner API (v2), leading to token forgery that is valid in production because all environments share the same key, negatively impacting partner identity and shipment data.\n\nDesign evidence: The signing key is defined in `config/settings.py` in the main repository so that all environments share it.",
+                  "mitigation": "Never ship key material inside images or config files; mount the key at runtime from a secrets manager with per-environment scoping and identity-based access (IRSA/Workload Identity); encrypt configuration artifacts and restrict who can read them; rotate after any artifact exposure.",
+                  "score": "high severity; medium likelihood / high impact"
+                }
+              ]
+            }
+          },
+          {
+            "id": "f18dd497-e013-5566-a107-6286cbcfea9d",
+            "shape": "flow",
+            "zIndex": 11,
+            "visible": true,
+            "source": {
+              "cell": "f5baea0e-8a91-586b-abbf-b1c7a62dad56"
+            },
+            "target": {
+              "cell": "66eb05de-102a-5d6b-9cbf-802f89f479cd"
+            },
+            "vertices": [],
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1.5,
+                "strokeDasharray": null,
+                "targetMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "labels": [
+              {
+                "attrs": {
+                  "text": {
+                    "text": "shipment requests and shipment/customer data"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Flow",
+              "name": "shipment requests and shipment/customer data (HTTP)",
+              "protocol": "HTTP",
+              "isEncrypted": false,
+              "isPublicNetwork": true,
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "44c696f5-1ff9-557f-9971-5a9ed6a692e6",
+                  "threatId": "44c696f5-1ff9-557f-9971-5a9ed6a692e6",
+                  "number": 19,
+                  "title": "Shipment requests to internal services can be altered on the plain HTTP hop",
+                  "type": "Tampering",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "Every request the API forwards to the internal cluster services travels over unauthenticated, unencrypted HTTP, so any party with a foothold on the cluster network (a compromised pod, a host on the same segment, ARP/DNS spoofing) can rewrite shipment filters, shipment payloads and returned records in flight. Neither endpoint can detect the modification, so altered shipment results are returned to the partner as authoritative.\n\nDesign evidence: Inside the cluster the services call each other over HTTP.",
+                  "mitigation": "Use mTLS (service mesh or application-level certs) for all internal calls, sign or MAC critical payload fields, and disable plaintext listeners so a downgraded call fails closed.",
+                  "score": "high severity; medium likelihood / high impact"
+                },
+                {
+                  "id": "d3d75c3c-c773-5e2d-8526-7daf73830e25",
+                  "threatId": "d3d75c3c-c773-5e2d-8526-7daf73830e25",
+                  "number": 20,
+                  "title": "Shipment and customer data crosses the cluster network in cleartext",
+                  "type": "Information Disclosure",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "Shipment requests and the shipment/customer data returned from internal services are carried over plain HTTP inside the cluster, so anyone able to observe that network segment - a compromised co-tenant workload, a mirrored port, a sidecar without TLS - can read partner, customer and shipment records directly. The explicit HTTPS on the partner-facing hop gives no protection once the request has been decrypted and re-issued internally.\n\nDesign evidence: Inside the cluster the services call each other over HTTP.",
+                  "mitigation": "Encrypt all internal traffic with mTLS, segment the cluster network with default-deny policy between namespaces, and minimise the customer data forwarded to internal services.",
+                  "score": "high severity; high likelihood / high impact"
+                },
+                {
+                  "id": "efb8558b-9522-5f35-99f3-f13dfec5d7b0",
+                  "threatId": "efb8558b-9522-5f35-99f3-f13dfec5d7b0",
+                  "number": 30,
+                  "title": "Rogue Internal Service Answers the API's Plaintext HTTP Call",
+                  "type": "Spoofing",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "An attacker with a foothold in the cluster network can answer or redirect the unauthenticated plaintext HTTP call the Partner API (v2) makes to Internal Services, leading to the API trusting attacker-supplied responses and processing fabricated shipment results, negatively impacting shipment records and downstream operations.\n\nDesign evidence: Inside the cluster the services call each other over HTTP.",
+                  "mitigation": "Authenticate the server side of every internal call with mTLS and verify the expected SPIFFE identity/certificate, resolve services only through cluster DNS with NetworkPolicies, and validate response schemas and signatures before use.",
+                  "score": "medium severity; low likelihood / high impact"
+                },
+                {
+                  "id": "98ad2f5f-789f-5713-ae3e-bee1052376e1",
+                  "threatId": "98ad2f5f-789f-5713-ae3e-bee1052376e1",
+                  "number": 31,
+                  "title": "Unauthenticated plain HTTP calls to internal services can be flooded or blackholed",
+                  "type": "Denial of Service",
+                  "modelType": "STRIDE",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "The API fans out to internal services over a hop that carries no authentication and no stated timeout, connection cap or circuit breaker, so an attacker on the cluster network can send forged shipment requests directly to the internal endpoints or reset/delay the API's calls. Either way the work tied to a partner request stalls, API worker capacity is consumed, and shipment queries fail for all partners.\n\nDesign evidence: Inside the cluster the services call each other over HTTP.",
+                  "mitigation": "Require authenticated (mTLS) internal calls so forged traffic is rejected, set per-call timeouts and bounded connection pools, add circuit breakers and bulkheads, and rate-limit per partner at the API edge.",
+                  "score": "medium severity; medium likelihood / medium impact"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

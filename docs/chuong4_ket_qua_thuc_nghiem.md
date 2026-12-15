@@ -1148,39 +1148,44 @@ agent's recall on these four designs is **stable over time and across unrelated 
 alone. The limitations already stated still hold: a small model, four designs written by the author, ground truth reviewed by the author,
 not yet repeated on another model or other designs.
 
-#### The "another model" limitation closed, and the agent-versus-pipeline direction reverses on a strong model (2026-12-15, DeepSeek `deepseek-v4.1-flash`, N=2)
+#### The "another model" limitation closed: the model roughly doubles recall, and the agent stops helping on a strong model (2026-12-15, DeepSeek `deepseek-v4.1-flash`, N=3)
 
 The limitation repeated throughout the section above — "not yet repeated on another model" — is now closed for module 3. The same four
 designs (d1-d4, 22 ground-truth items), the same two conditions (`secai threats --complete`, the fixed pipeline; and `secai --agent
 threats`, agent mode which auto-runs completeness), the same scorer (`eval/evaluate_design.py`, strict: correct STRIDE letter plus
-keywords), were run on DeepSeek `deepseek-v4.1-flash` — the same non-refusing strong model used for module 5 in §4.5. Two runs per design
-per condition (16 runs; `eval/results/2026-12-15/m3_deepseek/`), compared with `eval/compare_threat_runs.py --runs 2` (per-run bootstrap CI).
+keywords), were run on DeepSeek `deepseek-v4.1-flash` — the same non-refusing strong model used for module 5 in §4.5. Three runs per design
+per condition (24 runs; `eval/results/2026-12-15/m3_deepseek/`), compared with `eval/compare_threat_runs.py --runs 3` (per-run bootstrap CI).
 One integration fact mattered: DeepSeek emits *legitimately* verbose threat sets (one d1 base pass produced ~28k output tokens of
 well-formed, non-looping JSON), above the Anthropic SDK's non-streaming ceiling, so `LLM.structured()` gained an env-overridable
 `SECAI_STRUCTURED_MAX_TOKENS` and now streams above that ceiling (commit `6ad47e8`); the runs used `SECAI_STRUCTURED_MAX_TOKENS=64000`.
 
-| Condition | Run 1 | Run 2 | Strict recall (mean) | Threats/run |
-|---|---|---|---|---|
-| **Pipeline `--complete`** | 0.864 (19/22) | 0.909 (20/22) | **0.886** | 132, 99 |
-| **Agent + completeness** | 0.818 (18/22) | 0.818 (18/22) | 0.818 | 158, 143 |
+| Condition | Run 1 | Run 2 | Run 3 | Strict recall (mean) | Threats/run |
+|---|---|---|---|---|---|
+| **Pipeline `--complete`** | 0.864 (19/22) | 0.909 (20/22) | 0.909 (20/22) | **0.894** | 132, 99, 110 |
+| **Agent + completeness** | 0.818 (18/22) | 0.818 (18/22) | 0.909 (20/22) | 0.848 | 158, 143, 150 |
 
-Difference (agent − pipeline) = **−0.068**, per-run bootstrap CI95 **[−0.091, −0.045]**, excludes zero.
+Difference (agent − pipeline) = **−0.045**, per-run bootstrap CI95 **[−0.091, 0.0]** — includes zero.
 
 **Reading the result.**
 - **The model is the dominant lever, exactly as in §4.5.** Both conditions jump from the flash-lite baseline (pipeline `--complete` 0.364,
-  agent 0.439) to ~0.82-0.89 — roughly doubling strict recall — from the model swap alone, with no change to the prompt, scorer, or ground
+  agent 0.439) to ~0.85-0.89 — roughly doubling strict recall — from the model swap alone, with no change to the prompt, scorer, or ground
   truth. The strong model infers the *missing* safeguards (the omission category that flash-lite almost never found) rather than only echoing
-  weaknesses the design states outright.
-- **The agent-versus-pipeline direction reverses.** On flash-lite the agent edged the pipeline (+0.075, CIs overlapping — never significant).
-  On DeepSeek the pipeline edges the agent (−0.068 for the agent), and here the interval excludes zero. The agent emits *more* threats (≈150
-  versus ≈115 per run) but lands *fewer* true positives: on a strong model the agent's extra iteration adds volume and noise, not coverage,
-  while the single completeness pass already captures the ground truth — at a quarter of the cost (2 LLM calls versus 6-8). The elaboration
-  that compensated for a weak model is unnecessary, and mildly counterproductive, once the model is strong enough.
-- **Limitations.** N=2 only, so the bootstrap runs on two points and the "excludes zero" is directional evidence, not a tight interval; but
-  the direction is unusually clean — both agent runs score an identical 18/22, both pipeline runs score ≥19/22. Four designs written by the
-  author, 22 author-reviewed ground-truth items, DeepSeek reached through a third-party gateway (same caveats as §4.5). The reversal is a
-  claim about *this* model pair (flash-lite weak, DeepSeek strong); it predicts a model-strength threshold for when agent elaboration stops
-  paying off in threat modelling, which a third model would be needed to locate.
+  weaknesses the design states outright. This is the robust finding and it is unchanged across N.
+- **The agent no longer helps on a strong model — but the two are statistically tied, not reversed.** On flash-lite the agent edged the
+  pipeline (+0.075, CIs overlapping — never significant). On DeepSeek the pipeline has the higher mean (0.894 versus 0.848), but the bootstrap
+  interval includes zero: the two are not distinguishable on recall. What *is* clear is cost: the agent emits *more* threats (≈150 versus ≈114
+  per run) for no recall gain, at 6-8 LLM calls versus the pipeline's 2 — roughly 4× the cost for a statistically equal result. The
+  elaboration that was hoped to compensate for a weak model neither helps nor hurts recall once the model is strong; it only adds volume and
+  cost. On a strong model, prefer the pipeline `--complete` pass on efficiency grounds.
+- **A methodological note: N=2 overstated the effect, N=3 corrected it.** At N=2 both agent runs happened to score an identical 18/22, so the
+  2-point bootstrap gave a difference of −0.068 whose CI *excluded* zero — a near-degenerate interval that looked like significance. The third
+  run (agent 20/22) pulled the mean difference to −0.045 and the CI back across zero. This is a live illustration of the section's own standing
+  warning ("do not use the number from a single run"): a 2-point interval is not evidence, and the extra run was worth its cost precisely
+  because it reversed an apparent finding.
+- **Limitations.** N=3, four designs written by the author, 22 author-reviewed ground-truth items, DeepSeek reached through a third-party
+  gateway (same caveats as §4.5). The "agent stops helping" claim is about *this* model pair (flash-lite weak, DeepSeek strong) and about
+  recall only; locating a model-strength threshold, or measuring whether the agent's extra threats are *useful-but-unlabelled* rather than
+  noise, would each need more work.
 
 ### Module 2: remeasured on the tightened code (2026-11-03, Gemini `gemini-3.5-flash-lite`, agent mode, one run per design, code from commit b8ebd49 onward)
 

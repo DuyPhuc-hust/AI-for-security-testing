@@ -1,0 +1,1676 @@
+{
+  "system_summary": "An internal reporting tool for company staff: a single-page application talks to a REST API, which delegates every report read to a report service backed by a managed PostgreSQL instance. Authentication is fully delegated to the corporate OpenID Connect identity provider (JWT signed RS256, signature checked against the provider's published keys, exp/iss/aud verified on every request). Authorisation is coarse and team-based: a report is returned only when the caller's team claim matches the owning team, and that check lives in the report service. All traffic uses TLS and the mesh enforces mTLS between services; the database password and the export signing key are held in a cloud secret manager and fetched at start-up; queries are parameterised. The design describes no audit logging, no encryption at rest, no token binding or revocation, no rate limiting, and no verification of the token inside the report service itself.",
+  "components": [
+    {
+      "name": "Single-page application",
+      "kind": "browser single-page application",
+      "trust_zone": "corporate workstation network",
+      "element_type": "process",
+      "is_log": false
+    },
+    {
+      "name": "REST API",
+      "kind": "public-to-staff REST API service",
+      "trust_zone": "internal service network",
+      "element_type": "process",
+      "is_log": false
+    },
+    {
+      "name": "Report service",
+      "kind": "backend report service holding the ownership check",
+      "trust_zone": "internal service network (service mesh)",
+      "element_type": "process",
+      "is_log": false
+    },
+    {
+      "name": "Managed PostgreSQL instance",
+      "kind": "managed relational database",
+      "trust_zone": "internal data tier",
+      "element_type": "datastore",
+      "is_log": false
+    },
+    {
+      "name": "Cloud secret manager",
+      "kind": "managed secret store",
+      "trust_zone": "cloud account / managed service",
+      "element_type": "datastore",
+      "is_log": false
+    },
+    {
+      "name": "Corporate identity provider",
+      "kind": "external OpenID Connect identity provider",
+      "trust_zone": "third-party / corporate IT",
+      "element_type": "external",
+      "is_log": false
+    }
+  ],
+  "data_flows": [
+    {
+      "source": "Single-page application",
+      "destination": "Corporate identity provider",
+      "data": "OpenID Connect authentication request and the staff member's sign-in",
+      "protocol": "HTTPS (OpenID Connect)",
+      "crosses_trust_boundary": true,
+      "encrypted": "yes"
+    },
+    {
+      "source": "Corporate identity provider",
+      "destination": "Single-page application",
+      "data": "ID/access token (JWT) carrying the caller's team claim",
+      "protocol": "HTTPS (OpenID Connect redirect)",
+      "crosses_trust_boundary": true,
+      "encrypted": "yes"
+    },
+    {
+      "source": "Single-page application",
+      "destination": "REST API",
+      "data": "JWT bearer token and report requests",
+      "protocol": "HTTPS",
+      "crosses_trust_boundary": true,
+      "encrypted": "yes"
+    },
+    {
+      "source": "REST API",
+      "destination": "Corporate identity provider",
+      "data": "JWKS public signing keys and OIDC metadata",
+      "protocol": "HTTPS",
+      "crosses_trust_boundary": true,
+      "encrypted": "yes"
+    },
+    {
+      "source": "REST API",
+      "destination": "Report service",
+      "data": "Authorised report request including the caller's team claim and report identifier",
+      "protocol": "mTLS (HTTP over service mesh)",
+      "crosses_trust_boundary": true,
+      "encrypted": "yes"
+    },
+    {
+      "source": "Report service",
+      "destination": "REST API",
+      "data": "Report content belonging to the caller's team",
+      "protocol": "mTLS (HTTP over service mesh)",
+      "crosses_trust_boundary": true,
+      "encrypted": "yes"
+    },
+    {
+      "source": "REST API",
+      "destination": "Single-page application",
+      "data": "Report content as JSON",
+      "protocol": "HTTPS",
+      "crosses_trust_boundary": true,
+      "encrypted": "yes"
+    },
+    {
+      "source": "Report service",
+      "destination": "Managed PostgreSQL instance",
+      "data": "Parameterised SQL queries and report rows",
+      "protocol": "PostgreSQL over TLS",
+      "crosses_trust_boundary": true,
+      "encrypted": "yes"
+    },
+    {
+      "source": "Report service",
+      "destination": "Cloud secret manager",
+      "data": "Database password and the export signing key fetched at start-up",
+      "protocol": "HTTPS (not stated in the design)",
+      "crosses_trust_boundary": true,
+      "encrypted": "unknown"
+    }
+  ],
+  "trust_boundaries": [
+    "Corporate workstation network | internal service network (Single-page application to REST API)",
+    "Internal service network | corporate identity provider (third party)",
+    "Internal service network | cloud secret manager (cloud account / managed service)",
+    "REST API | Report service (service-to-service boundary inside the mesh)",
+    "Application services | managed PostgreSQL instance (data tier)"
+  ],
+  "assumptions": [
+    "The design does not state how the JWT is stored or moved inside the browser between sign-in and API calls; browser-storage threats assume in-memory or local-storage retention of the token.",
+    "No audit, log or SIEM store is described anywhere in the design, so logging is treated as absent rather than as a modelled datastore.",
+    "The design describes only a read path; it does not say who writes reports or how report content reaches the SPA, so write-side threats are scoped to the report service and the database.",
+    "SQL injection is not raised as a threat: the design states that the service issues parameterised queries only, and that control is taken as holding.",
+    "Tampering of report content in transit is not raised separately because TLS is stated for all traffic and mTLS between services; those stated controls are not contradicted.",
+    "Denial of service against the Single-page application in the user's browser affects no server-side asset and is therefore not raised; API-side availability is covered by the flooding threat on the Single-page application -> REST API flow.",
+    "Report service availability is covered by the database-flow query-exhaustion threat, so no separate report-service denial-of-service threat is raised.",
+    "Repudiation at the Single-page application is not raised separately because the SPA keeps no authoritative record; attribution depends on the server-side audit gap, which is captured as a REST API threat.",
+    "The Cloud secret manager is treated as a customer-configured datastore; provider-side internals are out of scope.",
+    "Provider-side infrastructure (managed PostgreSQL platform patching, identity provider operations, secret-manager internals) is out of scope under the shared responsibility model.",
+    "The design is silent on rate limiting, WAF, CSP/SRI, PKCE/nonce, token binding and revocation, row-level security, encryption at rest, image signing and audit logging; each absence is treated as an omission, not as a documented control.",
+    "The `aud` value and which client applications the API accepts are not stated; the analysis assumes only this tool's SPA is registered for that audience.",
+    "Team membership is managed at the identity provider and the tool does not re-check it between token issuances.",
+    "Authorisation is intentionally coarse (whole owning team), so access to individual reports within one's own team is assumed to be intended behaviour.",
+    "No component in the design calls a language model or acts as an AI agent, so OWASP LLM and Agentic categories are not applicable to any threat here.",
+    "Reason not accepted for Single-page application -> Corporate identity provider (Tampering) (no sentence of the design backs it): The sign-in leg is the browser's OIDC authorisation request over TLS, carrying no report data and no credential of the tool's own, so there is nothing of value to alter and on-path modification is prevented.",
+    "Reason not accepted for Single-page application -> Corporate identity provider (Information Disclosure) (no sentence of the design backs it): Nothing confidential travels on the sign-in request: the tool delegates authentication and keeps no credential of its own to leak.",
+    "Reason not accepted for Single-page application -> Corporate identity provider (Denial of Service) (no sentence of the design backs it): This leg is the staff member's own user agent being redirected to the provider; the tool issues no server-side traffic on it, so it offers no amplifier with which to degrade the provider.",
+    "No threat identified for Corporate identity provider -> Single-page application (Tampering): The token returned in the redirect is not trusted on its own: the API re-verifies its signature against the provider's published keys, accepts only RS256 and checks exp, iss and aud, so a modified token is rejected. [design: \"The API receives a JWT issued by the identity provider and validates the signature against the provider's published keys, accepts only RS256, and verifies the `exp`, `iss` and `aud` claims on every request.\"]",
+    "No threat identified for Single-page application -> REST API (Tampering): The request carries a provider-signed JWT that the API fully re-verifies before any work is done, over an encrypted channel, so an altered token or request cannot take effect. [design: \"The API receives a JWT issued by the identity provider and validates the signature against the provider's published keys, accepts only RS256, and verifies the `exp`, `iss` and `aud` claims on every request.\"]",
+    "No threat identified for Single-page application -> REST API (Information Disclosure): The only sensitive value on this leg is the bearer token, and the design states all traffic is encrypted, so it is not exposed to anyone on the network path. [design: \"All traffic, including calls between the API, the report service and the database, uses TLS.\"]",
+    "No threat identified for REST API -> Corporate identity provider (Information Disclosure): This leg retrieves only the provider's published signing keys and OIDC metadata, which are public by definition, so there is no confidential data to disclose. [design: \"The API receives a JWT issued by the identity provider and validates the signature against the provider's published keys, accepts only RS256, and verifies the `exp`, `iss` and `aud` claims on every request.\"]",
+    "No threat identified for REST API -> Report service (Tampering): The call runs inside the service mesh under mutual TLS between the two services, so its content cannot be altered or spoofed by another party on the network. [design: \"The service mesh enforces mutual TLS between services.\"]",
+    "No threat identified for REST API -> Report service (Information Disclosure): Only the caller's team claim and a report identifier travel on this leg, inside service-mesh mutual TLS; the report content itself comes back on the reverse leg. [design: \"The service mesh enforces mutual TLS between services.\"]",
+    "No threat identified for REST API -> Report service (Denial of Service): The report service accepts calls only from the mutually authenticated API inside the mesh, so no unauthenticated party can drive volume at it over this leg; load generated by staff requests is already the inbound SPA-to-API flow's threat. [design: \"The service mesh enforces mutual TLS between services.\"]",
+    "No threat identified for Report service -> REST API (Tampering): The report content is returned inside the service mesh under mutual TLS, which protects its integrity between the two services. [design: \"The service mesh enforces mutual TLS between services.\"]",
+    "No threat identified for Report service -> REST API (Denial of Service): This leg only returns the single report the API asked for, to a peer authenticated by the mesh, so it provides no way to direct traffic at the API. [design: \"The service mesh enforces mutual TLS between services.\"]",
+    "No threat identified for REST API -> Single-page application (Tampering): The response is delivered over TLS end to end, so it cannot be modified on the network path between the API and the staff member's browser. [design: \"All traffic, including calls between the API, the report service and the database, uses TLS.\"]",
+    "No threat identified for REST API -> Single-page application (Denial of Service): This leg returns one authorised report to the browser that asked for it, so no third party can be denied service through it; the API's own capacity is already the inbound flow's threat. [design: \"The API returns a report only if the caller's team claim matches the owning team; the check is made on the server in the report service.\"]",
+    "No threat identified for Report service -> Managed PostgreSQL instance (Tampering): The service issues parameterised statements only, so a caller cannot inject or alter SQL, and the connection itself is encrypted. [design: \"Reports are kept in a managed PostgreSQL instance; the service issues parameterised queries only.\"]",
+    "Reason not accepted for Report service -> Managed PostgreSQL instance (Information Disclosure) (no sentence of the design backs it): Query results return over an encrypted connection to the same service that issued the query, and no other party sits on the leg.",
+    "No threat identified for Report service -> Cloud secret manager (Tampering): The secret fetch is covered by the design's statement that all traffic is encrypted, so the database password and export signing key cannot be substituted on the wire. [design: \"All traffic, including calls between the API, the report service and the database, uses TLS.\"]",
+    "No threat identified for Report service -> Cloud secret manager (Information Disclosure): The values fetched are the database password and the export signing key, both used by this same service, so reading this leg would convey nothing the report service does not already hold. [design: \"The database password and the key used to sign exports are stored in the cloud secret manager and are fetched at start-up.\"]",
+    "No threat identified for Report service -> Cloud secret manager (Denial of Service): The secrets are fetched at start-up rather than on the request path, so secret-manager latency cannot deny service to reports already being served; the store's own availability is already the secret manager element's threat. [design: \"The database password and the key used to sign exports are stored in the cloud secret manager and are fetched at start-up.\"]",
+    "Reason not accepted for Single-page application (Repudiation) (no sentence of the design backs it): The browser application keeps no authoritative record: every action is a request to the API carrying the provider's JWT, so attribution is settled where the token is verified, not in the SPA.",
+    "No threat identified for Single-page application (Denial of Service): The SPA is a browser-side client with no server state or shared resource, so degrading it affects only the staff member's own tab and everything it shows comes from the API. [design: \"Staff of the company use a single-page application backed by a REST API to read internal reports.\"]",
+    "No threat identified for REST API (Denial of Service): Every request must carry a JWT that the API verifies - signature against the published keys, RS256 only, exp/iss/aud - before any report handling, so unauthenticated load cannot reach the report path; volume from authenticated staff is already the inbound flow's threat. [design: \"The API receives a JWT issued by the identity provider and validates the signature against the provider's published keys, accepts only RS256, and verifies the `exp`, `iss` and `aud` claims on every request.\"]",
+    "No threat identified for Report service (Denial of Service): The service is reachable only from the mutually authenticated API inside the mesh, and its downstream load is already the PostgreSQL leg's threat, so no separate element-level denial of service arises. [design: \"The service mesh enforces mutual TLS between services.\"]",
+    "No threat identified for Report service (Elevation of Privilege): The report service has no user accounts or role tiers of its own - it runs under a single service identity and performs the team check itself - so escalation would mean bypassing it from the API leg, which is already recorded. [design: \"The API returns a report only if the caller's team claim matches the owning team; the check is made on the server in the report service.\"]"
+  ],
+  "threats": [
+    {
+      "id": "T01",
+      "title": "Report service trusts the team claim asserted by its caller",
+      "stride": "Elevation of Privilege",
+      "component": "REST API -> Report service",
+      "description": "A staff member or a compromised mesh workload, with the ability to influence the request that crosses from the REST API to the report service (or to call the report service on that path), can assert an arbitrary team claim because the whole ownership decision is delegated downstream and no token verification inside the report service is described, leading to read access to every team's internal reports on the managed PostgreSQL instance.",
+      "design_evidence": "The API returns a report only if the caller's team claim matches the owning team; the check is made on the server in the report service.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Have the report service validate the same JWT itself (signature against the identity provider's JWKS, RS256 only, exp/iss/aud with an audience naming the report service) and derive the team claim only from the verified token, never from a header or body field; if user identity is propagated as a header, sign it with a short-lived service-to-service token scoped to the end-user subject; add a mesh AuthorizationPolicy allowing only the REST API workload to reach the report service.",
+      "references": [
+        "CWE-285",
+        "CWE-639",
+        "CWE-306",
+        "CWE-345",
+        "ASVS-8.3.1"
+      ],
+      "actor": "insider",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T02",
+      "title": "Replay of a stolen staff bearer token",
+      "stride": "Spoofing",
+      "component": "REST API",
+      "description": "An attacker who has captured a staff member's JWT (from a browser, a TLS-terminating proxy log or a shared workstation), with no other prerequisite, can replay it against the REST API because only signature, RS256, exp, iss and aud are checked and no sender-constrained token, token binding or revocation check is described, leading to full impersonation of that staff member's report access on all reports their team claim permits.",
+      "design_evidence": "The API receives a JWT issued by the identity provider and validates the signature against the provider's published keys, accepts only RS256, and verifies the `exp`, `iss` and `aud` claims on every request.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Issue access tokens with a lifetime of 15 minutes or less plus rotating refresh, bind tokens to the client with DPoP or mTLS-bound tokens, keep a revocation/deny-list the REST API checks on every request, and never write the raw JWT to logs or browser storage that survives the session.",
+      "references": [
+        "CWE-294",
+        "CWE-613",
+        "CWE-522",
+        "CAPEC-60"
+      ],
+      "actor": "opportunistic",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T03",
+      "title": "Over-broad read access to the database password and export signing key",
+      "stride": "Information Disclosure",
+      "component": "Cloud secret manager",
+      "description": "An engineer or workload principal holding the broad read permission that the design does not constrain, with access to the cloud account or the report service's workload identity, can read the stored database password and export signing key because both secrets sit in one secret manager fetched by the service at start-up with no least-privilege scope or separate paths described, leading to direct read/write of every report in the managed PostgreSQL instance and to forged signed exports.",
+      "design_evidence": "The database password and the key used to sign exports are stored in the cloud secret manager and are fetched at start-up.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Split the database password and the export signing key into two secrets with separate resource-scoped IAM policies; grant read only to the report service's workload identity with no standing human principals; enable secret access audit logging with alerts; rotate on a schedule; move the export key into a managed KMS/HSM that never exports private key material; prefer short-lived IAM database authentication over a static password.",
+      "references": [
+        "CWE-522",
+        "CWE-732",
+        "CWE-269",
+        "CAPEC-122"
+      ],
+      "actor": "insider",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T04",
+      "title": "Internal reports stored without encryption at rest",
+      "stride": "Information Disclosure",
+      "component": "Managed PostgreSQL instance",
+      "description": "An attacker who obtains a database snapshot, a backup copy or the underlying storage volume, through a permissive snapshot-share setting or a misconfigured backup export, can read every internal report because the design mandates TLS in transit but says nothing about storage, backup or snapshot encryption, leading to disclosure of all owning teams' report contents.",
+      "design_evidence": "Reports are kept in a managed PostgreSQL instance; the service issues parameterised queries only.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Enable storage encryption with a customer-managed KMS key, enable encryption for automated backups and snapshots, block public or cross-account snapshot sharing with an organisation policy, and add an IaC guardrail that refuses to create an unencrypted instance.",
+      "references": [
+        "CWE-311",
+        "CWE-312",
+        "ASVS-14.1.1"
+      ],
+      "actor": "opportunistic",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T05",
+      "title": "Script injection in the SPA runs with the staff member's token",
+      "stride": "Elevation of Privilege",
+      "component": "Single-page application",
+      "description": "An attacker who gets script into the single-page application, through unescaped report content or an unverified third-party library, can execute in the staff member's browser with the application's token because the design describes no output encoding, Content-Security-Policy or token-handling rule for the SPA, leading to the attacker acquiring the victim's privileges and reading every report the victim's team claim permits.",
+      "design_evidence": "Staff of the company use a single-page application backed by a REST API to read internal reports.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Encode all report content in the SPA and never render it as raw HTML; ship a strict Content-Security-Policy with nonces and no inline script; load no third-party script without Subresource Integrity; keep the access token in memory only with a short lifetime so injected script has a narrow window.",
+      "references": [
+        "CWE-79",
+        "CAPEC-63",
+        "ASVS-3.2.1"
+      ],
+      "actor": "opportunistic",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T06",
+      "title": "No audit trail of who read which report",
+      "stride": "Repudiation",
+      "component": "REST API",
+      "description": "A staff member with a valid token, with no further prerequisite, can read any report their team claim allows and later credibly deny it because the design describes no access log, correlation id or retention for report reads and the identity provider only records the sign-in, leading to an inability to attribute or dispute access to internal reports.",
+      "design_evidence": "Staff of the company use a single-page application backed by a REST API to read internal reports.",
+      "evidence_verified": true,
+      "likelihood": "high",
+      "impact": "medium",
+      "severity": "high",
+      "mitigation": "Emit a structured audit event for every report read containing the subject from the verified token, team claim, report id, outcome, timestamp and a request id, write it to an append-only store with its own access control and retention, and propagate the request id from the REST API into the report service logs.",
+      "references": [
+        "CWE-778",
+        "CWE-223",
+        "ASVS-16.3.3"
+      ],
+      "actor": "insider",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T07",
+      "title": "Token validation stalls on the identity provider's key endpoint",
+      "stride": "Denial of Service",
+      "component": "REST API -> Corporate identity provider",
+      "description": "The API validates every request against signing keys retrieved from the provider, and the design states no key caching, timeout or fallback; provider latency or an outage at key retrieval therefore stalls or fails all authenticated requests, turning a provider problem into an API outage.",
+      "design_evidence": "The API receives a JWT issued by the identity provider and validates the signature against the provider's published keys, accepts only RS256, and verifies the `exp`, `iss` and `aud` claims on every request.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Cache the provider's JWKS with a long TTL, refresh it in the background and keep the last good key set on retrieval failure, and apply connect/read timeouts plus a circuit breaker so validation fails fast instead of blocking request threads.",
+      "references": [
+        "CWE-400",
+        "CWE-703",
+        "CAPEC-125"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T08",
+      "title": "Signing-key substitution on the identity provider key fetch",
+      "stride": "Tampering",
+      "component": "REST API -> Corporate identity provider",
+      "description": "An attacker who can intercept or redirect the JWKS retrieval on this flow, through DNS or route hijacking or a compromised proxy on the path, can serve their own public keys because the entire trust decision rests on validating signatures against the provider's keys fetched at runtime with no pinning described, leading to forged tokens being accepted for any user and any team on the REST API.",
+      "design_evidence": "The API receives a JWT issued by the identity provider and validates the signature against the provider's published keys, accepts only RS256, and verifies the `exp`, `iss` and `aud` claims on every request.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Fetch JWKS over HTTPS with full certificate validation and HSTS, use OIDC discovery from a pinned issuer URL, cache keys and refresh on an unknown `kid` with a minimum refresh interval, pin the issuer's CA or keys in configuration, and alert on any unexpected key rollover.",
+      "references": [
+        "CWE-345",
+        "CWE-347",
+        "CWE-494",
+        "CAPEC-473"
+      ],
+      "actor": "apt",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T09",
+      "title": "Compromise of the corporate identity provider or an issuer key",
+      "stride": "Spoofing",
+      "component": "Corporate identity provider",
+      "description": "An attacker who compromises the corporate identity provider, its RS256 signing key or a privileged administrative account can mint tokens for any staff member with any team claim because the tool performs no identity check of its own and trusts every token that provider signs, leading to read access to all internal reports held in the managed PostgreSQL instance.",
+      "design_evidence": "Sign-in is delegated entirely to the corporate identity provider (OpenID Connect).",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Restrict and monitor identity-provider signing-key and administrator operations, require hardware-backed MFA for those administrators, alert in the REST API on any key rollover, and keep an issuer allow-list in configuration so trust in a compromised issuer can be withdrawn quickly.",
+      "references": [
+        "CWE-290",
+        "CWE-345",
+        "CAPEC-115"
+      ],
+      "actor": "apt",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T10",
+      "title": "Replacement of the export signing key in the secret manager",
+      "stride": "Tampering",
+      "component": "Cloud secret manager",
+      "description": "An attacker with write permission on the secret store, obtained through an over-permissive IAM role or a compromised deployment identity, can replace the signing key the report service fetches at start-up because the design describes no key-version pinning, dual control or integrity check on that secret, leading to forged exports that downstream consumers accept as genuine.",
+      "design_evidence": "The database password and the key used to sign exports are stored in the cloud secret manager and are fetched at start-up.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Hold the signing key in a managed KMS/HSM with non-exportable keys, require change approval and dual control on any version change, pin the key version the service uses at start-up, publish the verification key so consumers validate signatures, and alert on every new secret version.",
+      "references": [
+        "CWE-345",
+        "CWE-347",
+        "CWE-732",
+        "CAPEC-473"
+      ],
+      "actor": "insider",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T11",
+      "title": "Any mesh workload can call the report service directly",
+      "stride": "Spoofing",
+      "component": "Report service",
+      "description": "An attacker who holds any workload identity inside the service mesh, for example after compromising a neighbouring pod, can call the report service directly and bypass the REST API because the design states only that mutual TLS is enforced and describes no caller authorisation policy, leading to report access under an arbitrary team claim.",
+      "design_evidence": "The service mesh enforces mutual TLS between services.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Apply a default-deny mesh AuthorizationPolicy so only the REST API's workload identity may call the report service, keep the report service in its own namespace with NetworkPolicy, enforce JWT validation inside the report service regardless of caller, and rotate and scope workload certificates per service account.",
+      "references": [
+        "CWE-306",
+        "CWE-284",
+        "ASVS-8.2.1"
+      ],
+      "actor": "insider",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T12",
+      "title": "Report ownership and content tampering through the database",
+      "stride": "Tampering",
+      "component": "Managed PostgreSQL instance",
+      "description": "An attacker who has obtained the shared database password (for example through the secret-manager disclosure threat) or any database-level account can change a report's owning-team value or its content because ownership is stored as ordinary data and the design describes no row-level security or change audit, leading to that attacker reading other teams' reports and to falsified reports being presented to staff.",
+      "design_evidence": "Each report has an owning team.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Enforce PostgreSQL row-level security keyed on the owning team with the team set per transaction from the verified token, use least-privilege database roles with no broad UPDATE on the ownership column, and record ownership and content changes in an append-only audit table.",
+      "references": [
+        "CWE-639",
+        "CWE-284",
+        "CWE-732"
+      ],
+      "actor": "insider",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T13",
+      "title": "Unbounded report queries exhaust the database",
+      "stride": "Denial of Service",
+      "component": "Report service -> Managed PostgreSQL instance",
+      "description": "An authenticated staff member or a scripted client, with a valid token for any team, can issue repeated large report requests that the report service turns into unbounded queries because the design describes no pagination cap, statement timeout or connection-pool limit on this path, leading to the managed PostgreSQL instance being saturated and every team's reports becoming unavailable.",
+      "design_evidence": "Reports are kept in a managed PostgreSQL instance; the service issues parameterised queries only.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Enforce server-side pagination and a maximum row count, set statement_timeout and idle_in_transaction_session_timeout on the service's database role, cap the connection pool size, and add per-user request quotas at the REST API.",
+      "references": [
+        "CWE-770",
+        "CWE-400",
+        "CAPEC-125"
+      ],
+      "actor": "negligent",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T14",
+      "title": "Request flooding of the REST API from the staff network",
+      "stride": "Denial of Service",
+      "component": "Single-page application -> REST API",
+      "description": "An attacker on the corporate network, or a runaway client script, with any path to the API, can flood the REST API with report requests because the design describes no rate limiting, request-size limit or gateway in front of the API, leading to the API and the report service being unavailable to staff.",
+      "design_evidence": "Staff of the company use a single-page application backed by a REST API to read internal reports.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Apply per-user and per-source rate limits plus request-size limits at the ingress, cache the identity provider's keys in memory instead of fetching them per request, add timeouts and circuit breakers on the REST API to report service hop, and alert on anomalous request rates.",
+      "references": [
+        "CWE-770",
+        "CWE-799",
+        "CAPEC-125"
+      ],
+      "actor": "opportunistic",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T15",
+      "title": "OIDC redirect interception at the identity provider",
+      "stride": "Spoofing",
+      "component": "Single-page application -> Corporate identity provider",
+      "description": "An attacker who registers a look-alike client at the identity provider or manipulates the redirect URI, with control of a redirect target or a laxly validated client registration, can capture the authorization response because the design delegates sign-in to OpenID Connect but describes no PKCE, state/nonce binding or redirect-URI allow-list, leading to tokens issued for the staff member being used to read that team's reports.",
+      "design_evidence": "Sign-in is delegated entirely to the corporate identity provider (OpenID Connect).",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Use the authorisation-code flow with PKCE and a per-request state and nonce, register an exact redirect-URI allow-list with the identity provider, verify the ID token nonce and audience, and reject any token issued to a client other than this tool.",
+      "references": [
+        "CWE-384",
+        "CWE-601",
+        "CWE-352",
+        "CAPEC-62"
+      ],
+      "actor": "opportunistic",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T16",
+      "title": "Token exposure through the browser redirect or referrer",
+      "stride": "Information Disclosure",
+      "component": "Corporate identity provider -> Single-page application",
+      "description": "An attacker who can read the URL returned on this flow, through browser history on a shared workstation, a Referer header sent to an external resource, or a proxy log, can obtain the JWT because the design does not state how the token is transported back into the SPA, leading to impersonation of the staff member's report access.",
+      "design_evidence": "The tool has no login form and stores no credentials.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Use the authorisation-code flow with a code exchange so tokens never appear in a URL, set Referrer-Policy: no-referrer on the SPA, avoid persisting tokens in localStorage on shared machines, and keep token lifetimes short.",
+      "references": [
+        "CWE-598",
+        "CWE-200",
+        "CWE-522"
+      ],
+      "actor": "negligent",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T17",
+      "title": "Tampered report data is signed into an export",
+      "stride": "Tampering",
+      "component": "Report service",
+      "description": "An attacker who can alter the report rows or the data the report service assembles, using the database credential or a compromised dependency in the service, can have falsified content signed with the export key because the design describes signing exports but no integrity check of the content before signing, leading to downstream consumers trusting a forged report as official.",
+      "design_evidence": "The database password and the key used to sign exports are stored in the cloud secret manager and are fetched at start-up.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Sign a canonical hashed representation of the export that includes report id, owning team, generation timestamp and content hash, log every export with the requesting subject and content hash, restrict who can trigger an export, and re-verify source rows before signing.",
+      "references": [
+        "CWE-345",
+        "CWE-347",
+        "CWE-353"
+      ],
+      "actor": "insider",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T18",
+      "title": "Report service database credentials bypass the team check",
+      "stride": "Information Disclosure",
+      "component": "Report service",
+      "description": "An attacker who compromises the report service or one of its dependencies, with code execution or a crafted query path in the service, can read every team's reports directly because the single database credential fetched at start-up is not described as row-level restricted and all tenant separation lives in application code, leading to full read access to the report store.",
+      "design_evidence": "Reports are kept in a managed PostgreSQL instance; the service issues parameterised queries only.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Enable PostgreSQL row-level security on the report table keyed on the owning team, use a least-privilege database role, set the current team per transaction from the verified token so a crafted query cannot widen scope, and alert on queries that run without a team predicate.",
+      "references": [
+        "CWE-639",
+        "CWE-284",
+        "CWE-566"
+      ],
+      "actor": "insider",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T19",
+      "title": "Tampering with the SPA bundle served to staff",
+      "stride": "Tampering",
+      "component": "Single-page application",
+      "description": "An attacker who can modify the JavaScript staff download, through a compromised build pipeline, a malicious package dependency or a weakly controlled static host, can alter the reports displayed or exfiltrate the session token because the design describes no integrity or provenance control for the SPA, leading to staff acting on falsified internal reports and to token theft.",
+      "design_evidence": "Staff of the company use a single-page application backed by a REST API to read internal reports.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Sign builds and verify provenance at deploy time, serve assets with Subresource Integrity where applicable, pin and scan npm dependencies, publish a Content-Security-Policy that blocks unknown script origins, and monitor the deployed asset hashes for unexpected change.",
+      "references": [
+        "CWE-494",
+        "CWE-829",
+        "CWE-1104"
+      ],
+      "actor": "supply-chain",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T20",
+      "title": "Deployment tampering disables token validation in the REST API",
+      "stride": "Tampering",
+      "component": "REST API",
+      "description": "An attacker who can change the REST API's image or runtime configuration, through deploy rights or a compromised pipeline, can weaken the RS256/iss/aud validation it performs because that validation is the only gate in front of the report service and no image signing or config-integrity control is described, leading to acceptance of attacker-chosen tokens for any user and any team.",
+      "design_evidence": "The API receives a JWT issued by the identity provider and validates the signature against the provider's published keys, accepts only RS256, and verifies the `exp`, `iss` and `aud` claims on every request.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Sign images and enforce admission control on verified provenance, keep issuer, audience and algorithm values in immutable configuration managed through IaC with review, add a start-up self-test that fails closed if validation is misconfigured, and separate deploy rights from code ownership.",
+      "references": [
+        "CWE-494",
+        "CWE-345",
+        "CWE-1104"
+      ],
+      "actor": "insider",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T21",
+      "title": "Workload identity reuse to pull secrets from the secret manager",
+      "stride": "Elevation of Privilege",
+      "component": "Report service -> Cloud secret manager",
+      "description": "An attacker who can schedule a pod in the report service's identity or steal its workload credentials, with a foothold in the cluster, can call the secret manager on this flow and fetch the database password and export signing key because no audience restriction or proof-of-workload is described for the secret fetch, leading to direct database access that bypasses every application-level team check.",
+      "design_evidence": "The database password and the key used to sign exports are stored in the cloud secret manager and are fetched at start-up.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Bind the secret-read permission to one workload identity with an audience-restricted, short-TTL projected service-account token, deny secret reads from every other principal, alert on reads from unexpected source workloads, and prefer dynamic database credentials issued per instance.",
+      "references": [
+        "CWE-522",
+        "CWE-269",
+        "CWE-732",
+        "CAPEC-122"
+      ],
+      "actor": "insider",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T22",
+      "title": "Stale team claim keeps access after a team change or leaver event",
+      "stride": "Elevation of Privilege",
+      "component": "REST API",
+      "description": "A staff member who has moved to another team or left the company, holding a still-valid token, can keep reading their former team's reports because authorisation is derived only from the team claim in the JWT and the design describes no re-check against a current directory or revocation list, leading to continued access to reports they should no longer see.",
+      "design_evidence": "The API returns a report only if the caller's team claim matches the owning team; the check is made on the server in the report service.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Keep access tokens to 15 minutes or less, invalidate sessions on team change and leaver events through the identity provider's back-channel logout or a revocation list checked by the REST API, and re-evaluate the team claim against the directory for sensitive reports.",
+      "references": [
+        "CWE-613",
+        "CWE-672"
+      ],
+      "actor": "negligent",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T23",
+      "title": "Look-alike SPA proxy captures the staff session",
+      "stride": "Spoofing",
+      "component": "Single-page application",
+      "description": "An attacker who lures staff to a reverse-proxy copy of the single-page application, with a convincing internal-looking domain, can relay the real sign-in and capture the issued token because the design describes no origin or audience binding of the token and staff have no in-app way to verify the genuine deployment, leading to the attacker acting as the staff member against the REST API.",
+      "design_evidence": "The tool has no login form and stores no credentials.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Bind tokens to the tool's origin and audience, serve the tool only from a stable internal domain with HSTS and a verified certificate, use DPoP-bound tokens so a relayed token cannot be replayed from another client, and direct staff to the tool only from the intranet portal.",
+      "references": [
+        "CWE-290",
+        "CWE-346",
+        "CAPEC-154"
+      ],
+      "actor": "opportunistic",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T24",
+      "title": "Deletion or locking of report tables with the shared database credential",
+      "stride": "Denial of Service",
+      "component": "Managed PostgreSQL instance",
+      "description": "An attacker who has obtained the database password, through the secret-manager disclosure threat, can drop or lock report tables or exhaust storage because the design describes no separation between read and write roles and no backup or restore objective for the instance, leading to reports being unavailable or lost for every team.",
+      "design_evidence": "Reports are kept in a managed PostgreSQL instance; the service issues parameterised queries only.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Use least-privilege roles with a read-only role for the query path and DDL restricted to a migration role, enable automated backups with point-in-time recovery and periodically tested restores, set storage quotas and alerts, and require change approval for schema operations.",
+      "references": [
+        "CWE-732",
+        "CWE-400"
+      ],
+      "actor": "insider",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T25",
+      "title": "REST API relays report content on the report service's word alone",
+      "stride": "Information Disclosure",
+      "component": "Report service -> REST API",
+      "description": "The team-ownership decision is taken only inside the report service; the API accepts whatever report content comes back on this leg without independently checking the caller's team claim against the report. A defect or a mis-scoped query in the report service, or a team claim forwarded inconsistently by the API, therefore exposes another team's report to the caller with no second line of defence.",
+      "design_evidence": "The API returns a report only if the caller's team claim matches the owning team; the check is made on the server in the report service.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Re-assert the ownership decision at the API as defence in depth, return only the report fields the caller's team needs, and add tests asserting that a token without the owning team claim never receives report content.",
+      "references": [
+        "CWE-863",
+        "CWE-285",
+        "OWASP ASVS V8.2"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T26",
+      "title": "Corporate sign-in outage makes the whole tool unusable",
+      "stride": "Denial of Service",
+      "component": "Corporate identity provider -> Single-page application",
+      "description": "Single sign-on is the only way in and the tool keeps no session of its own; if the provider is unavailable, throttles the client, or the client registration breaks, no staff member can obtain a token and the reporting tool is down, with no fallback or monitoring stated.",
+      "design_evidence": "Sign-in is delegated entirely to the corporate identity provider (OpenID Connect).",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Monitor provider availability and the client registration, tune token/session lifetimes so short outages are survivable, and agree a break-glass procedure with the identity team.",
+      "references": [
+        "CWE-703",
+        "CAPEC-125"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T27",
+      "title": "Report enumeration across teams through response differences",
+      "stride": "Information Disclosure",
+      "component": "REST API",
+      "description": "An authenticated staff member, with a valid token for their own team, can probe report identifiers belonging to other teams because the only stated check is the team-claim comparison and the design describes no uniform not-found response, object-level logging or rate limit for failed lookups, leading to disclosure of other teams' report identifiers, titles and existence.",
+      "design_evidence": "The API returns a report only if the caller's team claim matches the owning team; the check is made on the server in the report service.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "low",
+      "severity": "low",
+      "mitigation": "Return an identical not-found response for both missing reports and reports owned by another team, use unguessable report identifiers, log and alert on repeated cross-team lookups by the same subject, and rate limit failed lookups per user.",
+      "references": [
+        "CWE-639",
+        "CWE-209",
+        "CWE-200"
+      ],
+      "actor": "insider",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T28",
+      "title": "Report content left in browser storage on shared workstations",
+      "stride": "Information Disclosure",
+      "component": "Single-page application",
+      "description": "A staff member or a later user of the same shared workstation, with access to the browser profile, can recover report content from cache, history or local storage because the design describes no cache-control, client-side retention or sign-out clearing rule for the SPA, leading to disclosure of internal reports to unauthorised colleagues.",
+      "design_evidence": "Staff of the company use a single-page application backed by a REST API to read internal reports.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "low",
+      "severity": "low",
+      "mitigation": "Send Cache-Control: no-store on report responses, hold report data in memory only and clear it on sign-out and tab close, keep report identifiers out of the URL, and enforce a short idle timeout in the SPA.",
+      "references": [
+        "CWE-525",
+        "CWE-200",
+        "CWE-522"
+      ],
+      "actor": "negligent",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T29",
+      "title": "Secret deletion or unavailability blocks service start-up",
+      "stride": "Denial of Service",
+      "component": "Cloud secret manager",
+      "description": "An actor with delete or disable rights on the secret store, or an outage of the secret manager during a restart, can make the database password and signing key unavailable because the design says the secrets are fetched only at start-up with no cached fallback or retry policy described, leading to the report service failing to start and reports being unavailable to all teams.",
+      "design_evidence": "The database password and the key used to sign exports are stored in the cloud secret manager and are fetched at start-up.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "medium",
+      "severity": "low",
+      "mitigation": "Enable deletion protection and a soft-delete recovery window on both secrets, cache the fetched value in memory with bounded retry and back-off at start-up, use short-lived dynamic database credentials so re-authentication is possible, and alert on secret-fetch failures.",
+      "references": [
+        "CWE-693",
+        "CWE-522"
+      ],
+      "actor": "negligent",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T30",
+      "title": "Insider edits to reports leave no trace in the service",
+      "stride": "Repudiation",
+      "component": "Report service",
+      "description": "A privileged insider or a compromised service instance, with database write access through the service, can change or delete report rows without an attributable record because the design describes no audit trail at the report service and the database is the only record of the change, leading to staff being unable to prove what a report said or who changed it.",
+      "design_evidence": "Reports are kept in a managed PostgreSQL instance; the service issues parameterised queries only.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "medium",
+      "severity": "low",
+      "mitigation": "Write every report change to an append-only audit table or external log with the acting subject, request id and before/after content hashes, restrict direct write access to the service's role, enable pgaudit on the instance, and ship database logs off the instance.",
+      "references": [
+        "CWE-778",
+        "CWE-223"
+      ],
+      "actor": "insider",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T31",
+      "title": "Identity provider audit records are the only evidence of sign-in",
+      "stride": "Repudiation",
+      "component": "Corporate identity provider",
+      "description": "A staff member whose account was used can dispute having signed in because the tool keeps no record of its own and relies on the external provider's logs, whose retention and access sit outside the tool's control, leading to unattributable access to internal reports during a dispute.",
+      "design_evidence": "Sign-in is delegated entirely to the corporate identity provider (OpenID Connect).",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "medium",
+      "severity": "low",
+      "mitigation": "Export the identity provider's authentication events into the organisation's own SIEM with a defined retention period, and correlate them with the tool's per-report audit events using the token's `sub` and `jti` claims.",
+      "references": [
+        "CWE-778",
+        "CWE-223"
+      ],
+      "actor": "insider",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T32",
+      "title": "Report JSON persists in browser and proxy caches",
+      "stride": "Information Disclosure",
+      "component": "REST API -> Single-page application",
+      "description": "Report content is handed to a browser application as JSON and the design states no cache directives or client-side storage rules for it, so reports can persist in the HTTP/disk cache or an intermediary proxy on a shared corporate workstation and be read by a different person using that machine.",
+      "design_evidence": "Staff of the company use a single-page application backed by a REST API to read internal reports.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "low",
+      "severity": "low",
+      "mitigation": "Send Cache-Control: no-store (and Pragma) on report responses, keep report content out of localStorage/IndexedDB, and clear in-memory report state on sign-out.",
+      "references": [
+        "CWE-524",
+        "CWE-525",
+        "OWASP ASVS V8.3"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    }
+  ],
+  "checks": {
+    "stride_cells": {
+      "expected": 53,
+      "missing": [
+        [
+          "Single-page application",
+          "process",
+          "Repudiation"
+        ],
+        [
+          "Single-page application -> Corporate identity provider",
+          "flow",
+          "Tampering"
+        ],
+        [
+          "Single-page application -> Corporate identity provider",
+          "flow",
+          "Information Disclosure"
+        ],
+        [
+          "Single-page application -> Corporate identity provider",
+          "flow",
+          "Denial of Service"
+        ],
+        [
+          "Report service -> Managed PostgreSQL instance",
+          "flow",
+          "Information Disclosure"
+        ]
+      ],
+      "ruled_out": 19
+    },
+    "rules": [
+      {
+        "rule": "dos-risky-access-across-trust-boundary",
+        "cwe": "CWE-400",
+        "element": "Corporate identity provider -> Single-page application",
+        "expected": [
+          "Denial of Service"
+        ],
+        "met": true,
+        "why": "an untrusted source reaches a process across a trust boundary"
+      },
+      {
+        "rule": "missing-authentication",
+        "cwe": "CWE-306",
+        "element": "Corporate identity provider -> Single-page application",
+        "expected": [
+          "Spoofing",
+          "Elevation of Privilege"
+        ],
+        "met": true,
+        "why": "who is calling must be established where an untrusted source reaches a process"
+      },
+      {
+        "rule": "unguarded-direct-datastore-access",
+        "cwe": "CWE-501",
+        "element": "Report service -> Managed PostgreSQL instance",
+        "expected": [
+          "Elevation of Privilege",
+          "Tampering",
+          "Information Disclosure"
+        ],
+        "met": true,
+        "why": "a flow reaches a data store directly across a trust boundary"
+      },
+      {
+        "rule": "unencrypted-communication",
+        "cwe": "CWE-319",
+        "element": "Report service -> Cloud secret manager",
+        "expected": [
+          "Information Disclosure",
+          "Tampering"
+        ],
+        "met": false,
+        "why": "the flow carries Database password and the export signing key fetched at start-up and the design does not say if it is encrypted"
+      },
+      {
+        "rule": "unguarded-direct-datastore-access",
+        "cwe": "CWE-501",
+        "element": "Report service -> Cloud secret manager",
+        "expected": [
+          "Elevation of Privilege",
+          "Tampering",
+          "Information Disclosure"
+        ],
+        "met": true,
+        "why": "a flow reaches a data store directly across a trust boundary"
+      },
+      {
+        "rule": "unencrypted-asset",
+        "cwe": "CWE-311",
+        "element": "Cloud secret manager",
+        "expected": [
+          "Information Disclosure"
+        ],
+        "met": true,
+        "why": "the store receives credentials or personal/payment data"
+      }
+    ],
+    "references": {
+      "checked": 96,
+      "unknown": []
+    },
+    "llm": {
+      "components": [],
+      "invalid": []
+    },
+    "asi": {
+      "components": [],
+      "invalid": []
+    }
+  },
+  "input_notes": [
+    "Threat evidence found verbatim in the design: 32/32."
+  ],
+  "unaddressed": [],
+  "ruled_out": [
+    "corporate identity provider -> single-page application|tampering",
+    "single-page application -> rest api|tampering",
+    "single-page application -> rest api|information disclosure",
+    "rest api -> corporate identity provider|information disclosure",
+    "rest api -> report service|tampering",
+    "rest api -> report service|information disclosure",
+    "rest api -> report service|denial of service",
+    "report service -> rest api|tampering",
+    "report service -> rest api|denial of service",
+    "rest api -> single-page application|tampering",
+    "rest api -> single-page application|denial of service",
+    "report service -> managed postgresql instance|tampering",
+    "report service -> cloud secret manager|tampering",
+    "report service -> cloud secret manager|information disclosure",
+    "report service -> cloud secret manager|denial of service",
+    "single-page application|denial of service",
+    "rest api|denial of service",
+    "report service|denial of service",
+    "report service|elevation of privilege"
+  ],
+  "library_gaps": [
+    {
+      "sid": "AC14",
+      "title": "Catching exception throw/signal from privileged block",
+      "severity": "Very High",
+      "likelihood": "Low",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Application Architects must be careful to design callback, signal, and similar asynchronous constructs such that they shed excess privilege prior to handing control to user-written (thus untrusted) code.Application Architects must be carefu",
+      "capec": [
+        "236"
+      ],
+      "cwe": [
+        "270"
+      ]
+    },
+    {
+      "sid": "AC17",
+      "title": "Session Hijacking - ServerSide",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Properly encrypt and sign identity tokens in transit, and use industry standard session key generation mechanisms that utilize high amount of entropy to generate the session key. Many standard web and application servers will perform this t",
+      "capec": [
+        "593"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "AC18",
+      "title": "Session Hijacking - ClientSide",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Properly encrypt and sign identity tokens in transit, and use industry standard session key generation mechanisms that utilize high amount of entropy to generate the session key. Many standard web and application servers will perform this t",
+      "capec": [
+        "593"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "AC24",
+      "title": "Use of hardcoded credentials",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Avoid hardcoded credentials. If you have to use hardcoded credentials make is possible to change the credentials or to deactivate them. A typical design is to use a \"first login\"-mode which forces the user to create new credentials, on the ",
+      "capec": [],
+      "cwe": [
+        "798",
+        "259",
+        "321"
+      ]
+    },
+    {
+      "sid": "HA01",
+      "title": "Path Traversal",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: Configure the access control correctly. Design: Enforce principle of least privilege. Design: Execute programs with constrained privileges, so parent process does not open up further vulnerabilities. Ensure that all directories, tem",
+      "capec": [
+        "126"
+      ],
+      "cwe": [
+        "22"
+      ]
+    },
+    {
+      "sid": "INP02",
+      "title": "Overflow Buffers",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Use a language or compiler that performs automatic bounds checking. Use secure functions not vulnerable to buffer overflow. If you have to use dangerous functions, make sure that you do boundary checking. Compiler-based canary mechanisms su",
+      "capec": [
+        "100"
+      ],
+      "cwe": [
+        "120",
+        "119",
+        "680"
+      ]
+    },
+    {
+      "sid": "INP05",
+      "title": "Command Line Execution through SQL Injection",
+      "severity": "Very High",
+      "likelihood": "Low",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Disable MSSQL xp_cmdshell directive on the databaseProperly validate the data (syntactically and semantically) before writing it to the database. Do not implicitly trust the data stored in the database. Re-validate it prior to usage to make",
+      "capec": [
+        "108"
+      ],
+      "cwe": [
+        "89",
+        "74",
+        "20",
+        "78",
+        "114"
+      ]
+    },
+    {
+      "sid": "INP06",
+      "title": "SQL Injection through SOAP Parameter Tampering",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Properly validate and sanitize/reject user input at the service provider. Ensure that prepared statements or other mechanism that enables parameter binding is used when accessing the database in a way that would prevent the attackers' suppl",
+      "capec": [
+        "110"
+      ],
+      "cwe": [
+        "89",
+        "20"
+      ]
+    },
+    {
+      "sid": "INP07",
+      "title": "Buffer Manipulation",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "To help protect an application from buffer manipulation attacks, a number of potential mitigations can be leveraged. Before starting the development of the application, consider using a code language (e.g., Java) or compiler that limits the",
+      "capec": [
+        "123"
+      ],
+      "cwe": [
+        "119"
+      ]
+    },
+    {
+      "sid": "INP38",
+      "title": "DOM-Based XSS",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Use browser technologies that do not allow client-side scripting.Utilize proper character encoding for all output produced within client-site scripts manipulating the DOM.Ensure that all user-supplied input is validated before use.",
+      "capec": [
+        "588"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP39",
+      "title": "Reflected XSS",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Use browser technologies that do not allow client-side scripting.Utilize strict type, character, and encoding enforcement.Ensure that all user-supplied input is validated before use.",
+      "capec": [
+        "591"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP40",
+      "title": "Stored XSS",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Use browser technologies that do not allow client-side scripting.Utilize strict type, character, and encoding enforcement.Ensure that all user-supplied input is validated before being stored.",
+      "capec": [
+        "592"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "SC02",
+      "title": "XSS Targeting Non-Script Elements",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "In addition to the traditional input fields, all other user controllable inputs, such as image tags within messages or the likes, must also be subjected to input validation. Such validation should ensure that content that can be potentially",
+      "capec": [
+        "18"
+      ],
+      "cwe": [
+        "80"
+      ]
+    },
+    {
+      "sid": "AA04",
+      "title": "Exploiting Trust in Client",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: Ensure that client process and/or message is authenticated so that anonymous communications and/or messages are not accepted by the system.Design: Do not rely on client validation or encoding for security purposes.Design: Utilize di",
+      "capec": [
+        "22"
+      ],
+      "cwe": [
+        "287"
+      ]
+    },
+    {
+      "sid": "AC04",
+      "title": "XML Schema Poisoning",
+      "severity": "High",
+      "likelihood": "Low",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Design: Protect the schema against unauthorized modification. Implementation: For applications that use a known schema, use a local copy or a known good repository instead of the schema reference supplied in the XML document. Additionally, ",
+      "capec": [
+        "146"
+      ],
+      "cwe": [
+        "15",
+        "472"
+      ]
+    },
+    {
+      "sid": "AC10",
+      "title": "Exploiting Incorrectly Configured SSL",
+      "severity": "High",
+      "likelihood": "Low",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Usage of configuration settings, such as stream ciphers vs. block ciphers and setting timeouts on SSL sessions to extremely low values lessens the potential impact. Use of later versions of TLS (e.g. TLS 1.1+) can also be effective, but not",
+      "capec": [
+        "217"
+      ],
+      "cwe": [
+        "201"
+      ]
+    },
+    {
+      "sid": "AC15",
+      "title": "Schema Poisoning",
+      "severity": "High",
+      "likelihood": "Low",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Design: Protect the schema against unauthorized modification.Implementation: For applications that use a known schema, use a local copy or a known good repository instead of the schema reference supplied in the schema document.Implementatio",
+      "capec": [
+        "271"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "AC16",
+      "title": "Session Credential Falsification through Prediction",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Use a strong source of randomness to generate a session ID.Use adequate length session IDs. Do not use information available to the user in order to generate session ID (e.g., time).Ideas for creating random numbers are offered by Eastlake ",
+      "capec": [
+        "59"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "API01",
+      "title": "Exploit Test APIs",
+      "severity": "High",
+      "likelihood": "Low",
+      "targets": [
+        "Process",
+        "Lambda"
+      ],
+      "mitigation": "Ensure that production systems to not contain sample or test APIs and that these APIs are only used in development environments.",
+      "capec": [
+        "121"
+      ],
+      "cwe": [
+        "489"
+      ]
+    },
+    {
+      "sid": "CR03",
+      "title": "Dictionary-based Password Attack",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Process",
+        "Server"
+      ],
+      "mitigation": "Create a strong password policy and ensure that your system enforces this policy.Implement an intelligent password throttling mechanism. Care must be taken to assure that these mechanisms do not excessively enable account lockout attacks su",
+      "capec": [
+        "16"
+      ],
+      "cwe": [
+        "521",
+        "262",
+        "263"
+      ]
+    },
+    {
+      "sid": "CR06",
+      "title": "Communication Channel Manipulation",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Encrypt all sensitive communications using properly-configured cryptography.Design the communication system such that it associates proper authentication/authorization with each channel/message.",
+      "capec": [
+        "216"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP01",
+      "title": "Buffer Overflow via Environment Variables",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Lambda",
+        "Process"
+      ],
+      "mitigation": "Do not expose environment variable to the user.Do not use untrusted data in your environment variables. Use a language or compiler that performs automatic bounds checking. There are tools such as Sharefuzz [R.10.3] which is an environment v",
+      "capec": [
+        "10"
+      ],
+      "cwe": [
+        "120",
+        "119",
+        "680"
+      ]
+    },
+    {
+      "sid": "INP03",
+      "title": "Server Side Include (SSI) Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Set the OPTIONS IncludesNOEXEC in the global access.conf file or local .htaccess (Apache) file to deny SSI execution in directories that do not need them. All user controllable input must be appropriately sanitized before use in the applica",
+      "capec": [
+        "101"
+      ],
+      "cwe": [
+        "97",
+        "74",
+        "20",
+        "713"
+      ]
+    },
+    {
+      "sid": "INP04",
+      "title": "HTTP Request Splitting",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Make sure to install the latest vendor security patches available for the web server. If possible, make use of SSL. Install a web application firewall that has been secured against HTTP Request Splitting. Use web servers that employ a tight",
+      "capec": [
+        "105"
+      ],
+      "cwe": [
+        "436",
+        "444"
+      ]
+    },
+    {
+      "sid": "INP08",
+      "title": "Format String Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Lambda",
+        "Process",
+        "Server"
+      ],
+      "mitigation": "Limit the usage of formatting string functions. Strong input validation - All user-controllable input must be validated and filtered for illegal formatting characters.",
+      "capec": [
+        "135"
+      ],
+      "cwe": [
+        "134",
+        "133"
+      ]
+    },
+    {
+      "sid": "INP09",
+      "title": "LDAP Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Strong input validation - All user-controllable input must be validated and filtered for illegal characters as well as LDAP content. Use of custom error pages - Attackers can glean information about the nature of queries from descriptive er",
+      "capec": [
+        "136"
+      ],
+      "cwe": [
+        "77",
+        "90",
+        "20"
+      ]
+    },
+    {
+      "sid": "INP11",
+      "title": "Relative Path Traversal",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: Input validation. Assume that user inputs are malicious. Utilize strict type, character, and encoding enforcement. Implementation: Perform input validation for all remote content, including remote and user-generated content. Impleme",
+      "capec": [
+        "139"
+      ],
+      "cwe": [
+        "23"
+      ]
+    },
+    {
+      "sid": "INP13",
+      "title": "Command Delimiters",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Lambda",
+        "Process"
+      ],
+      "mitigation": "Design: Perform whitelist validation against a positive specification for command length, type, and parameters.Design: Limit program privileges, so if commands circumvent program input validation or filter routines then commands do not runn",
+      "capec": [
+        "15"
+      ],
+      "cwe": [
+        "146",
+        "77",
+        "157",
+        "154"
+      ]
+    },
+    {
+      "sid": "INP16",
+      "title": "PHP Remote File Inclusion",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Implementation: Perform input validation for all remote content, including remote and user-generated contentImplementation: Only allow known files to be included (whitelist)Implementation: Make use of indirect references passed in URL param",
+      "capec": [
+        "193"
+      ],
+      "cwe": [
+        "98",
+        "80",
+        "714"
+      ]
+    },
+    {
+      "sid": "INP20",
+      "title": "iFrame Overlay",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Configuration: Disable iFrames in the Web browser.Operation: When maintaining an authenticated session with a privileged target system, do not use the same browser to navigate to unfamiliar sites to perform other activities. Finish working ",
+      "capec": [
+        "222"
+      ],
+      "cwe": [
+        "1021"
+      ]
+    },
+    {
+      "sid": "INP24",
+      "title": "Filter Failure through Buffer Overflow",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process",
+        "Lambda"
+      ],
+      "mitigation": "Make sure that ANY failure occurring in the filtering or input validation routine is properly handled and that offending input is NOT allowed to go through. Basically make sure that the vault is closed when failure occurs.Pre-design: Use a ",
+      "capec": [
+        "24"
+      ],
+      "cwe": [
+        "120",
+        "680",
+        "20"
+      ]
+    },
+    {
+      "sid": "INP25",
+      "title": "Resource Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process",
+        "Lambda"
+      ],
+      "mitigation": "Ensure all input content that is delivered to client is sanitized against an acceptable content specification.Perform input validation for all content.Enforce regular patching of software.",
+      "capec": [
+        "240",
+        "240"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP26",
+      "title": "Code Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process",
+        "Lambda"
+      ],
+      "mitigation": "Utilize strict type, character, and encoding enforcementEnsure all input content that is delivered to client is sanitized against an acceptable content specification.Perform input validation for all content.Enforce regular patching of softw",
+      "capec": [
+        "242"
+      ],
+      "cwe": [
+        "94"
+      ]
+    },
+    {
+      "sid": "INP28",
+      "title": "XSS Targeting URI Placeholders",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server",
+        "Process"
+      ],
+      "mitigation": "Design: Use browser technologies that do not allow client side scripting.Design: Utilize strict type, character, and encoding enforcement.Implementation: Ensure all content that is delivered to client is sanitized against an acceptable cont",
+      "capec": [
+        "244"
+      ],
+      "cwe": [
+        "83"
+      ]
+    },
+    {
+      "sid": "INP31",
+      "title": "Command Injection",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "All user-controllable input should be validated and filtered for potentially unwanted characters. Whitelisting input is desired, but if a blacklisting approach is necessary, then focusing on command related terms and delimiters is necessary",
+      "capec": [
+        "248"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP32",
+      "title": "XML Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Strong input validation - All user-controllable input must be validated and filtered for illegal characters as well as content that can be interpreted in the context of an XML data or a query. Use of custom error pages - Attackers can glean",
+      "capec": [
+        "250"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP33",
+      "title": "Remote Code Inclusion",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Minimize attacks by input validation and sanitization of any user data that will be used by the target application to locate a remote file to be included.",
+      "capec": [
+        "253"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP34",
+      "title": "SOAP Array Overflow",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "If the server either verifies the correctness of the stated array size or if the server stops processing an array once the stated number of elements have been read, regardless of the actual array size, then this attack will fail. The former",
+      "capec": [
+        "256"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP35",
+      "title": "Leverage Alternate Encoding",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Assume all input might use an improper representation. Use canonicalized data inside the application; all data must be converted into the representation used inside the application (UTF-8, UTF-16, etc.)Assume all input is malicious. Create ",
+      "capec": [
+        "267"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP37",
+      "title": "HTTP Request Smuggling",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "HTTP Request Smuggling is usually targeted at web servers. Therefore, in such cases, careful analysis of the entities must occur during system design prior to deployment. If there are known differences in the way the entities parse HTTP req",
+      "capec": [
+        "33"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP41",
+      "title": "Argument Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Design: Do not program input values directly on command shell, instead treat user input as guilty until proven innocent. Build a function that takes user input and converts it to applications specific types and values, stripping or filterin",
+      "capec": [
+        "6"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "SC04",
+      "title": "XSS Using Alternate Syntax",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: Use browser technologies that do not allow client side scripting.Design: Utilize strict type, character, and encoding enforcementImplementation: Ensure all content that is delivered to client is sanitized against an acceptable conte",
+      "capec": [
+        "199"
+      ],
+      "cwe": [
+        "87"
+      ]
+    },
+    {
+      "sid": "SC05",
+      "title": "Removing Important Client Functionality",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: For any security checks that are performed on the client side, ensure that these checks are duplicated on the server side.Design: Ship client-side application with integrity checks (code signing) when possible.Design: Use obfuscatio",
+      "capec": [],
+      "cwe": [
+        "602"
+      ]
+    }
+  ]
+}

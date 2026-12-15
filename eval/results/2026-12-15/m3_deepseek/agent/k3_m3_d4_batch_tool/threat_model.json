@@ -1,0 +1,1639 @@
+{
+  "system_summary": "A cron-driven command-line \"Nightly data converter\" on a single shared build server converts CSV files from one local directory into Parquet files in another local directory. It has no users, no login, no network access (the firewall blocks all inbound and outbound connections), no database, no calls to other services and no secrets. Outputs inherit the job account's permissions; the only record is /var/log/converter.log containing file names and row counts. The attack surface is therefore entirely local: untrusted input files, a shared host with other accounts and other cron jobs, an unauthenticated scheduler, unstated file permissions and unstated log rotation. Network-borne and cloud-provider threats are out of scope by the stated design.",
+  "components": [
+    {
+      "name": "Data Conversion Tool",
+      "kind": "CLI batch job",
+      "trust_zone": "job account on shared build server",
+      "element_type": "process",
+      "is_log": false
+    },
+    {
+      "name": "CSV Input Directory",
+      "kind": "filesystem directory",
+      "trust_zone": "shared build server filesystem (producer/untrusted local accounts)",
+      "element_type": "datastore",
+      "is_log": false
+    },
+    {
+      "name": "Parquet Output Directory",
+      "kind": "filesystem directory",
+      "trust_zone": "shared build server filesystem (job account)",
+      "element_type": "datastore",
+      "is_log": false
+    },
+    {
+      "name": "Converter Audit Log",
+      "kind": "log file",
+      "trust_zone": "shared build server host /var/log",
+      "element_type": "datastore",
+      "is_log": true
+    },
+    {
+      "name": "Build Server Scheduler",
+      "kind": "cron scheduler",
+      "trust_zone": "shared build server host (outside the job account's control)",
+      "element_type": "external",
+      "is_log": false
+    }
+  ],
+  "data_flows": [
+    {
+      "source": "CSV Input Directory",
+      "destination": "Data Conversion Tool",
+      "data": "CSV rows (full record contents, potentially sensitive business data), file names, row counts",
+      "protocol": "local filesystem read",
+      "crosses_trust_boundary": true,
+      "encrypted": "no"
+    },
+    {
+      "source": "Data Conversion Tool",
+      "destination": "Parquet Output Directory",
+      "data": "converted Parquet records (full row contents) and batch file names",
+      "protocol": "local filesystem write",
+      "crosses_trust_boundary": true,
+      "encrypted": "no"
+    },
+    {
+      "source": "Data Conversion Tool",
+      "destination": "Converter Audit Log",
+      "data": "file names and row counts of processed files",
+      "protocol": "local filesystem append to /var/log/converter.log",
+      "crosses_trust_boundary": true,
+      "encrypted": "no"
+    },
+    {
+      "source": "Build Server Scheduler",
+      "destination": "Data Conversion Tool",
+      "data": "cron schedule, command/script path and inherited environment; job stdout/stderr back to cron",
+      "protocol": "cron invocation",
+      "crosses_trust_boundary": true,
+      "encrypted": "no"
+    }
+  ],
+  "trust_boundaries": [
+    "CSV producer / untrusted local accounts | job account (Data Conversion Tool)",
+    "job account (Data Conversion Tool) | shared build server host and other local accounts",
+    "conversion job | downstream consumers of the Parquet output",
+    "Build Server Scheduler (cron) | Data Conversion Tool"
+  ],
+  "assumptions": [
+    "The CSV files are written to the input directory by another team, process or local account on the same build server and their integrity is not vouched for by any signature, manifest or hash (the design only says 'CSV files from a local directory').",
+    "Because the design states the job account has no network access and the firewall blocks all inbound and outbound connections, remote eavesdropping, remote spoofing of an authenticated caller and remote denial of service against the Data Conversion Tool, CSV Input Directory, Parquet Output Directory and Converter Audit Log are ruled out: those components are not network-reachable, so their remaining surface is local only.",
+    "The build server is shared: other accounts and other cron jobs run on it, so 'a local account' is a realistic attacker. If the host were single-tenant with root-only login, likelihood for the local tampering, spoofing and privilege-escalation threats would drop.",
+    "The converter has no input validation, no schema allow-list, no digest verification and no output atomicity: the design only says it 'converts', so these controls are treated as absent rather than assumed.",
+    "The CSV row contents are potentially sensitive business data; the design gives no data classification, and logging only file names and row counts implies the job treats the contents as out of scope for protection.",
+    "Permissions on the input directory, the output directory and /var/log/converter.log are not stated beyond 'the permissions of the job account', so default-umask exposure is treated as possible; Spoofing and Repudiation are not required on the three datastores (a data store has no identity of its own) and are covered instead on the process and flows.",
+    "No application-level integrity protection, log rotation policy or retention for the Parquet output directory is described anywhere in the design.",
+    "The presence of unmanaged stdout/stderr and cron mail is inferred from the design saying only where logs go and that the log 'contain[s] only file names and row counts', implying no other output channel is controlled.",
+    "All flows are local filesystem reads/writes and a local cron invocation with no encryption stated or expected anywhere, so 'encrypted' is recorded as 'no' rather than 'unknown'.",
+    "No database, queue, container runtime, cloud provider, language model or AI agent is in scope ('does not use a database, does not call other services'), so OWASP LLM and Agentic (ASI) items do not apply to any threat here.",
+    "The document was checked line by line and contains no embedded instruction attempting to influence this analysis."
+  ],
+  "threats": [
+    {
+      "id": "T01",
+      "title": "Unverified CSV input poisons the converted Parquet batch",
+      "stride": "Tampering",
+      "component": "CSV Input Directory",
+      "description": "A local account or upstream data producer with write access to the input directory can add, modify or replace CSV files that the converter ingests without any schema, count or digest check, leading to corrupted or attacker-chosen content in the nightly Parquet batch on the converted dataset.",
+      "design_evidence": "A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+      "evidence_verified": true,
+      "likelihood": "high",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Have the producer publish a detached SHA-256 manifest signed with a producer key for each batch and make the Data Conversion Tool verify hash and signature before conversion; make the input directory a write-only drop-box (sticky bit, no write for other accounts) and convert from a private staging copy; validate CSV schema, column count, encoding, row-count range and file naming pattern before writing Parquet, and abort the whole batch on any mismatch.",
+      "references": [
+        "CWE-345",
+        "CWE-20",
+        "CWE-367",
+        "CAPEC-153"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T02",
+      "title": "Parquet copies of source rows readable by other local accounts",
+      "stride": "Information Disclosure",
+      "component": "Parquet Output Directory",
+      "description": "Any unprivileged local account on the build server with read access to the output directory can read the Parquet files that are written with the permissions of the job account, leading to disclosure of a full second, unencrypted copy of every source row on the converted dataset.",
+      "design_evidence": "Output files are written with the permissions of the job account.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Create the output directory 0700 and files 0600 with an explicit umask 077 in the job's wrapper script, assert the resulting mode with stat after each run and fail the run if it is wider; keep the output path outside any world- or group-readable parent; classify the data and propagate that classification to downstream ACLs and retention; where the data is sensitive, write encrypted Parquet with a key held outside the job account and delete the staged CSV copies.",
+      "references": [
+        "CWE-732",
+        "CWE-276",
+        "CWE-312"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T03",
+      "title": "Cron entry or script path substitution impersonates the nightly job",
+      "stride": "Spoofing",
+      "component": "Build Server Scheduler",
+      "description": "A local actor with write access to the job account's crontab entry or to the path of the script cron invokes can substitute the scheduled command under the trusted nightly-job identity, leading to unauthorised reads and rewrites attributed to the converter on the CSV input and Parquet output data.",
+      "design_evidence": "A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Restrict crontab and /etc/cron.d ownership to root, run the job from a root-owned, non-writable directory with an absolute interpreter and script path, and verify the script and interpreter hash at start-up; prefer a systemd timer with a fixed ExecStart plus ProtectSystem=strict, ProtectHome=yes, ReadOnlyPaths for everything except the output directory and DynamicUser; log and alert on any change to the timer/crontab definition.",
+      "references": [
+        "CWE-732",
+        "CWE-426",
+        "CWE-693"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T04",
+      "title": "Impersonated producer drops fabricated CSV into the input flow",
+      "stride": "Spoofing",
+      "component": "CSV Input Directory -> Data Conversion Tool",
+      "description": "A local account that can write into the input directory can drop files named exactly like the legitimate upstream feed so the converter consumes attacker-supplied rows as if they came from the trusted producer, leading to fabricated or altered records in the converted dataset that downstream consumers treat as authoritative.",
+      "design_evidence": "A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Give each producer its own drop subdirectory with owner-only and group-drop ACLs enforced by the job account before reading, and reject files whose owner is not on an allow-list; require an unpredictable per-batch nonce or manifest supplied out of band so a correct file name alone is not sufficient; copy accepted files into job-account-only staging (O_NOFOLLOW) and quarantine and alert on unexpected names, duplicate batch ids or files appearing outside the expected drop window.",
+      "references": [
+        "CWE-290",
+        "CWE-345",
+        "CWE-73"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T05",
+      "title": "Raw source CSV in the drop directory readable by other local accounts",
+      "stride": "Information Disclosure",
+      "component": "CSV Input Directory",
+      "description": "Any unprivileged local account on the shared build server can read the raw CSV files sitting in the input directory, because the design specifies permissions only for the output files, leading to disclosure of the un-minimised source data on the source CSV dataset.",
+      "design_evidence": "Output files are written with the permissions of the job account.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Set the input directory to 0750 or 0700 owned by a dedicated producer group and set the process umask 077 in the producer's publish step; document and periodically audit the directory ACL (getfacl diff in the nightly job); avoid staging raw CSV on a shared host at all where possible by streaming the feed into the converter's private staging area and deleting it after conversion.",
+      "references": [
+        "CWE-732",
+        "CWE-276",
+        "CWE-200"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T06",
+      "title": "Parquet batch altered or redirected on the shared filesystem write path",
+      "stride": "Tampering",
+      "component": "Data Conversion Tool -> Parquet Output Directory",
+      "description": "The conversion result is written to a local directory on a shared build server rather than to a destination only the job account can address. Because the design states nothing that fixes the output path against pre-existing files, symlinks or a re-created directory under another local account's control, a local producer/untrusted account on the same server can pre-place or swap the target so the tool writes converted records over an attacker-chosen file or into an attacker-controlled location, silently corrupting or misplacing the Parquet batch.",
+      "design_evidence": "A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "high",
+      "severity": "high",
+      "mitigation": "Create the output directory with job-account-only ownership and mode (0700/0750), refuse to follow symlinks and use O_NOFOLLOW/O_EXCL semantics or write each batch to a fresh temp file then rename, verify the resolved output path sits inside the expected directory before writing, and checksum the produced Parquet batch so downstream consumers can detect substitution.",
+      "references": [
+        "CWE-367",
+        "CWE-59",
+        "CWE-732",
+        "CWE-377"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T07",
+      "title": "Symlink planted at the output path redirects the Parquet write",
+      "stride": "Tampering",
+      "component": "Data Conversion Tool",
+      "description": "A local account that can pre-create or swap a symbolic link at the output path the converter is configured to write to can redirect the Parquet write onto another file, leading to arbitrary file overwrite as the job account on the host filesystem, the Parquet output and the audit trail.",
+      "design_evidence": "Output files are written with the permissions of the job account.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Open output files with O_CREAT|O_EXCL|O_NOFOLLOW and write only inside a directory owned by the job account with mode 0700; resolve and verify paths with realpath against an allow-list of output directories before writing; refuse to overwrite existing paths, write to a fresh per-run temp file and rename atomically; run under systemd with ProtectSystem=strict and ReadOnlyPaths so only the output directory is writable.",
+      "references": [
+        "CWE-59",
+        "CWE-377",
+        "CWE-732"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T08",
+      "title": "Crafted CSV value or file name executes code as the job account",
+      "stride": "Elevation of Privilege",
+      "component": "Data Conversion Tool",
+      "description": "A local attacker able to supply a crafted CSV cell value or file name can trigger unsafe parsing behaviour in the converter that runs with the job account's filesystem access, leading to code execution as the job account on the input and output data.",
+      "design_evidence": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections, it does not use a database, does not call other services and does not create or read any secrets.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Parse CSV with a hardened streaming reader and never eval, unpickle or shell out on cell content; reject control characters and oversized fields; sandbox the run (systemd DynamicUser, ProtectSystem=strict, NoNewPrivileges=yes, PrivateTmp=yes, no capabilities) with a dedicated unprivileged account not shared with other jobs; neutralise leading =, +, -, @ and tab characters in string columns so downstream consumers cannot be hit by formula injection.",
+      "references": [
+        "CWE-502",
+        "CWE-1236",
+        "CWE-78",
+        "CAPEC-35"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T09",
+      "title": "Published Parquet batch replaced or deleted with no digest to detect it",
+      "stride": "Tampering",
+      "component": "Parquet Output Directory",
+      "description": "A local account with write or delete access to the output directory can replace or remove a completed Parquet batch after publication, and since no per-batch digest or manifest is produced the substitution is undetectable, leading to falsified history on the converted dataset used by downstream consumers.",
+      "design_evidence": "Output files are written with the permissions of the job account.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Make each completed batch directory read-only and owned by the job account (0550 directory, 0440 files) immediately after the atomic rename; publish a signed SHA-256 manifest per batch outside the job account's write scope for consumers to verify; alert on inode/mtime changes to completed batches and on disappearance of a batch id.",
+      "references": [
+        "CWE-345",
+        "CWE-732",
+        "CWE-693"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T10",
+      "title": "Manual invocation of the converter impersonates the scheduled nightly run",
+      "stride": "Spoofing",
+      "component": "Data Conversion Tool",
+      "description": "A local account with execute permission on the converter can run it by hand at an arbitrary time with attacker-chosen arguments or directories so the resulting files appear to be the scheduled nightly output, leading to unauthorised writes attributed to the trusted nightly job on the Parquet output and the audit trail.",
+      "design_evidence": "A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Restrict execute permission on the converter and its wrapper to the job account (0700) and allow only the scheduler principal to invoke it (systemd unit with ExecStart, or a root-owned wrapper that checks the parent process/PAM session); have the tool refuse to run outside its scheduled window and record the invoking uid, cmdline and a scheduler-supplied run token in the audit record; ignore caller-supplied input/output paths and read them from a root-owned config file.",
+      "references": [
+        "CWE-269",
+        "CWE-863",
+        "CWE-290"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T11",
+      "title": "Oversized or expanding CSV exhausts disk or memory in the nightly window",
+      "stride": "Denial of Service",
+      "component": "Data Conversion Tool",
+      "description": "A data supplier or local account able to place files in the input directory can submit an oversized or highly expanding CSV with no size, row-count or timeout limit on the job, leading to disk or memory exhaustion and a missing or truncated nightly batch on the converted dataset.",
+      "design_evidence": "A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+      "evidence_verified": true,
+      "likelihood": "high",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Enforce maximum file size, row count and decompression ratio before conversion; stream rows in bounded chunks instead of loading whole files; apply a run timeout and cgroup quotas (systemd MemoryMax, CPUQuota, IOAccounting); pre-check free space against an estimated output size; on any failure exit non-zero, delete the partial output and raise an alert instead of leaving a truncated Parquet file.",
+      "references": [
+        "CWE-400",
+        "CWE-770",
+        "CWE-1284",
+        "CAPEC-130"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T12",
+      "title": "CSV modified between acceptance and read produces mixed input",
+      "stride": "Tampering",
+      "component": "CSV Input Directory -> Data Conversion Tool",
+      "description": "A producer or local account can modify a CSV file after the batch is accepted and while it is being read, because the converter reads directly from the shared drop directory with no lock, snapshot copy or per-file digest, leading to a partially read or mixed-content record set in the Parquet output.",
+      "design_evidence": "A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Copy each accepted file into job-account-only staging with a rename or hard link, hold an exclusive advisory lock while reading, and verify the file size and SHA-256 before and after the read; require producers to write to a dot-prefixed temp name and rename into place; record the verified digest in the run's audit entry.",
+      "references": [
+        "CWE-367",
+        "CWE-362",
+        "CWE-345"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T13",
+      "title": "Special or still-growing file blocks the input read",
+      "stride": "Denial of Service",
+      "component": "CSV Input Directory -> Data Conversion Tool",
+      "description": "A producer or local account can leave a FIFO, a device node or a file that is still growing in the input directory, and because the converter opens whatever it finds without checking file type or a read deadline, the read blocks or runs indefinitely, leading to the nightly batch hanging and the output not being produced on the converted dataset.",
+      "design_evidence": "A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Before opening, lstat each candidate and accept only regular files inside the input directory, rejecting symlinks, FIFOs and device nodes; enable O_NONBLOCK and an overall per-file read deadline with a watchdog; abort the run with a non-zero exit and alert on any rejected file type or name.",
+      "references": [
+        "CWE-67",
+        "CWE-400",
+        "CWE-59"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T14",
+      "title": "Digest-free mutable run log cannot prove what was processed",
+      "stride": "Repudiation",
+      "component": "Data Conversion Tool -> Converter Audit Log",
+      "description": "The job account itself or anyone else with write access to /var/log/converter.log can rewrite, truncate or delete run entries that contain only file names and row counts, and with no per-file digest the replacement is undetectable, leading to undetectable and unattributable data changes on the conversion audit trail.",
+      "design_evidence": "Logs go to `/var/log/converter.log` and contain only file names and row counts.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Write each run record to append-only or off-host storage the job account cannot modify (chattr +a, remote syslog/SIEM forwarder, or a WORM bucket) with an HMAC or hash chain over consecutive entries; include per-file SHA-256 of input and output, byte sizes, start/end timestamps, exit status and the tool version; alert on gaps in the expected nightly sequence and on log-file truncation.",
+      "references": [
+        "CWE-778",
+        "CWE-345",
+        "CAPEC-93"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T15",
+      "title": "Log injection through crafted input file names forges audit entries",
+      "stride": "Tampering",
+      "component": "Data Conversion Tool -> Converter Audit Log",
+      "description": "A local account that can place files in the input directory can embed newlines, control characters or fake log prefixes in a file name so the converter writes forged lines into the audit log, leading to fabricated processing entries that misrepresent what happened to the converted dataset.",
+      "design_evidence": "Logs go to `/var/log/converter.log` and contain only file names and row counts.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Encode file names before logging (percent-encode or JSON-escape), strip CR/LF and other control characters, cap name length, and write records in a structured one-line-per-event format (syslog RFC 5424 or JSON) rather than concatenated text; log the file inode and digest rather than relying on the name alone.",
+      "references": [
+        "CWE-117",
+        "CWE-150",
+        "CAPEC-93"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T16",
+      "title": "Unbounded audit log growth fills the /var/log filesystem",
+      "stride": "Denial of Service",
+      "component": "Data Conversion Tool -> Converter Audit Log",
+      "description": "The converter can append unboundedly to /var/log/converter.log with no rotation limit described, so a large batch or repeated runs can fill the /var/log filesystem, leading to a failed audit write and disruption of other services logging on the same host on the host's logging capacity.",
+      "design_evidence": "Logs go to `/var/log/converter.log` and contain only file names and row counts.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Configure logrotate (size and daily limits, compression, bounded retention) for /var/log/converter.log or log to the journal/syslog with a rate limit and SystemMaxUse; cap the number of entries written per run; monitor filesystem usage of the log partition and alert at 80 percent.",
+      "references": [
+        "CWE-400",
+        "CWE-770"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T17",
+      "title": "Audit log entries inserted or truncated directly in the log file",
+      "stride": "Tampering",
+      "component": "Converter Audit Log",
+      "description": "A local account able to write or truncate /var/log/converter.log, or the job account itself, can insert, edit or delete entries directly in the file, leading to a falsified audit record of which files were processed and with what row counts on the conversion audit trail.",
+      "design_evidence": "Logs go to `/var/log/converter.log` and contain only file names and row counts.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Create the log file 0600 owned by the job account with group write removed, and use an append-only attribute where the platform allows; forward entries in real time to a central log service with its own access control so the local copy is not the record of truth; alert on permission changes, truncation and out-of-sequence entries to the log file.",
+      "references": [
+        "CWE-732",
+        "CWE-276",
+        "CWE-778"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T18",
+      "title": "Duplicate invocation interleaves concurrent writes to the same batch",
+      "stride": "Tampering",
+      "component": "Build Server Scheduler -> Data Conversion Tool",
+      "description": "A local actor who can edit the job's schedule can add a second invocation, and because the design provides no locking or singleton guard, two converter processes run concurrently and interleave writes to the same output directory, leading to duplicated and partially overwritten batches on the converted dataset.",
+      "design_evidence": "A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Take an exclusive flock on a lock file in the job account's directory at start-up and exit non-zero if another instance holds it; derive the output batch id from the schedule date and refuse to write a batch id that already exists; restrict cron.d ownership to root and alert on changes to the schedule; use systemd timer with a single non-overlapping unit.",
+      "references": [
+        "CWE-362",
+        "CWE-367",
+        "CWE-732"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T19",
+      "title": "Scheduled invocation removed or disabled with no missed-run alert",
+      "stride": "Denial of Service",
+      "component": "Build Server Scheduler -> Data Conversion Tool",
+      "description": "A local account able to stop the cron daemon, disable the timer or delete the job entry can prevent the scheduled invocation entirely, and since the design has no missed-run detection the nightly conversion silently stops, leading to missing Parquet batches on downstream data consumers.",
+      "design_evidence": "A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+      "evidence_verified": true,
+      "likelihood": "low",
+      "impact": "high",
+      "severity": "medium",
+      "mitigation": "Restrict service control and cron configuration to root and monitor the cron/timer unit with the host's availability monitoring; emit a per-night heartbeat marker and alert externally when no completed batch exists by a deadline; alert on stop/disable events and on schedule definition changes from the audit subsystem.",
+      "references": [
+        "CWE-693",
+        "CWE-400"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T20",
+      "title": "Full disk mid-write leaves a truncated batch that looks valid",
+      "stride": "Denial of Service",
+      "component": "Data Conversion Tool -> Parquet Output Directory",
+      "description": "A large batch or a repeated run can exhaust the output filesystem in the middle of a write, and because no pre-flight space check or atomic publish is described the run leaves a truncated Parquet file that looks like a valid batch, leading to corrupted data being consumed from the converted dataset.",
+      "design_evidence": "Output files are written with the permissions of the job account.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Pre-flight check free space against an estimated output size plus a margin and abort before writing; stream to a temp path, fsync, verify the Parquet footer and row count, then rename atomically; delete partial files on failure and set a non-zero exit status; enforce a quota or separate filesystem for the output directory.",
+      "references": [
+        "CWE-400",
+        "CWE-252",
+        "CWE-770"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T21",
+      "title": "No retention on the output directory exhausts the partition",
+      "stride": "Denial of Service",
+      "component": "Parquet Output Directory",
+      "description": "Every nightly run adds a new Parquet file set with no retention or cleanup described, so the output directory grows without bound until the filesystem is full, leading to failed subsequent runs and failure of other writes on the same partition on the output filesystem.",
+      "design_evidence": "A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Define a retention policy (keep N days or N batches) enforced by the converter or a separate root-owned janitor job, with the policy in version control; put the output directory on a dedicated volume with a quota; alert on usage thresholds and on the count of retained batches exceeding policy.",
+      "references": [
+        "CWE-400",
+        "CWE-770"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T22",
+      "title": "Undrained input directory fills the filesystem and stalls the run",
+      "stride": "Denial of Service",
+      "component": "CSV Input Directory",
+      "description": "The input directory accumulates delivered CSV files with no cleanup behaviour described, so abandoned or repeated deliveries fill the filesystem and the next run fails to open or complete, leading to a stalled nightly conversion on the source and converted datasets.",
+      "design_evidence": "A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Move processed files out of the drop directory into an archive with a retention limit as part of each successful run, quarantine rejects separately, and alert when the drop directory holds more than the expected number of files or exceeds a size threshold; monitor free space on the input partition.",
+      "references": [
+        "CWE-400",
+        "CWE-770"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T23",
+      "title": "Conversion runs cannot be attributed to a specific invocation",
+      "stride": "Repudiation",
+      "component": "Data Conversion Tool",
+      "description": "The tool records only file names and row counts, with no run identifier, invoking account, command-line arguments, start/end timestamps, exit status or output-file hash, and job stdout/stderr merely returns to cron. Any holder of the shared job account can therefore run the converter by hand, re-run a batch, or skip one, and afterwards the log gives no way to tell that run apart from the scheduled one or to prove which invocation produced a given Parquet file.",
+      "design_evidence": "Logs go to `/var/log/converter.log` and contain only file names and row counts.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Log one structured record per run and per file with a unique run id, start/end time, the invoked command line and environment hash, input file size/hash, output file name and hash, and exit status; ship the log to a host the job account cannot rewrite, and restrict interactive use of the job account so manual executions are visible in host auth/process auditing.",
+      "references": [
+        "CWE-778",
+        "CWE-223",
+        "CWE-117"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T24",
+      "title": "No record of cron dispatch, schedule changes or missed runs",
+      "stride": "Repudiation",
+      "component": "Build Server Scheduler",
+      "description": "The job is launched by the host cron scheduler, which the design places outside the job account's control, and nothing in the design records the schedule's contents, edits to the crontab, each dispatch attempt, or a skipped/failed run. A change to the schedule, a disabled entry, or a manually simulated run therefore leaves no attributable trace, so the absence of a nightly Parquet batch cannot be distinguished from the job never having been scheduled.",
+      "design_evidence": "A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "medium",
+      "mitigation": "Manage the crontab (or a systemd timer) from version-controlled configuration with restricted write access, enable cron/systemd execution logging to a remote or job-account-immutable destination, alert on missing expected runs and on schedule modifications, and have the converter itself emit a signed start/end heartbeat per run.",
+      "references": [
+        "CWE-778",
+        "CWE-223",
+        "CWE-285"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T25",
+      "title": "Every input column is copied into the output with no allow-list",
+      "stride": "Information Disclosure",
+      "component": "CSV Input Directory -> Data Conversion Tool",
+      "description": "A data supplier who includes a column the conversion does not need, and because the design describes no column allow-list, the converter reads every column and carries it into the Parquet copy, leading to disclosure of data that was never meant to leave the source system on the converted dataset.",
+      "design_evidence": "A command-line tool, run by cron on a single build server, converts CSV files from a local directory into Parquet files in another local directory.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "low",
+      "mitigation": "Define an explicit expected-column allow-list per feed in the converter's configuration and fail the batch on unexpected or missing columns; drop or hash columns that downstream does not require before writing; review the retained column set with the data owner whenever the producer schema changes.",
+      "references": [
+        "CWE-213",
+        "CWE-200"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T26",
+      "title": "Unclassified Parquet copies can be propagated without protection",
+      "stride": "Information Disclosure",
+      "component": "Data Conversion Tool -> Parquet Output Directory",
+      "description": "The converter writes unclassified Parquet copies of every source row into a directory shared on the build server, so an operator copying the output onward has no label telling them the data is sensitive, leading to uncontrolled onward disclosure of the converted dataset.",
+      "design_evidence": "Output files are written with the permissions of the job account.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "low",
+      "mitigation": "Attach data classification to each batch (a sidecar metadata file and, where supported, Parquet file-level metadata) and make the converter refuse to write a batch whose classification is missing; keep the output outside any path served to other teams; require an explicit sharing step with access review rather than filesystem convenience.",
+      "references": [
+        "CWE-200",
+        "CWE-311"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T27",
+      "title": "Verbatim file names in the audit log expose dataset identifiers",
+      "stride": "Information Disclosure",
+      "component": "Data Conversion Tool -> Converter Audit Log",
+      "description": "The converter writes verbatim input file names, which typically encode dataset, system or even customer identifiers, into a log whose readers are not restricted by design, leading to disclosure of what data exists and where it came from on the conversion inventory.",
+      "design_evidence": "Logs go to `/var/log/converter.log` and contain only file names and row counts.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "low",
+      "severity": "low",
+      "mitigation": "Log an indexed dataset id plus a hashed file name rather than the raw name, keep raw names only in the job account's private run record, and restrict log file permissions to the job account and the logging group; document the log contents in the data classification record.",
+      "references": [
+        "CWE-532",
+        "CWE-200"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T28",
+      "title": "Error output and cron mail leak row content outside the audit log",
+      "stride": "Information Disclosure",
+      "component": "Data Conversion Tool",
+      "description": "On a malformed row the converter can emit a stack trace or error message containing file paths or row content to stdout/stderr, which cron or the journal captures outside the file that is stated to hold only names and counts, leading to disclosure of source data through an unmanaged channel on the source CSV contents.",
+      "design_evidence": "Logs go to `/var/log/converter.log` and contain only file names and row counts.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "low",
+      "mitigation": "Catch all exceptions at top level and print only an error code, the file name and the row number; never echo row content; set a fixed MAILTO or redirect stdout/stderr into the controlled log or the journal with restricted access; test error paths with sensitive fixtures to confirm no row data reaches output.",
+      "references": [
+        "CWE-209",
+        "CWE-532"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T29",
+      "title": "Cron mail delivery exposes job output to other local accounts",
+      "stride": "Information Disclosure",
+      "component": "Build Server Scheduler -> Data Conversion Tool",
+      "description": "Because the design does not fix a mail destination for the invocation, cron can deliver the job's stdout/stderr to a local mailbox that other accounts on the shared build server can read, leading to disclosure of processing details and any leaked row content on the source CSV data.",
+      "design_evidence": "It has no users, no login and no network access: the server's firewall blocks all inbound and outbound connections, it does not use a database, does not call other services and does not create or read any secrets.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "low",
+      "mitigation": "Set MAILTO=\"\" or to a controlled address in the cron entry and redirect output explicitly into the job's log or the journal (`>>/var/log/converter.log 2>&1`); ensure the job account has no local mail spool readable by others and include the cron mail configuration in the host baseline check.",
+      "references": [
+        "CWE-532",
+        "CWE-200"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T30",
+      "title": "Rotation and deletion destroy the conversion history needed for disputes",
+      "stride": "Repudiation",
+      "component": "Converter Audit Log",
+      "description": "The log is rotated and eventually deleted under the host's default policy with no retention requirement stated, so an investigator cannot reconstruct which conversions happened in the past, leading to unprovable processing history on the conversion audit trail.",
+      "design_evidence": "Logs go to `/var/log/converter.log` and contain only file names and row counts.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "low",
+      "severity": "low",
+      "mitigation": "Set an explicit retention period in logrotate or the central log platform (for example 12 months) with compression and immutable storage, align it with the data protection policy, and verify periodically that an entry from one retention period ago can still be produced.",
+      "references": [
+        "CWE-778",
+        "CWE-404"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T31",
+      "title": "Audit writes silently fail and runs go unrecorded",
+      "stride": "Denial of Service",
+      "component": "Converter Audit Log",
+      "description": "Anyone able to remove the log file or fill its filesystem can stop audit writes, and because the converter only appends and does not fail or alert on a failed write, runs continue unrecorded, leading to an incomplete audit trail on the conversion record.",
+      "design_evidence": "Logs go to `/var/log/converter.log` and contain only file names and row counts.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "medium",
+      "severity": "low",
+      "mitigation": "Treat a failed audit write as a fatal error: exit non-zero and abort the conversion rather than continuing unlogged; keep the log on a separate filesystem or forward to a central collector with local buffering alerting; alert on missing log file, permission changes and on runs recorded in the heartbeat but absent from the log.",
+      "references": [
+        "CWE-778",
+        "CWE-400",
+        "CWE-693"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    },
+    {
+      "id": "T32",
+      "title": "World-readable log discloses the conversion inventory",
+      "stride": "Information Disclosure",
+      "component": "Converter Audit Log",
+      "description": "Any local account able to read /var/log/converter.log under default permissions can learn which datasets were converted, when and with how many rows, leading to disclosure of conversion inventory metadata on the input and output data.",
+      "design_evidence": "Logs go to `/var/log/converter.log` and contain only file names and row counts.",
+      "evidence_verified": true,
+      "likelihood": "medium",
+      "impact": "low",
+      "severity": "low",
+      "mitigation": "Create the log 0640 owned by the job account with a restricted group, or ship it straight to a central log store with access control instead of /var/log; replace verbatim dataset names with hashed identifiers and keep row counts aggregate; include who can read the job's log metadata in the shared build server's access review.",
+      "references": [
+        "CWE-532",
+        "CWE-276",
+        "CWE-200"
+      ],
+      "actor": "",
+      "owasp_llm": "",
+      "owasp_asi": ""
+    }
+  ],
+  "checks": {
+    "stride_cells": {
+      "expected": 30,
+      "missing": [],
+      "ruled_out": 0
+    },
+    "rules": [
+      {
+        "rule": "unencrypted-communication",
+        "cwe": "CWE-319",
+        "element": "CSV Input Directory -> Data Conversion Tool",
+        "expected": [
+          "Information Disclosure",
+          "Tampering"
+        ],
+        "met": true,
+        "why": "the flow carries CSV rows (full record contents, potentially sensitive business data), file names, row counts over local filesystem read"
+      },
+      {
+        "rule": "dos-risky-access-across-trust-boundary",
+        "cwe": "CWE-400",
+        "element": "CSV Input Directory -> Data Conversion Tool",
+        "expected": [
+          "Denial of Service"
+        ],
+        "met": true,
+        "why": "an untrusted source reaches a process across a trust boundary"
+      },
+      {
+        "rule": "missing-authentication",
+        "cwe": "CWE-306",
+        "element": "CSV Input Directory -> Data Conversion Tool",
+        "expected": [
+          "Spoofing",
+          "Elevation of Privilege"
+        ],
+        "met": true,
+        "why": "who is calling must be established where an untrusted source reaches a process"
+      },
+      {
+        "rule": "unencrypted-communication",
+        "cwe": "CWE-319",
+        "element": "Data Conversion Tool -> Parquet Output Directory",
+        "expected": [
+          "Information Disclosure",
+          "Tampering"
+        ],
+        "met": true,
+        "why": "the flow carries converted Parquet records (full row contents) and batch file names over local filesystem write"
+      },
+      {
+        "rule": "unguarded-direct-datastore-access",
+        "cwe": "CWE-501",
+        "element": "Data Conversion Tool -> Parquet Output Directory",
+        "expected": [
+          "Elevation of Privilege",
+          "Tampering",
+          "Information Disclosure"
+        ],
+        "met": true,
+        "why": "a flow reaches a data store directly across a trust boundary"
+      },
+      {
+        "rule": "unencrypted-communication",
+        "cwe": "CWE-319",
+        "element": "Data Conversion Tool -> Converter Audit Log",
+        "expected": [
+          "Information Disclosure",
+          "Tampering"
+        ],
+        "met": true,
+        "why": "the flow carries file names and row counts of processed files over local filesystem append to /var/log/converter.log"
+      },
+      {
+        "rule": "unguarded-direct-datastore-access",
+        "cwe": "CWE-501",
+        "element": "Data Conversion Tool -> Converter Audit Log",
+        "expected": [
+          "Elevation of Privilege",
+          "Tampering",
+          "Information Disclosure"
+        ],
+        "met": true,
+        "why": "a flow reaches a data store directly across a trust boundary"
+      },
+      {
+        "rule": "unencrypted-communication",
+        "cwe": "CWE-319",
+        "element": "Build Server Scheduler -> Data Conversion Tool",
+        "expected": [
+          "Information Disclosure",
+          "Tampering"
+        ],
+        "met": true,
+        "why": "the flow carries cron schedule, command/script path and inherited environment; job stdout/stderr back to cron over cron invocation"
+      },
+      {
+        "rule": "dos-risky-access-across-trust-boundary",
+        "cwe": "CWE-400",
+        "element": "Build Server Scheduler -> Data Conversion Tool",
+        "expected": [
+          "Denial of Service"
+        ],
+        "met": true,
+        "why": "an untrusted source reaches a process across a trust boundary"
+      },
+      {
+        "rule": "missing-authentication",
+        "cwe": "CWE-306",
+        "element": "Build Server Scheduler -> Data Conversion Tool",
+        "expected": [
+          "Spoofing",
+          "Elevation of Privilege"
+        ],
+        "met": true,
+        "why": "who is calling must be established where an untrusted source reaches a process"
+      }
+    ],
+    "references": {
+      "checked": 90,
+      "unknown": []
+    },
+    "llm": {
+      "components": [],
+      "invalid": []
+    },
+    "asi": {
+      "components": [
+        {
+          "element": "Data Conversion Tool",
+          "relevant": [
+            "ASI02",
+            "ASI04"
+          ],
+          "covered": [],
+          "missing": [
+            "ASI02",
+            "ASI04"
+          ]
+        }
+      ],
+      "invalid": []
+    }
+  },
+  "input_notes": [
+    "Threat evidence found verbatim in the design: 32/32."
+  ],
+  "unaddressed": [],
+  "ruled_out": [],
+  "library_gaps": [
+    {
+      "sid": "AC03",
+      "title": "Subverting Environment Variable Values",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process",
+        "Lambda"
+      ],
+      "mitigation": "Protect environment variables against unauthorized read and write access. Protect the configuration files which contain environment variables against illegitimate read and write access. Assume all input is malicious. Create a white list tha",
+      "capec": [
+        "13"
+      ],
+      "cwe": [
+        "353",
+        "15",
+        "74",
+        "302"
+      ]
+    },
+    {
+      "sid": "AC14",
+      "title": "Catching exception throw/signal from privileged block",
+      "severity": "Very High",
+      "likelihood": "Low",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Application Architects must be careful to design callback, signal, and similar asynchronous constructs such that they shed excess privilege prior to handing control to user-written (thus untrusted) code.Application Architects must be carefu",
+      "capec": [
+        "236"
+      ],
+      "cwe": [
+        "270"
+      ]
+    },
+    {
+      "sid": "AC17",
+      "title": "Session Hijacking - ServerSide",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Properly encrypt and sign identity tokens in transit, and use industry standard session key generation mechanisms that utilize high amount of entropy to generate the session key. Many standard web and application servers will perform this t",
+      "capec": [
+        "593"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "AC18",
+      "title": "Session Hijacking - ClientSide",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Properly encrypt and sign identity tokens in transit, and use industry standard session key generation mechanisms that utilize high amount of entropy to generate the session key. Many standard web and application servers will perform this t",
+      "capec": [
+        "593"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "AC21",
+      "title": "Cross Site Request Forgery",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Use cryptographic tokens to associate a request with a specific action. The token can be regenerated at every request so that if a request with an invalid token is encountered, it can be reliably discarded. The token is considered invalid i",
+      "capec": [
+        "62"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "AC24",
+      "title": "Use of hardcoded credentials",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Avoid hardcoded credentials. If you have to use hardcoded credentials make is possible to change the credentials or to deactivate them. A typical design is to use a \"first login\"-mode which forces the user to create new credentials, on the ",
+      "capec": [],
+      "cwe": [
+        "798",
+        "259",
+        "321"
+      ]
+    },
+    {
+      "sid": "HA01",
+      "title": "Path Traversal",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: Configure the access control correctly. Design: Enforce principle of least privilege. Design: Execute programs with constrained privileges, so parent process does not open up further vulnerabilities. Ensure that all directories, tem",
+      "capec": [
+        "126"
+      ],
+      "cwe": [
+        "22"
+      ]
+    },
+    {
+      "sid": "INP02",
+      "title": "Overflow Buffers",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Use a language or compiler that performs automatic bounds checking. Use secure functions not vulnerable to buffer overflow. If you have to use dangerous functions, make sure that you do boundary checking. Compiler-based canary mechanisms su",
+      "capec": [
+        "100"
+      ],
+      "cwe": [
+        "120",
+        "119",
+        "680"
+      ]
+    },
+    {
+      "sid": "INP07",
+      "title": "Buffer Manipulation",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "To help protect an application from buffer manipulation attacks, a number of potential mitigations can be leveraged. Before starting the development of the application, consider using a code language (e.g., Java) or compiler that limits the",
+      "capec": [
+        "123"
+      ],
+      "cwe": [
+        "119"
+      ]
+    },
+    {
+      "sid": "INP38",
+      "title": "DOM-Based XSS",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Use browser technologies that do not allow client-side scripting.Utilize proper character encoding for all output produced within client-site scripts manipulating the DOM.Ensure that all user-supplied input is validated before use.",
+      "capec": [
+        "588"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP39",
+      "title": "Reflected XSS",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Use browser technologies that do not allow client-side scripting.Utilize strict type, character, and encoding enforcement.Ensure that all user-supplied input is validated before use.",
+      "capec": [
+        "591"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP40",
+      "title": "Stored XSS",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Use browser technologies that do not allow client-side scripting.Utilize strict type, character, and encoding enforcement.Ensure that all user-supplied input is validated before being stored.",
+      "capec": [
+        "592"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "SC02",
+      "title": "XSS Targeting Non-Script Elements",
+      "severity": "Very High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "In addition to the traditional input fields, all other user controllable inputs, such as image tags within messages or the likes, must also be subjected to input validation. Such validation should ensure that content that can be potentially",
+      "capec": [
+        "18"
+      ],
+      "cwe": [
+        "80"
+      ]
+    },
+    {
+      "sid": "AA04",
+      "title": "Exploiting Trust in Client",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: Ensure that client process and/or message is authenticated so that anonymous communications and/or messages are not accepted by the system.Design: Do not rely on client validation or encoding for security purposes.Design: Utilize di",
+      "capec": [
+        "22"
+      ],
+      "cwe": [
+        "287"
+      ]
+    },
+    {
+      "sid": "AC04",
+      "title": "XML Schema Poisoning",
+      "severity": "High",
+      "likelihood": "Low",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Design: Protect the schema against unauthorized modification. Implementation: For applications that use a known schema, use a local copy or a known good repository instead of the schema reference supplied in the XML document. Additionally, ",
+      "capec": [
+        "146"
+      ],
+      "cwe": [
+        "15",
+        "472"
+      ]
+    },
+    {
+      "sid": "AC10",
+      "title": "Exploiting Incorrectly Configured SSL",
+      "severity": "High",
+      "likelihood": "Low",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Usage of configuration settings, such as stream ciphers vs. block ciphers and setting timeouts on SSL sessions to extremely low values lessens the potential impact. Use of later versions of TLS (e.g. TLS 1.1+) can also be effective, but not",
+      "capec": [
+        "217"
+      ],
+      "cwe": [
+        "201"
+      ]
+    },
+    {
+      "sid": "AC15",
+      "title": "Schema Poisoning",
+      "severity": "High",
+      "likelihood": "Low",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Design: Protect the schema against unauthorized modification.Implementation: For applications that use a known schema, use a local copy or a known good repository instead of the schema reference supplied in the schema document.Implementatio",
+      "capec": [
+        "271"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "AC16",
+      "title": "Session Credential Falsification through Prediction",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Use a strong source of randomness to generate a session ID.Use adequate length session IDs. Do not use information available to the user in order to generate session ID (e.g., time).Ideas for creating random numbers are offered by Eastlake ",
+      "capec": [
+        "59"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "AC19",
+      "title": "Reusing Session IDs (aka Session Replay) - ServerSide",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Always invalidate a session ID after the user logout.Setup a session time out for the session IDs.Protect the communication between the client and server. For instance it is best practice to use SSL to mitigate man in the middle attack.Do n",
+      "capec": [
+        "60"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "AC20",
+      "title": "Reusing Session IDs (aka Session Replay) - ClientSide",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Always invalidate a session ID after the user logout.Setup a session time out for the session IDs.Protect the communication between the client and server. For instance it is best practice to use SSL to mitigate man in the middle attack.Do n",
+      "capec": [
+        "60"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "AC23",
+      "title": "Credentials Disclosure",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Long living credentials need to have high entropy and length to be future proof, especially if it is unknwon how long these credentials will be used. Further should there be a mechanism to revoke the credentials immediately if a disclosure ",
+      "capec": [],
+      "cwe": []
+    },
+    {
+      "sid": "API01",
+      "title": "Exploit Test APIs",
+      "severity": "High",
+      "likelihood": "Low",
+      "targets": [
+        "Process",
+        "Lambda"
+      ],
+      "mitigation": "Ensure that production systems to not contain sample or test APIs and that these APIs are only used in development environments.",
+      "capec": [
+        "121"
+      ],
+      "cwe": [
+        "489"
+      ]
+    },
+    {
+      "sid": "CR01",
+      "title": "Session Sidejacking",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Dataflow",
+        "Server"
+      ],
+      "mitigation": "Make sure that HTTPS is used to communicate with the target system. Alternatively, use VPN if possible. It is important to ensure that all communication between the client and the server happens via an encrypted secure channel. Modify the s",
+      "capec": [
+        "102"
+      ],
+      "cwe": [
+        "294",
+        "614",
+        "319",
+        "523",
+        "522"
+      ]
+    },
+    {
+      "sid": "CR03",
+      "title": "Dictionary-based Password Attack",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Process",
+        "Server"
+      ],
+      "mitigation": "Create a strong password policy and ensure that your system enforces this policy.Implement an intelligent password throttling mechanism. Care must be taken to assure that these mechanisms do not excessively enable account lockout attacks su",
+      "capec": [
+        "16"
+      ],
+      "cwe": [
+        "521",
+        "262",
+        "263"
+      ]
+    },
+    {
+      "sid": "CR06",
+      "title": "Communication Channel Manipulation",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Dataflow"
+      ],
+      "mitigation": "Encrypt all sensitive communications using properly-configured cryptography.Design the communication system such that it associates proper authentication/authorization with each channel/message.",
+      "capec": [
+        "216"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP01",
+      "title": "Buffer Overflow via Environment Variables",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Lambda",
+        "Process"
+      ],
+      "mitigation": "Do not expose environment variable to the user.Do not use untrusted data in your environment variables. Use a language or compiler that performs automatic bounds checking. There are tools such as Sharefuzz [R.10.3] which is an environment v",
+      "capec": [
+        "10"
+      ],
+      "cwe": [
+        "120",
+        "119",
+        "680"
+      ]
+    },
+    {
+      "sid": "INP04",
+      "title": "HTTP Request Splitting",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Make sure to install the latest vendor security patches available for the web server. If possible, make use of SSL. Install a web application firewall that has been secured against HTTP Request Splitting. Use web servers that employ a tight",
+      "capec": [
+        "105"
+      ],
+      "cwe": [
+        "436",
+        "444"
+      ]
+    },
+    {
+      "sid": "INP08",
+      "title": "Format String Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Lambda",
+        "Process",
+        "Server"
+      ],
+      "mitigation": "Limit the usage of formatting string functions. Strong input validation - All user-controllable input must be validated and filtered for illegal formatting characters.",
+      "capec": [
+        "135"
+      ],
+      "cwe": [
+        "134",
+        "133"
+      ]
+    },
+    {
+      "sid": "INP11",
+      "title": "Relative Path Traversal",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: Input validation. Assume that user inputs are malicious. Utilize strict type, character, and encoding enforcement. Implementation: Perform input validation for all remote content, including remote and user-generated content. Impleme",
+      "capec": [
+        "139"
+      ],
+      "cwe": [
+        "23"
+      ]
+    },
+    {
+      "sid": "INP12",
+      "title": "Client-side Injection-induced Buffer Overflow",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Lambda",
+        "Process"
+      ],
+      "mitigation": "The client software should not install untrusted code from a non-authenticated server. The client software should have the latest patches and should be audited for vulnerabilities before being used to communicate with potentially hostile se",
+      "capec": [
+        "14"
+      ],
+      "cwe": [
+        "74",
+        "353"
+      ]
+    },
+    {
+      "sid": "INP13",
+      "title": "Command Delimiters",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Lambda",
+        "Process"
+      ],
+      "mitigation": "Design: Perform whitelist validation against a positive specification for command length, type, and parameters.Design: Limit program privileges, so if commands circumvent program input validation or filter routines then commands do not runn",
+      "capec": [
+        "15"
+      ],
+      "cwe": [
+        "146",
+        "77",
+        "157",
+        "154"
+      ]
+    },
+    {
+      "sid": "INP16",
+      "title": "PHP Remote File Inclusion",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Implementation: Perform input validation for all remote content, including remote and user-generated contentImplementation: Only allow known files to be included (whitelist)Implementation: Make use of indirect references passed in URL param",
+      "capec": [
+        "193"
+      ],
+      "cwe": [
+        "98",
+        "80",
+        "714"
+      ]
+    },
+    {
+      "sid": "INP20",
+      "title": "iFrame Overlay",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Configuration: Disable iFrames in the Web browser.Operation: When maintaining an authenticated session with a privileged target system, do not use the same browser to navigate to unfamiliar sites to perform other activities. Finish working ",
+      "capec": [
+        "222"
+      ],
+      "cwe": [
+        "1021"
+      ]
+    },
+    {
+      "sid": "INP25",
+      "title": "Resource Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process",
+        "Lambda"
+      ],
+      "mitigation": "Ensure all input content that is delivered to client is sanitized against an acceptable content specification.Perform input validation for all content.Enforce regular patching of software.",
+      "capec": [
+        "240",
+        "240"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP26",
+      "title": "Code Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process",
+        "Lambda"
+      ],
+      "mitigation": "Utilize strict type, character, and encoding enforcementEnsure all input content that is delivered to client is sanitized against an acceptable content specification.Perform input validation for all content.Enforce regular patching of softw",
+      "capec": [
+        "242"
+      ],
+      "cwe": [
+        "94"
+      ]
+    },
+    {
+      "sid": "INP28",
+      "title": "XSS Targeting URI Placeholders",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server",
+        "Process"
+      ],
+      "mitigation": "Design: Use browser technologies that do not allow client side scripting.Design: Utilize strict type, character, and encoding enforcement.Implementation: Ensure all content that is delivered to client is sanitized against an acceptable cont",
+      "capec": [
+        "244"
+      ],
+      "cwe": [
+        "83"
+      ]
+    },
+    {
+      "sid": "INP31",
+      "title": "Command Injection",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "All user-controllable input should be validated and filtered for potentially unwanted characters. Whitelisting input is desired, but if a blacklisting approach is necessary, then focusing on command related terms and delimiters is necessary",
+      "capec": [
+        "248"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP32",
+      "title": "XML Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Strong input validation - All user-controllable input must be validated and filtered for illegal characters as well as content that can be interpreted in the context of an XML data or a query. Use of custom error pages - Attackers can glean",
+      "capec": [
+        "250"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP33",
+      "title": "Remote Code Inclusion",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Minimize attacks by input validation and sanitization of any user data that will be used by the target application to locate a remote file to be included.",
+      "capec": [
+        "253"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP34",
+      "title": "SOAP Array Overflow",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "If the server either verifies the correctness of the stated array size or if the server stops processing an array once the stated number of elements have been read, regardless of the actual array size, then this attack will fail. The former",
+      "capec": [
+        "256"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP35",
+      "title": "Leverage Alternate Encoding",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Assume all input might use an improper representation. Use canonicalized data inside the application; all data must be converted into the representation used inside the application (UTF-8, UTF-16, etc.)Assume all input is malicious. Create ",
+      "capec": [
+        "267"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP37",
+      "title": "HTTP Request Smuggling",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "HTTP Request Smuggling is usually targeted at web servers. Therefore, in such cases, careful analysis of the entities must occur during system design prior to deployment. If there are known differences in the way the entities parse HTTP req",
+      "capec": [
+        "33"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "INP41",
+      "title": "Argument Injection",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Process"
+      ],
+      "mitigation": "Design: Do not program input values directly on command shell, instead treat user input as guilty until proven innocent. Build a function that takes user input and converts it to applications specific types and values, stripping or filterin",
+      "capec": [
+        "6"
+      ],
+      "cwe": []
+    },
+    {
+      "sid": "SC03",
+      "title": "Embedding Scripts within Scripts",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Use browser technologies that do not allow client side scripting.Utilize strict type, character, and encoding enforcement.Server side developers should not proxy content via XHR or other means. If a HTTP proxy for remote content is setup on",
+      "capec": [
+        "19"
+      ],
+      "cwe": [
+        "284"
+      ]
+    },
+    {
+      "sid": "SC04",
+      "title": "XSS Using Alternate Syntax",
+      "severity": "High",
+      "likelihood": "High",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: Use browser technologies that do not allow client side scripting.Design: Utilize strict type, character, and encoding enforcementImplementation: Ensure all content that is delivered to client is sanitized against an acceptable conte",
+      "capec": [
+        "199"
+      ],
+      "cwe": [
+        "87"
+      ]
+    },
+    {
+      "sid": "SC05",
+      "title": "Removing Important Client Functionality",
+      "severity": "High",
+      "likelihood": "Medium",
+      "targets": [
+        "Server"
+      ],
+      "mitigation": "Design: For any security checks that are performed on the client side, ensure that these checks are duplicated on the server side.Design: Ship client-side application with integrity checks (code signing) when possible.Design: Use obfuscatio",
+      "capec": [],
+      "cwe": [
+        "602"
+      ]
+    }
+  ]
+}
