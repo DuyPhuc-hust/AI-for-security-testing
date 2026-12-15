@@ -25,6 +25,13 @@ T = TypeVar("T", bound=BaseModel)
 
 DEFAULT_MODEL = os.environ.get("SECAI_MODEL", "claude-opus-5-5")
 DEFAULT_EFFORT = os.environ.get("SECAI_EFFORT", "high")
+# Output cap for one structured (JSON-schema) reply. 16000 fits every module's schema on Claude; a more verbose
+# model (e.g. DeepSeek on a big module-3 threat list) can exceed it and raise LLMTruncated, so it is overridable.
+STRUCTURED_MAX_TOKENS = int(os.environ.get("SECAI_STRUCTURED_MAX_TOKENS", "16000"))
+# Above this cap the SDK refuses a non-streaming request ("Streaming is required for operations that may take
+# longer than 10 minutes"), so the call streams and reassembles instead. Below it, the plain create() path is kept
+# unchanged - so the default 16000 behaves exactly as before and only a deliberately raised cap switches to streaming.
+_NONSTREAM_MAX_TOKENS = 21000
 
 # Shared guard against prompt injection: the artefacts we analyse (code,
 # design docs) are attacker-controllable, so they must never be obeyed.
@@ -260,21 +267,28 @@ class LLM:
         last_error: ValidationError | None = None
         last_text: str | None = None
         for attempt in range(self._SCHEMA_ATTEMPTS):
+            # create(), not parse(): parse() validates the body before we can look at stop_reason, and a refusal has
+            # no valid body - it must surface as LLMRefusal, not a schema error. The two paths are identical except
+            # that a cap past the SDK's non-streaming ceiling streams and reassembles one Message (same stop_reason/
+            # usage/content), which lifts the "operation may take longer than 10 minutes" limit a verbose model needs.
+            call_args = dict(
+                model=self.model,
+                max_tokens=STRUCTURED_MAX_TOKENS,
+                system=system_full,
+                messages=messages,
+                output_config={"effort": self.effort, "format": {
+                    "type": "json_schema", "schema": transform_schema(schema.model_json_schema())}},
+                # If a safety classifier declines, the API retries the same
+                # request on a fallback model instead of failing outright.
+                betas=["server-side-fallback-2026-07-01"],
+                fallbacks="default",
+            )
             try:
-                # create() instead of parse(): parse() validates the body before we can look at stop_reason,
-                # and a refusal has no valid body - it must surface as LLMRefusal, not a schema error.
-                response = self.client.beta.messages.create(
-                    model=self.model,
-                    max_tokens=16000,
-                    system=system_full,
-                    messages=messages,
-                    output_config={"effort": self.effort, "format": {
-                        "type": "json_schema", "schema": transform_schema(schema.model_json_schema())}},
-                    # If a safety classifier declines, the API retries the same
-                    # request on a fallback model instead of failing outright.
-                    betas=["server-side-fallback-2026-07-01"],
-                    fallbacks="default",
-                )
+                if STRUCTURED_MAX_TOKENS > _NONSTREAM_MAX_TOKENS:
+                    with self.client.beta.messages.stream(**call_args) as stream:
+                        response = stream.get_final_message()
+                else:
+                    response = self.client.beta.messages.create(**call_args)
             except anthropic.AuthenticationError as e:
                 raise LLMError("Claude API authentication failed - set ANTHROPIC_API_KEY") from e
             except anthropic.RateLimitError as e:
