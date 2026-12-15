@@ -1568,7 +1568,17 @@ def oracle_tool(http):
                 return call_raw(who, _m, path, text.encode(), str(args.get("content_type", "application/x-yaml")), ids)
             res = yaml_deserialization(send_yaml)
         elif kind == "sensitive_data_exposure":
-            res = sensitive_data_exposure(lambda: call(who, method, path, {param: args["value"]} if param and args.get("value") is not None else {}, ids),
+            # A read oracle needs the caller's credential to reach a protected record. The identity's own token/cookies ride
+            # along automatically (via `who`); additionally honour an explicit `headers` the agent presents - e.g. a forged
+            # JWT for a route whose signature is not verified - so the check reaches the record however the agent holds auth.
+            raw_headers = args.get("headers") or {}
+            if not isinstance(raw_headers, dict):
+                raise ValueError("sensitive_data_exposure: headers must be an object of header-name to value")
+            for h in raw_headers:
+                validate_header_name(str(h))
+            hdrs = {str(k): str(v) for k, v in raw_headers.items()}
+            params = {param: args["value"]} if param and args.get("value") is not None else {}
+            res = sensitive_data_exposure(lambda: call(who, method, path, params, ids, hdrs or None),
                                           marker=str(args.get("marker", "")))
         elif kind == "graphql_introspection":
             res = graphql_introspection(lambda q: call(who, "POST", path, {"query": q}, ids))
@@ -1756,7 +1766,7 @@ def oracle_tool(http):
                 "sensitive_data_exposure (path/method returns a response; confirmed if it contains a full, unmasked, Luhn-valid payment-card number, or the "
                 "exact `marker` literal you give for another known secret - a value that should never be in a body; re-read to require the SAME value twice. "
                 "Use it on a record route like /get/<id> to show a PAN handed back in clear; needs path; param+value if a parameter selects the record; marker "
-                "to look for a specific secret instead of a card). "
+                "to look for a specific secret instead of a card; identity (or headers, e.g. a forged Authorization token) to reach a protected record). "
                 "graphql_introspection (path is a GraphQL endpoint: the __schema query is sent as a real request, confirmed only if it returns real "
                 "type/field names and a control naming a field that cannot exist errors; needs path). graphql_mutation_over_get (path is a GraphQL "
                 "endpoint: sends a harmless mutation as a GET request instead of POST - confirmed if it executes, which is CSRF-class regardless of "
@@ -1818,4 +1828,5 @@ def oracle_tool(http):
                         full_decrypt={"type": "boolean", "optional": True}, forge_plaintext={"type": "string", "optional": True},
                         max_oracle_requests={"type": "string", "optional": True},
                         file_field={"type": "string", "optional": True}, filename={"type": "string", "optional": True},
+                        headers={"type": "object", "optional": True},
                         target_path={"type": "string", "optional": True}), handler)

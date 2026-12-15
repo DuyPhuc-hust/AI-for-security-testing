@@ -972,14 +972,21 @@ def test_oracle_tool_wires_sensitive_data_exposure_end_to_end(tmp_path):
     from secai.agent import TargetHTTP
 
     def transport(req):
-        if req["path"].startswith("/get/2"):
+        # a record route that only hands back the card to a caller presenting any token (signature not checked)
+        if req["path"].startswith("/get/2") and req["headers"].get("Authorization"):
             return {"status": 200, "headers": [], "body": json.dumps({"id": 2, "cc_num": "4111111111111111"})}
+        if req["path"].startswith("/get/2"):
+            return {"status": 403, "headers": [], "body": "forbidden"}
         return {"status": 200, "headers": [], "body": json.dumps({"id": 1, "amount": 7})}   # no card
     http = TargetHTTP(transport, {}, budget=50, log_path=tmp_path / "r.log")
     tool = oracle_tool(http)
     run = lambda **a: json.loads(tool.handler(a).split("\n", 1)[1].rsplit("\n", 1)[0])        # noqa: E731
-    assert run(kind="sensitive_data_exposure", path="/get/2")["verdict"] == "confirmed"
-    assert run(kind="sensitive_data_exposure", path="/get/1")["verdict"] == "not_confirmed"
+    # the agent presents a (forged) token in headers; the oracle forwards it so the protected record is reached
+    assert run(kind="sensitive_data_exposure", path="/get/2",
+               headers={"Authorization": "Bearer any.forged.token"})["verdict"] == "confirmed"
+    assert run(kind="sensitive_data_exposure", path="/get/2")["verdict"] == "not_confirmed"     # no credential -> 403, no card
+    assert run(kind="sensitive_data_exposure", path="/get/1",
+               headers={"Authorization": "Bearer any.forged.token"})["verdict"] == "not_confirmed"  # reachable, but no card
 
 
 def _padding_cookie(last_byte: int, block_size: int = 16) -> str:
