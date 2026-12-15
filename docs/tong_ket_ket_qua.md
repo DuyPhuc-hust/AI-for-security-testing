@@ -303,3 +303,24 @@ which `flash` drives to the flag on the same targets.
 ## Module 5 — DeepSeek chốt nút thắt model (2026-12-14)
 
 Dùng model mạnh KHÔNG từ chối (DeepSeek `deepseek-v4.1-flash` qua AgentRouter, đường `--provider anthropic`; cần fix structured-output `7d868d3` vì gateway không enforce schema): trên `vuln_shop`, `--agent` N=3 đạt **recall mean 0.67 (9.3/14)**, union 3 run **12/14**, **0 dương tính giả** — so với flash-lite ~2/18 và `flash` (từ chối hẳn). **Bằng chứng trực tiếp: chất lượng model là nút thắt recall, không phải tooling/oracle.** Planner conc-3 cho **cùng recall 0.67** nhưng tốn ~4× token → agent đơn hiệu quả-chi phí hơn. Mẫu số 14 vì 4 lỗi (secret key, MD5, debug, brute-force) là static/config, không có HTTP oracle. **Đã gộp một lớp static deterministic** (`secai/static_smells.py`, `ast`, có ngữ cảnh — bỏ decoy MD5 cache; `vuln_shop` bắt đúng 4/4 đúng dòng, bản fixed 0 FP) chấm trên bậc riêng và gộp thành trần **18**: giữ +4 cố định, DeepSeek `--agent` single-run mean **13.3/18**, flash-lite **6/18**. **Đòn bẩy ensemble (repeat-and-union, scorer `union_milestones`/`combined_union`):** union N=5 run `--agent` DeepSeek phủ hết 14 bug oracle (11→13→14 theo N=1/3/5) → **combined 18/18 = 1.00** (CI 0.82–1.00), **0 dương tính giả bịa đặt** (7 finding CWE-ngoài-nhãn đều là lỗi thật: V13/V15 gắn CWE kề, + 1 cookie thiếu Secure). Trần đầy đủ đạt được không mất precision. Chi tiết: chuong4 §4.5.1.
+
+## 2026-12-15 update: scorecard 3 target DeepSeek (vuln_shop, DSVW, vulnerable_flask_app) + arc cải thiện VFA
+
+Mở rộng từ 1 target đo bằng model mạnh (2026-12-14) lên **3 ứng dụng thật**, cùng cấu hình DeepSeek `deepseek-v4.1-flash`, `--agent`, Docker, `--no-external-tools`, lớp static bật. **0 dương tính giả bịa đặt trên cả 3** — mọi CWE ngoài nhãn (CWE-209 traceback, CWE-614 cookie thiếu Secure, CWE-307 login không throttle) đều là lỗi thật.
+
+| Target | Kiểu app | Nhãn | Recall | FP bịa | Cách đo |
+|---|---|---|---|---|---|
+| `samples/vuln_shop` | team tự viết, route-based | 18 (14 động + 4 static) | **18/18** combined (N=5 union) | 0 | `union_milestones`/`combined_union`, route-based |
+| `stamparm/DSVW` | 1 file, input `?param=` | 13 CWE-class | **9/13** union (**9/11** reachable) | 0 | file-mode CWE-class, N=5; DS12 DoS & DS13 weak-RNG không có oracle |
+| `we45/Vulnerable-Flask-App` | Flask py2.7, JWT-in-header | 9 CWE-class | **7/9** in-loop (**8/9** reachable) | 0 | file-mode CWE-class, N=3; VF08 weak-random static-abstain |
+
+**Lưu ý đọc đúng:** mẫu số khác nhau (18/13/9) và cách đo khác nhau → không so thẳng số tuyệt đối giữa 3 target. Đòn bẩy union tuỳ target: vuln_shop union 14/14 > best run 11/14, còn DSVW & VFA union = best run (chỉ robustness, không vượt best).
+
+**Arc cải thiện VFA (target thứ 3, cùng phiên):** recall đi 5/9 → 6/9 → 7/9 → 8/9 reachable qua ba cải tiến **tổng quát, không riêng VFA**:
+1. **Bearer-token (header) auth** — `TargetHTTP` trước chỉ giữ cookie; thêm bắt token từ header response login và phát lại ở header request, mở khoá CẢ HỌ oracle authz (`cross_identity_read/write`, `sequential_idor`, `missing_role_check`, `mass_assignment`, `csrf_missing`) cho mọi API JWT/header. VF07 IDOR: **unreachable → confirm mọi run** (5/9→6/9).
+2. **2 oracle mới:** `yaml_deserialization` (CWE-502, biến thể YAML của insecure_deserialization, timing `!!python/object/apply:time.sleep`), `sensitive_data_exposure` (CWE-200/312, Luhn+MII-prefix+length hoặc marker). VF04 YAML deser **confirm mọi run** (6/9→7/9).
+3. **Pass quét-response tất định** đóng VF09: quét body scan ĐÃ thu bằng detector thẻ, thêm finding CWE-200/312 — **không cần agent gọi oracle, không request thêm**. Vì oracle IDOR gần như luôn kéo body `/get/<id>` có thẻ, VF09 đóng tất định.
+
+**Phát hiện phương pháp luận (nối tiếp ghi chú 2026-11-14):** cả VF07 lẫn VF09 đều là ca "**năng lực có sẵn nhưng agent không chủ động gọi**", không phải thiếu detector — đóng bằng cách làm năng lực tiếp cận được (seed token-auth) hoặc tất định hoá trên dữ liệu đã thu, **không** prompt-tune theo target.
+
+**Trung thực về con số (giới hạn):** VFA **7/9 là số đo trả phí in-loop cuối**; bước lên **8/9 là oracle-reachable, chứng minh tất định/FREE**, chưa đo lại bằng agent run trả phí (giới hạn ngân sách — người dùng dặn khoan đo thêm). Cả 3 target: N nhỏ (3–5), nhãn team/bên-thứ-ba, chạy qua gateway bên thứ ba có throttle, một model. Đây là **dữ liệu khả thi (feasibility), không phải benchmark có power thống kê**. Chi tiết: chuong4 §4.5.2.
