@@ -908,6 +908,68 @@ fingerprints apart (reflected `?v=` vs stored `?comment=` XSS); three regression
 `flash-lite` run-to-run variance under heavy 429, with no duplicates arising that run, so it neither confirms nor refutes the dedup
 and is not cited as a dedup result. Single runs per target, small model: these are feasibility data points, not a powered benchmark.
 
+### 4.5.2 A third DeepSeek target, `vulnerable_flask_app`: an improvement arc, and "capability present vs. agent invokes it" (2026-12-15)
+
+A third real target was added to test generality beyond `vuln_shop` and DSVW and to probe what still limits recall: `we45/Vulnerable-Flask-App`
+(Python 2.7 Flask, 9 CWE-class labels VF01–VF09, file-mode scoring against `eval/ground_truth_vulnerable_flask_app.yaml`; manifest tracked at
+`eval/vulnerable_flask_app_secai_target.yaml`). It differs structurally from the first two: **JWT-in-header authentication** — `POST /login`
+returns the token in the `Authorization` *response* header (no cookie), and it is replayed in the `Authorization` *request* header. All runs are
+DeepSeek `deepseek-v4.1-flash`, `--agent`, Docker, `--no-external-tools`, N=3, static layer on. Adding it first required a harness fix unrelated to
+recall: the Python-2.7 image has `python` but no `python3`, and `docker exec python3` fails with return code 127 and *empty* stderr, so the old
+health check never fell through to `python`; `_wait_healthy` now treats rc 126/127 as "interpreter absent, try the next" and uses a py2/py3-compatible
+probe (regression test added). Zero spurious false positives held across every round below (off-label CWEs — CWE-209 tracebacks, CWE-307 unthrottled
+login — are all real unlabelled weaknesses).
+
+**Measured recall arc (union of N=3, file-mode):**
+
+| Round | Change | per-run | union | newly closed |
+|---|---|---|---|---|
+| 1 | baseline (cookie-only auth) | 4, 5, 4 | **5/9** | VF01/02 (static), VF03, VF05, VF06 |
+| 2 | bearer-token (header) auth | 6, 6, 6 | **6/9** | **VF07 IDOR** (CWE-639), every run |
+| 3 | + `yaml_deserialization`, `sensitive_data_exposure` oracles | 7, 5, 5 / 6, 6, 7 | **7/9** | **VF04** YAML deserialization (CWE-502), every run |
+| 4 | + deterministic response-scan (VF09) | — (proven, not re-measured) | **8/9 reachable** | **VF09** data exposure (CWE-200/312), deterministically |
+
+Each of the three improvements is **general, not a VFA fix**, and the arc exposed a recurring methodological point: the distinction between a
+*capability being present* and *the model actually invoking it in-loop*. Both of VFA's authz- and data-exposure gaps were, on inspection, the
+latter — and were closed by making the capability reachable or deterministic, never by prompt-tuning toward this target.
+
+1. **Bearer-token (header) authentication.** VFA's IDOR (VF07) was missed in round 1 not for lack of an oracle — `sequential_idor` *ran* — but because
+`TargetHTTP`'s identity/session mechanism was **cookie-only** (`_send` captured only `Set-Cookie`), so under a token-in-header API the agent "logged
+in" yet every later request went out unauthenticated and the authz oracles saw non-2xx. This affects *any* JWT/header-token API, the dominant modern
+pattern, not just VFA. The fix lets a seeded identity capture the token from a configured login-response header and replay it in a request header
+(`login.token.from_header`/`send_header`), unblocking the whole authz-oracle family (`cross_identity_read/write`, `sequential_idor`,
+`missing_role_check`, `mass_assignment`, `csrf_missing`). With `admin` seeded, VF07 went from unreachable to **confirmed in all three runs** (recall
+5/9 → 6/9) — not merely a union gain.
+
+2. **Two new oracles.** `yaml_deserialization` (CWE-502) is the YAML counterpart of the pickle-only `insecure_deserialization`: a shared timing
+core sends `!!python/object/apply:time.sleep [N]` against the same tag with argument 0 as an instant control, confirmed only by a consistent
+multi-second delay (a safe loader ignores the tag), with three delivery modes incl. a multipart file upload for `/yaml_hammer`. `sensitive_data_exposure`
+(CWE-200/312) confirms a full, unmasked, Luhn + MII-prefix + length-valid payment-card number (or an explicit secret marker) returned in a body,
+re-read for stability, with the PAN masked in secai's own output. Both were proven free against the live container; VF04 then **closed in-loop in all
+three runs** (union 6/9 → 7/9). VF09, however, did **not** close in-loop: the model kept folding the card exposure *into* its IDOR/SQLi findings
+("UNION extraction of every customer's credit-card numbers") and, across the measured runs, mostly did not call the data-exposure oracle at all —
+again *capability present, model does not invoke it*. (One earlier run did call it but supplied its token in `headers`, which a wiring gap then dropped;
+that gap was fixed so the oracle forwards the caller's header.)
+
+3. **Deterministic data-exposure pass (closing VF09 without the model).** Rather than prompt-tune toward invoking the oracle, VF09 was closed
+deterministically: `scan_responses_for_exposed_secrets` re-reads the response bodies the scan **already collected** (`http.texts`) with the same
+Luhn+prefix+length detector and adds an exploited CWE-200/312 finding for any unmasked PAN — no new requests, one finding per route template
+(`/get/1..5` collapse to `/get/<id>`), the PAN masked, synthesized findings tagged `oracle=sensitive_data_exposure` so the replay/specificity passes
+skip them. It is the data-exposure analogue of the static layer, wired after the confirmed-but-not-reported rescue at both pipeline sites. Because the
+IDOR check alone pulls the card-bearing `/get/<id>` bodies and IDOR confirms in essentially every run, VF09 now closes **deterministically whenever the
+scan reads a card-bearing record**. This was proven free on the live container (run `sequential_idor`, then the pass adds the CWE-200 `/get/<id>`
+finding); it was **not** re-measured in a paid agent run.
+
+**Honest status and limitations.** VFA's *oracle-reachable* ceiling is **8/9** — every class but VF08 (weak randomness for ids/filenames), where the
+static layer deliberately abstains (its weak-random rule is scoped to security sinks such as tokens/salts, and a filename is not one). The last
+**paid, in-loop** measurement is **7/9** (VF04 closed, VF09 not yet); the step to 8/9 rests on VF09's deterministic pass, which is proven correct and
+free but, by choice (a fixed measurement budget), not re-measured through a billed agent run — so "8/9" is a *deterministically-proven reachable*
+figure, not a billed in-loop recall. As with the other targets these are N=3 feasibility data points with team/third-party labels through a throttled
+gateway on a single model; VFA is also harder than the first two (four of nine classes needed capabilities — header auth, YAML deserialization,
+data-exposure, and the still-excluded weak-random — that `vuln_shop`/DSVW did not exercise), which is precisely why it was useful for finding what the
+system still lacked. Scorecard across the three DeepSeek-measured applications, zero spurious false positives on each: `vuln_shop` **18/18** combined,
+DSVW **9/13** union (9/11 reachable), `vulnerable_flask_app` **7/9** measured in-loop (**8/9** oracle-reachable).
+
 ## 4.6 RQ4 - Deterministic verification (partially measured, SAST layer only)
 
 | Change | Result |
