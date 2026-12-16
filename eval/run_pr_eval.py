@@ -117,6 +117,15 @@ def main() -> int:
     args.work.mkdir(parents=True, exist_ok=True)
     equivalents = truth.get("cwe_equivalents", {})
     for i, recipe in enumerate(recipes, 1):
+        out_json = args.out / f"{recipe['id']}.json"
+        if out_json.is_file():                      # resume: a case already finished cleanly is not re-run (nor re-paid)
+            try:
+                prev = json.loads(out_json.read_text(encoding="utf-8"))
+            except Exception:
+                prev = {}
+            if prev.get("status") == "ok":
+                print(f"[{i}/{len(recipes)}] {recipe['id']}: skip (already ok)", file=sys.stderr)
+                continue
         started = time.time()
         res = {"case_id": recipe["id"], "status": "ok", "input_tokens": 0, "output_tokens": 0}
         try:
