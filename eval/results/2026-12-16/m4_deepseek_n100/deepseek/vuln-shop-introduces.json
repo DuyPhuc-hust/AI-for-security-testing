@@ -1,0 +1,231 @@
+{
+ "case_id": "vuln-shop-introduces",
+ "status": "ok",
+ "input_tokens": 75478,
+ "output_tokens": 95302,
+ "detail": "",
+ "comments": [
+  {
+   "file": "app.py",
+   "line": 33,
+   "cwe": "CWE-89",
+   "severity": "critical",
+   "evidence_verified": true,
+   "counterfactual": null
+  },
+  {
+   "file": "app.py",
+   "line": 60,
+   "cwe": "CWE-862",
+   "severity": "critical",
+   "evidence_verified": true,
+   "counterfactual": null
+  },
+  {
+   "file": "app.py",
+   "line": 74,
+   "cwe": "CWE-78",
+   "severity": "critical",
+   "evidence_verified": true,
+   "counterfactual": null
+  },
+  {
+   "file": "app.py",
+   "line": 80,
+   "cwe": "CWE-502",
+   "severity": "critical",
+   "evidence_verified": true,
+   "counterfactual": null
+  },
+  {
+   "file": "app.py",
+   "line": 149,
+   "cwe": "CWE-290",
+   "severity": "high",
+   "evidence_verified": true,
+   "counterfactual": null
+  },
+  {
+   "file": "app.py",
+   "line": 181,
+   "cwe": "CWE-915",
+   "severity": "high",
+   "evidence_verified": true,
+   "counterfactual": null
+  },
+  {
+   "file": "app.py",
+   "line": 30,
+   "cwe": "CWE-307",
+   "severity": "medium",
+   "evidence_verified": true,
+   "counterfactual": null
+  },
+  {
+   "file": "app.py",
+   "line": 53,
+   "cwe": "CWE-639",
+   "severity": "high",
+   "evidence_verified": true,
+   "counterfactual": null
+  },
+  {
+   "file": "app.py",
+   "line": 68,
+   "cwe": "CWE-22",
+   "severity": "critical",
+   "evidence_verified": true,
+   "counterfactual": null
+  },
+  {
+   "file": "app.py",
+   "line": 68,
+   "cwe": "CWE-306",
+   "severity": "high",
+   "evidence_verified": true,
+   "counterfactual": null
+  },
+  {
+   "file": "app.py",
+   "line": 107,
+   "cwe": "CWE-352",
+   "severity": "high",
+   "evidence_verified": true,
+   "counterfactual": null
+  },
+  {
+   "file": "app.py",
+   "line": 162,
+   "cwe": "CWE-640",
+   "severity": "high",
+   "evidence_verified": true,
+   "counterfactual": null
+  },
+  {
+   "file": "app.py",
+   "line": 204,
+   "cwe": "CWE-79",
+   "severity": "high",
+   "evidence_verified": true,
+   "counterfactual": null
+  },
+  {
+   "file": "app.py",
+   "line": 210,
+   "cwe": "CWE-639",
+   "severity": "medium",
+   "evidence_verified": true,
+   "counterfactual": null
+  },
+  {
+   "file": "app.py",
+   "line": 214,
+   "cwe": "CWE-639",
+   "severity": "medium",
+   "evidence_verified": true,
+   "counterfactual": null
+  },
+  {
+   "file": "app.py",
+   "line": 111,
+   "cwe": "CWE-352",
+   "severity": "high",
+   "evidence_verified": true,
+   "counterfactual": null
+  },
+  {
+   "file": "app.py",
+   "line": 126,
+   "cwe": "CWE-362",
+   "severity": "medium",
+   "evidence_verified": true,
+   "counterfactual": null
+  }
+ ],
+ "verdict": "request_changes",
+ "fixed_finding_ids": [],
+ "remaining_finding_ids": [],
+ "added_lines": {
+  "app.py": [
+   1,
+   2,
+   3,
+   6,
+   10,
+   13,
+   30,
+   31,
+   32,
+   33,
+   34,
+   35,
+   43,
+   51,
+   53,
+   59,
+   60,
+   61,
+   67,
+   68,
+   73,
+   74,
+   75,
+   80,
+   87,
+   93,
+   94,
+   107,
+   108,
+   120,
+   121,
+   122,
+   123,
+   126,
+   127,
+   129,
+   130,
+   131,
+   137,
+   138,
+   139,
+   141,
+   142,
+   147,
+   148,
+   149,
+   150,
+   159,
+   160,
+   162,
+   163,
+   164,
+   177,
+   178,
+   181,
+   196,
+   197,
+   204,
+   210,
+   211,
+   221
+  ],
+  "secai_harness.py": [
+   1,
+   7,
+   21,
+   39
+  ],
+  "secai_target_start.py": [
+   2,
+   11,
+   12,
+   13,
+   14,
+   29,
+   30,
+   31,
+   39
+  ]
+ },
+ "latency_s": 607.36
+}

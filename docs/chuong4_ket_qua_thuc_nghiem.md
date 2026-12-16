@@ -618,6 +618,40 @@ An independent agent re-read module 4's code (no model calls, stub only) and rep
 
 **Suspected, not yet reproduced (requires running on real GitHub), not yet fixed:** the workflow runs `secai` code from the PR branch itself with the same API key (only usable by someone with write access to the branch); the workflow does not use `--fail-on-request-changes` so the result is advisory only; the `github-actions` author filter accepts comments from other workflows; the agent path calling `verify_evidence` does not prioritize the changed lines.
 
+### 4.4.4 The strong model on module 4: the LLM under-performs the SAST floor on recall, but is complementary - the union wins (2026-12-16, DeepSeek `deepseek-v4.1-flash`, N=100)
+
+The "strong model roughly doubles recall" result of §4.3 (threat modelling) and §4.5 (dynamic scan) was tested on module 4 (PR review). The same non-refusing
+strong model, DeepSeek `deepseek-v4.1-flash`, reviewed a **stratified, reproducible 100-case subset** (`eval/pr_cases.py` `sample(n=100, seed=42)`: the
+`vuln_shop` pair plus a stratified draw of OWASP-Benchmark vulnerable/safe PRs) through `secai pr --tiered --verify --exclusions default` (the LLM-only
+reviewer; `secai pr` does **not** run SAST internally). The deterministic SAST reviewer was run on the **same 100 cases** as a free, re-runnable floor.
+Scored by `eval/evaluate_pr.py --benchmark`. Data: `eval/results/2026-12-16/m4_deepseek_n100/`. Cost: ~$30 (billing-measured; 1.48M tokens; one case,
+a heavy `vuln_shop` file-mode review, timed out on a brief network blip and was re-run via the new resume guard in `eval/run_pr_eval.py`).
+
+| On the same 100 cases | Recall | Grounded precision | Decoy FP | Comments |
+|---|---|---|---|---|
+| SAST alone (deterministic) | **0.54** (36/67, CI 0.42-0.65) | 0.47 | 1 | 77 |
+| DeepSeek LLM alone | **0.31** (21/67, CI 0.22-0.43) | **0.58** | **0** | 36 |
+| **Union (SAST ∪ LLM)** | **0.70** (47/67, CI 0.58-0.80) | 0.42 | 1 | - |
+
+**Reading the result - this is the opposite shape to §4.3/§4.5, and more interesting.**
+- **The strong LLM alone does *not* beat the deterministic floor on raw recall (0.31 vs 0.54).** Unlike threat modelling and dynamic scan, swapping in the
+  strong model did not lift aggregate recall above the non-LLM baseline here. The LLM is markedly more conservative: 36 comments versus SAST's 77, with higher
+  precision (0.58 vs 0.47) and zero decoy false-positives (vs 1) - `--verify` refutes the model's own unconfirmed hypotheses.
+- **But the two are complementary, and the split is along a clean, explainable line.** Per-CWE, the LLM *wins exactly on the semantic / authorization classes
+  that no syntactic rule can match* - CWE-639 BOLA/IDOR, CWE-862 missing authorization, CWE-290 authentication bypass, CWE-352 CSRF, CWE-307 brute-force,
+  CWE-915 mass assignment: **SAST 0.00 → LLM 1.00** on every one. SAST wins on the syntactic / crypto-constant classes it is built for - weak crypto
+  (CWE-327/328), sensitive-cookie flags (CWE-614), hard-coded credentials (CWE-798), XXE config (CWE-611): **SAST 1.00 → LLM 0.00** on those, which the
+  conservative verifier drops.
+- **The union reaches 0.70 recall, +0.16 over SAST alone and more than double the LLM alone.** The production answer for module 4 is an *ensemble of the
+  deterministic and the semantic reviewer*, not a choice between them. The LLM's aggregate recall looks low only because the OWASP Benchmark is dominated by
+  the syntactic-crypto CWEs SAST is purpose-built for (4× CWE-328, 4× CWE-614, 6× CWE-611, 4× CWE-502, …); its real contribution is the authorization/logic
+  class, which is both what a tuned SAST provably cannot catch and what matters most in real review. This is the §4.4.3 "presence-of-a-bad-pattern over
+  absence-of-a-safeguard" bias, now measured directly against a strong model: SAST = presence-of-pattern, the LLM = the missing-safeguard half.
+- **Limitations.** The synthetic OWASP Benchmark favours syntactic detectors, so the 0.54/0.31 *aggregate* gap is a property of the benchmark's CWE mix as
+  much as of either tool; the semantic-CWE wins (0→1.00) are each on few PRs (1-2), small N; single pass (no `--vote`, unlike the historical full-222 0.49
+  run); one strong model via a third-party gateway. The robust, benchmark-composition-independent claim is the **complementarity and the union lift**, not the
+  headline recall of either tool alone.
+
 ## 4.5 RQ3 - Security testing (module 5, updated 2026-11-14 - this section was outdated as of 2026-11-03, the figures below supersede it)
 
 The "NOT MEASURED" line above was correct as of 2026-11-03. From 2026-11-09 module 5 has had a deterministic oracle layer (24 functions in
