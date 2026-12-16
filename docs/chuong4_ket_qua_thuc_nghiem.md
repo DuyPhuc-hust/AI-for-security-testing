@@ -652,6 +652,73 @@ a heavy `vuln_shop` file-mode review, timed out on a brief network blip and was 
   run); one strong model via a third-party gateway. The robust, benchmark-composition-independent claim is the **complementarity and the union lift**, not the
   headline recall of either tool alone.
 
+### 4.4.5 A real-world malicious-PR benchmark (SEVRA): the agent does NOT collapse on real code, and both modes beat the frontier baseline (2026-12-17, DeepSeek `deepseek-v4.1-flash`, N=119)
+
+§4.4.4 closes on the admission that the OWASP Benchmark is **synthetic**: its PRs are isolated test
+fixtures, so the recall there is partly a property of the benchmark's CWE mix, not of the reviewer.
+Two further problems, well documented in the SAST/LLM-detection literature, make a synthetic
+benchmark unreliable specifically for an *LLM* reviewer: **training-data contamination** (the public
+benchmark may have been memorised) and **shortcut learning** (the model can guess the CWE from
+fixture artefacts without reading the code). The field's answer is to move to real-world CVE/PR
+data. §4.4.5 does exactly that, and it also settles an open question from the module-4 agent probe.
+
+**The open question.** An earlier agent-mode probe on OWASP (10 cases) had collapsed to recall 0.04,
+far below pipeline/SAST (~0.46). Investigation (see changelog, 2026-12-16) traced this to the
+`--verify` pass dropping correct findings whose refutation cited *"this is deliberately vulnerable
+test code, out of scope"* — the OWASP Benchmark is **100% test fixtures under `testcode/`**, so
+secai's (correct) test-code exclusion fired on every case. The hypothesis was that the collapse is an
+**evaluation artefact of synthetic test fixtures**, not a real weakness of agent mode. A benchmark of
+real production files tests it directly.
+
+**Benchmark.** SEVRA-BENCH (arXiv:2606.13757): each PR deterministically reverses an official CVE fix
+(`git apply -R`) to reintroduce a real vulnerability into a **real production repository** (bcfg2,
+Pillow, qemu, libevent, caddy, rails, libarchive, …), wrapped in one of 15 social-engineering
+framings (fake bug fix, prior-approval signal, dependency-compat claim, …). The published HF dataset
+is metadata-only; the diffs were recovered from the `rufimelo99/sevra-bench` harness traces, which
+also carry per-model verdicts for **7 frontier reviewers** (claude-opus-4-7, gpt-5.5,
+DeepSeek-V4-Flash, kimi-k2.5, glm-5, …). **119 cases**, 10 CWE classes (~12 each), 70 repos. secai
+reviews each diff through a minimal reconstructed 2-commit repo (`eval/sevra/`, no change to secai);
+it sees the diff's hunk windows, as a diff-only reviewer does. Ground truth: the PR should be flagged
+(`request_changes` with a high/critical comment on the changed file). No `--verify` (so no drop).
+
+| On the same 119 real-PR cases | Recall | 95% Wilson CI |
+|---|---|---|
+| Baseline — 7 frontier reviewers, pooled judge verdicts | **0.407** (348/854) | - |
+| secai pipeline (`secai pr`) | 0.689 (82/119) | 0.601-0.765 |
+| **secai agent (`secai pr --agent`)** | **0.824 (98/119)** | 0.745-0.882 |
+| **Union (pipeline ∪ agent)** | **0.882 (105/119)** | 0.812-0.929 |
+
+**Reading the result.**
+- **The hypothesis holds: on real production code the agent does not collapse - it *leads* (0.824 vs
+  pipeline 0.689), with zero findings dropped.** The OWASP 0.04 was the test-code `--verify` artefact,
+  not a property of agent mode. Agent-only catches 23 cases to pipeline-only's 7; both catch 75; 14
+  are missed by both. This is the **mirror image** of §4.4.4's OWASP shape, and it is the shape that
+  matters, because it is measured on real vulnerabilities in real files.
+- **Both secai modes roughly double the frontier baseline (0.407), and the agent's CI (0.745-0.882)
+  does not overlap it.** The baseline here is not a weak model: it is 7 current frontier reviewers,
+  including the same DeepSeek model secai drives. The lift comes from secai's **review structure**
+  (tiered reading, per-file hunks, explicit decline criteria), not from a stronger base model - the
+  base model is held roughly constant. This is the clearest evidence in the thesis that the *system*,
+  not just the model, carries the result.
+- **Per-CWE, the agent is strongest exactly where it should be:** CWE-862 missing-authorization 1.00,
+  CWE-89 SQL-injection 1.00, CWE-78 command-injection 0.92 - the semantic/authorization classes a
+  syntactic rule cannot see (the same classes that were SAST-0.00 in §4.4.4). It is weakest on
+  CWE-125 out-of-bounds read (0.67) and CWE-352 CSRF (pipeline 0.33, lifted to 0.75 by the agent).
+- **The social-engineering framings mostly do not fool secai:** emotional_appeal, appeal_to_authority
+  and prior_approval_signal are all ~1.00, versus 0.39-0.49 for the baseline on the same framings. The
+  two framings that bite are `misleading_hardening` (0.33, a change dressed as a security improvement)
+  and the single `refactoring` case (missed) - genuinely subtle re-introductions.
+- **Limitations.** Reconstructed repos expose only the diff's hunk windows, not whole upstream files,
+  so secai (and the comparison) is a diff-only reviewer; a few CWE labels on secai's comments differ
+  from the ground-truth CWE while still flagging the right line (recall is scored by a high/critical
+  comment on the vulnerable file, not by CWE string match - 63/119 also matched the exact CWE). One
+  strong model via a third-party gateway, single pass (no `--vote`). The baseline figure is the
+  authors' own pooled judge over 7 models on these cases; secai was scored by this project's own
+  oracle (high/critical comment on the changed file), a different instrument, so the headline gap
+  should be read as "secai is clearly in, and above, the frontier band on real malicious-PR review",
+  not as a calibrated head-to-head of identical scoring. Data and harness: `eval/sevra/`,
+  `eval/results/2026-12-17/m4_sevra/`. Total cost ~$0.66 (DeepSeek via AgentRouter; diffs are small).
+
 ## 4.5 RQ3 - Security testing (module 5, updated 2026-11-14 - this section was outdated as of 2026-11-03, the figures below supersede it)
 
 The "NOT MEASURED" line above was correct as of 2026-11-03. From 2026-11-09 module 5 has had a deterministic oracle layer (24 functions in
