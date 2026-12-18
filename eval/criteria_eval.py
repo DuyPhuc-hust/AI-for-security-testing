@@ -122,14 +122,28 @@ def cmd_run(args) -> None:
     s.update(provider=args.provider, model=args.model, base_url=args.base_url)
     llm = s.make_llm()
     results: dict = defaultdict(lambda: defaultdict(list))
-    for d in sorted(DESIGNS.glob("*.md")):
-        for _ in range(args.repeat):
+    # Resume from a checkpoint: a run on an unstable gateway/quota can die mid-way, and the
+    # file is rewritten after every review, so re-invoking with the same --out continues where
+    # it stopped instead of repaying for the reviews already done.
+    if args.out.exists():
+        for design, pol in json.loads(args.out.read_text()).items():
+            for pid, runs in pol.items():
+                results[design][pid].extend(runs)
+    designs = sorted(DESIGNS.glob("*.md"))
+    def done_runs(stem: str) -> int:   # completed repeats already on disk for this design
+        pol = results.get(stem)
+        return min((len(v) for v in pol.values()), default=0) if pol else 0
+    for d in designs:
+        for i in range(args.repeat):
+            if i < done_runs(d.stem):
+                continue               # already recorded in the checkpoint
             review = review_design(d, llm, policies)
             got = {r.policy_id: r.status for r in review.checklist}
             for p in policies:
                 results[d.stem][p.id].append(got.get(p.id, "needs_review"))
-    args.out.write_text(json.dumps(results, indent=2), encoding="utf-8")
-    print(f"[run] {args.out}: {len(policies)} policies x {len(list(DESIGNS.glob('*.md')))} designs x {args.repeat}; "
+            # checkpoint after each review: a crash now loses at most this one review
+            args.out.write_text(json.dumps(results, indent=2), encoding="utf-8")
+    print(f"[run] {args.out}: {len(policies)} policies x {len(designs)} designs x {args.repeat}; "
           f"usage {llm.usage}")
 
 
