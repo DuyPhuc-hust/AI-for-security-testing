@@ -33,6 +33,28 @@ STRUCTURED_MAX_TOKENS = int(os.environ.get("SECAI_STRUCTURED_MAX_TOKENS", "16000
 # unchanged - so the default 16000 behaves exactly as before and only a deliberately raised cap switches to streaming.
 _NONSTREAM_MAX_TOKENS = 21000
 
+# Paced mode (opt-in, default 0 = off, behaviour unchanged). A long sequential run against a shared free
+# gateway (e.g. DeepSeek via AgentRouter) can burst past a per-minute token cap: every call returns in ~2s,
+# the next fires at once, and after ~30 calls the gateway starts soft-hanging new requests. Setting
+# SECAI_LLM_MIN_INTERVAL=<seconds> spaces the START of successive API requests by at least that many seconds
+# so the run never bursts. The gate is global and lock-held across the sleep, so concurrent worker threads are
+# spaced too, not just one thread's own calls.
+_MIN_INTERVAL = float(os.environ.get("SECAI_LLM_MIN_INTERVAL", "0") or "0")
+_pace_lock = threading.Lock()
+_last_call_t = 0.0
+
+
+def _pace() -> None:
+    """Block until at least _MIN_INTERVAL seconds have passed since the previous request started. No-op when off."""
+    if _MIN_INTERVAL <= 0:
+        return
+    global _last_call_t
+    with _pace_lock:
+        wait = _last_call_t + _MIN_INTERVAL - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        _last_call_t = time.monotonic()
+
 # Shared guard against prompt injection: the artefacts we analyse (code,
 # design docs) are attacker-controllable, so they must never be obeyed.
 UNTRUSTED_NOTE = (
@@ -284,6 +306,7 @@ class LLM:
                 fallbacks="default",
             )
             try:
+                _pace()
                 if STRUCTURED_MAX_TOKENS > _NONSTREAM_MAX_TOKENS:
                     with self.client.beta.messages.stream(**call_args) as stream:
                         response = stream.get_final_message()
@@ -355,6 +378,7 @@ class LLM:
         # with Claude's thinking (this call sets an effort), and the text nudge in AgentLoop still applies.
         from .agent import ToolCall, Turn
         try:
+            _pace()
             response = self.client.beta.messages.create(
                 model=self.model,
                 max_tokens=16000,
