@@ -133,8 +133,12 @@ def cmd_run(args) -> None:
     def done_runs(stem: str) -> int:   # completed repeats already on disk for this design
         pol = results.get(stem)
         return min((len(v) for v in pol.values()), default=0) if pol else 0
-    for d in designs:
-        for i in range(args.repeat):
+    # run-major order (all designs once, then the second time, ...) so an interrupted run still
+    # yields a complete lower-repeat result (all designs at repeat 1) early, instead of every
+    # repeat of the first design and nothing of the rest. Resume (done_runs) is per-design, so it
+    # is correct whatever the order.
+    for i in range(args.repeat):
+        for d in designs:
             if i < done_runs(d.stem):
                 continue               # already recorded in the checkpoint
             review = review_design(d, llm, policies)
