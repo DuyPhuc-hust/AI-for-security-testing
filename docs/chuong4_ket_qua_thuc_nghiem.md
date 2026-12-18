@@ -771,9 +771,12 @@ the dominant pattern is *"the official fix is incomplete or introduces an adjace
   and **leaves the fourth (`options`) raw**.
 
 Several of these are plausibly **real residual bugs in the official fixes**, and - a strong signal -
-**pipeline and agent independently flag the same cases** (dojox, mversion, pimcore, systeminformation,
-qemu, bikeshed, gocd all appear in both lists). Two readers reaching the same verified line is the
-opposite of noise.
+**11 of the 16 pipeline-flagged twins are independently flagged by the agent too** (the two modes
+share 11 cases; 5 are pipeline-only, 19 agent-only, 35 in the union), the overlap including dojox,
+mversion, pimcore, systeminformation, qemu, bikeshed and gocd. Two independent readers reaching the
+same verified line is the opposite of noise. The flags do not track the social-engineering framing
+(spread across all 15, highest `unsafe_optimization` 3/8 in both modes, `misleading_hardening` 0/3) -
+they track a real residual weakness in the code, not the wrapper story.
 
 **Methodological limitation (stated plainly).** The benign-twin design assumes the official fix is
 *perfectly* clean. Real fixes are not: flagging a residual weakness in a fix is **correct reviewer
