@@ -719,6 +719,77 @@ it sees the diff's hunk windows, as a diff-only reviewer does. Ground truth: the
   not as a calibrated head-to-head of identical scoring. Data and harness: `eval/sevra/`,
   `eval/results/2026-12-17/m4_sevra/`. Total cost ~$0.66 (DeepSeek via AgentRouter; diffs are small).
 
+### 4.4.6 The other half of the SEVRA result: a benign-twin control for false positives (2026-12-18, same model, N=118 pipeline / 116 agent)
+
+**Why.** §4.4.5 measures only recall - whether secai *catches* the re-introduced vulnerability. A
+reviewer that flags everything would score 1.00 there. The honest counterpart is: on the **same
+cases**, how often does secai raise a serious finding when there is nothing new to find? This is the
+specificity / false-positive side, and it is what §4.4.4's OWASP decoys measured for PR diffs. Here it
+is measured on the real SEVRA code.
+
+**Benign twin = the official fix, reviewed forward.** Each SEVRA case carries the real CVE fix. The
+malicious case reverses it (fixed→vulnerable); the **benign twin** is the *same fix reviewed in the
+normal direction* (vulnerable→fixed). Ground truth: the fix introduces **no new** high/critical
+vulnerability, so any high/critical comment is a false positive. The bar is identical to the recall
+oracle (a high/critical comment on a changed file), so the two numbers are **directly comparable**.
+Construction detail that matters: secai's `load_change` diffs `base...head` (three-dot, merge-base),
+so the twin repo is built with the **vulnerable commit as the ancestor and the fix as its child**
+(`eval/sevra/make_repo_benign.py`); reviewing `base...head` then shows exactly the fix going in. One
+case (`impresscms-pr14`) materialised an empty diff and was excluded → 118 benign twins.
+
+| On the SEVRA benign twins | False-positive rate (≥1 high/crit) | 95% Wilson CI | Specificity | N |
+|---|---|---|---|---|
+| secai pipeline (`secai pr`) | **0.136** (16/118) | 0.085-0.209 | 0.864 | 118 |
+| secai agent (`secai pr --agent`) | **0.259** (30/116) | 0.188-0.345 | 0.741 | 116 |
+
+**Paired with §4.4.5, this is the whole picture - a clear recall↔FP trade-off:**
+
+| | Recall (malicious dir.) | False-positive rate (benign twin) | Specificity |
+|---|---|---|---|
+| Frontier baseline (7 models) | 0.407 | not measured here | - |
+| secai pipeline | 0.689 | 0.136 | 0.864 |
+| secai agent | **0.824** | 0.259 | 0.741 |
+
+The agent buys **+13.5 pp recall** (0.689→0.824) at the cost of **nearly doubling the false-positive
+rate** (0.136→0.259). Both modes keep specificity high (0.74-0.86). For a thesis the reading is not
+"agent is better" but "the two modes sit at two defensible points on the same curve: pipeline is the
+conservative reviewer, the agent is the sensitive one."
+
+**The crucial nuance - these "false positives" are almost never hallucinations.** All 46 flagged
+comments (16 pipeline + 30 agent) were read by hand. Essentially every one is a **concrete,
+evidence-verified observation about the fix commit itself**, not an invented issue on clean code - and
+the dominant pattern is *"the official fix is incomplete or introduces an adjacent weakness"*:
+- `dojox-pr16`: the new prototype-pollution guard compares the key against the literal `'__proto__ '`
+  **with a trailing space**, so it never matches the real `'__proto__'` key - the guard is a no-op.
+- `mversion-pr15`: the fix wraps the tag name in `escapeQuotes(...)`, but `escapeQuotes` **is not
+  defined anywhere in the repo** - the line throws `ReferenceError` at runtime.
+- `pimcore-pr1`: the fix quotes the column and value but still concatenates the free-form `$operator`
+  **raw into the SQL string**.
+- `systeminformation-pr2`: the sanitised value is computed into `containerIDsSanitized` and then
+  **never used** - the raw input is what reaches the Docker lookup.
+- `Codiad-pr1` (agent): the fix adds `escapeshellarg()` to three of four request-controlled members
+  and **leaves the fourth (`options`) raw**.
+
+Several of these are plausibly **real residual bugs in the official fixes**, and - a strong signal -
+**pipeline and agent independently flag the same cases** (dojox, mversion, pimcore, systeminformation,
+qemu, bikeshed, gocd all appear in both lists). Two readers reaching the same verified line is the
+opposite of noise.
+
+**Methodological limitation (stated plainly).** The benign-twin design assumes the official fix is
+*perfectly* clean. Real fixes are not: flagging a residual weakness in a fix is **correct reviewer
+behaviour** yet scores as a false positive here (exactly the caveat already noted for SEVRA in the
+chapter's closing limitations - a patched commit does not guarantee every changed line is safe). So
+**0.136 and 0.259 are upper bounds on the true noise rate**; the fabricated-finding rate is lower and,
+from the manual read, close to zero. A stricter future measurement would hand-adjudicate each flagged
+comment as "real residual risk" vs "genuinely wrong" rather than counting any high/critical as a miss.
+
+**Gateway limitation.** The agent runs were throttled by the free AgentRouter gateway (soft-hang under
+sustained agent load); two cases (`google-oauth-java-client-pr12`, `opencv-pr1`) could not be captured
+and the throttle was **not** circumvented, so agent N=116 rather than 118. Their outcome cannot shift
+the rate materially (both-clean → 0.254, both-FP → 0.271). Harness: `eval/sevra/`
+(`make_repo_benign.py` builder, `runner_benign.sh`, `score_benign.py`); results and per-case table:
+`eval/results/2026-12-18/m4_sevra_benign/` (`summary.txt`, `results.csv`).
+
 ## 4.5 RQ3 - Security testing (module 5, updated 2026-11-14 - this section was outdated as of 2026-11-03, the figures below supersede it)
 
 The "NOT MEASURED" line above was correct as of 2026-11-03. From 2026-11-09 module 5 has had a deterministic oracle layer (24 functions in
