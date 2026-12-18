@@ -324,3 +324,29 @@ Mở rộng từ 1 target đo bằng model mạnh (2026-12-14) lên **3 ứng d�
 **Phát hiện phương pháp luận (nối tiếp ghi chú 2026-11-14):** cả VF07 lẫn VF09 đều là ca "**năng lực có sẵn nhưng agent không chủ động gọi**", không phải thiếu detector — đóng bằng cách làm năng lực tiếp cận được (seed token-auth) hoặc tất định hoá trên dữ liệu đã thu, **không** prompt-tune theo target.
 
 **Trung thực về con số (giới hạn):** VFA **7/9 là số đo trả phí in-loop cuối**; bước lên **8/9 là oracle-reachable, chứng minh tất định/FREE**, chưa đo lại bằng agent run trả phí (giới hạn ngân sách — người dùng dặn khoan đo thêm). Cả 3 target: N nhỏ (3–5), nhãn team/bên-thứ-ba, chạy qua gateway bên thứ ba có throttle, một model. Đây là **dữ liệu khả thi (feasibility), không phải benchmark có power thống kê**. Chi tiết: chuong4 §4.5.2.
+
+## 2026-12-16/18 update: module 4 on the strong model (three measurements) + a current per-module scorecard
+
+The 2026-12-14/15 updates above closed the "stronger model" question for modules 3 and 5. This update does the same for **module 4** (code / PR review) — the most extensively measured module — and refreshes the whole-project scorecard. Every number below is verified against the committed results it cites (re-scorable offline); full detail is in `chuong4_ket_qua_thuc_nghiem.md` at the cited sections.
+
+### Current per-module scorecard (strong model = DeepSeek `deepseek-v4.1-flash` where available)
+
+| Module | Strong-model status | Headline number | Honest reading |
+|---|---|---|---|
+| 1. Requirements / policy | Deterministic + Gemini LLM selector; **DeepSeek not re-run** (minor gap) | F2 0.904 (precision 0.870, recall 0.913) | LLM filters the "uncertain" group over the deterministic floor (0.878). One labeler; known-project contamination risk. |
+| 2. Design review (criteria) | **Gemini flash-lite only — DeepSeek pending** | 84% correct among decided, 2.8% wrong, 22% decided (microSecEnD, 425 cells) | Safe but conservative by design ("silence is not a pass"). DeepSeek run is checkpointed at 1/12, blocked on gateway throttle — see §4.9; **planned as a Gemini↔DeepSeek two-model comparison**, not a blocker. |
+| 3. Threat model (STRIDE) | **DeepSeek N=3** (§4.3.z) | pipeline `--complete` **0.894**, agent 0.848 | Model is the dominant lever (flash-lite 0.364 → 0.894). Agent **ties** the pipeline on recall (CI includes 0) at ~4× the cost → prefer the pipeline. |
+| 4. Code / PR review | **DeepSeek, extensively** (§4.4.4-4.4.6) | see the three measurements below | On bounded diffs the structure matters more than autonomy; on real malicious PRs the agent *leads*. |
+| 5. Security testing (pentest) | **DeepSeek, 3 real targets** (§4.5.1-4.5.2) | vuln_shop combined **18/18** union; DSVW 9/13; VFA 7/9; **0 fabricated FP** on all three | Deterministic oracle layer reliable across independent apps; model quality is the recall bottleneck, not tooling. Feasibility data (small N), not a powered benchmark. |
+
+### Module 4 on the strong model — three measurements
+
+1. **N=100 OWASP-style, scored by the benchmark (§4.4.4, 2026-12-16).** On the same 100 cases: SAST alone recall **0.54**, DeepSeek LLM alone **0.31** (precision 0.58, **0** decoy FP), **union 0.70** (+0.16 over SAST). The strong LLM does **not** beat the deterministic floor on raw recall here — unlike modules 3 and 5 — but it is **complementary along a clean line**: the LLM wins the semantic/authorization CWEs (SAST 0.00 → LLM 1.00: mass assignment, SSRF, path traversal), SAST wins the syntactic/crypto-constant CWEs (LLM 0.00 → SAST 1.00). The production answer is the **ensemble**, not either tool alone.
+
+2. **Real malicious-PR benchmark SEVRA, recall (§4.4.5, 2026-12-17, N=119).** Against a frontier baseline of 7 current reviewers (pooled recall **0.407**): secai pipeline **0.689**, **agent 0.824** (CI 0.745-0.882, non-overlapping the baseline), union **0.882**. The agent does **not** collapse on real production code — it *leads* — which resolves the earlier OWASP agent-probe 0.04 as a synthetic-test-fixture `--verify` artefact, not a property of agent mode. Strongest exactly on the semantic/authorization classes (missing-auth 1.00, SQLi 1.00, command-injection 0.92).
+
+3. **SEVRA benign-twin control, false positives (§4.4.6, 2026-12-18, N=118 pipeline / 116 agent).** The other half: the same official fixes reviewed *forward* (nothing new to flag). False-positive rate pipeline **0.136** (specificity 0.864), agent **0.259** (0.741) — a clean **recall↔FP trade-off** (agent buys +13.5 pp recall for ~2× the FP). Hand-adjudicating all 50 flagged high/crit comments: **0 fabrications**; most are correct observations of *incomplete* official fixes (5 diff-verified real residual bugs). True-noise FP ≈ 0.000, upper bound (counting "arguable") 0.017 / 0.034. The agent's higher FP is sharper review of incomplete fixes, not hallucination.
+
+### Big-picture claim, refreshed
+
+The 2026-11-14 "**still not supported by evidence**" line read: *"results hold on a stronger model — not yet systematically tried."* That is now **largely closed** — modules 3, 4 and 5 are all measured on DeepSeek `deepseek-v4.1-flash` (§4.3.z, §4.4.4-4.4.6, §4.5.1-4.5.2). What remains open: **module 2 on the strong model** (checkpointed, gateway-blocked — the one strong-model gap, framed as a future Gemini↔DeepSeek comparison), module 1's LLM selector on the strong model (minor), and larger N throughout — every strong-model number here is feasibility evidence on a shared best-effort gateway, not a statistically powered benchmark. The cheapest single lever to tighten all of them is a funded run on a paid endpoint (see §4.9).
