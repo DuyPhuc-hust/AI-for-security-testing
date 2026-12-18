@@ -779,9 +779,31 @@ opposite of noise.
 *perfectly* clean. Real fixes are not: flagging a residual weakness in a fix is **correct reviewer
 behaviour** yet scores as a false positive here (exactly the caveat already noted for SEVRA in the
 chapter's closing limitations - a patched commit does not guarantee every changed line is safe). So
-**0.136 and 0.259 are upper bounds on the true noise rate**; the fabricated-finding rate is lower and,
-from the manual read, close to zero. A stricter future measurement would hand-adjudicate each flagged
-comment as "real residual risk" vs "genuinely wrong" rather than counting any high/critical as a miss.
+**0.136 and 0.259 are upper bounds on the true noise rate**; the fabricated-finding rate is lower.
+
+**Adjudication (done, not deferred).** All 50 high/critical comments on the 46 flagged twins were
+hand-classified as *real residual risk* (a defensible weakness the fix leaves or introduces),
+*arguable* (a defensible concern but not clearly an exploitable vulnerability), or *wrong* (factually
+incorrect about the code - the only category that is true noise):
+
+| | Flagged comments | real residual risk | arguable | **wrong (true noise)** |
+|---|---|---|---|---|
+| pipeline | 16 | 14 | 2 | **0** |
+| agent | 34 (on 30 cases) | 30 | 4 | **0** |
+
+So the **adjudicated false-positive rate - findings that are actually wrong - is 0/118 pipeline and
+0/116 agent (0.000)**; even counting every *arguable* comment as noise, the ceiling is 2/118 = 0.017
+(pipeline) and 4/116 = 0.034 (agent), versus the strict 0.136 / 0.259. Five of the "false positives"
+were confirmed to be **genuine bugs in the official fix by checking the diff directly** (no model): the
+`dojox` guard literal is `'__proto__ '` with a trailing space (never matches the real key);
+`mversion-pr15` calls `escapeQuotes(...)` which is defined nowhere in the tree (a `ReferenceError`);
+`microweber-pr12` deletes `case 'php6':` from the upload blocklist (a `.php6` bypass it introduces);
+`systeminformation-pr2` mutates `containerIDsSanitized.__proto__` and still feeds the raw value to the
+sink; `node-red-dashboard-pr8` deletes the `indexOf(dir) !== 0` containment guard on three routes and
+passes raw `req.params[0]` to `sendFile`. This adjudication is a reasoned read of each comment's
+evidence (and, for those five, a direct diff check), not the CVE authors' ground truth; but it makes
+the conclusion concrete: under benign-twin scoring secai's "false positives" are overwhelmingly
+*correct reviews of incomplete fixes*, and its fabrication rate on clean fixes is ~0.
 
 **Gateway limitation.** The agent runs were throttled by the free AgentRouter gateway (soft-hang under
 sustained agent load); two cases (`google-oauth-java-client-pr12`, `opencv-pr1`) could not be captured
