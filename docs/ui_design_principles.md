@@ -11,6 +11,9 @@ The aim is to avoid the look of generated "AI slop". Rules marked **(tested)** a
 - Decorative punctuation in copy (middle dots, em dashes, ▾): plain sentences. **(tested)**
 - Several filled primary buttons per view: one filled action per view (AI recommend, New project, Save); Run and Upload are outlined.
 - Default system font: IBM Plex Sans and Mono, shipped same-origin (the CSP forbids third-party fonts); Mono is used for ids and the wordmark.
+- The red severity colour doubling as a "not ready yet" marker: a precondition that is not met (`needs design`, `needs source`, `missing`) now uses a neutral `req` badge, so red means one thing, a severe finding. One colour, one meaning.
+- The browser's native file control, which leaks the OS locale (a Vietnamese "Chọn tệp" in an English UI) and ignores the app's button style: the real input is clipped and a styled label ("Choose file" / "No file chosen") stands in for it.
+- An empty-state hero wedged between two sections of a populated screen: on the Policies tab, with no project, a compact prompt sits at the top instead of a full hero between the library header and the list.
 
 ## Rules kept
 - Colour is tokens only; light and dark are both defined. Text pairs are at least 4.5:1, control borders at least 3:1. **(tested, both themes)**

@@ -278,6 +278,9 @@ async function renderPolicies() {
     return el;
   };
   mount(root,
+    state.project ? null : h("div", { class: "prompt" },
+      h("span", {}, "Create a project to select policies and run modules."),
+      h("button", { class: "btn small", onclick: () => document.getElementById("new-project").click() }, "New project")),
     h("div", { class: "card" },
       h("div", { class: "row spread" },
         h("div", {}, h("h2", {}, "Policy library"),
@@ -292,7 +295,6 @@ async function renderPolicies() {
               menuItem("Generate policies with AI…", guard(generatePolicies)))))),
       h("div", { class: "row" }, h("span", { class: "muted small" }, "Preset"), presetSel,
         h("button", { class: "btn", disabled: !state.project, onclick: applyPreset(true) }, "Use preset"))),
-    state.project ? null : needProject(),
     drafts ? h("div", { class: "banner info" }, `${drafts} AI-generated draft(s) waiting for approval. Approve a draft to make it selectable.`) : null,
     h("div", { class: "card" }, filterControls(),
       h("div", { class: "selbar" },
@@ -350,7 +352,10 @@ async function recommend() {
 
 function uploadCard(kind, title, help, accept, textOption) {
   const f = state.project.files, has = f[kind];
-  const fileInput = h("input", { type: "file", accept });
+  const fileName = h("span", { class: "file-name" }, "No file chosen");
+  const fileInput = h("input", { type: "file", accept, class: "file-native",
+    onchange: () => { fileName.textContent = fileInput.files[0] ? fileInput.files[0].name : "No file chosen"; } });
+  const picker = h("label", { class: "file-picker" }, h("span", { class: "file-btn" }, "Choose file"), fileInput, fileName);
   const upload = guard(async () => {
     if (!fileInput.files[0]) return banner("Choose a file first.");
     const form = new FormData(); form.append("file", fileInput.files[0]);
@@ -359,9 +364,9 @@ function uploadCard(kind, title, help, accept, textOption) {
   });
   const text = textOption && h("textarea", { placeholder: "Paste the design document here", id: "design-text" });
   return h("div", { class: "card" },
-    h("div", { class: "drop-head" }, h("h2", {}, title), has ? badge(kind === "design" ? "uploaded" : (f.source_files === 1 ? "1 source file" : `${f.source_files || "✓"} source files`), "ok") : badge(kind === "patched" ? "optional" : "missing", kind === "patched" ? "" : "bad")),
+    h("div", { class: "drop-head" }, h("h2", {}, title), has ? badge(kind === "design" ? "uploaded" : (f.source_files === 1 ? "1 source file" : `${f.source_files || "✓"} source files`), "ok") : badge(kind === "patched" ? "optional" : "missing", "req")),
     h("p", { class: "muted small" }, help),
-    h("div", { class: "row" }, fileInput, h("button", { class: "btn accent", onclick: upload }, "Upload"),
+    h("div", { class: "row" }, picker, h("button", { class: "btn accent", onclick: upload }, "Upload"),
       has ? h("button", { class: "btn ghost danger", onclick: guard(async () => { await api(`/api/projects/${state.project.id}/files/${kind}`, { method: "DELETE" }); await loadProject(state.project.id); }) }, "Remove") : null),
     text ? h("details", { class: "inline" }, h("summary", {}, "…or paste the text instead"), text,
       h("div", { class: "row" }, h("button", { class: "btn", onclick: guard(async () => {
@@ -425,7 +430,7 @@ function renderRun() {
       return o;
     };
     const busy = state.runs.some((r) => r.module === key && (r.status === "queued" || r.status === "running"));
-    const status = missing.length ? badge(`needs ${missing.map((n) => n === "review" ? "a code review run" : n).join(", ")}`, "bad") : latest[key] ? badge("ran before", "ok") : null;
+    const status = missing.length ? badge(`needs ${missing.map((n) => n === "review" ? "a code review run" : n).join(", ")}`, "req") : latest[key] ? badge("ran before", "ok") : null;
     return h("div", { class: "card run-card" },
       h("div", { class: "head" }, h("h2", {}, m.title), status),
       h("p", { class: "desc" }, m.desc),
