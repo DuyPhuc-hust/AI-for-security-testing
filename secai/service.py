@@ -205,7 +205,7 @@ def _with_trace(result: "Result", *runs: AgentRun) -> "Result":
 AUTO_ADVANCED = {
     "design": {"guides": True},
     "threats": {"catalog": True, "complete": True},
-    "review": {"verify": True},
+    "review": {"verify": True, "variants": True},
     "pr": {"verify": True, "tiered": True, "exclusions": "default"},
     "scan": {"skills": True},
 }
@@ -213,6 +213,32 @@ AUTO_ADVANCED = {
 
 def effective_options(module: str, options: dict) -> dict:
     return dict(options) if options.get("economy") else {**AUTO_ADVANCED.get(module, {}), **options}
+
+
+def _review_variants(scan, root: Path, llm: StructuredLLM) -> None:
+    """Mirror of cli._variant_search for the web: for every confirmed finding, search the rest of the code
+    base for the same vulnerable pattern, triage the candidates, and merge them in (deduped). `root` is passed
+    explicitly because the web masks scan.target to "uploaded source" before the report is written. Runs once,
+    over the ORIGINAL confirmed findings only, so the extra cost stays bounded."""
+    from . import variant_search
+    from .code_scan import add_variant_findings, triage_added_findings
+    confirmed = [f for f in scan.findings if f.verdict == "true_positive"]
+    if not confirmed:
+        return
+    seen = {(f.file, f.line) for f in scan.findings}
+    candidates: list[Finding] = []
+    for f in confirmed:
+        for v in variant_search.find_variants(root, f, llm):
+            loc = (v.file, v.line)
+            if loc in seen:
+                continue
+            seen.add(loc)
+            candidates.append(v)
+    if not candidates:
+        return
+    problems = triage_added_findings(root, candidates, llm)
+    scan.tool_errors += [f"variant search: {p}" for p in problems]
+    scan.findings = add_variant_findings(scan.findings, candidates)
 
 
 def run_module(module: str, files: ProjectFiles, policies: list[Policy], options: dict, llm: StructuredLLM | None,
@@ -285,6 +311,11 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
                              if options.get("incremental") else None,
                              checkpoint=checkpoint)
         shutil.rmtree(checkpoint, ignore_errors=True)   # reached only when the review finished; a failed one resumes
+        if options.get("variants") and llm is not None and not options.get("no_llm"):
+            try:
+                _review_variants(scan, source, llm)
+            except LLMRefusal as e:
+                scan.tool_errors.append(f"variant search skipped: {e}")
         if llm is not None and not options.get("no_llm"):
             try:
                 scan.checklist, _ = check_policies(policies, llm, code_root=source, findings=scan.findings)

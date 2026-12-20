@@ -419,7 +419,7 @@ function renderRun() {
     const AUTO = {
       design: "per-domain rules for what the design mentions",
       threats: "reference threat catalog + a completeness pass for components and flows left without a threat",
-      review: "a second AI call tries to disprove each finding",
+      review: "a second AI call tries to disprove each finding, then a variant search looks for the same bug elsewhere in the code",
       pr: "risk-scaled review + a second look that tries to disprove each comment + known-noise filter",
       scan: "pentest playbooks (how to test each weakness class, what counts as proof)",
     };
