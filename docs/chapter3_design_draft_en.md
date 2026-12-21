@@ -53,6 +53,90 @@ findings **and the attack-surface entry points** (`code_review.json`); M5 consum
 to drive its probes. Each arrow is a file, so any stage can be run, inspected and re-run in
 isolation. The **Docker sandbox** holds the live target for M5.
 
+### 3.2.1 Core data model
+
+Every artifact passed between modules is a typed, schema-validated object (Pydantic models in
+`secai/models.py` and `policy.py`). The LLM does not return free text; it returns an instance of
+one of these schemas, which is validated on receipt — a malformed or hallucinated field is rejected
+before it can enter a report. The schemas are therefore both the contract between modules and the
+first line of the trustworthiness design. The core types follow.
+
+**`Policy` — one security requirement (the unit of the catalog, M1).**
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id`, `title`, `requirement` | str | identifier and the requirement text |
+| `applies_to` | list["code" \| "design"] | which module(s) check it |
+| `severity` | Severity | low / medium / high / critical |
+| `cwe`, `references` | list[str] | CWE ids that indicate a violation; ASVS/NIST sources |
+| `category`, `tags` | str / list[str] | grouping (authentication, session, crypto, …) |
+| `level` | int 1–3 | ASVS-style assurance level (cumulative) |
+| `requires_any`, `system_types` | list[str] | project features / system kinds that make it apply (applicability) |
+| `not_applicable_when` | str | conditions the document must *show* for it not to apply (silence ≠ N/A) |
+| `compliance_criteria` | str | "Compliant if … / Non-compliant if … / Insufficient evidence if …" — what the M2 judge checks |
+| `criteria_source`, `criteria_reviewed`, `criteria_reviewer` | list[str] / bool / str | provenance and human sign-off of the criteria |
+
+The judging verdict is a `PolicyResult{policy_id, status ∈ {pass, fail, not_applicable,
+needs_review}, rationale, evidence:[Evidence{location, detail}], remediation}`.
+
+**`ThreatModel` — the M3 artifact.** Composed of `Component{name, kind, trust_zone, element_type ∈
+{process, datastore, external, unknown}, is_log}`, `DataFlow{source, destination, data, protocol,
+crosses_trust_boundary, encrypted ∈ {yes,no,unknown}}`, and a list of `Threat`:
+
+| `Threat` field | Type | Meaning |
+|---|---|---|
+| `id`, `title` | str | e.g. T01 |
+| `stride` | Literal | the STRIDE category |
+| `component` | str | affected component or data flow |
+| `design_evidence` | str | one sentence copied verbatim from the design that causes it (checked against the document) |
+| `evidence_verified` | bool? | set by the tool, not the model |
+| `likelihood`, `impact`, `severity` | Literal / Severity | risk rating |
+| `mitigation`, `references` | str / list[str] | fix and CWE/ASVS/CAPEC ids |
+
+The model also carries `assumptions`, `trust_boundaries`, deterministic `checks`, and `unaddressed`
+/ `ruled_out` lists — so the report can state what was assumed and what was deliberately excluded.
+
+**`Finding` — the M4 code-review unit.** The richest schema, because it records both the detection
+*and* the chain of judgements applied to it:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id`, `source`, `rule_id` | str | source ∈ {semgrep, bandit, llm} |
+| `file`, `line`, `snippet` | str/int | location and code |
+| `severity`, `cwe`, `message` | — | the weakness |
+| `verdict` | {true_positive, false_positive, uncertain}? | the LLM triage verdict on a tool finding |
+| `confidence`, `rationale`, `fix` | float/str | triage output |
+| `evidence`, `evidence_verified` | str/bool? | the cited line and whether the tool verified it |
+| `verification` | {confirmed, needs_validation, rejected}? | the `--verify` pass result |
+| `exploit_path`, `missing_fact` | str | why it is (or is not) exploitable here |
+| `excluded_by`, `package`, `filter_*` | str/… | exclusion/ownership/triage bookkeeping |
+
+The LLM triage step returns a `TriageBatch{entry_points:[EntryPoint], verdicts:[TriageVerdict],
+new_issues:[NewIssue], threat_checks:[ThreatCheck]}`. `EntryPoint{route, methods, handler, line,
+auth ∈ {none,login,role,unknown}, inputs, sinks}` is the attack-surface record handed to M5.
+
+**`ScanReport` — the M5 artifact.** Separates what was *dynamically proven* from what was
+statically observed and from what was merely checked:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `findings` | list[ScanFinding] | dynamically confirmed vulnerabilities |
+| `static_findings` | list[dict] | the static layer (CWE-798/327/489/307), set by the tool, kept separate |
+| `secure_entry_points` | list[str] | probed with no finding |
+| `not_probed` | list[str] | "route: reason" for skipped entry points |
+| `coverage` | list[CoverageEntry] | per (entry_point, risk_area): what was checked and how it closed |
+| `replay`, `specificity` | dict[str,int] | tool-set honesty checks (reproduced? quote specific?) |
+| `graph`, `retest`, `todolist` | dict/list | agent-mode exploration graph; `--fixed` retest counts; planner to-dos |
+
+A `ScanFinding{id (D01…), title, cwe, severity, entry_point, evidence_probe_ids, scale,
+chained_from, reproduction, remediation, confidence}` must cite the `ProbeRun` ids that demonstrate
+it. A `Probe{id, entry_point, rationale, method, path, identity, headers, query, body,
+expected_if_secure}` is the exact request; its `ProbeRun{probe, status, headers, body_snippet,
+error}` is the real response it produced — so every finding is traceable to a request and the
+response that proved it. Multi-step attacks use `Scenario`/`ScenarioRun`, and
+`CoverageEntry{entry_point, risk_area, outcome, evidence_probe_ids}` is the ledger row behind
+principle (3) in Section 3.8.
+
 ## 3.3 Module 1 — Security-requirements selection
 
 Given a short project description, `recommend_policies()` (`requirements.py`) classifies the

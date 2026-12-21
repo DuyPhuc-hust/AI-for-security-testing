@@ -8,38 +8,126 @@
 
 ## 4.1 Evaluation methodology
 
-We evaluate secai module by module against the research questions of Chapter 1. For each
-module we ask three things: *does it work* (recall / agreement against a ground-truth set),
-*does it stay honest* (false-positive or false-confirmation rate), and *what does the LLM add*
-over a deterministic baseline. Three principles govern the evaluation:
+We evaluate secai module by module against the research questions of Chapter 1. For every module
+the evaluation answers three questions in the same shape: *does it work* — recall or agreement
+against a fixed ground-truth set; *does it stay honest* — the rate of false positives or false
+confirmations; and *what does the model add* — the margin over a deterministic baseline that uses
+no LLM. Reporting all three together is deliberate: a recall figure on its own can be inflated by
+guessing, so it is never reported without its companion false-positive figure and its baseline.
 
-1. **Ground truth before the model.** Every target carries a reference list of its known
-   weaknesses (CWE-tagged), drafted from the target's own documentation and source and then
-   fixed before a run is scored, so the score cannot be fitted to the output.
-2. **Deterministic baselines.** Each LLM result is reported beside the matching tool-only
-   result (SAST for code, constant baselines for selection/judging), so the LLM's *marginal*
-   contribution is visible, not just its absolute score.
-3. **Honest accounting.** We separate *confirmed* findings (backed by a cited response or a
-   deterministic oracle) from *leads* (hypotheses the model could not back), and we report the
-   false-positive rate explicitly, including on benign targets built to attract false alarms.
+### 4.1.1 Principles
 
-**Scoring.** Classification and judging questions use agreement, false-pass rate and McNemar's
-exact test for paired comparisons (`eval/criteria_eval.py`, `eval/stats.py`). Detection
-questions use recall against the reference list and a false-positive count; where a union of
-methods is reported, findings are de-duplicated by location and CWE before counting.
+Three principles govern every experiment in this chapter.
+
+**(P1) Ground truth is fixed before the model runs.** Each target carries a *reference list* of
+its known weaknesses, each entry tagged with a CWE identifier and a location. The list is built
+from the target's own documentation, its issue tracker or CVE record where one exists, and a
+manual read of its source; it is then frozen and version-controlled *before* any secai run is
+scored against it. Because the reference list cannot be edited after seeing the output, a run
+cannot be fitted to the score. Where a target is a deliberately vulnerable teaching application
+(DSVW, vulnerable_flask_app) the reference list is the application's own documented vulnerability
+set; where it is a real pull request (SEVRA) the reference is the vulnerability the PR is recorded
+as introducing.
+
+**(P2) Every LLM result is reported beside a deterministic baseline.** For detection tasks the
+baseline is the static-analysis tool suite running alone (semgrep, bandit and the secrets/IaC
+scanners); for selection and judging tasks it is a constant classifier — the choice that is right
+most often if the model is removed. Reporting the margin, not only the absolute score, is what
+lets the chapter make the one claim it can defend: not that the LLM is a state-of-the-art detector,
+but that it *adds* recall a deterministic tool cannot reach, and does so without a prohibitive
+false-positive cost.
+
+**(P3) Findings are accounted for honestly.** The system distinguishes a *confirmed* finding —
+backed by a quote verified in a real HTTP response, or by a deterministic oracle, or by a static
+rule — from a *lead*, a hypothesis the model raised but could not back with evidence. Only
+confirmed findings are counted as findings; leads are reported in a separate section and never
+inflate recall. The false-positive rate is reported explicitly, and for code review it is measured
+not only on vulnerable targets but on *benign twins* — the same projects with the vulnerability
+removed — which are built specifically to attract false alarms (Section 4.5).
+
+### 4.1.2 Metrics and scoring
+
+The scoring code lives in `eval/` (`criteria_eval.py`, `evaluate.py`, `evaluate_pr.py`,
+`oracle_eval.py`, `stats.py`). The metrics used in this chapter are defined as follows.
+
+- **Recall** = (reference weaknesses the system confirmed) / (reference weaknesses). It measures
+  how much of the known-bad set the system finds. It is the primary metric for the detection
+  modules (M3, M4, M5).
+- **False-positive rate / false-confirmation rate** = findings the system confirmed that are not
+  real (for code review, measured on benign twins; for dynamic testing, measured as confirmations
+  on inputs with no vulnerability). This is the honesty metric; for the oracle layer it is reported
+  as a raw count (e.g. 0/28).
+- **Agreement and false-pass rate** (judging tasks, M1/M2). Agreement is the fraction of cells on
+  which the system's verdict matches the ground-truth verdict; *false-pass rate* is the fraction on
+  which the system wrongly says "pass" (the security-relevant error — calling an insecure design
+  secure). A deliberately conservative judge may defer a cell to human review rather than decide;
+  deferral is reported separately and is never scored as a pass, so a judge cannot raise agreement
+  by guessing.
+- **Union with de-duplication.** When two methods are combined (e.g. SAST ∪ LLM), their findings
+  are merged and de-duplicated by `(location, CWE)` before counting, so a weakness both methods
+  find is counted once; the union recall is therefore never a naive sum.
+- **Significance.** Paired comparisons (secai vs baseline on the same items) use **McNemar's exact
+  test** (`eval/stats.py`), which conditions on the discordant pairs and is appropriate for paired
+  binary outcomes; small-sample recall differences are reported with a **bootstrap confidence
+  interval** rather than a bare point estimate, and an interval that includes zero is reported as a
+  tie, not a win.
+
+Every number in Sections 4.3–4.8 is reported with its sample size N and a pointer to the result
+file under `eval/results/<date>/` that produced it.
 
 ## 4.2 Experimental setup
 
-- **Models.** The strong model is **DeepSeek-V4.1**, reached over the AgentRouter gateway via
-  the Anthropic-protocol SDK path. The small model is **Gemini flash-lite**. Module 2's
-  strong-model run is reported as future work (Section 4.9) because the free gateway rate-limits
-  per IP; all other modules were measured on the strong model before the gateway saturated.
-- **Targets.** Synthetic PR sets, the SEVRA real-malicious-PR benchmark, and live web targets
-  (vuln_shop, DSVW, vulnerable_flask_app, XBOW) run inside an isolated, internet-less Docker
-  sandbox; dynamic probes are plain HTTP requests sent by secai itself, never AI-authored code.
-- **Reproducibility.** Runs are checkpointed and persisted (SQLite); results live under
-  `eval/results/<date>/`; small-sample numbers are reported with their N and, where paired,
-  a bootstrap confidence interval.
+### 4.2.1 Models and how they are reached
+
+Two model classes are used, to separate *what the system's design contributes* from *what raw model
+capability contributes*.
+
+- **Strong model — DeepSeek-V4.1.** Reached through the AgentRouter gateway over the
+  Anthropic-protocol SDK path (the same request shape the system uses for Claude), so no code
+  changes between providers. This is the model behind the Module 3, 4 and 5 results. AgentRouter is
+  a free, shared "public-welfare" gateway; this choice makes the measurement reproducible by a
+  student without a paid key, at the cost of a per-IP rate limit discussed in Section 4.9.
+- **Small model — Gemini flash-lite.** Reached over the OpenAI-compatible endpoint. It serves two
+  roles: as the deterministic-ish *baseline* model for the strong-vs-small comparison in Module 3,
+  and as the measured model for Module 2, whose strong-model run is deferred to future work because
+  the free gateway saturated during the measurement window (Section 4.9).
+
+The provider is a property of the *API dialect*, not the vendor: the engine speaks either the
+Anthropic protocol or the OpenAI-compatible protocol, and the same module code was measured on both
+DeepSeek and Gemini without modification. This is itself an experimental convenience — it means the
+strong/small comparison changes only the model, never the harness.
+
+### 4.2.2 Targets and datasets
+
+| Target / set | Kind | Used for |
+|---|---|---|
+| Selection set (192 paired decisions, 581 ranked) | requirement-applicability labels | RQ0 (M1) |
+| 4 author-written designs (d1–d4) | design documents + requirement labels | RQ1 (M2, M3) |
+| microSecEnD (17 apps, 425 cells) | design-criteria judging benchmark | RQ1 (M2) |
+| Synthetic PR set (N = 100) | injected code weaknesses + benign decoys | RQ2 (M4) |
+| SEVRA (N ≈ 119) | real malicious pull requests | RQ2 (M4), RQ5 |
+| Benign twins of SEVRA | the same PRs with the bug removed | RQ2 false-positive control |
+| vuln_shop, DSVW, vulnerable_flask_app, XBOW | live vulnerable web applications | RQ3 (M5) |
+| Oracle test set | inputs with/without a vulnerability | RQ3/RQ4 (oracle TPR/FPR) |
+
+All live targets run inside an **isolated, internet-less Docker network**. Dynamic probes are plain
+HTTP requests composed and sent by secai itself; the system never executes AI-authored code on the
+host, and in agent mode the Docker sandbox is mandatory (Chapter 3, §3.7). Each live target ships
+with a Dockerfile/compose under `targets/`, so a run is one `docker build`/`run` plus one secai
+command.
+
+### 4.2.3 Reproducibility and run discipline
+
+- **Persistence and checkpointing.** Every run is written to SQLite and to a result file under
+  `eval/results/<date>/`; the criteria/judging harness checkpoints after each item and resumes on
+  re-invoke with the same `--out`, so a run interrupted by a gateway failure continues where it
+  stopped rather than repaying for completed work.
+- **Rate-limit discipline.** On the free gateway, requests are paced
+  (`SECAI_LLM_MIN_INTERVAL`) to stay under the per-minute limit, and the pipeline and agent modes
+  are run sequentially, never concurrently, because concurrent load trips the limit (Section 4.9).
+- **Sample sizes.** N is stated with every number; paired comparisons carry a McNemar p-value or a
+  bootstrap CI. The samples are small by design — this is a feasibility study on a shared free
+  gateway, not a powered benchmark — and Section 4.9 states the limits this imposes.
 
 ## 4.3 RQ0 — Security-requirements selection
 
