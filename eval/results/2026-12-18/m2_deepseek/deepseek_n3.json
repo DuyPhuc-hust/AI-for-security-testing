@@ -1,0 +1,148 @@
+{
+  "d1_shop_monolith": {
+    "POL-01": [
+      "needs_review"
+    ],
+    "POL-12": [
+      "needs_review"
+    ],
+    "POL-14": [
+      "needs_review"
+    ],
+    "POL-28": [
+      "needs_review"
+    ],
+    "POL-30": [
+      "needs_review"
+    ],
+    "POL-11": [
+      "pass"
+    ],
+    "POL-26": [
+      "fail"
+    ],
+    "POL-27": [
+      "needs_review"
+    ],
+    "POL-06": [
+      "needs_review"
+    ],
+    "POL-47": [
+      "needs_review"
+    ],
+    "POL-42": [
+      "fail"
+    ],
+    "POL-03": [
+      "needs_review"
+    ],
+    "POL-18": [
+      "needs_review"
+    ],
+    "POL-22": [
+      "needs_review"
+    ],
+    "POL-23": [
+      "needs_review"
+    ],
+    "POL-49": [
+      "needs_review"
+    ],
+    "POL-02": [
+      "needs_review"
+    ],
+    "POL-43": [
+      "needs_review"
+    ],
+    "POL-32": [
+      "needs_review"
+    ],
+    "POL-08": [
+      "fail"
+    ],
+    "POL-33": [
+      "needs_review"
+    ],
+    "POL-62": [
+      "needs_review"
+    ],
+    "POL-34": [
+      "needs_review"
+    ],
+    "POL-13": [
+      "needs_review"
+    ],
+    "POL-45": [
+      "needs_review"
+    ],
+    "POL-15": [
+      "needs_review"
+    ],
+    "POL-09": [
+      "needs_review"
+    ],
+    "POL-37": [
+      "needs_review"
+    ],
+    "POL-10": [
+      "needs_review"
+    ],
+    "POL-39": [
+      "needs_review"
+    ],
+    "POL-25": [
+      "needs_review"
+    ],
+    "POL-46": [
+      "needs_review"
+    ],
+    "POL-44": [
+      "needs_review"
+    ],
+    "POL-35": [
+      "needs_review"
+    ],
+    "POL-40": [
+      "needs_review"
+    ],
+    "POL-41": [
+      "needs_review"
+    ],
+    "POL-50": [
+      "needs_review"
+    ],
+    "POL-51": [
+      "needs_review"
+    ],
+    "POL-52": [
+      "needs_review"
+    ],
+    "POL-53": [
+      "needs_review"
+    ],
+    "POL-54": [
+      "needs_review"
+    ],
+    "POL-55": [
+      "needs_review"
+    ],
+    "POL-56": [
+      "needs_review"
+    ],
+    "POL-57": [
+      "needs_review"
+    ],
+    "POL-58": [
+      "needs_review"
+    ],
+    "POL-59": [
+      "needs_review"
+    ],
+    "POL-60": [
+      "needs_review"
+    ],
+    "POL-61": [
+      "needs_review"
+    ]
+  }
+}
