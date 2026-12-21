@@ -25,7 +25,7 @@ gateway, Anthropic SDK path) unless noted; small model = Gemini `flash` / `flash
 |---|---|---|---|---|---|
 | STRIDE threat recall — strong model is the dominant lever | pipeline `--complete` **0.894**, agent 0.848 (flash-lite baseline 0.364/0.439) | 4 designs × 3 | **DeepSeek** | §4.3.z; `eval/results/2026-12-15/m3_deepseek/` (`evaluate_design.py`) | 4 author designs, 22 AI-drafted items, N=3, third-party gateway; baseline an earlier build → feasibility, not a controlled ablation |
 | Agent does not beat the pipeline on threat recall | diff −0.045, bootstrap CI **[−0.091, 0.0] includes 0** (tie); agent ~4× the cost | 4 designs × 3 | DeepSeek | §4.3.z | N=2 spuriously "excluded 0"; N=3 corrected it |
-| Design-review criteria judging (module 2) | **84% correct among decided, 2.8% wrong, 22% decided** (microSecEnD); 44–46/48 on 4 designs | 17 apps / 425 cells; 4 designs | **Gemini flash-lite only** | §4.9 criteria paras; `eval/results/2026-12-18/m2_deepseek/` (1/12) | **strong model PENDING** (gateway-blocked, checkpointed) → planned Gemini↔DeepSeek comparison; conservative by design ("silence ≠ pass") |
+| Design-review criteria judging (module 2) | **84% correct among decided, 2.8% wrong, 22% decided** (microSecEnD); 44–46/48 on 4 designs | 17 apps / 425 cells; 4 designs | **Gemini flash-lite only** | §4.9 criteria paras; `eval/results/2026-12-18/m2_deepseek/` (1/12) | **strong model PENDING** — the free AgentRouter gateway soft-hangs from the first request under per-IP rate saturation (confirmed across two keys on 2026-12-21: a hang, not a 401/quota error, so the key authenticates but the IP is throttled); needs a cold IP or paid endpoint. Checkpointed at 1/12, resumable → planned Gemini↔DeepSeek comparison; conservative by design ("silence ≠ pass") |
 
 ### RQ2 — Code review + PR review (§4.4)
 
@@ -73,7 +73,7 @@ gateway, Anthropic SDK path) unless noted; small model = Gemini `flash` / `flash
 **Cannot claim (not supported — state these as limitations):**
 - **"The agent beats the pipeline" in general.** It leads only on real/unbounded targets; it ties or loses on bounded synthetic diffs, at higher cost.
 - **Statistical power.** N is small throughout (3–5 runs, 100–222 cases); these are **feasibility** results on a best-effort shared gateway, not powered benchmarks. Every strong-model CI would tighten with a funded paid-endpoint run.
-- **Module 2 on a strong model.** Not yet measured (checkpointed at 1/12, gateway-blocked); the Gemini↔DeepSeek comparison is future work.
+- **Module 2 on a strong model.** Not yet measured (checkpointed at 1/12). The free AgentRouter gateway soft-hangs from the first request under per-IP rate saturation — confirmed per-IP, not per-account, by retrying with a second key (both hang rather than return a 401/quota error). Unblocking needs a cold IP or a paid endpoint; the Gemini↔DeepSeek comparison is future work. Module 2 is reported with the Gemini flash-lite results above.
 - **Human-independent ground truth.** Labels and ground-truth lists are AI-drafted and accepted by a single author (`DuyPhuc-hust`); no second rater, no kappa. Match rates are therefore slightly biased upward.
 - **Generalization** beyond the four author-written designs and the handful of tested apps/benchmarks.
 - **No training-data-leakage guarantee** — the PR/CVE benchmarks and sample projects are public and well-known; the model may have seen both bug and fix.
