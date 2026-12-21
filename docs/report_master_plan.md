@@ -34,8 +34,8 @@ References (IEEE) → Appendices.
 |---|---|---|---|---|
 | 1 | Introduction | 4–6 | `de_cuong.md` §1–2 | 4th |
 | 2 | Background & related work | 8–12 | `related_work.md`, `open_source_map.md` | 3rd |
-| 3 | System analysis & design | 12–18 | `chuong3_thiet_ke_he_thong.md`, Fig 3.1/3.2 (`docs/figures/architecture.md`) | 2nd |
-| 4 | Implementation & experiments | 18–28 | `chuong4_ket_qua_thuc_nghiem.md` + `report_evidence_map.md` + `tong_ket_ket_qua.md` + `chapter4_experiments_draft_en.md` | **1st (backbone)** |
+| 3 | System analysis & design | 12–18 | **`chapter3_design_draft_en.md`** (EN draft), Fig 3.1/3.2 | 2nd |
+| 4 | Implementation & experiments | 18–28 | **`chapter4_experiments_draft_en.md`** + **`chapter4_tables.md`** (Tables 4.1–4.5) + `report_evidence_map.md` | **1st (backbone)** |
 | 5 | Conclusion & future work | 3–5 | `chuong4 §4.9`, framing memo | 5th/last |
 
 **Rule:** keep `report_evidence_map.md` open while drafting Ch4 so each claim carries its

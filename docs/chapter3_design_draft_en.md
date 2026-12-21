@@ -1,0 +1,138 @@
+# Chapter 3 — System Analysis and Design (English draft)
+
+> Draft for the design chapter. Figures 3.1 (architecture) and 3.2 (pipeline) are in
+> `docs/figures/architecture.md`. Module workflows below name the real modules/functions in
+> `secai/` so the text and the code stay in step. To avoid the word "policy" colliding with the
+> pentest sense, the shared requirement set is called the **security-requirements catalog**.
+
+## 3.1 Overview and requirements
+
+secai is a single analysis engine of **five modules** that follow a software system from its
+requirements to a running deployment: (M1) select the security requirements that apply, (M2)
+review the design against them, (M3) build a STRIDE threat model, (M4) review the code and pull
+requests, and (M5) test the running system. Each module runs stand-alone or as a stage in a
+pipeline whose output feeds the next stage.
+
+**Functional requirements.** The system must (i) recommend applicable security requirements for
+a project, (ii) find design and threat-model gaps, (iii) find code weaknesses and review pull
+requests, and (iv) confirm exploitable vulnerabilities on a running target — each with a report a
+human can act on.
+
+**Non-functional requirements**, which shaped the design more than the functional ones:
+
+- **Trustworthiness.** A finding must be *backed* — by a cited response, a deterministic oracle,
+  or a static rule — not by model confidence alone. The system reports what it could *not* back
+  separately (as leads) and reports its false-positive rate explicitly.
+- **Sandboxing.** Dynamic testing runs only inside an isolated, internet-less Docker network;
+  probes are plain HTTP requests the tool sends itself, never AI-authored code executed on the host.
+- **Reproducibility.** Runs are checkpointed and persisted; a run that dies on an unstable gateway
+  resumes where it stopped; results carry their sample size and data pointer.
+- **Provider neutrality.** The engine targets an LLM *protocol*, not a vendor, so Claude,
+  DeepSeek, Gemini or a local model can drive it (Section 3.2).
+
+## 3.2 Architecture
+
+**Figure 3.1** shows the architecture. One engine is driven from two front-ends — a command-line
+interface (`secai <module>`) and a FastAPI single-page web application (`secai serve`, SQLite-backed).
+The five modules call three shared layers:
+
+- **The provider-agnostic LLM layer** (`secai/llm.py`, `settings.py`, `providers.py`). A module asks
+  for *structured* output against a schema; the layer routes the call to an Anthropic-protocol or an
+  OpenAI-compatible back-end chosen by settings. Because the provider is an API *dialect* and not a
+  vendor, the same code measured on Gemini and on DeepSeek without change.
+- **The deterministic layer** (no LLM): SAST tools (`code_scan.py` → semgrep, bandit, secrets,
+  polyglot, IaC), HTTP **oracles** (`oracles.py`), static-smell checks (`static_smells.py`) and an
+  external DAST suite (`external_scanners.py` → nuclei, nikto, sqlmap, wapiti). This layer is what
+  makes a finding checkable without trusting the model.
+- **Persistence and reporting** (`store.py`, `report.py`): every run is stored and rendered to
+  Markdown, SARIF (for code tools) and Threat Dragon (for threat models).
+
+The modules are chained by **artifacts** (Figure 3.2): M1 emits the applicable
+security-requirements catalog; M2 emits design flaws; M3 emits STRIDE threats; M4 emits code
+findings **and the attack-surface entry points** (`code_review.json`); M5 consumes the entry points
+to drive its probes. Each arrow is a file, so any stage can be run, inspected and re-run in
+isolation. The **Docker sandbox** holds the live target for M5.
+
+## 3.3 Module 1 — Security-requirements selection
+
+Given a short project description, `recommend_policies()` (`requirements.py`) classifies the
+project and selects the applicable requirements from the catalog (`policies/catalog.yaml`, mapped to
+ASVS/NIST/CWE), drafting new ones with `draft_requirements()` when the catalog has a gap and
+stabilising their identifiers with `assign_ids()`. `validate()` rejects malformed requirements
+before they are used downstream. Auxiliary analyses — a coverage report, an overlap/cluster report,
+an OSCAL export and a traceability audit against a named standard — reuse the same catalog. The
+module needs no sandbox and no strong model.
+
+## 3.4 Module 2 — Design review
+
+`review_design()` (`design_review.py`) splits a long design document into overlapping windows
+(`design_windows()`), reviews each window against the requirements (`_flaw_pass()`, optionally
+loading domain guidance), merges and de-duplicates the flaws (`_merge_windows()` with a similarity
+threshold), then **verifies** each flaw can be anchored back to the document (`verify_flaws()`) and
+refuses to mark a requirement "pass" when it could not actually be checked
+(`distrust_unchecked()`). The output is a list of design flaws plus a pass/fail checklist of the
+requirements. The conservative "silence is not a pass" rule is what keeps the module's false-pass
+rate low (Chapter 4).
+
+## 3.5 Module 3 — STRIDE threat modelling
+
+`threat_model()` (`design_review.py`) builds a component-and-data-flow model and enumerates STRIDE
+threats per element (`_threat_model_once()`), optionally mapping them to a catalog and attaching
+threat actors. A **completeness pass** (`complete_threat_model()`) finds elements and STRIDE
+categories left uncovered (`uncovered_elements()`, `stride_gaps()`) and fills them — the step that
+lifts recall most in Chapter 4. Multiple runs are merged and de-duplicated (`merge_runs()`), threats
+that cannot be anchored are dropped (`verify_threats()`), and the model is exported to **Threat
+Dragon** (`to_threat_dragon()`) so it opens in a standard tool.
+
+## 3.6 Module 4 — Code and pull-request review
+
+`scan_code()` (`code_scan.py`) runs in three layers. **(1)** The deterministic tools run first and
+their findings are de-duplicated; code then *disproves what it can* before any model reads them —
+`refute_constant_sinks()` and `refute_import_only()` remove sinks proven constant or import-only.
+**(2)** An LLM triages each file (`triage_checkpointed()`, or `code_windows()`/`triage_large_file()`
+for oversized files): it labels each tool finding true/false-positive (`_apply_verdicts()`), adds
+issues no tool caught, and emits the attack-surface entry points for M5. **(3)** Optional specialist
+hunts, a **verify** pass, and a **variant search** (`variant_search.find_variants()` → re-triage →
+merge) that looks for each confirmed bug elsewhere in the code. A policy checklist
+(`check_policies()`) closes the module. The pull-request variant (`pr_review.py`) reviews a diff
+with tiering, optional ensemble voting and refutation, a counterfactual check and an allowlist, and
+reconciles review state (`pr_state.reconcile()`) so a partial review never declares a finding
+resolved. Output: Markdown + SARIF + entry points.
+
+## 3.7 Module 5 — Dynamic security testing
+
+`dynamic_scan()` (`dynamic_scan.py`) plans probes from the M4 entry points
+(`plan_probes_multi()`), sends them as real HTTP requests inside the sandbox (`run_probes()`), runs
+multi-step scenarios (`run_scenarios()`) and follow-up rounds (`plan_followup()`). In **agent mode**
+(`agents.agent_scan`, which *requires* the Docker sandbox) the model discovers the surface itself,
+optionally with a planner/worker split and bounded concurrency. Findings are then subjected to the
+**oracles** (`oracles.py`) and a battery of honesty keepers — `keep_cited`, `keep_traceable`,
+`enforce_entry_point_coverage`, `specificity_check`, `replay_check` — that drop any finding not
+backed by cited, reproducible evidence; this is what yields zero fabricated false positives in
+Chapter 4. Two extra layers run unconditionally: the **external DAST suite**
+(`run_external_scanners()`, because a model cannot be relied on to call the tools itself) and a
+**static layer** (`append_static_layer()`) for the four weakness classes no HTTP oracle can confirm
+(CWE-798/327/489/307). The `security_test` sibling reproduces M4 findings as concrete tests.
+
+## 3.8 Cross-cutting design principles
+
+Four principles recur across the modules and are the chapter's main design argument:
+
+1. **Deterministic before LLM.** Whatever code can prove or disprove is settled before a model is
+   asked (M4 `refute_*`, M5 oracles) — this shrinks both the input noise and the trust the system
+   must place in the model.
+2. **Honest by construction.** A finding survives only while it stays *cited* to evidence
+   (`verify_flaws`, `verify_threats`, `keep_cited`); unanchored claims are dropped or demoted to
+   leads. This is the mechanism behind the low false-pass and zero-fabrication results.
+3. **A coverage ledger, not just a findings list.** Each report records what was checked and did
+   *not* yield a finding, so a short findings list cannot be mistaken for a shallow scan.
+4. **Never depend on the model choosing a tool.** Coverage that matters (the external DAST suite,
+   the static layer) runs unconditionally, because measurement showed a model will not reliably call
+   a tool even when it is offered and the budget allows.
+
+## 3.9 Summary
+
+The design turns one LLM engine into a trustworthy pipeline by surrounding it with deterministic
+checks, anchoring every finding to evidence, keeping a coverage ledger, and sandboxing all live
+testing. The same five artifacts chain the modules and let each be measured on its own — the
+property Chapter 4 relies on.
