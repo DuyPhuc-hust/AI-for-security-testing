@@ -67,7 +67,7 @@ powered benchmark); human-independent ground truth (single AI-assisted annotator
 | 4.2 (a–d) | M3 STRIDE threats (web) | `m3_threat*.png` | ✅ |
 | 4.3 | M4 code review (web) | `m4_code.png` | ✅ |
 | 4.4 (a,b) | M5 dynamic scan (web) | `m5_pentest.png`, `m5_pentest_dsvw.png` | ✅ |
-| 4.5–4.7 | recall-by-model bar; SAST/LLM/union; SEVRA vs frontier | build from eval data (dataviz skill) | ⛔ to build |
+| 4.5–4.7 | recall-by-model bar; SAST/LLM/union; SEVRA vs frontier | `fig4_5/4_6/4_7*.png` (dataviz, validated palette) | ✅ built |
 
 | Table | Content |
 |---|---|
@@ -83,7 +83,7 @@ powered benchmark); human-independent ground truth (single AI-assisted annotator
   (confirmed across keys). Reported on Gemini; strong-model comparison = future work. Not a blocker.
 - **Housekeeping done:** report screenshots saved durably (`docs/figures/`), DSVW re-captured
   from the 10-finding run, Fig 3.1/3.2 drafted.
-- **To do before submission:** build charts 4.5–4.7; confirm page limit + rubric with advisor;
+- **To do before submission:** confirm page limit + rubric with advisor;
   copy the SoICT LaTeX template and pour in Ch4 first.
 
 ## 7. Source URLs
