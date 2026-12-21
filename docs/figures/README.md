@@ -12,7 +12,7 @@ local `secai serve` web app.
 | `m3_threat_d4.png` | 4.2d | M3 STRIDE threats | d4_batch |
 | `m4_code.png` | 4.3 | M4 code review | vulnerable_flask_app |
 | `m5_pentest.png` | 4.4 | M5 dynamic scan | vulnerable_flask_app |
-| `m5_pentest_dsvw.png` | 4.4b | M5 dynamic scan | DSVW |
+| `m5_pentest_dsvw.png` | 4.4b | M5 dynamic scan | DSVW (10-finding run: 8 confirmed + 2 leads) |
 
-**TODO before submission:** `m5_pentest_dsvw.png` is stale — it shows the 6-finding
-run; re-capture after loading the 10-finding run3 (store run id `653fbfef1826`).
+Figures are clean crops (summary header + findings table), captured headless via
+Playwright (`channel=chrome`) against a read-only `secai serve` on the stored runs.
