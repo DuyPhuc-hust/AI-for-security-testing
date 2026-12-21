@@ -1,0 +1,1003 @@
+{
+  "anilallewar_microservices-basics-spring-boot": {
+    "R01": [
+      "fail"
+    ],
+    "R02": [
+      "needs_review"
+    ],
+    "R03": [
+      "needs_review"
+    ],
+    "R04": [
+      "pass"
+    ],
+    "R05": [
+      "needs_review"
+    ],
+    "R06": [
+      "pass"
+    ],
+    "R07": [
+      "pass"
+    ],
+    "R08": [
+      "pass"
+    ],
+    "R09": [
+      "pass"
+    ],
+    "R10": [
+      "fail"
+    ],
+    "R11": [
+      "fail"
+    ],
+    "R12": [
+      "needs_review"
+    ],
+    "R13": [
+      "needs_review"
+    ],
+    "R14": [
+      "fail"
+    ],
+    "R15": [
+      "needs_review"
+    ],
+    "R16": [
+      "needs_review"
+    ],
+    "R17": [
+      "needs_review"
+    ],
+    "R18": [
+      "needs_review"
+    ],
+    "R19": [
+      "needs_review"
+    ],
+    "R20": [
+      "pass"
+    ],
+    "R21": [
+      "needs_review"
+    ],
+    "R22": [
+      "needs_review"
+    ],
+    "R23": [
+      "pass"
+    ],
+    "R24": [
+      "needs_review"
+    ],
+    "R25": [
+      "needs_review"
+    ]
+  },
+  "apssouza22_java-microservice": {
+    "R01": [
+      "fail"
+    ],
+    "R02": [
+      "needs_review"
+    ],
+    "R03": [
+      "needs_review"
+    ],
+    "R04": [
+      "pass"
+    ],
+    "R05": [
+      "pass"
+    ],
+    "R06": [
+      "needs_review"
+    ],
+    "R07": [
+      "needs_review"
+    ],
+    "R08": [
+      "needs_review"
+    ],
+    "R09": [
+      "needs_review"
+    ],
+    "R10": [
+      "pass"
+    ],
+    "R11": [
+      "pass"
+    ],
+    "R12": [
+      "needs_review"
+    ],
+    "R13": [
+      "needs_review"
+    ],
+    "R14": [
+      "needs_review"
+    ],
+    "R15": [
+      "pass"
+    ],
+    "R16": [
+      "needs_review"
+    ],
+    "R17": [
+      "pass"
+    ],
+    "R18": [
+      "needs_review"
+    ],
+    "R19": [
+      "fail"
+    ],
+    "R20": [
+      "needs_review"
+    ],
+    "R21": [
+      "needs_review"
+    ],
+    "R22": [
+      "needs_review"
+    ],
+    "R23": [
+      "fail"
+    ],
+    "R24": [
+      "needs_review"
+    ],
+    "R25": [
+      "needs_review"
+    ]
+  },
+  "callistaenterprise_blog-microservices": {
+    "R01": [
+      "fail"
+    ],
+    "R02": [
+      "needs_review"
+    ],
+    "R03": [
+      "pass"
+    ],
+    "R04": [
+      "pass"
+    ],
+    "R05": [
+      "pass"
+    ],
+    "R06": [
+      "needs_review"
+    ],
+    "R07": [
+      "needs_review"
+    ],
+    "R08": [
+      "pass"
+    ],
+    "R09": [
+      "pass"
+    ],
+    "R10": [
+      "fail"
+    ],
+    "R11": [
+      "fail"
+    ],
+    "R12": [
+      "needs_review"
+    ],
+    "R13": [
+      "needs_review"
+    ],
+    "R14": [
+      "needs_review"
+    ],
+    "R15": [
+      "needs_review"
+    ],
+    "R16": [
+      "needs_review"
+    ],
+    "R17": [
+      "pass"
+    ],
+    "R18": [
+      "fail"
+    ],
+    "R19": [
+      "needs_review"
+    ],
+    "R20": [
+      "pass"
+    ],
+    "R21": [
+      "needs_review"
+    ],
+    "R22": [
+      "needs_review"
+    ],
+    "R23": [
+      "needs_review"
+    ],
+    "R24": [
+      "needs_review"
+    ],
+    "R25": [
+      "needs_review"
+    ]
+  },
+  "ewolff_microservice": {
+    "R01": [
+      "needs_review"
+    ],
+    "R02": [
+      "needs_review"
+    ],
+    "R03": [
+      "pass"
+    ],
+    "R04": [
+      "needs_review"
+    ],
+    "R05": [
+      "needs_review"
+    ],
+    "R06": [
+      "needs_review"
+    ],
+    "R07": [
+      "needs_review"
+    ],
+    "R08": [
+      "needs_review"
+    ],
+    "R09": [
+      "needs_review"
+    ],
+    "R10": [
+      "needs_review"
+    ],
+    "R11": [
+      "needs_review"
+    ],
+    "R12": [
+      "needs_review"
+    ],
+    "R13": [
+      "needs_review"
+    ],
+    "R14": [
+      "needs_review"
+    ],
+    "R15": [
+      "needs_review"
+    ],
+    "R16": [
+      "needs_review"
+    ],
+    "R17": [
+      "needs_review"
+    ],
+    "R18": [
+      "needs_review"
+    ],
+    "R19": [
+      "needs_review"
+    ],
+    "R20": [
+      "pass"
+    ],
+    "R21": [
+      "needs_review"
+    ],
+    "R22": [
+      "needs_review"
+    ],
+    "R23": [
+      "needs_review"
+    ],
+    "R24": [
+      "needs_review"
+    ],
+    "R25": [
+      "needs_review"
+    ]
+  },
+  "ewolff_microservice-kafka": {
+    "R01": [
+      "needs_review"
+    ],
+    "R02": [
+      "needs_review"
+    ],
+    "R03": [
+      "needs_review"
+    ],
+    "R04": [
+      "needs_review"
+    ],
+    "R05": [
+      "needs_review"
+    ],
+    "R06": [
+      "needs_review"
+    ],
+    "R07": [
+      "needs_review"
+    ],
+    "R08": [
+      "needs_review"
+    ],
+    "R09": [
+      "needs_review"
+    ],
+    "R10": [
+      "needs_review"
+    ],
+    "R11": [
+      "needs_review"
+    ],
+    "R12": [
+      "needs_review"
+    ],
+    "R13": [
+      "needs_review"
+    ],
+    "R14": [
+      "needs_review"
+    ],
+    "R15": [
+      "pass"
+    ],
+    "R16": [
+      "needs_review"
+    ],
+    "R17": [
+      "pass"
+    ],
+    "R18": [
+      "needs_review"
+    ],
+    "R19": [
+      "needs_review"
+    ],
+    "R20": [
+      "needs_review"
+    ],
+    "R21": [
+      "needs_review"
+    ],
+    "R22": [
+      "needs_review"
+    ],
+    "R23": [
+      "needs_review"
+    ],
+    "R24": [
+      "needs_review"
+    ],
+    "R25": [
+      "needs_review"
+    ]
+  },
+  "fernandoabcampos_spring-netflix-oss-microservices": {
+    "R01": [
+      "needs_review"
+    ],
+    "R02": [
+      "fail"
+    ],
+    "R03": [
+      "pass"
+    ],
+    "R04": [
+      "needs_review"
+    ],
+    "R05": [
+      "needs_review"
+    ],
+    "R06": [
+      "needs_review"
+    ],
+    "R07": [
+      "needs_review"
+    ],
+    "R08": [
+      "needs_review"
+    ],
+    "R09": [
+      "needs_review"
+    ],
+    "R10": [
+      "needs_review"
+    ],
+    "R11": [
+      "needs_review"
+    ],
+    "R12": [
+      "needs_review"
+    ],
+    "R13": [
+      "needs_review"
+    ],
+    "R14": [
+      "needs_review"
+    ],
+    "R15": [
+      "needs_review"
+    ],
+    "R16": [
+      "needs_review"
+    ],
+    "R17": [
+      "pass"
+    ],
+    "R18": [
+      "needs_review"
+    ],
+    "R19": [
+      "needs_review"
+    ],
+    "R20": [
+      "pass"
+    ],
+    "R21": [
+      "needs_review"
+    ],
+    "R22": [
+      "needs_review"
+    ],
+    "R23": [
+      "needs_review"
+    ],
+    "R24": [
+      "needs_review"
+    ],
+    "R25": [
+      "needs_review"
+    ]
+  },
+  "georgwittberger_apache-spring-boot-microservice-example": {
+    "R01": [
+      "needs_review"
+    ],
+    "R02": [
+      "needs_review"
+    ],
+    "R03": [
+      "needs_review"
+    ],
+    "R04": [
+      "needs_review"
+    ],
+    "R05": [
+      "needs_review"
+    ],
+    "R06": [
+      "needs_review"
+    ],
+    "R07": [
+      "needs_review"
+    ],
+    "R08": [
+      "needs_review"
+    ],
+    "R09": [
+      "needs_review"
+    ],
+    "R10": [
+      "needs_review"
+    ],
+    "R11": [
+      "needs_review"
+    ],
+    "R12": [
+      "needs_review"
+    ],
+    "R13": [
+      "needs_review"
+    ],
+    "R14": [
+      "needs_review"
+    ],
+    "R15": [
+      "needs_review"
+    ],
+    "R16": [
+      "needs_review"
+    ],
+    "R17": [
+      "needs_review"
+    ],
+    "R18": [
+      "needs_review"
+    ],
+    "R19": [
+      "needs_review"
+    ],
+    "R20": [
+      "needs_review"
+    ],
+    "R21": [
+      "needs_review"
+    ],
+    "R22": [
+      "needs_review"
+    ],
+    "R23": [
+      "needs_review"
+    ],
+    "R24": [
+      "needs_review"
+    ],
+    "R25": [
+      "needs_review"
+    ]
+  },
+  "jferrater_tap-and-eat-microservices": {
+    "R01": [
+      "fail"
+    ],
+    "R02": [
+      "needs_review"
+    ],
+    "R03": [
+      "needs_review"
+    ],
+    "R04": [
+      "needs_review"
+    ],
+    "R05": [
+      "needs_review"
+    ],
+    "R06": [
+      "needs_review"
+    ],
+    "R07": [
+      "needs_review"
+    ],
+    "R08": [
+      "needs_review"
+    ],
+    "R09": [
+      "needs_review"
+    ],
+    "R10": [
+      "needs_review"
+    ],
+    "R11": [
+      "needs_review"
+    ],
+    "R12": [
+      "needs_review"
+    ],
+    "R13": [
+      "needs_review"
+    ],
+    "R14": [
+      "pass"
+    ],
+    "R15": [
+      "needs_review"
+    ],
+    "R16": [
+      "needs_review"
+    ],
+    "R17": [
+      "needs_review"
+    ],
+    "R18": [
+      "needs_review"
+    ],
+    "R19": [
+      "needs_review"
+    ],
+    "R20": [
+      "pass"
+    ],
+    "R21": [
+      "fail"
+    ],
+    "R22": [
+      "needs_review"
+    ],
+    "R23": [
+      "needs_review"
+    ],
+    "R24": [
+      "needs_review"
+    ],
+    "R25": [
+      "needs_review"
+    ]
+  },
+  "koushikkothagal_spring-boot-microservices-workshop": {
+    "R01": [
+      "fail"
+    ],
+    "R02": [
+      "needs_review"
+    ],
+    "R03": [
+      "pass"
+    ],
+    "R04": [
+      "needs_review"
+    ],
+    "R05": [
+      "needs_review"
+    ],
+    "R06": [
+      "needs_review"
+    ],
+    "R07": [
+      "needs_review"
+    ],
+    "R08": [
+      "needs_review"
+    ],
+    "R09": [
+      "needs_review"
+    ],
+    "R10": [
+      "needs_review"
+    ],
+    "R11": [
+      "needs_review"
+    ],
+    "R12": [
+      "needs_review"
+    ],
+    "R13": [
+      "needs_review"
+    ],
+    "R14": [
+      "needs_review"
+    ],
+    "R15": [
+      "needs_review"
+    ],
+    "R16": [
+      "needs_review"
+    ],
+    "R17": [
+      "needs_review"
+    ],
+    "R18": [
+      "needs_review"
+    ],
+    "R19": [
+      "needs_review"
+    ],
+    "R20": [
+      "needs_review"
+    ],
+    "R21": [
+      "needs_review"
+    ],
+    "R22": [
+      "needs_review"
+    ],
+    "R23": [
+      "needs_review"
+    ],
+    "R24": [
+      "needs_review"
+    ],
+    "R25": [
+      "needs_review"
+    ]
+  },
+  "mdeket_spring-cloud-movie-recommendation": {
+    "R01": [
+      "needs_review"
+    ],
+    "R02": [
+      "pass"
+    ],
+    "R03": [
+      "pass"
+    ],
+    "R04": [
+      "needs_review"
+    ],
+    "R05": [
+      "needs_review"
+    ],
+    "R06": [
+      "needs_review"
+    ],
+    "R07": [
+      "needs_review"
+    ],
+    "R08": [
+      "needs_review"
+    ],
+    "R09": [
+      "needs_review"
+    ],
+    "R10": [
+      "needs_review"
+    ],
+    "R11": [
+      "needs_review"
+    ],
+    "R12": [
+      "needs_review"
+    ],
+    "R13": [
+      "needs_review"
+    ],
+    "R14": [
+      "needs_review"
+    ],
+    "R15": [
+      "needs_review"
+    ],
+    "R16": [
+      "needs_review"
+    ],
+    "R17": [
+      "needs_review"
+    ],
+    "R18": [
+      "needs_review"
+    ],
+    "R19": [
+      "needs_review"
+    ],
+    "R20": [
+      "pass"
+    ],
+    "R21": [
+      "needs_review"
+    ],
+    "R22": [
+      "needs_review"
+    ],
+    "R23": [
+      "needs_review"
+    ],
+    "R24": [
+      "needs_review"
+    ],
+    "R25": [
+      "pass"
+    ]
+  },
+  "mudigal-technologies_microservices-sample": {
+    "R01": [
+      "fail"
+    ],
+    "R02": [
+      "needs_review"
+    ],
+    "R03": [
+      "needs_review"
+    ],
+    "R04": [
+      "needs_review"
+    ],
+    "R05": [
+      "needs_review"
+    ],
+    "R06": [
+      "needs_review"
+    ],
+    "R07": [
+      "needs_review"
+    ],
+    "R08": [
+      "needs_review"
+    ],
+    "R09": [
+      "needs_review"
+    ],
+    "R10": [
+      "needs_review"
+    ],
+    "R11": [
+      "needs_review"
+    ],
+    "R12": [
+      "needs_review"
+    ],
+    "R13": [
+      "needs_review"
+    ],
+    "R14": [
+      "needs_review"
+    ],
+    "R15": [
+      "needs_review"
+    ],
+    "R16": [
+      "needs_review"
+    ],
+    "R17": [
+      "pass"
+    ],
+    "R18": [
+      "needs_review"
+    ],
+    "R19": [
+      "fail"
+    ],
+    "R20": [
+      "pass"
+    ],
+    "R21": [
+      "pass"
+    ],
+    "R22": [
+      "needs_review"
+    ],
+    "R23": [
+      "fail"
+    ],
+    "R24": [
+      "needs_review"
+    ],
+    "R25": [
+      "needs_review"
+    ]
+  },
+  "piomin_sample-spring-oauth2-microservices": {
+    "R01": [
+      "needs_review"
+    ],
+    "R02": [
+      "needs_review"
+    ],
+    "R03": [
+      "pass"
+    ],
+    "R04": [
+      "pass"
+    ],
+    "R05": [
+      "pass"
+    ],
+    "R06": [
+      "needs_review"
+    ],
+    "R07": [
+      "needs_review"
+    ],
+    "R08": [
+      "needs_review"
+    ],
+    "R09": [
+      "fail"
+    ],
+    "R10": [
+      "needs_review"
+    ],
+    "R11": [
+      "fail"
+    ],
+    "R12": [
+      "needs_review"
+    ],
+    "R13": [
+      "needs_review"
+    ],
+    "R14": [
+      "needs_review"
+    ],
+    "R15": [
+      "needs_review"
+    ],
+    "R16": [
+      "needs_review"
+    ],
+    "R17": [
+      "needs_review"
+    ],
+    "R18": [
+      "needs_review"
+    ],
+    "R19": [
+      "needs_review"
+    ],
+    "R20": [
+      "needs_review"
+    ],
+    "R21": [
+      "needs_review"
+    ],
+    "R22": [
+      "needs_review"
+    ],
+    "R23": [
+      "needs_review"
+    ],
+    "R24": [
+      "needs_review"
+    ],
+    "R25": [
+      "needs_review"
+    ]
+  },
+  "rohitghatol_spring-boot-microservices": {
+    "R01": [
+      "fail"
+    ],
+    "R02": [
+      "needs_review"
+    ],
+    "R03": [
+      "needs_review"
+    ],
+    "R04": [
+      "pass"
+    ],
+    "R05": [
+      "pass"
+    ],
+    "R06": [
+      "needs_review"
+    ],
+    "R07": [
+      "pass"
+    ],
+    "R08": [
+      "pass"
+    ],
+    "R09": [
+      "pass"
+    ],
+    "R10": [
+      "fail"
+    ],
+    "R11": [
+      "fail"
+    ],
+    "R12": [
+      "needs_review"
+    ],
+    "R13": [
+      "needs_review"
+    ],
+    "R14": [
+      "needs_review"
+    ],
+    "R15": [
+      "needs_review"
+    ],
+    "R16": [
+      "needs_review"
+    ],
+    "R17": [
+      "needs_review"
+    ],
+    "R18": [
+      "needs_review"
+    ],
+    "R19": [
+      "needs_review"
+    ],
+    "R20": [
+      "needs_review"
+    ],
+    "R21": [
+      "needs_review"
+    ],
+    "R22": [
+      "needs_review"
+    ],
+    "R23": [
+      "pass"
+    ],
+    "R24": [
+      "needs_review"
+    ],
+    "R25": [
+      "needs_review"
+    ]
+  }
+}
