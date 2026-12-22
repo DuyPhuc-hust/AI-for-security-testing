@@ -130,7 +130,38 @@ def build_image(target: Path, manifest: TargetManifest, tag: str) -> None:
         tmp.unlink(missing_ok=True)
 
 
-def _wait_healthy(container: str, manifest: TargetManifest, deadline: float) -> None:
+def _wait_healthy_over_network(net: str, manifest: TargetManifest, deadline: float) -> None:
+    """Health-check a target whose own image carries no interpreter or shell (a distroless/Node image such as
+    Juice Shop), where `docker exec <target> python` cannot run. Instead of exec-ing into the target, this probes
+    it over HTTP from a short-lived helper container (the secai runner image, which has Python) joined to the same
+    internal network; the target answers at its network alias `target` (set by running_target). Any HTTP answer
+    below 500 means the app is up. No interpreter is ever assumed inside the target."""
+    from .security_test import RUNNER_IMAGE, _ensure_image  # deferred: security_test imports this module
+    _ensure_image()
+    probe = ("import sys\n"
+             "from urllib.request import urlopen\n"
+             "from urllib.error import HTTPError\n"
+             "try:\n"
+             f"    urlopen('http://target:{manifest.port}{manifest.health_path}', timeout=2)\n"
+             "    sys.exit(0)\n"
+             "except HTTPError as e:\n"
+             "    sys.exit(0 if e.code < 500 else 1)\n"
+             "except Exception:\n"
+             "    sys.exit(1)\n")
+    last_err = ""
+    while time.time() < deadline:
+        proc = _run(["docker", "run", "--rm", "--network", net, "--cap-drop", "ALL",
+                     "--security-opt", "no-new-privileges", "--entrypoint", "python3",
+                     RUNNER_IMAGE, "-c", probe], timeout=HEALTH_EXEC_TIMEOUT)
+        if proc.returncode == 0:
+            return
+        last_err = (proc.stderr or proc.stdout).strip()[-200:]
+        time.sleep(HEALTH_POLL_SECONDS)
+    raise TargetError(f"target did not become healthy within {START_TIMEOUT}s on {manifest.health_path!r} "
+                      f"(HTTP-probed from a helper container because the target image has no interpreter): {last_err}")
+
+
+def _wait_healthy(container: str, net: str, manifest: TargetManifest, deadline: float) -> None:
     # any HTTP answer below 500 means the app is up (a 400/401/403/404 on the health path is an answer; `urlopen` raises on them).
     # The probe imports work on BOTH Python 3 (urllib.request) and Python 2 (urllib2), and the exec tries `python3` then
     # `python`, so a target whose own image is Python 2 (e.g. an old Flask app) is health-checked too, not just Python 3 ones.
@@ -149,6 +180,7 @@ def _wait_healthy(container: str, manifest: TargetManifest, deadline: float) -> 
         try:
             tried = [interpreter] if interpreter else ["python3", "python"]
             proc = None
+            all_absent = True
             for interp in tried:
                 proc = _run(["docker", "exec", container, interp, "-c", probe], timeout=HEALTH_EXEC_TIMEOUT)
                 # A missing interpreter surfaces as `docker exec` rc 126/127 (shell "command not found"), sometimes with the
@@ -157,7 +189,13 @@ def _wait_healthy(container: str, manifest: TargetManifest, deadline: float) -> 
                 absent = proc.returncode in (126, 127) or "executable file not found" in (proc.stderr or "")
                 if not absent:
                     interpreter = interp
+                    all_absent = False
                     break
+            # The target image ships no Python at all (a distroless/Node image like Juice Shop): we cannot exec a probe
+            # into it, so health-check it over HTTP from a helper container on the same network instead.
+            if interpreter is None and all_absent:
+                _wait_healthy_over_network(net, manifest, deadline)
+                return
         except subprocess.TimeoutExpired:
             last_err = "health check command timed out"
             time.sleep(HEALTH_POLL_SECONDS)
@@ -195,7 +233,7 @@ def running_target(target: Path, manifest: TargetManifest, run_id: str):
         _run(["docker", "network", "rm", net])
         raise TargetError(f"failed to start the target container:\n{create.stderr[-1000:]}")
     try:
-        _wait_healthy(container, manifest, time.time() + START_TIMEOUT)
+        _wait_healthy(container, net, manifest, time.time() + START_TIMEOUT)
         yield net, manifest.port
     finally:
         _run(["docker", "rm", "-f", container])

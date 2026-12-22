@@ -453,11 +453,11 @@ def test_health_probe_accepts_any_answer_below_500(tmp_path):
         http_target._run = fake
         try:
             if healthy:
-                http_target._wait_healthy("c", m, __import__("time").time() + 5)
+                http_target._wait_healthy("c", "net", m, __import__("time").time() + 5)
             else:
                 import pytest
                 with pytest.raises(http_target.TargetError):
-                    http_target._wait_healthy("c", m, __import__("time").time() + 0.5)
+                    http_target._wait_healthy("c", "net", m, __import__("time").time() + 0.5)
         finally:
             http_target._run = orig
             srv.shutdown()

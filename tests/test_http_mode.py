@@ -105,8 +105,40 @@ def test_wait_healthy_falls_back_to_python_when_python3_is_absent(monkeypatch):
 
     monkeypatch.setattr(ht, "_run", fake_run)
     m = load_manifest(SAMPLE)                         # any valid manifest; only port/health_path are read
-    ht._wait_healthy("c", m, deadline=__import__("time").time() + 5)   # returns (no raise) == healthy
+    ht._wait_healthy("c", "net", m, deadline=__import__("time").time() + 5)   # returns (no raise) == healthy
     assert calls[:2] == ["python3", "python"], calls  # it tried python3, then fell through to python
+
+
+def test_wait_healthy_falls_back_to_network_probe_when_target_has_no_interpreter(monkeypatch):
+    """A distroless/Node target image (e.g. Juice Shop) ships NO python and NO shell, so `docker exec
+    <target> python3/python` both fail with rc 127. The health check must not time out counting those as
+    failures: it must detect 'no interpreter in the target' and probe the target over HTTP from a helper
+    container on the same network (reaching alias `target`), never exec-ing into the target."""
+    from secai import http_target as ht
+
+    class _Proc:
+        def __init__(self, returncode, stdout="", stderr=""):
+            self.returncode, self.stdout, self.stderr = returncode, stdout, stderr
+
+    exec_calls, probe_calls = [], []
+
+    def fake_run(cmd, **kw):
+        if cmd[:2] == ["docker", "exec"]:            # the target has no interpreter: every exec is rc 127
+            exec_calls.append(cmd[3])
+            return _Proc(127, "", "")
+        if cmd[:3] == ["docker", "run", "--rm"]:     # the helper-container HTTP probe on the network
+            probe_calls.append(cmd)
+            assert "target" not in cmd[:4]            # it runs the runner image, not an exec into the target
+            return _Proc(0)                           # app answers < 500 -> healthy
+        return _Proc(0)
+
+    monkeypatch.setattr(ht, "_run", fake_run)
+    monkeypatch.setattr("secai.security_test._ensure_image", lambda: None)
+    m = load_manifest(SAMPLE)
+    ht._wait_healthy("c", "net-x", m, deadline=__import__("time").time() + 5)   # no raise == healthy
+    assert exec_calls[:2] == ["python3", "python"], exec_calls   # it tried both, found neither
+    assert probe_calls, "it must fall back to the network HTTP probe"
+    assert "net-x" in probe_calls[0], probe_calls[0]             # the probe joined the target's network
 
 
 # ---------------- BudgetedClient (no Docker needed - a plain local HTTP server) ----------------
