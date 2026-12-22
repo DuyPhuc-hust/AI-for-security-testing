@@ -939,6 +939,16 @@ confirmed in-sample, **0/28** false confirmations. The fixes (token-budget accou
 false-confirm/miss bugs, and the discovery that nuclei had never actually scanned before because its image shipped no templates)
 did not move the oracle numbers.
 
+> **Caveat (2026-12-22): 14/14 is the FUNCTION path, not the tool the agent calls.** `oracle_eval.py` drives
+> each oracle function directly with a perfectly-formed probe. The agent instead calls the `run_oracle` tool
+> through `TargetHTTP`, and a small model often sends only the injectable parameter. Two harness bugs then
+> read real weaknesses as `not_confirmed` on the 2026-12-14 runs (the body was cut to 1000 chars before the
+> oracle saw it; a payload-in-param send carried no sibling field or form flag). A new harness,
+> `oracle_tool_eval.py`, measures the oracles *through the tool* with the minimal call a model makes: on
+> vuln_shop recall was **3/6 before, 6/6 after** the fix, **0/6 false confirmations on the patched twin both
+> ways**. Fix: `ORACLE_BODY_CHARS` + `payload_context` (secai/agent.py, secai/oracles.py). 14/14 stays correct
+> for the function path; it simply never exercised the tool path, which is why per-run recall sat below it.
+
 **`secai scan --agent --planner`, K=3 per configuration (first real-model measurement of the planner):**
 
 | Configuration | Before the 12-07/08 fixes | After (2026-12-12) |

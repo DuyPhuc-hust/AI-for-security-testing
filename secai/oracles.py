@@ -1414,6 +1414,49 @@ KIND_CWE = {
 assert set(KIND_CWE) == set(KINDS), "KIND_CWE must cover exactly the oracle KINDS"
 
 
+def _same_path(a: str, b: str) -> bool:
+    """Two request paths name the same endpoint: query string, fragment and a trailing slash ignored."""
+    def bare(p: str) -> str:
+        return (p or "").split("#", 1)[0].split("?", 1)[0].rstrip("/")
+    return bare(a) == bare(b)
+
+
+def payload_context(args: dict, http, param: str, path: str) -> tuple[dict, bool]:
+    """The sibling fields and form-encoding a PAYLOAD-IN-PARAM oracle send (reflection, sql_boolean, the injection
+    kinds, stored_xss's store side...) should carry BESIDES the payload itself, so the request the oracle sends is
+    a real, accepted one and not a stripped stub.
+
+    Two sources, explicit first:
+      - an agent-supplied `body`/`form` on the call (its own fields minus `param`, which the payload replaces);
+      - otherwise INFERRED from this scan's own history: the richest earlier request to the SAME route that itself
+        carried `param` (`http.specs`, kept by TargetHTTP.record). A login SQLi probe names param=username and
+        nothing else; a bare {username: "' OR 1=1"} 400s for the missing password, and sql_boolean then reads 'no
+        TRUE/FALSE pair' on a genuinely injectable login (measured on vuln_shop V03 / DeepSeek 2026-12-14). The
+        agent has almost always already logged in successfully at that route, so its own earlier request shows
+        which sibling fields (password) and encoding (form) the route needs; reuse them. Picking the richest such
+        request (most fields), not the latest, means the full login wins over the very stub this repairs.
+
+    Never overrides the payload parameter itself, and returns ({}, explicit form flag) when no history helps - so
+    a GET endpoint whose only input is the param (DSVW's `?v=`) is unaffected: its prior sends carry no dict body."""
+    explicit = args.get("body")
+    if isinstance(explicit, dict) and explicit:
+        return {k: v for k, v in explicit.items() if k != param}, bool(args.get("form"))
+    if not param or "form" in args:
+        return {}, bool(args.get("form"))
+    best = None
+    for spec in getattr(http, "specs", {}).values():
+        b = spec.get("body")
+        if isinstance(b, dict) and param in b and _same_path(spec.get("path", ""), path):
+            # richest wins: the full login (username+password) over the very stub this repairs ({username} alone),
+            # but a one-field form endpoint (qty, comment) still matches - its value to us is the form-encoding,
+            # not a sibling field, so no minimum-field bar.
+            if best is None or len(b) > len(best.get("body") or {}):
+                best = spec
+    if best is not None:
+        return {k: v for k, v in best["body"].items() if k != param}, bool(best.get("as_form"))
+    return {}, bool(args.get("form"))
+
+
 def oracle_tool(http):
     """`run_oracle`: the agent names the hypothesis and the request template; code sends payload and control through the same budgeted, logged,
     scope-fixed transport as `http_request` (each request gets an id the finding can cite). Returns the verdict and the ids."""
@@ -1475,31 +1518,37 @@ def oracle_tool(http):
         if who not in users or (other and other not in users):
             raise ValueError(f"identity must be one of {users}")
         ids: list[str] = []
+        # Sibling fields + form-encoding a payload-in-param send must carry so it is a real, accepted request
+        # (e.g. a login SQLi probe needs the password field and form encoding, not username alone). Explicit
+        # `body`/`form` on the call, else inferred from this scan's own earlier request to the same route.
+        sib, sib_form = payload_context(args, http, param, path)
+        def _pp(v, _sib=sib):  # noqa: E731 - params for one payload-in-param send: the payload plus the siblings
+            return {**_sib, param: v}
         if kind == "reflection":
-            res = reflection(lambda v: call(who, method, path, {param: v}, ids))
+            res = reflection(lambda v: call(who, method, path, _pp(v), ids, as_form=sib_form))
         elif kind == "sql_boolean":
-            res = sql_boolean(lambda v: call(who, method, path, {param: v}, ids), str(args.get("base_value", "1")))
+            res = sql_boolean(lambda v: call(who, method, path, _pp(v), ids, as_form=sib_form), str(args.get("base_value", "1")))
         elif kind == "boundary_value_accepted":
             boundary_value = str(args.get("boundary_value", ""))
             if not boundary_value:
                 raise ValueError("boundary_value_accepted needs boundary_value (a value that should violate whatever implicit rule this "
                                   "parameter should enforce - negative, zero, far past a stated limit) and base_value (a normal, in-range "
                                   "value the hypothesis assumes is fine; default '1')")
-            res = boundary_value_accepted(lambda v: call(who, method, path, {param: v}, ids), str(args.get("base_value", "1")), boundary_value)
+            res = boundary_value_accepted(lambda v: call(who, method, path, _pp(v), ids, as_form=sib_form), str(args.get("base_value", "1")), boundary_value)
         elif kind in ("template_injection", "open_redirect", "path_traversal", "command_injection"):
             fn = {"template_injection": template_injection, "open_redirect": open_redirect, "path_traversal": path_traversal, "command_injection": command_injection}[kind]
-            res = fn(lambda v: call(who, method, path, {param: v}, ids))
+            res = fn(lambda v: call(who, method, path, _pp(v), ids, as_form=sib_form))
         elif kind == "path_traversal_known_file":
             target_path, marker = str(args.get("target_path", "")), str(args.get("marker", ""))
             if not target_path or not marker:
                 raise ValueError("path_traversal_known_file needs target_path (a file you already know is real, found "
                                   "some other way, never the file this traversal is hypothesised to reach blind) and "
                                   "marker (a literal snippet you already know its content holds)")
-            res = path_traversal_known_file(lambda v: call(who, method, path, {param: v}, ids), target_path, marker)
+            res = path_traversal_known_file(lambda v: call(who, method, path, _pp(v), ids, as_form=sib_form), target_path, marker)
         elif kind == "xxe":
-            res = xxe(lambda v: call(who, method, path, {param: v}, ids))
+            res = xxe(lambda v: call(who, method, path, _pp(v), ids, as_form=sib_form))
         elif kind == "xpath_injection":
-            res = xpath_injection(lambda v: call(who, method, path, {param: v}, ids), str(args.get("base_value", "a")))
+            res = xpath_injection(lambda v: call(who, method, path, _pp(v), ids, as_form=sib_form), str(args.get("base_value", "a")))
         elif kind == "ssrf":
             ports = [int(args["port"])] if args.get("port") else ([int(http.port)] if getattr(http, "port", None) else [])
             if not ports:
@@ -1663,11 +1712,14 @@ def oracle_tool(http):
                 # TargetHTTP already keeps per identity. Nothing to mint; the escalation IS the artifact.
                 res.artifact = {"escalated_identity": who, "field": field, "value": value}
         elif kind == "stored_xss":
-            read_path, as_form = str(args.get("read_path", "")), bool(args.get("form"))
+            read_path = str(args.get("read_path", ""))
             if not read_path or not param:
                 raise ValueError("stored_xss needs param (the field the canary is stored into) and read_path (a request that reads back "
                                   "the page or field the stored value would render into)")
-            res = stored_xss(lambda payload: call(who, method, path, {param: payload}, ids, as_form=as_form),
+            # sib/sib_form (computed once above) supply any other fields the write needs and the form-encoding the
+            # route expects - a review store that is form-encoded confirms even when the call omits form=true,
+            # inferred from the agent's own earlier successful write to the same route (measured: vuln_shop V17).
+            res = stored_xss(lambda payload: call(who, method, path, _pp(payload), ids, as_form=sib_form),
                              lambda: call(who, "GET", read_path, {}, ids))
         elif kind == "padding_oracle":
             cookie_name, cookie_value = str(args.get("cookie_name", "")), str(args.get("cookie_value", ""))

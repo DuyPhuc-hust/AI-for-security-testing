@@ -200,6 +200,17 @@ was judged fabricated. Two extra layers run unconditionally: the **external DAST
 **static layer** (`append_static_layer()`) for the four weakness classes no HTTP oracle can confirm
 (CWE-798/327/489/307). The `security_test` sibling reproduces M4 findings as concrete tests.
 
+An oracle is reached two ways, and the distinction matters for how its reliability is read (§4.5). The
+*function* (`oracles.sql_boolean`, `cross_identity_read`, …) takes a `send(value)` callable and decides
+from the responses; this is what the in-sample evaluation calls directly, and it is exact by construction.
+The *tool* `run_oracle` (`oracle_tool`) is what the agent actually calls: it turns the model's hypothesis
+(a kind, a route, a parameter) into those `send` callables over the sandboxed `TargetHTTP`. The gap between
+the two is the agent's own under-specification — a model often names only the injectable parameter — so the
+tool layer, not the function, carries the robustness: the oracle reads the whole response body while the
+model is shown only its first 1000 characters (`ORACLE_BODY_CHARS`), and a payload-in-parameter send
+inherits the sibling fields and encoding of the scan's own earlier successful request to the same route
+(`payload_context`), so a form-only or multi-field endpoint is tested as the real request it needs to be.
+
 ## 3.8 Cross-cutting design principles
 
 Four principles recur across the modules and are the chapter's main design argument:

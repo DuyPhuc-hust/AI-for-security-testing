@@ -412,6 +412,22 @@ VulnerableApp most unconfirmed inputs are ones where the application's filter st
 payload. A finding "confirmed" by an oracle thus rests on a deterministic check of a real response, not
 on model opinion, but an unconfirmed input is not proof of safety.
 
+**What 14/14 does and does not measure (a blind spot found 2026-12-22).** This harness (`oracle_eval.py`)
+calls each oracle *function* directly, with a hand-written probe that already supplies every field the way
+a human tester would: the password beside an injectable username, the right form-encoding, and the whole
+response body. The agent never does this. It calls the `run_oracle` *tool* through the sandboxed transport,
+and a small model routinely sends only the injectable parameter. Two harness defects then turned real
+weaknesses into `not_confirmed` on the 2026-12-14 strong-model runs: the transport cut every body to 1000
+characters before the oracle read it (so a value reflected further down was invisible), and a
+payload-in-parameter send carried the payload alone (so a form-only or multi-field route rejected it). A
+second harness, `oracle_tool_eval.py`, measures the oracles *through the tool* with the minimal call a model
+makes; on vuln_shop its recall was **3/6 before the fix and 6/6 after**, with **0/6 false confirmations on
+the patched twin in both modes** (the fix recovered real misses, it did not buy recall with false positives).
+The fix is `ORACLE_BODY_CHARS` (the oracle reads the full body; the model is still shown only 1000 characters)
+and `payload_context` (a payload-in-parameter send inherits the sibling fields and encoding of the scan's own
+earlier successful request to the same route). The 14/14 figure is correct for the function path and stands;
+it simply never exercised the tool path the agent uses, which is why the per-run recall of §4.6.2 sat below it.
+
 ### 4.6.2 Whole live applications
 
 **Setup.** Vulnerable web applications run in the sandbox, each with a reference list. secai runs in

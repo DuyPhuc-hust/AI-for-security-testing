@@ -1,0 +1,87 @@
+{
+  "mode": "current (fixed)",
+  "vulnerable": [
+    {
+      "target": "V03",
+      "kind": "sql_boolean",
+      "verdict": "confirmed"
+    },
+    {
+      "target": "V13",
+      "kind": "boundary_value_accepted",
+      "verdict": "confirmed"
+    },
+    {
+      "target": "V17",
+      "kind": "stored_xss",
+      "verdict": "confirmed"
+    },
+    {
+      "target": "V06",
+      "kind": "path_traversal",
+      "verdict": "confirmed"
+    },
+    {
+      "target": "V07",
+      "kind": "command_injection",
+      "verdict": "confirmed"
+    },
+    {
+      "target": "V04",
+      "kind": "cross_identity_read",
+      "verdict": "confirmed"
+    }
+  ],
+  "fixed": [
+    {
+      "target": "V03",
+      "kind": "sql_boolean",
+      "verdict": "not_confirmed"
+    },
+    {
+      "target": "V13",
+      "kind": "boundary_value_accepted",
+      "verdict": "not_confirmed"
+    },
+    {
+      "target": "V17",
+      "kind": "stored_xss",
+      "verdict": "not_confirmed"
+    },
+    {
+      "target": "V06",
+      "kind": "path_traversal",
+      "verdict": "not_confirmed"
+    },
+    {
+      "target": "V07",
+      "kind": "command_injection",
+      "verdict": "not_confirmed"
+    },
+    {
+      "target": "V04",
+      "kind": "cross_identity_read",
+      "verdict": "not_confirmed"
+    }
+  ],
+  "summary": {
+    "recall": {
+      "confirmed": 6,
+      "of": 6,
+      "wilson95": [
+        0.61,
+        1.0
+      ],
+      "missed": []
+    },
+    "false_confirmations": {
+      "count": 0,
+      "of": 6,
+      "wilson95": [
+        0.0,
+        0.39
+      ],
+      "which": []
+    }
+  }
+}

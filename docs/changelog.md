@@ -4597,3 +4597,24 @@ Hiệu (agent − pipeline) = **−0.045**, bootstrap CI95 **[−0.091, 0.0]**, 
 **Cách làm.** Đọc phiên bản HEAD của các file thay đổi trong thư mục tạm (không đọc working tree, không nhận file cấu hình của PR, không nghe `# nosec`/`# nosemgrep` do người viết PR chèn); chỉ giữ finding trên dòng PR thêm; trùng CWE trong 3 dòng với comment của model thì gộp; chạy sau `--verify` và không cho model loại. Finding chỉ có luật báo thì được dán nhãn và **không tự chặn merge**. Tool lỗi thì ghi rõ trong phần tóm tắt.
 
 **Đo (phát lại review đã lưu, không gọi model, `eval/pr_sast_replay.py`):** 100 PR tổng hợp: recall 0.31 → **0.70**, precision 0.58 → 0.46, PR sạch có comment 3 → 15/50, PR sạch bị chặn 3 → 3. **SEVRA: không thêm được ca nào** (82/118 và 98/118 giữ nguyên), đối chứng agent 30 → 31/116. Lợi ích mới chỉ thấy trên bộ tổng hợp; file SEVRA chỉ là mảnh hunk nên bất lợi cho luật tĩnh.
+
+## 2026-12-22 (tiếp): sửa đường `run_oracle` — oracle đọc hết body + tự có trường phụ/form (`secai/agent.py`, `secai/oracles.py`)
+
+**Vì sao.** `eval/oracle_eval.py` gọi THẲNG hàm oracle với tham số dựng tay hoàn hảo → 14/14 in-sample. Nhưng agent không gọi hàm; nó gọi TOOL `run_oracle` qua `TargetHTTP`, và model nhỏ thường chỉ gửi đúng tham số tiêm (không trường phụ, không cờ `form`). Hai lỗi harness biến lỗ hổng thật thành `not_confirmed` trên các run DeepSeek 2026-12-14:
+1. `TargetHTTP._send` cắt mọi body còn 1000 ký tự TRƯỚC khi oracle đọc → giá trị phản chiếu ở xa hơn (DSVW `?v=` ở ~ký tự 1173) bị giấu, reflection/stored_xss báo `not_confirmed` trên XSS thật.
+2. Một lần gửi payload-trong-param chỉ mang mỗi payload → route chỉ nhận form hoặc cần nhiều trường (login SQLi cần cả password; `/cart/add` form-only; stored XSS form-only) bị từ chối, oracle không thấy gì.
+
+**Sửa.** (1) `ORACLE_BODY_CHARS = 200_000`: `_send` giữ nguyên body cho oracle đọc, còn model VẪN chỉ thấy `BODY_CHARS = 1000` (cả `record()`/`texts` lẫn tool `http_request` đều cắt khi hiển thị cho model — không tốn thêm token, `keep_cited` vẫn đối chiếu đúng cái model thấy). (2) `payload_context()` (secai/oracles.py): một lần gửi payload-trong-param nay mang trường phụ + form-encoding, lấy từ `body`/`form` người gọi truyền, hoặc SUY RA từ request thành công trước đó của chính scan tới cùng route (`http.specs`; chọn request nhiều trường nhất nên login đầy đủ thắng chính cái stub đang vá). Áp cho reflection, sql_boolean, boundary_value_accepted, template/open_redirect/path_traversal/command_injection, xxe, xpath_injection, stored_xss.
+
+**Đo (không model, không Docker — `eval/oracle_tool_eval.py`, bài đo MỚI chạy qua đúng tool `run_oracle` với lời gọi tối thiểu như model):** trên vuln_shop + bản vá sinh đôi.
+
+| Đường `run_oracle` (6 lỗ hổng) | Recall vuln_shop | Báo nhầm (bản vá) |
+|---|---|---|
+| `--legacy` (trước sửa) | 3/6 (trượt V03, V13, V17) | 0/6 |
+| hiện tại (sau sửa) | **6/6** | 0/6 |
+
+0 báo nhầm trên bản vá ở cả hai chế độ — bản vá vẫn trả `not_confirmed` cho V03/V13/V17, nên không mua recall bằng dương tính giả. V06/V07/V04 xác nhận ở cả hai chế độ (không phụ thuộc 2 lỗi trên): bài đo cô lập đúng tác dụng của bản vá.
+
+**Giới hạn vẫn giữ.** Con số 14/14 của `oracle_eval.py` vẫn đúng NHƯNG là đường gọi-thẳng-hàm; bài đo mới cho thấy đường tool từng chỉ 3/6. DSVW pickle qua `?object=` (tham số query, không phải raw body) vẫn là khoảng trống năng lực oracle, chưa sửa ở đây. Chưa đo lại agent in-loop bằng model trả phí — khi đo phải có cờ xác nhận chi phí và hỏi trước.
+
+**Test.** `tests/test_oracle_input_fixes_2026_12_22.py` (5 test): oracle đọc quá mức cắt của model trong khi `texts` vẫn ≤ `BODY_CHARS`; stored_xss suy ra trường phụ + form từ lịch sử (có/không lịch sử); `body`/`form` tường minh vẫn thắng lịch sử; `payload_context` chọn request giàu trường nhất và để yên GET chỉ-một-param. Toàn bộ suite xanh (1 test trượt duy nhất là do Docker kéo image timeout, chạy lại riêng thì qua).

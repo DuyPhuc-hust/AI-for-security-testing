@@ -41,7 +41,8 @@ gateway, Anthropic SDK path) unless noted; small model = Gemini `flash` / `flash
 
 | Claim | Number | N | Model | Data | Limitation |
 |---|---|---|---|---|---|
-| Deterministic oracle layer is reliable (code confirms, not the model) | **14/14** in-sample confirmed, **0/28** falsely confirmed | — | — (no LLM) | §4.5; `secai/oracles.py` | in-sample recall; oracle written for this app |
+| Deterministic oracle layer is reliable (code confirms, not the model) | **14/14** in-sample confirmed, **0/28** falsely confirmed | — | — (no LLM) | §4.5; `secai/oracles.py`, `eval/oracle_eval.py` | in-sample recall; oracle written for this app; FUNCTION path only — see next row |
+| Same oracles THROUGH the `run_oracle` tool, called the minimal way a model does | **3/6 → 6/6** recall after the 2026-12-22 input fix; **0/6** false confirmations on the patched twin both ways | — | — (no LLM) | §4.5; `eval/oracle_tool_eval.py`, `eval/results/2026-12-22/oracle_tool_path/` | the 14/14 above never exercised the tool path; fix = `ORACLE_BODY_CHARS` + `payload_context` |
 | Strong model on 3 real targets — model quality is the recall bottleneck, 0 fabricated FP | vuln_shop **18/18** union (N=5); DSVW 9/13; VFA 7/9; **0 fabricated FP** on all three | N=3–5 per target | DeepSeek | §4.5.1–4.5.2; `eval/results/2026-12-14,15/` | small N, team/third-party labels, gateway; feasibility, not powered; different denominators → no cross-target absolute compare |
 | End-to-end agent on an independent CTF benchmark | XBOW **1/8** flags captured (8/14 buildable) | 8 | **flash-lite, not DeepSeek** | §4.5 | very small sample; agent finds direction but under-confirms via oracle |
 

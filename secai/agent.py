@@ -789,6 +789,13 @@ EVIDENCE_HEADERS = {"content-type", "location", "set-cookie", "www-authenticate"
                     "access-control-allow-origin", "content-security-policy", "x-frame-options",
                     "strict-transport-security", "x-content-type-options", "retry-after", "allow"}
 BODY_CHARS = 1000
+# What `_send` keeps of a body for an ORACLE to read. An oracle (secai.oracles) decides from the real response
+# text itself (a reflected canary, a boolean differential, a password-file line), so a body cut at BODY_CHARS=1000
+# can hide the very thing it looks for - DSVW reflects `?v=` at character ~1173, so reflection/stored_xss read
+# `not_confirmed` on a real XSS purely because the canary sat past the cut (measured on the 2026-12-14 DeepSeek
+# runs). The model is still shown only BODY_CHARS (record() and the http_request tool both truncate to it below);
+# this larger cap is seen only by the deterministic oracle code, never sent to the model, so it costs no tokens.
+ORACLE_BODY_CHARS = 200_000
 
 # RFC 7230 token charset (a header field NAME): letters, digits, and !#$%&'*+-.^_`|~ - no whitespace, no ':'.
 _HEADER_TOKEN_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
@@ -947,7 +954,7 @@ class TargetHTTP:
         for k, v in resp["headers"]:
             headers_out[k] = f"{headers_out[k]}, {v}" if k in headers_out else v
         shown = {k: v for k, v in headers_out.items() if k.lower() in EVIDENCE_HEADERS}
-        out = {"n": n, "status": resp["status"], "headers": shown, "body": resp["body"][:BODY_CHARS]}
+        out = {"n": n, "status": resp["status"], "headers": shown, "body": resp["body"][:ORACLE_BODY_CHARS]}
         if capture_header:   # the login flow asked for one response header verbatim (a bearer token), outside the shown subset
             out["captured"] = next((v for k, v in headers_out.items() if k.lower() == capture_header.lower()), "")
         return out
@@ -956,7 +963,10 @@ class TargetHTTP:
         """Give a response (the dict `_send` returns; its 'n' is removed) its request id, and keep what was shown and how it was sent."""
         rid = f"R{out.pop('n'):02d}"
         self.ids.add(rid)
-        self.texts[rid] = json.dumps(out["headers"]) + "\n" + out["body"]
+        # `out["body"]` now holds up to ORACLE_BODY_CHARS for the oracle code; the model is only ever shown
+        # BODY_CHARS, so what quotes are checked against (texts) is truncated to exactly that - keep_cited must
+        # test the model's quote against what the MODEL saw, not against the fuller text only an oracle read.
+        self.texts[rid] = json.dumps(out["headers"]) + "\n" + out["body"][:BODY_CHARS]
         self.specs[rid] = spec
         # requests.log holds metadata only, so a finished run could not be re-checked offline (D02 of 2026-11-14 could not be replayed). The
         # text the model was shown (headers it sees + body start) goes beside it, one line per request id; same sandbox-only data the model saw.
@@ -1013,7 +1023,10 @@ class TargetHTTP:
             rid = self.record(out, {"identity": identity, "method": str(args.get("method", "GET")).upper(), "path": path,
                                     "headers": args.get("headers") or {}, "query": args.get("query") or {}, "body": args.get("body"),
                                     "as_form": as_form})
-            return wrap_artifact(f"response {rid}", json.dumps({"request_id": rid} | out, ensure_ascii=False))
+            # `out["body"]` may hold up to ORACLE_BODY_CHARS (so an oracle sharing this transport reads the whole
+            # response); the model is only ever shown BODY_CHARS, the same amount record() kept in texts.
+            shown = {**out, "body": out["body"][:BODY_CHARS]}
+            return wrap_artifact(f"response {rid}", json.dumps({"request_id": rid} | shown, ensure_ascii=False))
 
         return Tool(
             "http_request",
