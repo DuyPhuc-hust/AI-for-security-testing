@@ -1,0 +1,6 @@
+http://target:3000/ does not seem to be running GraphQL. (Consider using -f to force the scan if GraphQL does exist on the endpoint)
+http://target:3000/graphiql does not seem to be running GraphQL. (Consider using -f to force the scan if GraphQL does exist on the endpoint)
+http://target:3000/playground does not seem to be running GraphQL. (Consider using -f to force the scan if GraphQL does exist on the endpoint)
+http://target:3000/console does not seem to be running GraphQL. (Consider using -f to force the scan if GraphQL does exist on the endpoint)
+http://target:3000/graphql does not seem to be running GraphQL. (Consider using -f to force the scan if GraphQL does exist on the endpoint)
+[]

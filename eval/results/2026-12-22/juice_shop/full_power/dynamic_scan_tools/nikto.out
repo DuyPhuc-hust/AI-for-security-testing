@@ -1,0 +1,3 @@
+- Nikto v2.6.1
+---------------------------------------------------------------------------
++ [FAIL] ERROR: Cannot resolve hostname 'target' because 'Temporary failure in name resolution'.

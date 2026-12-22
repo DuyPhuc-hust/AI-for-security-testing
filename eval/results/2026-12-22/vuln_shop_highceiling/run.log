@@ -1,0 +1,4 @@
+[scan] external tools added 14 findings
+[scan] static layer added 4 source-config finding(s) (CWE-307, CWE-327, CWE-489, CWE-798)
+[scan] 14 confirmed findings (quote verified in a real response, or an oracle), 17 unconfirmed leads (not proven), 0 entry points clean -> eval/results/2026-12-22/vuln_shop_highceiling/dynamic_scan.md
+[llm] 272 calls, 687169 in / 231723 out tokens (anthropic: deepseek-v4.1-flash)

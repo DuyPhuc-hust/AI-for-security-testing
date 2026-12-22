@@ -1,0 +1,3 @@
+[scan] external tools added 0 findings
+[scan] 4 confirmed findings (quote verified in a real response, or an oracle), 3 unconfirmed leads (not proven), 0 entry points clean -> eval/results/2026-12-22/juice_shop/full_power/dynamic_scan.md
+[llm] 128 calls, 495255 in / 108725 out tokens (anthropic: deepseek-v4.1-flash)
