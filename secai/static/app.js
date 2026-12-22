@@ -416,7 +416,7 @@ function renderRun() {
     const maxSteps = h("input", { type: "number", min: 1, max: 200, value: 30 });
     // Token and time ceilings for an agent run (the hard stops that guarantee it ends; see service._agent_limits).
     // Tokens is input+output summed across the whole run; minutes is wall-clock, sent to the server as seconds.
-    const maxTokens = h("input", { type: "number", min: 10000, max: 5000000, step: 10000, value: 600000 });
+    const maxTokens = h("input", { type: "number", class: "num-wide", min: 10000, max: 5000000, step: 10000, value: 600000 });
     const agentMins = h("input", { type: "number", min: 1, max: 120, value: 30 });
     // The extra steps run on their own (service.AUTO_ADVANCED). The only choice offered is the opposite one: save tokens.
     const economy = h("input", { type: "checkbox" });

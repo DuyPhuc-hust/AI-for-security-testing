@@ -77,6 +77,7 @@ input, select, textarea { background: var(--surface); border: 1px solid var(--in
 textarea { width: 100%; min-height: 120px; resize: vertical; }
 input[type=checkbox] { width: 18px; height: 18px; margin: 3px; min-height: 0; padding: 0; accent-color: var(--accent); cursor: pointer; }
 input[type=number] { width: 78px; }
+input[type=number].num-wide { width: 112px; }   /* fits a 6-7 digit token budget without clipping */
 input[type=search] { min-width: 220px; flex: 1; }
 /* file picker: the native control is clipped (it leaks the OS locale into an English UI); a styled label stands in for it */
 .file-picker { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 220px; }
