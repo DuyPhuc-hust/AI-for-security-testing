@@ -1330,6 +1330,45 @@ def _worker_task(intent: Intent, budget: int) -> str:
            "findings (0 or 1) and coverage (always at least 1 row, even when you find nothing) when done.")
 
 
+def _target_container_alive(run_id: str) -> bool:
+    """True while the sandboxed target container (`secai-target-<run_id>`, started by running_target) is still
+    running. A heavy or fragile real target can die MID-SCAN - e.g. a scan probe crashes a Node app's own
+    process (measured 2026-12-22: Juice Shop exited with code 133 on a Sequelize-operator injection probe,
+    well under its 512m cap, so not the cgroup OOM-killer). Once it dies, running_target does not restart it,
+    and every later request just fails at the transport ("Temporary failure in name resolution" on the gone
+    `target` alias) - a worker then burns its whole step budget hitting a dead box for nothing. Inspecting the
+    container's OWN state is the definitive "the target is gone" signal (vs. one flaky request), so the planner
+    loop can stop FAST and still assemble a report from what earlier rounds already proved. Best-effort: if the
+    inspect itself cannot run, assume alive (never abort a scan on a flaky `docker inspect`)."""
+    from .http_target import _run
+    try:
+        r = _run(["docker", "inspect", "-f", "{{.State.Running}}", f"secai-target-{run_id}"])
+    except Exception:
+        return True
+    if r.returncode != 0:                 # container no longer exists (removed after it exited)
+        return False
+    return r.stdout.strip() == "true"
+
+
+def _checkpoint_partial_findings(work_dir: Path, findings: list, coverage: list, todolist: list) -> None:
+    """Persist a lightweight snapshot of what the scan has proven SO FAR, re-written after every worker merges
+    in. The full report (dynamic_scan.json) is only assembled once the scan finishes; if the process is hard-
+    killed mid-scan (SIGKILL, power loss, or a user stopping a runaway run) that assembly never happens and all
+    the already-proven findings would be lost. This checkpoint means the latest proven findings are always on
+    disk at work_dir/partial_findings.json. Best-effort: a checkpoint write must NEVER break the scan, so any
+    error here is swallowed."""
+    try:
+        (Path(work_dir) / "partial_findings.json").write_text(json.dumps({
+            "note": "incremental checkpoint written DURING the scan; the complete, gated report is dynamic_scan.json "
+                    "once the scan finishes. These findings have not yet been through the end-of-scan evidence gates.",
+            "findings": [f.model_dump() for f in findings],
+            "coverage_rows": len(coverage),
+            "intents_done": [t["id"] for t in todolist if t.get("status") == "done"],
+        }, indent=2, default=str), encoding="utf-8")
+    except Exception:
+        pass
+
+
 def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Path, max_requests: int = DEFAULT_MAX_REQUESTS,
                        run_id: str | None = None, allow_shell: bool = False, allow_tools: bool = True,
                        skills: bool = False, fixed_target: Path | None = None, shell_allow: list[list[str]] | None = None,
@@ -1380,6 +1419,7 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
     work_dir.mkdir(parents=True, exist_ok=True)
     (work_dir / "requests.log").unlink(missing_ok=True)
     (work_dir / "responses.jsonl").unlink(missing_ok=True)   # else a rerun appends to the last run's responses
+    (work_dir / "partial_findings.json").unlink(missing_ok=True)   # stale checkpoint from a previous run in this dir
     shared_budget = Budget(limits.get("max_steps", DEFAULT_MAX_STEPS), limits.get("max_tokens", DEFAULT_MAX_TOKENS),
                           limits.get("timeout", DEFAULT_TIMEOUT), parent=limits.get("budget"))
     todolist: list[dict] = []
@@ -1411,6 +1451,9 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
         for _round in range(1, max_planner_rounds + 1):
             if http.count >= max_requests or shared_budget.exhausted():
                 stopped_early = "budget"
+                break
+            if not _target_container_alive(run_id):
+                stopped_early = "target died (container exited mid-scan - likely crashed by a probe)"
                 break
             spent0 = llm.usage["input_tokens"] + llm.usage["output_tokens"]
             try:
@@ -1547,6 +1590,9 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
                         t["status"] = "done"
                         if cap_warnings:
                             t["capability_warning"] = "; ".join(cap_warnings)
+                # Runs on the MAIN thread only (see the note above _merge_result), so writing the checkpoint here
+                # needs no lock: snapshot every finding proven so far, so a hard kill mid-scan still leaves them.
+                _checkpoint_partial_findings(work_dir, findings, coverage, todolist)
 
             def _mark_failed(intent: Intent, status: str, cap_warnings: list[str]) -> None:
                 for t in todolist:
@@ -1583,6 +1629,9 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
                     if http.count >= max_requests or shared_budget.exhausted():
                         stopped_early = "budget"
                         break
+                    if not _target_container_alive(run_id):   # bounds the waste to at most one worker's steps
+                        stopped_early = "target died (container exited mid-scan - likely crashed by a probe)"
+                        break
                     cap_warnings = ledger.check_intent(intent.consumes, intent.gains)
                     if strict_capabilities and ledger.blocking(intent.consumes):
                         _mark_failed(intent, "skipped_capability", cap_warnings)
@@ -1607,6 +1656,9 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
                 for intent in new_intents:
                     if http.count >= max_requests or shared_budget.exhausted():
                         stopped_early = "budget"
+                        break
+                    if not _target_container_alive(run_id):
+                        stopped_early = "target died (container exited mid-scan - likely crashed by a probe)"
                         break
                     cap_warnings = ledger.check_intent(intent.consumes, intent.gains)
                     if strict_capabilities and ledger.blocking(intent.consumes):

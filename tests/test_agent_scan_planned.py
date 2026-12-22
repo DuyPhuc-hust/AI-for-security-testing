@@ -687,3 +687,87 @@ def test_agent_scan_planned_refuses_an_early_done_while_a_server_error_lead_is_o
     assert "done_refused" not in llm.structured_calls[3][1]
     assert len(runs) == 2
     assert [p["round"] for p in report.planner_pushbacks] == [2]
+
+
+# --- target dies mid-scan: fail fast, keep what was proven, checkpoint to disk (2026-12-22) ---------------------
+
+def test_target_container_alive_reads_the_targets_own_container_state(monkeypatch):
+    """The definitive 'is the target still up?' signal is the container's own State.Running, not one request."""
+    import secai.agents as A
+    import secai.http_target as ht
+
+    class P:
+        def __init__(self, rc, out): self.returncode, self.stdout, self.stderr = rc, out, ""
+
+    monkeypatch.setattr(ht, "_run", lambda cmd, **k: P(0, "true\n"))
+    assert A._target_container_alive("x") is True                 # running
+    monkeypatch.setattr(ht, "_run", lambda cmd, **k: P(0, "false\n"))
+    assert A._target_container_alive("x") is False                # exited
+    monkeypatch.setattr(ht, "_run", lambda cmd, **k: P(1, ""))
+    assert A._target_container_alive("x") is False                # container gone (inspect rc!=0)
+
+    def boom(cmd, **k): raise OSError("docker daemon unreachable")
+    monkeypatch.setattr(ht, "_run", boom)
+    assert A._target_container_alive("x") is True                 # flaky inspect must never abort a scan
+
+
+def test_checkpoint_partial_findings_writes_a_snapshot(tmp_path):
+    from secai.agents import _checkpoint_partial_findings
+    from secai.models import ScanFinding
+    f = ScanFinding(id="D01", title="t", cwe="CWE-200", severity="high", entry_point="/x",
+                    evidence_probe_ids=["R01"], reproduction="r", remediation="m", confidence=0.9)
+    _checkpoint_partial_findings(tmp_path, [f], coverage=[1, 2, 3],
+                                 todolist=[{"id": "I01", "status": "done"}, {"id": "I02", "status": "pending"}])
+    import json
+    d = json.loads((tmp_path / "partial_findings.json").read_text())
+    assert [x["id"] for x in d["findings"]] == ["D01"]
+    assert d["coverage_rows"] == 3
+    assert d["intents_done"] == ["I01"]                           # only the merged intent, not the pending one
+
+
+def test_checkpoint_partial_findings_is_best_effort_and_never_raises(tmp_path):
+    """A checkpoint write failure must never break the scan - the parent dir here does not exist."""
+    from secai.agents import _checkpoint_partial_findings
+    _checkpoint_partial_findings(tmp_path / "no" / "such" / "dir", [], [], [])   # swallowed, no exception
+
+
+@needs_docker
+@pytest.mark.slow
+def test_agent_scan_planned_stops_fast_and_keeps_findings_when_the_target_dies_midscan(tmp_path, monkeypatch):
+    """Regression, 2026-12-22: Juice Shop's Node process crashed on a scan probe (exit 133, under its 512m cap)
+    ~40 min into a run; running_target does not restart it, so every later request failed at the transport and
+    the planner kept dispatching workers that burned budget on a dead box - and because the report is only
+    assembled when the scan ENDS, stopping the waste meant killing it and losing every already-proven finding.
+    The planner must now detect the target is gone, stop the INSTANT it is, assemble the report from what earlier
+    rounds proved, and have a disk checkpoint of those findings regardless."""
+    import json
+    import secai.agents as A
+
+    intent = Intent(id="I01", entry_point="/orders/<id>", risk_area="IDOR",
+                    hypothesis="alice can read bob's order via /orders/2", gains=["read:bobs_order_as_alice"])
+    later = Intent(id="I02", entry_point="/admin", risk_area="authz", hypothesis="should never be dispatched")
+    llm = PlannerWorkerLLM(
+        plans=[PlannerOutput(intents=[intent], done=False, rationale="prove the IDOR first"),
+              PlannerOutput(intents=[later], done=False, rationale="this round must never run")],
+        worker_script=[[("http_request", {"method": "GET", "path": "/orders/2", "identity": "alice"})],
+                      [("submit_result", {"findings": [_IDOR_FINDING], "coverage": []})]])
+
+    # The container is really up (the worker's request below hits the real vuln_shop); we only simulate the
+    # LIVENESS CHECK flipping to "exited" right after the first intent's worker has merged its finding:
+    # True for the round-1 guard and the round-1 worker guard, then dead from the round-2 guard onward.
+    seen = {"n": 0}
+    def dying(run_id):
+        seen["n"] += 1
+        return seen["n"] <= 2
+    monkeypatch.setattr(A, "_target_container_alive", dying)
+
+    report, runs = agent_scan_planned(SAMPLE, llm, [{"route": "/orders/<id>"}], tmp_path / "scan",
+                                      max_requests=10, max_planner_rounds=4, run_id="planner-die-1")
+
+    assert any("target died" in n for n in report.not_probed), report.not_probed  # stopped on death, said so
+    assert [f.id for f in report.findings] == ["D01"]            # the pre-death finding survived into the report
+    assert report.findings[0].status == "exploited"             # end-of-scan gates still ran over it
+    assert len(runs) == 1                                        # the round-2 worker (I02) was never dispatched
+    assert len(llm.structured_calls) == 1                       # round 2 broke at the alive-guard, before re-planning
+    cp = json.loads((tmp_path / "scan" / "partial_findings.json").read_text())
+    assert [f["id"] for f in cp["findings"]] == ["D01"]         # and it is on disk, surviving even a hard kill
