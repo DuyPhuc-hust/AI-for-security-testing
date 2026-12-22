@@ -101,3 +101,23 @@ def test_web_agent_review_does_not_need_the_single_shot_checkpoint(monkeypatch, 
 
     res = svc.run_module("review", files, [], {"agent": True}, L(), tmp_path / "w" / "run", {})
     assert "agent" in res.data
+
+
+def test_agent_token_and_timeout_ceilings_are_validated_and_wired_to_the_budget():
+    """The web can set the agent's token and time ceilings (2026-12-22), the two hard stops the CLI already
+    exposes. Defaults preserve the previous behaviour; the UI's values flow into _agent_limits (the Budget)."""
+    from secai.service import _agent_limits, validate_options
+    assert _agent_limits({}) == {"max_steps": 30, "max_tokens": 600_000, "timeout": 1_800}
+    assert _agent_limits({"max_agent_tokens": 2_500_000, "agent_timeout": 2_700, "max_steps": 200}) == {
+        "max_steps": 200, "max_tokens": 2_500_000, "timeout": 2_700}
+    # both are range-checked at the API boundary, on every agent module
+    assert validate_options("scan", {"max_agent_tokens": 2_500_000, "agent_timeout": 2_700}) is None
+    assert "options.max_agent_tokens" in validate_options("scan", {"max_agent_tokens": 9_000_000})
+    assert "options.agent_timeout" in validate_options("scan", {"agent_timeout": 30})        # below the 60s floor
+    assert "options.agent_timeout" in validate_options("review", {"agent_timeout": 99_999})  # above the 7200s cap
+
+
+def test_the_ui_exposes_token_and_minute_inputs_for_an_agent_run():
+    assert "o.max_agent_tokens = " in UI and "o.agent_timeout = " in UI
+    assert "max tokens" in UI and "max minutes" in UI
+    assert "* 60" in UI          # minutes in the UI are sent to the server as seconds

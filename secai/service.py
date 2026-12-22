@@ -39,7 +39,7 @@ class RunError(RuntimeError):
 # POST /runs (see web.py's start_run) instead of surfacing as a run that goes straight from "running" to
 # "error" once execute() hits `int(options.get(...))` - same outcome, just visible immediately instead of
 # only after polling the run.
-_AGENT_OPTIONS = {"max_steps": (1, 200), "max_agent_tokens": (10_000, 5_000_000)}
+_AGENT_OPTIONS = {"max_steps": (1, 200), "max_agent_tokens": (10_000, 5_000_000), "agent_timeout": (60, 7_200)}
 _NUMERIC_OPTIONS: dict[str, dict[str, tuple[int, int]]] = {
     **{m: dict(_AGENT_OPTIONS) for m in ("recommend", "design", "threats", "review", "pr")},
     "recommend": {"level": (1, 3), **_AGENT_OPTIONS},
@@ -188,7 +188,8 @@ def _hunt_option(options: dict) -> list[str] | None:
 
 
 def _agent_limits(options: dict) -> dict:
-    return {"max_steps": int(options.get("max_steps", 30)), "max_tokens": int(options.get("max_agent_tokens", 600_000))}
+    return {"max_steps": int(options.get("max_steps", 30)), "max_tokens": int(options.get("max_agent_tokens", 600_000)),
+            "timeout": int(options.get("agent_timeout", 1_800))}
 
 
 def _with_trace(result: "Result", *runs: AgentRun) -> "Result":

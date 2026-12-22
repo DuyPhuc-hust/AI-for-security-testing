@@ -414,6 +414,10 @@ function renderRun() {
       h("option", { value: "1" }, "1 (single pass)"));
     const agentBox = h("input", { type: "checkbox" });
     const maxSteps = h("input", { type: "number", min: 1, max: 200, value: 30 });
+    // Token and time ceilings for an agent run (the hard stops that guarantee it ends; see service._agent_limits).
+    // Tokens is input+output summed across the whole run; minutes is wall-clock, sent to the server as seconds.
+    const maxTokens = h("input", { type: "number", min: 10000, max: 5000000, step: 10000, value: 600000 });
+    const agentMins = h("input", { type: "number", min: 1, max: 120, value: 30 });
     // The extra steps run on their own (service.AUTO_ADVANCED). The only choice offered is the opposite one: save tokens.
     const economy = h("input", { type: "checkbox" });
     const AUTO = {
@@ -427,6 +431,8 @@ function renderRun() {
       const o = {};
       if (economy.checked) o.economy = true;
       if (agentBox.checked && Number(maxSteps.value) !== 30) o.max_steps = Number(maxSteps.value);
+      if (agentBox.checked && Number(maxTokens.value) !== 600000) o.max_agent_tokens = Number(maxTokens.value);
+      if (agentBox.checked && Number(agentMins.value) !== 30) o.agent_timeout = Number(agentMins.value) * 60;
       return o;
     };
     const busy = state.runs.some((r) => r.module === key && (r.status === "queued" || r.status === "running"));
@@ -450,7 +456,9 @@ function renderRun() {
             h("label", { class: "check" }, economy, "Save tokens (turn the extra steps off; for a small free quota)")) : null,
           h("div", { class: "row" },
             h("label", { class: "check" }, agentBox, "Agent mode"),
-            h("span", { class: "muted small" }, "max steps"), maxSteps))),
+            h("span", { class: "muted small" }, "max steps"), maxSteps,
+            h("span", { class: "muted small" }, "max tokens"), maxTokens,
+            h("span", { class: "muted small" }, "max minutes"), agentMins))),
       h("div", { class: "foot" },
         h("span", { class: "stat" }, ["design", "review", "pr", "test"].includes(key) ? `${state.selected.size} policies selected` : ""),
         h("button", { class: "btn accent", disabled: busy || missing.length > 0, onclick: guard(() => startRun(key, { ...(key === "review" ? (noAI.checked ? { no_llm: true } : {})
