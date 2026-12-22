@@ -1507,7 +1507,7 @@ def test_agent_review_offers_strix_skills_by_default_and_can_switch_them_off():
     off = ScriptedLLM([*_read_all(SAMPLE), [("get_lens", {"name": "missing-controls"})], [("submit_result", out)]])
     agent_review(SAMPLE, off, use_semgrep=False, use_bandit=False, skills=False)
     assert "get_skill" not in off.seen[0]["tools"]
-    assert len(catalogue()) == 156 and "fastapi" in catalogue() and len(skill_text("fastapi")) < 8000  # every Strix skill group is vendored, not only the ones secai's architecture can act on
+    assert len(catalogue()) == 164 and "fastapi" in catalogue() and len(skill_text("fastapi")) < 8000  # every Strix skill group is vendored, not only the ones secai's architecture can act on; +8 secai-own payload-arsenal skills
     assert catalogue()["waf-bypass"]["group"] == "secai" and "Reference playbook written for secai" in skill_text("waf-bypass")  # secai's own, never read as Strix's
     assert catalogue()["offensive-wifi"]["group"] == "claude-red" and "not secai's own" in skill_text("offensive-wifi")  # Claude-Red, copied unmodified
 

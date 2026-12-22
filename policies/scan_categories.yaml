@@ -23,7 +23,7 @@ categories:
       authentication and session weaknesses: brute-force/throttling, session fixation,
       predictable or reusable tokens, login/logout state handling
   - name: injection
-    skills: [sql_injection, nosql_injection, ssti, path_traversal_lfi_rfi, xss, argument_injection]
+    skills: [sql_injection_payloads, xss_payloads, ssti_payloads, path_traversal_payloads, command_injection_payloads, sql_injection, nosql_injection, ssti, path_traversal_lfi_rfi, xss, argument_injection]
     hint: >
       injection signals observable in the HTTP response: SQL/command/path-traversal-looking
       input, reflected values, error messages that leak internals
@@ -49,7 +49,7 @@ categories:
       `repeat` scenario to see if the server serialises it correctly (double-spend/race
       condition signals).
   - name: ssrf
-    skills: [ssrf]
+    skills: [ssrf_payloads, ssrf]
     hint: >
       server-side request forgery: any input that makes the app itself fetch a URL/hostname
       on the user's behalf (webhook target, "import from URL", avatar-by-URL, PDF/link
@@ -84,7 +84,7 @@ categories:
       whether the Location header (or an in-page redirect) actually points there instead of
       being normalised/rejected; a secure app allow-lists or ignores an external target.
   - name: insecure_deserialization_xxe
-    skills: [insecure_deserialization, xxe]
+    skills: [deserialization_payloads, xxe_payloads, insecure_deserialization, xxe]
     hint: >
       only where an entry point accepts XML or a serialized-object body (not plain JSON/
       form data): for XML, a harmless external-entity declaration referencing a bogus local

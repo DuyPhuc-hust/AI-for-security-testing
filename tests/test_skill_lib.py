@@ -11,6 +11,37 @@ def test_every_listed_skill_exists_and_has_the_sections_we_use():
             assert "Validation" in sec and "False Positives" in sec, s
 
 
+def test_payload_arsenal_skills_carry_concrete_payloads_and_their_oracle():
+    """The secai-own `*_payloads` skills (2026-12-23) exist to give the agent concrete, adaptable attack
+    strings - not just methodology - each anchored to the deterministic oracle that confirms it, so the
+    no-fabrication discipline is preserved. Guard against a payload file rotting into prose or losing its
+    oracle reference, and against the category wiring drifting."""
+    # file name (underscores) -> (category it is wired into, a concrete payload it must contain, its oracle)
+    arsenal = {
+        "sql_injection_payloads": ("injection", "UNION SELECT", "sql_boolean"),
+        "xss_payloads": ("injection", "onerror", "reflection"),
+        "ssti_payloads": ("injection", "7*7", "template_injection"),
+        "path_traversal_payloads": ("injection", "etc/passwd", "path_traversal"),
+        "command_injection_payloads": ("injection", "sleep 5", "command_injection"),
+        "ssrf_payloads": ("ssrf", "169.254.169.254", "ssrf"),
+        "xxe_payloads": ("insecure_deserialization_xxe", "SYSTEM", "xxe"),
+        "deserialization_payloads": ("insecure_deserialization_xxe", "pickle", "insecure_deserialization"),
+    }
+    cats = skill_lib.category_skills()
+    for fname, (category, payload, oracle) in arsenal.items():
+        sec = skill_lib.sections(fname)
+        assert sec, f"{fname} not found"
+        for needed in ("Key Vulnerabilities", "Testing Methodology", "Validation", "False Positives"):
+            assert needed in sec and sec[needed].strip(), f"{fname} missing {needed}"
+        full = "\n".join(sec.values())
+        assert payload in full, f"{fname} lost its concrete payload {payload!r}"
+        assert oracle in full, f"{fname} no longer names its oracle {oracle!r}"
+        assert fname in cats[category], f"{fname} not wired into category {category}"
+    # the concrete payloads actually reach the planner's preloaded testing notes for the injection category
+    inj = skill_lib.testing_notes("injection")
+    assert "UNION SELECT" in inj and "sql_boolean" in inj
+
+
 def test_notes_are_capped_and_framed():
     plan = skill_lib.testing_notes("access_control", limit=800)
     assert plan.startswith(skill_lib.FRAMING) and len(plan) < 800 + len(skill_lib.FRAMING) + 40
