@@ -428,6 +428,14 @@ and `payload_context` (a payload-in-parameter send inherits the sibling fields a
 earlier successful request to the same route). The 14/14 figure is correct for the function path and stands;
 it simply never exercised the tool path the agent uses, which is why the per-run recall of §4.6.2 sat below it.
 
+Re-running the fixed agent with the same strong model (DeepSeek, agent mode, N=2 per target) confirms this in
+the loop. On DSVW the `reflection` oracle now confirms in both runs, where it had read `not_confirmed` in all
+five pre-fix runs purely because of the body cut; on vuln_shop the negative-quantity oracle
+(`boundary_value_accepted`) now confirms, and the weakness it proves (V13) is reported in both runs where it was
+missed in three of the five before. These are small-sample runs (N=2, one gateway, one model) and are read as a
+sanity check on the fix, not a powered result; the model-free `oracle_tool_eval.py` numbers above are the
+primary evidence.
+
 ### 4.6.2 Whole live applications
 
 **Setup.** Vulnerable web applications run in the sandbox, each with a reference list. secai runs in

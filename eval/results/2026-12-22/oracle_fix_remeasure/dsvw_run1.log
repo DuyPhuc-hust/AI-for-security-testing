@@ -1,0 +1,3 @@
+[scan] static layer added 1 source-config finding(s) (CWE-330)
+[scan] 10 confirmed findings (quote verified in a real response, or an oracle), 1 unconfirmed leads (not proven), 6 entry points clean -> eval/results/2026-12-22/oracle_fix_remeasure/dsvw_run1/dynamic_scan.md
+[llm] 31 calls, 158736 in / 44465 out tokens (anthropic: deepseek-v4.1-flash)
