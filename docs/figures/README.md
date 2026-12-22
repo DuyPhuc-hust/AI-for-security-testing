@@ -15,7 +15,8 @@ local `secai serve` web app.
 | `m5_pentest_dsvw.png` | 4.4b | M5 dynamic scan | DSVW (10-finding run: 8 confirmed + 2 leads) |
 | `fig4_5_stride_recall.png` | 4.5 | M3 STRIDE recall by model/mode (grouped bar) |
 | `fig4_6_code_union.png` | 4.6 | M4 SAST/LLM/union recall (N=100) |
-| `fig4_7_sevra_vs_frontier.png` | 4.7 | M4 SEVRA real-PR recall vs frontier (N≈119) |
+| `fig4_7_sevra_vs_frontier.png` | 4.7 | M4 SEVRA recall on reconstructed malicious PRs vs frontier (N = 119) |
 
-Figures are clean crops (summary header + findings table), captured headless via
+The DSVW screenshot is a crop of the summary header and findings table; the other screenshots show
+the wider page and may need cropping before typesetting. All were captured headless via
 Playwright (`channel=chrome`) against a read-only `secai serve` on the stored runs.

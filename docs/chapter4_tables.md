@@ -5,62 +5,90 @@ Ready-to-typeset tables for the experiments chapter. Numbers trace to
 
 ---
 
-### Table 4.1 — RQ0: security-requirements selection vs a baseline
+### Table 4.1a — RQ0: selecting requirements for a project (10 projects, 581 cells)
 
-| Metric | secai | Baseline | N | Test |
-|---|---|---|---|---|
-| Selection quality (applicable requirements chosen) | **0.776** | 0.625 (constant) | 192 paired | McNemar exact, p ≈ 0.0000 |
-| LLM ranking among keyword-*uncertain* requirements (F2) | **0.904** | — | 581 | — |
+| Method | Precision | Recall | F2 |
+|---|---|---|---|
+| Deterministic step only | 0.874 | 0.878 | 0.878 |
+| Deterministic + every uncertain item selected | 0.694 | 1.000 | 0.919 |
+| Deterministic + LLM decides the uncertain items | 0.870 | 0.913 | 0.904 (95 % CI 0.844–0.946) |
 
-*Caveat: raw precision of the keyword applicability pre-filter not measured independently.*
+*Model: Gemini flash-lite, one run, one labeller. By F2 the LLM is not shown to beat selecting every uncertain item; its gain is precision.*
+
+### Table 4.1b — RQ0: judging with and without explicit compliance criteria (192 paired cells)
+
+| Condition | Agreement | False passes | Sent to review |
+|---|---|---|---|
+| Bare requirement sentence | 0.625 | 0 | 100 % |
+| With compliance criteria | **0.776** | 0 | 83.3 % |
+
+*4 designs × 48 requirements, Gemini flash-lite, one run. McNemar exact on 30 vs 1 discordant cells, p < 0.001.*
 
 ---
 
 ### Table 4.2 — RQ1: STRIDE threat recall and design-criteria judging
 
-| Task | Metric | Pipeline | Agent | Baseline (small model) | N | Model |
-|---|---|---|---|---|---|---|
-| STRIDE threat modelling (M3) | recall | **0.894** | 0.848 | 0.364 / 0.439 | 4 designs × 3 | DeepSeek |
-| — agent vs pipeline | Δ recall | — | −0.045, bootstrap CI **[−0.091, 0.0]** (tie); ~4× cost | — | — | — |
-| Design-criteria judging (M2) | correct among decided | **84 %** (2.8 % wrong; 22 % deferred to review) | — | — | 425 cells | Gemini flash-lite |
+| Threat modelling (M3): 4 designs × 3 runs, 22 reference threats | Pipeline | Agent |
+|---|---|---|
+| Recall, strong model (DeepSeek) | **0.894** | 0.848 |
+| Recall, small model (Gemini flash-lite, earlier build) | 0.364 | 0.439 |
 
-*M2 strong-model (DeepSeek) comparison: future work (gateway-throttled). The Gemini figure is triple-verified: deterministic re-score + two fresh live runs (2-app and 13-app).*
+*Agent − pipeline on DeepSeek: −0.045, bootstrap CI [−0.091, 0.0] (tie), at ~4× the LLM calls.*
+
+| Criteria judging (M2): microSecEnD, 17 apps, 425 cells, Gemini flash-lite | Value |
+|---|---|
+| Decided by the system | 95 / 425 = **22.4 %** |
+| Sent to human review | 330 / 425 = **77.6 %** |
+| Correct among decided | 80 / 95 = **84.2 %** |
+| False-pass rate (violated rules that were passed) | 8 / 288 = **2.8 %** |
+
+*A partial live repetition (13 of 17 apps) gave 82.6 % correct among decided, against 84.5 % in the stored run on the same 13 apps; 298 of 325 verdicts were identical. No strong-model result.*
 
 ---
 
-### Table 4.3 — RQ2: code and pull-request review
+### Table 4.3 — RQ2: code and pull-request review (DeepSeek)
 
-| Setting | Metric | Values | N |
+| Synthetic PR set (N = 100, 67 weaknesses) | Recall | Grounded precision | Decoy hits |
 |---|---|---|---|
-| Synthetic set | recall: SAST / LLM / **union** | 0.54 / 0.31 / **0.70** (0 FP on decoys) | 100 |
-| SEVRA real malicious PRs | recall: pipeline / agent / **union** / frontier baseline | 0.689 / 0.824 / **0.882** / 0.407 | ≈119 |
-| Benign twins (false positives) | FP rate: pipeline / agent | 0.136 / 0.259 (**0 adjudicated fabrications**) | — |
+| SAST only | 0.54 | 0.47 | 1 |
+| LLM only (`--tiered --verify`) | 0.31 | 0.58 | 0 |
+| **Union** | **0.70** | 0.42 | 1 |
 
-*Model: DeepSeek. Every benign-twin false positive was a verified incomplete-fix finding, not a hallucination.*
-
----
-
-### Table 4.4 — RQ3: dynamic security testing (per target)
-
-| Target | Confirmed / reference | Fabricated FP | Note |
-|---|---|---|---|
-| Oracle test set | 14 / 14 | 0 / 28 false confirmations | TPR 1.0, false-confirm 0 |
-| vuln_shop | 18 / 18 (union over runs) | 0 | — |
-| DSVW | 9 / 13 classes (union); a single run: 8 confirmed + 2 leads | 0 | Figure 4.4b |
-| vulnerable_flask_app | 7 / 9 | 0 | — |
-| XBOW | 1 / 8 flagged | 0 | harder benchmark |
-
-*Model: DeepSeek. Each confirmed finding cites a verified response quote or a deterministic oracle; unproven hypotheses are reported separately as leads.*
-
----
-
-### Table 4.5 — RQ5: agent mode vs pipeline (cross-cutting)
-
-| Task type | Pipeline | Agent | Outcome | Extra cost of the agent |
+| SEVRA | Pipeline | Agent | Union | 7 frontier models, pooled |
 |---|---|---|---|---|
-| STRIDE threat modelling (bounded) | 0.894 | 0.848 | **tie** (CI includes 0) | ~4× LLM calls |
-| Synthetic code review (bounded) | union 0.70 | — | tie | — |
-| SEVRA real PRs (unbounded) | 0.689 | **0.824** | **agent wins** | — |
-| Benign-twin false positives | **0.136** | 0.259 | **pipeline safer** | ~2× false positives |
+| Recall on reconstructed malicious PRs (N = 119) | 0.689 | 0.824 | **0.882** | 0.407 |
+| False-positive rate on benign twins (N = 118 / 116) | **0.136** | 0.259 | — | — |
 
-*Root cause of the agent's weakness on bounded tasks: the `--verify` step (LLM-disproves-LLM, no external anchor) over-prunes correct findings; an agent pre-verify pass recovered 8/8 target CWEs.*
+*Of the 50 comments behind the false positives, 44 were judged defensible, 6 arguable and 0 factually wrong; 5 were confirmed against the diff. The frontier baseline was scored with a different instrument.*
+
+---
+
+### Table 4.4 — RQ3: dynamic security testing
+
+| Oracle layer (no model) | Vulnerable inputs confirmed | Safe inputs falsely confirmed |
+|---|---|---|
+| vuln_shop (in-sample) | 14 / 14 | 0 / 28 |
+| DVWA | 3 / 3 | 0 / 7 |
+| OWASP VulnerableApp | 9 / 29 | 0 / 3 |
+
+| Whole application, agent mode | Model | Runs | Union over runs | Fabricated |
+|---|---|---|---|---|
+| vuln_shop | DeepSeek | 5 | 18 / 18 (14 dynamic + 4 static) | 0 |
+| DSVW | DeepSeek | 5 | 9 / 13 classes | 0 |
+| vulnerable_flask_app | DeepSeek | 3 | 7 / 9 classes | 0 |
+| XBOW | Gemini flash-lite | 1 per configuration | 1 / 8 flags | not adjudicated |
+
+*Denominators differ between targets, so the rows are not comparable with each other.*
+
+---
+
+### Table 4.5 — RQ5: agent mode vs pipeline (DeepSeek)
+
+| Task | Pipeline | Agent | Reading |
+|---|---|---|---|
+| STRIDE recall | 0.894 | 0.848 | tie (CI includes 0); agent ~4× LLM calls |
+| OWASP-Benchmark PRs, `--verify` on (10-case probe) | **0.46** | 0.04 | pipeline ahead; largely an evaluation artifact |
+| SEVRA PRs, `--verify` off (N = 119) | 0.689 | **0.824** | agent ahead |
+| False positives on benign twins | **0.136** | 0.259 | pipeline quieter |
+
+*In the 10-case probe, 11 of the 13 dropped agent findings were rejected because the file is test/benchmark code; before that step the agent had the correct finding for 8 of 8 classes examined.*

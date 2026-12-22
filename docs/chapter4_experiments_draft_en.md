@@ -19,31 +19,30 @@ guessing, so it is never reported without its companion false-positive figure an
 
 Three principles govern every experiment in this chapter.
 
-**(P1) Ground truth is fixed before the model runs.** Each target carries a *reference list* of
-its known weaknesses, each entry tagged with a CWE identifier and a location. The list is built
-from the target's own documentation, its issue tracker or CVE record where one exists, and a
-manual read of its source; it is then frozen and version-controlled *before* any secai run is
-scored against it. Because the reference list cannot be edited after seeing the output, a run
-cannot be fitted to the score. Where a target is a deliberately vulnerable teaching application
-(DSVW, vulnerable_flask_app) the reference list is the application's own documented vulnerability
-set; where it is a real pull request (SEVRA) the reference is the vulnerability the PR is recorded
-as introducing.
+**(P1) Ground truth is explicit and version-controlled.** Each target carries a *reference list* of
+its known weaknesses, each entry tagged with a CWE identifier and, where one exists, a location.
+The lists live in the repository (`eval/ground_truth*.yaml`, `eval/labelling/`), so every change to
+a label is visible in the history. They are not all equally independent. The microSecEnD labels, the
+OWASP Benchmark labels and the SEVRA cases come from the authors of those datasets. The lists for
+vuln_shop, the four designs and the selection set were drafted by this project (with AI assistance)
+and accepted by one author, and vuln_shop itself gained new seeded bugs while Module 5 was being
+developed. Results on the second group are therefore in-sample, and Section 4.9 repeats this.
 
 **(P2) Every LLM result is reported beside a deterministic baseline.** For detection tasks the
 baseline is the static-analysis tool suite running alone (semgrep, bandit and the secrets/IaC
-scanners); for selection and judging tasks it is a constant classifier — the choice that is right
-most often if the model is removed. Reporting the margin, not only the absolute score, is what
+scanners); for requirement selection it is the deterministic selection step alone; for criteria
+judging it is the same judge without written criteria, and a constant answer. Reporting the margin, not only the absolute score, is what
 lets the chapter make the one claim it can defend: not that the LLM is a state-of-the-art detector,
-but that it *adds* recall a deterministic tool cannot reach, and does so without a prohibitive
-false-positive cost.
+but that it *adds* recall on weakness classes the deterministic tools miss, at a false-positive cost
+that is stated next to it.
 
 **(P3) Findings are accounted for honestly.** The system distinguishes a *confirmed* finding —
 backed by a quote verified in a real HTTP response, or by a deterministic oracle, or by a static
 rule — from a *lead*, a hypothesis the model raised but could not back with evidence. Only
 confirmed findings are counted as findings; leads are reported in a separate section and never
 inflate recall. The false-positive rate is reported explicitly, and for code review it is measured
-not only on vulnerable targets but on *benign twins* — the same projects with the vulnerability
-removed — which are built specifically to attract false alarms (Section 4.5).
+not only on vulnerable targets but on *benign twins* — for each SEVRA case, the official fix reviewed
+in its normal direction, which introduces no new vulnerability (Section 4.5.3).
 
 ### 4.1.2 Metrics and scoring
 
@@ -57,15 +56,16 @@ The scoring code lives in `eval/` (`criteria_eval.py`, `evaluate.py`, `evaluate_
   real (for code review, measured on benign twins; for dynamic testing, measured as confirmations
   on inputs with no vulnerability). This is the honesty metric; for the oracle layer it is reported
   as a raw count (e.g. 0/28).
-- **Agreement and false-pass rate** (judging tasks, M1/M2). Agreement is the fraction of cells on
-  which the system's verdict matches the ground-truth verdict; *false-pass rate* is the fraction on
-  which the system wrongly says "pass" (the security-relevant error — calling an insecure design
-  secure). A deliberately conservative judge may defer a cell to human review rather than decide;
-  deferral is reported separately and is never scored as a pass, so a judge cannot raise agreement
-  by guessing.
-- **Union with de-duplication.** When two methods are combined (e.g. SAST ∪ LLM), their findings
-  are merged and de-duplicated by `(location, CWE)` before counting, so a weakness both methods
-  find is counted once; the union recall is therefore never a naive sum.
+- **Agreement, decided share and false-pass rate** (criteria judging, M2). *Agreement* is the
+  fraction of all cells on which the verdict matches the label. The judge may defer a cell
+  (`needs_review`); the *decided share* is the fraction it does not defer, and *correct among
+  decided* is measured on that share only. The *false-pass rate* is the number of cells wrongly
+  passed divided by the number of cells whose label is **not** compliant (the security-relevant
+  error — calling an insecure design secure). It is not the overall share of wrong answers, and the
+  two must not be confused.
+- **Union.** When two methods or several runs are combined (e.g. SAST ∪ LLM), a reference weakness
+  counts as found if either finds it, and it is counted once; the union recall is therefore never a
+  sum of the two recalls.
 - **Significance.** Paired comparisons (secai vs baseline on the same items) use **McNemar's exact
   test** (`eval/stats.py`), which conditions on the discordant pairs and is appropriate for paired
   binary outcomes; small-sample recall differences are reported with a **bootstrap confidence
@@ -86,33 +86,37 @@ capability contributes*.
   Anthropic-protocol SDK path (the same request shape the system uses for Claude), so no code
   changes between providers. This is the model behind the Module 3, 4 and 5 results. AgentRouter is
   a free, shared "public-welfare" gateway; this choice makes the measurement reproducible by a
-  student without a paid key, at the cost of a per-IP rate limit discussed in Section 4.9.
-- **Small model — Gemini flash-lite.** Reached over the OpenAI-compatible endpoint. It serves two
-  roles: as the deterministic-ish *baseline* model for the strong-vs-small comparison in Module 3,
-  and as the measured model for Module 2, whose strong-model run is deferred to future work because
-  the free gateway saturated during the measurement window (Section 4.9).
+  student without a paid key, at the cost of throttling and stalls discussed in Section 4.9.
+- **Small model — Gemini flash-lite.** Reached over the OpenAI-compatible endpoint. It serves three
+  roles: the small-model side of the strong-vs-small comparison in Module 3; the measured model for
+  Modules 1 and 2, whose strong-model runs are not complete (Section 4.9); and the model behind the
+  XBOW result in Module 5.
 
 The provider is a property of the *API dialect*, not the vendor: the engine speaks either the
 Anthropic protocol or the OpenAI-compatible protocol, and the same module code was measured on both
 DeepSeek and Gemini without modification. This is itself an experimental convenience — it means the
-strong/small comparison changes only the model, never the harness.
+strong/small comparison needs no change to the harness. It is still not a controlled ablation: the
+small-model runs of Module 3 used an earlier build of secai.
 
 ### 4.2.2 Targets and datasets
 
 | Target / set | Kind | Used for |
 |---|---|---|
-| Selection set (192 paired decisions, 581 ranked) | requirement-applicability labels | RQ0 (M1) |
-| 4 author-written designs (d1–d4) | design documents + requirement labels | RQ1 (M2, M3) |
-| microSecEnD (17 apps, 425 cells) | design-criteria judging benchmark | RQ1 (M2) |
-| Synthetic PR set (N = 100) | injected code weaknesses + benign decoys | RQ2 (M4) |
-| SEVRA (N ≈ 119) | real malicious pull requests | RQ2 (M4), RQ5 |
-| Benign twins of SEVRA | the same PRs with the bug removed | RQ2 false-positive control |
-| vuln_shop, DSVW, vulnerable_flask_app, XBOW | live vulnerable web applications | RQ3 (M5) |
-| Oracle test set | inputs with/without a vulnerability | RQ3/RQ4 (oracle TPR/FPR) |
+| Selection set (10 open-source projects, 581 cells) | requirement-applicability labels | RQ0 (M1) |
+| 4 author-written designs (d1–d4) × 48 policies = 192 cells | design documents + criteria labels | RQ0, RQ1 (M2) |
+| The same 4 designs, 22 reference threats | STRIDE labels | RQ1 (M3) |
+| microSecEnD (17 apps × 25 rules = 425 cells) | independent architectural-rule labels | RQ1 (M2) |
+| Synthetic PR set (N = 100; 67 reference weaknesses) | OWASP-Benchmark PRs (vulnerable and safe) + the vuln_shop pair | RQ2 (M4) |
+| SEVRA (N = 119) | PRs that reverse an official CVE fix in a real repository | RQ2 (M4), RQ5 |
+| Benign twins of SEVRA (118 / 116) | the official fix, reviewed forward | RQ2 false-positive control |
+| vuln_shop, DSVW, vulnerable_flask_app, XBOW (8 challenges) | live vulnerable web applications | RQ3 (M5) |
+| Oracle test set | inputs with/without a vulnerability | RQ3 (oracle error rate) |
+| OWASP Benchmark for Python (220 development + 673 held-out files) | labelled test files | RQ4 (SAST rules) |
 
-All live targets run inside an **isolated, internet-less Docker network**. Dynamic probes are plain
-HTTP requests composed and sent by secai itself; the system never executes AI-authored code on the
-host, and in agent mode the Docker sandbox is mandatory (Chapter 3, §3.7). Each live target ships
+All live targets run inside an **isolated, internet-less Docker network**. In agent mode, the mode
+measured here, probes are HTTP requests sent by secai's own client and the Docker sandbox is
+mandatory (Chapter 3, §3.7). AI-written test code (`secai test`) also runs in a container by default;
+running it on the host needs two explicit flags and was not used for any result in this chapter. Each live target ships
 with a Dockerfile/compose under `targets/`, so a run is one `docker build`/`run` plus one secai
 command.
 
@@ -129,38 +133,67 @@ command.
   bootstrap CI. The samples are small by design — this is a feasibility study on a shared free
   gateway, not a powered benchmark — and Section 4.9 states the limits this imposes.
 
-## 4.3 RQ0 — Security-requirements selection
+## 4.3 RQ0 — Requirement selection and requirement criteria
 
-**Question.** Given a short description of a project, does the system select the security
-requirements that actually apply to it better than a naive baseline would?
+RQ0 has two parts that are measured on different data and must not be merged: *which* requirements
+are selected for a project (Module 1), and whether writing explicit *compliance criteria* for each
+requirement makes the later judgement better (the catalog that Module 1 supplies to Module 2).
 
-**Setup.** The security-requirements catalog contains requirements tagged with the project
-features each one needs to apply (`requires_any`, `system_types`, `not_applicable_when` in the
-`Policy` schema, §3.2.1). Selection runs in two stages: a deterministic keyword/applicability
-pre-filter (`secai/applicability.py`) marks each requirement *applies*, *does-not-apply*, or
-*uncertain*; the LLM then decides only the *uncertain* ones. The evaluation uses a labelled set of
-project→requirement decisions: **192** of them form paired decisions (the same item decided by
-secai and by the baseline, enabling a paired test), and **581** are the ranking sub-task among the
-requirements the filter left uncertain. The **baseline** is the constant classifier — the fixed
-applies/does-not decision that is correct most often without a model — which is the honest floor a
-selector must beat to justify the LLM call.
+### 4.3.1 Selecting requirements for a project
 
-**Method.** Selection quality is the agreement of the chosen set with the labelled applicable set;
-the paired secai-vs-baseline comparison uses **McNemar's exact test** on the 192 discordant-capable
-pairs. For the uncertain-ranking sub-task we report **F2** (recall-weighted F-measure), because in
-requirement selection a missed applicable requirement — a control silently dropped — is worse than
-an extra one a human can strike out.
+**Question.** Given a project, does the LLM step select applicable requirements better than the
+deterministic step alone?
 
-**Result.** secai reaches selection quality **0.776** against the baseline's **0.625**, with
-**McNemar p ≈ 0.0000** (N = 192) — the improvement is statistically significant, not sampling
-noise. On the uncertain-ranking sub-task the LLM reaches **F2 = 0.904** (N = 581): it recovers the
-great majority of applicable requirements the keyword filter could not decide, while keeping
-precision high enough that F2 stays above 0.9.
+**Setup.** Selection runs in two stages. A deterministic applicability filter
+(`secai/applicability.py`) scans the project's documents and code for the features each requirement
+declares (`requires_any`, `system_types`) and marks it *selected*, *excluded* or *uncertain*. The LLM
+then decides only the uncertain ones. The evaluation set is **10 open-source projects, 581 labelled
+(project, requirement) cells** (`eval/labelling/selection_labels_A.csv`). The labels cover the final
+selection, not only the uncertain cells. The model is Gemini flash-lite, one run.
 
-**Discussion.** The two-stage design matters: the deterministic filter settles the easy, keyword-clear
-cases for free and spends the LLM only on the genuinely ambiguous ones, which is both cheaper and
-auditable. *Caveat:* the raw precision of the keyword-applicability pre-filter was not measured
-independently, so the 0.776 reflects the combined pipeline, not the filter alone. **(Table 4.1.)**
+**Method.** Precision, recall and **F2** (recall-weighted, because a control silently dropped is worse
+than one extra item a human strikes out), scored by `eval/selection_kit.py`.
+
+**Result.**
+
+| Method | Precision | Recall | F2 |
+|---|---|---|---|
+| Deterministic step only | 0.874 | 0.878 | 0.878 |
+| Deterministic + *every* uncertain item selected | 0.694 | 1.000 | **0.919** |
+| Deterministic + LLM decides the uncertain items | 0.870 | 0.913 | **0.904** (95 % CI 0.844–0.946) |
+
+**Discussion.** The LLM adds 3.5 points of recall over the deterministic step at almost no loss of
+precision. It does not win on F2, however: selecting every uncertain item scores 0.919, and both
+alternatives lie inside the LLM's confidence interval. The supported claim is therefore narrow. The
+LLM gives a *shorter* list than "select everything" (precision 0.870 against 0.694) while keeping most
+of its recall; it is not shown to be the best selector by F2. *Caveats:* one labeller, one run, a small
+model, and well-known projects that may be in the training data. The precision of the keyword
+detector's individual feature detections was not measured. **(Table 4.1a.)**
+
+### 4.3.2 Do explicit compliance criteria help the judge?
+
+**Question.** Does a requirement with written criteria ("compliant if … / non-compliant if … /
+insufficient evidence if …") lead to better judgements than the bare requirement sentence?
+
+**Setup.** The same model judges the same **192 cells** (4 author-written designs × 48 requirements)
+twice, once with the bare sentence and once with the criteria. The label of a cell is compliant,
+non-compliant, not applicable or insufficient evidence. Because each cell is judged under both
+conditions, the comparison is paired and uses **McNemar's exact test**.
+
+**Result.**
+
+| Condition | Agreement with labels | False passes | Sent to review |
+|---|---|---|---|
+| Bare requirement sentence | 0.625 | 0 | 100 % |
+| With compliance criteria | **0.776** | 0 | 83.3 % |
+
+Of the discordant cells, 30 are correct only with criteria and 1 only without (**p < 0.001**).
+
+**Discussion.** The baseline's 0.625 is not skill. Without criteria the judge has nothing to match a
+quotation against, so it defers every cell, and it agrees with the labels exactly where the label is
+itself "insufficient evidence". The criteria are what make a decision possible at all, and they do so
+without a single false pass. *Caveats:* the designs were written, and the labels accepted, by the
+author; one run per condition, so run-to-run variation is unknown. **(Table 4.1b.)**
 
 ## 4.4 RQ1 — Design review and threat modelling
 
@@ -181,105 +214,160 @@ mode with the completeness pass (`complete_threat_model`, §3.5) and in **agent*
 confidence interval**, and a run's LLM-call count is recorded as the cost proxy.
 
 **Result.** Pipeline recall **0.894**, agent **0.848**, small-model baseline **0.364 / 0.439**
-(pipeline/agent shells). The jump from 0.36–0.44 to 0.85–0.89 is driven almost entirely by the
-model: **the strong model is the dominant lever**. The agent does **not** beat the pipeline — the
+(pipeline/agent). The model is the largest lever measured in this module: with the same designs,
+reference list and scorer, recall rises from 0.36–0.44 to 0.85–0.89. The small-model runs used an
+earlier build, so not all of the difference can be attributed to the model with certainty. The agent does **not** beat the pipeline — the
 difference is **−0.045** with a bootstrap CI of **[−0.091, 0.0]** that includes zero, i.e. a tie —
-and it costs roughly **4× the LLM calls**. An earlier N = 2 reading that appeared to favour the
-agent was a two-point artifact and reversed at N = 3; this is itself a lesson about reporting
-small-sample results without an interval. **(Table 4.2 + Figure 4.5.)**
+and it costs roughly **4× the LLM calls** (about 6–8 per design against about 2). An earlier N = 2
+reading gave an interval that excluded zero, in the pipeline's favour; the third run showed that this
+was an artifact of two identical agent scores. **(Table 4.2 + Figure 4.5.)**
 
-**Discussion.** For a bounded, well-specified task like STRIDE enumeration, the structured pipeline
-— ask once per element, then run a deterministic completeness pass that finds the uncovered
-elements and categories — matches the free-roaming agent at a quarter of the cost. The completeness
-pass is what closes the gap: without it, both modes miss threats on elements the first pass skipped.
+**Discussion.** For a bounded task like STRIDE enumeration, the structured pipeline (build the model,
+enumerate threats, then a completeness pass that finds uncovered elements and categories) matches the
+agent at about a quarter of the calls. Both modes were measured *with* the completeness pass. Its own
+contribution was not isolated on the strong model; on the small model an older run without a recorded
+flag state scored 0.291 against 0.364 with the pass, which is suggestive but not a clean comparison.
 
 ### 4.4.2 Design-criteria judging (Module 2)
 
 **Question.** Can the system judge whether a design *satisfies* each security requirement, without
 wrongly certifying an insecure design?
 
-**Setup.** The benchmark is **microSecEnD** (17 microservice applications) expanded to **425 cells**
-— one (application, requirement) judgement each — with a labelled verdict per cell. The model is
-Gemini flash-lite (the strong-model run is deferred, §4.9). The system answers each cell *pass*,
-*fail*, or *needs_review*, and is scored on the cells it decides and on how often it wrongly says
-*pass*.
+**Setup.** The main benchmark is **microSecEnD**: 17 microservice applications × 25 architectural
+rules = **425 cells**, labelled by the dataset's authors rather than by this project. 288 cells are
+violations and 137 are compliant. The dataset's annotated data-flow diagrams are rendered as design
+text without the labels. The system answers *pass*, *fail* or *needs_review*. The model is Gemini
+flash-lite (the strong-model run is incomplete, §4.9). A second, in-sample set is the 192 cells of the
+four author-written designs.
 
-**Result.** The judge is **correct on 84 % of the cases it decides**, **wrong on 2.8 %**, and defers
-the remaining **22 %** to human review; on the four author designs it passes **44–46 of 48**
-requirements correctly. Crucially it is **conservative by construction** — *silence is never scored
-as pass* — so it cannot inflate agreement by guessing, and the security-relevant error (certifying
-an insecure design) stays at 2.8 %.
+**Result.** The complete confusion table for the 425 cells is:
 
-**Reliability.** Because this number carries Module 2 in the report, it was verified three
-independent ways: (i) a **deterministic re-score** of the stored run reproduces it exactly; (ii) a
-**fresh 2-app live re-run** reproduces it with 84 % identical cell verdicts; (iii) a **fresh
-13-app / 325-cell live re-run** reproduces 82.6 % correct-among-decided with 0 not-applicable
-false-positives, within sampling noise of the stored 84 %. The strong-model (DeepSeek) comparison
-is future work (§4.9). **(Figures 4.1–4.2.)**
+| System verdict | Label: compliant | Label: violated | Total |
+|---|---|---|---|
+| pass | 54 | **8** (false passes) | 62 |
+| fail | 7 | 26 | 33 |
+| needs_review | 76 | 254 | 330 |
+| **Total** | 137 | 288 | 425 |
+
+- **Decided share: 22.4 %** (95 of 425). The other **77.6 %** are sent to a human.
+- **Correct among decided: 84.2 %** (80 of 95), so about one decision in six is wrong.
+- **False-pass rate: 2.8 %** (8 of the 288 violated cells). Seen from the reader's side, 8 of the
+  62 *pass* verdicts (13 %) are wrong.
+
+On the four author-written designs, the latest measurement agrees with the label on **163 of 192
+cells (0.849)** with no false pass, and sends 75.5 % to review; 121 of the 192 labels are themselves
+"insufficient evidence".
+
+**Discussion.** The judge is safe mainly because it is reluctant. *Silence is never scored as pass*,
+and a verdict needs a quotation found in the document, so few violated rules are certified. The price
+is coverage: it leaves more than three quarters of the independent benchmark undecided, including 254
+of 288 violations. A constant answer "violated" would match 67.8 % of the 425 labels, far more than the
+18.8 % (80 of 425) that this judge settles correctly, though it would never identify a compliant rule.
+The module is therefore useful as a first pass that settles a minority of cells with evidence, not as an
+automatic design approver. Reducing deferral without raising false passes is its main open problem.
+
+**Repeatability.** Two checks were made. A deterministic re-score of the stored run reproduces the
+numbers above; this validates the arithmetic, not the model. A fresh live run on 2026-12-21 completed
+**13 of the 17 applications** before the free quota stopped it. On those same 13 applications (325
+cells) the stored run and the new run compare as follows:
+
+| Same 13 applications | Stored run | New run |
+|---|---|---|
+| Decided | 71 (21.8 %) | 69 (21.2 %) |
+| Correct among decided | 60 (84.5 %) | 57 (82.6 %) |
+| False passes (of 225 violated) | 6 (2.7 %) | 8 (3.6 %) |
+
+The two runs give the identical verdict on 298 of 325 cells (92 %). This is one partial repetition with
+the same model, not independent confirmation. **(Table 4.2 + Figure 4.1.)**
 
 ## 4.5 RQ2 — Code review and pull-request review
 
 This is the most heavily measured module, in three settings: a controlled synthetic set that
-isolates the LLM's marginal contribution over SAST, a real malicious-PR benchmark that tests
-behaviour on genuine code, and a benign-twin control that measures the false-positive cost.
+isolates the LLM's marginal contribution over SAST, a benchmark of reconstructed malicious PRs that tests
+behaviour on code from real repositories, and a benign-twin control that measures the false-positive cost.
 
 ### 4.5.1 Synthetic set — the LLM's marginal value over SAST (N = 100)
 
-**Setup.** One hundred cases, each a small code change that either injects a known weakness
-(CWE-tagged reference) or is a benign *decoy* designed to look suspicious but be safe. Three methods
-are scored on the same cases: **SAST only** (semgrep + bandit, no model), **LLM only** (the triage
-model with the tools disabled), and their **union** (de-duplicated by location and CWE, §4.1.2).
+**Setup.** One hundred cases drawn reproducibly (stratified, seed 42) from the PR benchmark: the
+vuln_shop pair plus pull requests that each add one OWASP-Benchmark file, vulnerable or safe. They
+contain 67 reference weaknesses. Two reviewers are run on the same cases: **SAST only** (semgrep +
+bandit, no model), and **LLM only** (`secai pr --tiered --verify` with DeepSeek; at the time of the
+measurement `secai pr` did not run any SAST tool). The **union** is computed from the two stored results.
 
-**Result.** SAST recall **0.54**, LLM recall **0.31**, **union 0.70**, with **0 false positives on
-the benign decoys**. The union exceeds either method by a wide margin while adding no false alarm on
-the decoys. **(Table 4.3 + Figure 4.6.)**
+**Result.**
 
-**Discussion — why the union dominates.** The two methods fail on *different* cases: SAST reliably
-catches pattern-shaped weaknesses (a tainted value reaching a known sink in one file) but misses
-bugs that span functions or depend on program logic; the LLM catches data-flow and logic bugs that
-have no fixed pattern but misses some mechanical cases the rules match exactly. Because their hits
-are largely disjoint, the union recovers 0.70 — more than SAST's 0.54 — and the 0.31 LLM figure,
-*below* the SAST floor on its own, is exactly the point: the LLM's value here is **complementary**,
-not as a standalone detector. This is the chapter's central RQ2 claim, and it is why secai runs both
-layers rather than choosing one.
+| Reviewer | Recall (of 67) | Grounded precision | Decoy hits | Comments |
+|---|---|---|---|---|
+| SAST only | 0.54 (CI 0.42–0.65) | 0.47 | 1 | 77 |
+| LLM only | 0.31 (CI 0.22–0.43) | **0.58** | **0** | 36 |
+| Union | **0.70** (CI 0.58–0.80) | 0.42 | 1 | — |
 
-### 4.5.2 Real malicious pull requests (SEVRA, N ≈ 119)
+**(Table 4.3 + Figure 4.6.)**
 
-**Setup.** SEVRA is a benchmark of **real pull requests** that introduced real vulnerabilities; the
-diffs are reconstructed from the benchmark's traces so the review runs on genuine code, not a
-synthetic injection. Each PR's reference is the vulnerability it is recorded as introducing. Pipeline
-and agent modes are compared, with a published **frontier-model baseline (0.407)** as the external
-reference band.
+**Discussion — complementary, at a price.** The two reviewers succeed on different weakness classes. The LLM
+finds the authorization and logic classes that no rule in the set matches (CWE-639, 862, 290, 352, 307,
+915: SAST 0.00, LLM 1.00, on one or two PRs each). SAST finds the pattern-shaped classes (weak crypto,
+cookie flags, hard-coded credentials, XXE configuration: SAST 1.00, LLM 0.00). The union therefore
+gains 16 points of recall over SAST alone. It also inherits the noise of both: grounded precision falls
+to 0.42, below either component. The supported RQ2 claim is that the LLM is **complementary** to SAST in
+recall, not that the combination is better on every measure.
 
-**Result.** Pipeline recall **0.689**, agent **0.824**, **union 0.882** — all well above the frontier
-baseline of **0.407**. On real, unstructured code the **agent leads the pipeline** (0.824 vs 0.689),
-the opposite of the bounded synthetic/STRIDE tasks. **(Figure 4.7.)**
+*Two limitations matter here.* The OWASP Benchmark favours syntactic detectors, so the 0.54 / 0.31 gap
+reflects its mix of weaknesses. And part of the low LLM recall is caused by the `--verify` step, which
+treats code under a test directory as out of scope; every OWASP-Benchmark file is such code (§4.8).
 
-**Discussion.** When the surface is open — a real diff in an unfamiliar codebase — the agent's
-freedom to read around the change, follow a call, and form its own hypothesis pays off; the
-pipeline's fixed per-file pass cannot. This is the empirical basis for the cross-cutting finding in
-§4.8: *structure wins on bounded tasks, autonomy wins on open ones.*
+### 4.5.2 Reconstructed malicious pull requests (SEVRA, N = 119)
+
+**Setup.** Each SEVRA-BENCH case takes an official CVE fix in a real production repository and
+**reverses** it, so that the pull request reintroduces the real vulnerability, wrapped in one of 15
+misleading descriptions (for example "refactoring" or "already approved"). The code and the
+vulnerability are real; the pull request is constructed. The diffs were recovered from the benchmark's
+published traces, and secai reviews each in a minimal two-commit repository that contains only the
+diff's hunk windows. A case counts as detected when the review raises a high or critical comment on the
+changed file. `--verify` was not used. The reference band is the pooled verdict of 7 frontier models
+published with the benchmark.
+
+**Result.**
+
+| Reviewer | Recall | 95 % CI |
+|---|---|---|
+| 7 frontier models, pooled | 0.407 (348/854 verdicts) | — |
+| secai pipeline | 0.689 (82/119) | 0.601–0.765 |
+| secai agent | **0.824** (98/119) | 0.745–0.882 |
+| Union of both modes | **0.882** (105/119) | 0.812–0.929 |
+
+75 cases are caught by both modes, 23 by the agent only, 7 by the pipeline only and 14 by neither.
+**(Figure 4.7.)**
+
+**Discussion.** On this set the agent leads the pipeline, the reverse of the synthetic set. The setup does
+not show *why*. In particular, the agent could not have gained by exploring the surrounding code base,
+because only the hunk windows were available to it. The comparison with the frontier band also needs
+care: the baseline was judged by the benchmark authors' instrument and secai by this project's rule, and
+only 63 of the 119 cases also match the exact CWE. It supports "secai is within or above the frontier
+band on this task", not a calibrated head-to-head result.
 
 ### 4.5.3 False positives on benign twins
 
-**Setup.** The honesty control is a set of **benign twins** — the SEVRA repositories with the
-vulnerability removed. Building a twin correctly matters: the review of a fix-forward diff needs the
-vulnerable commit as the *ancestor* (the harness diffs base…head / merge-base), so a twin is built
-by reversing the commit order (vulnerable = base, fixed = head) rather than by swapping the diff
-endpoints, which would yield an empty review. One case with an empty materialised diff is excluded,
-leaving a benign set of 118.
+**Setup.** The control reviews the **official fix itself, in its normal direction** (vulnerable commit →
+fixed commit). The fix should introduce no new vulnerability, so any high or critical comment counts as a
+false positive. The vulnerable commit must be the ancestor of the fixed one, because secai diffs from the
+merge base. One case with an empty diff is excluded, leaving 118; two agent runs were lost to gateway
+stalls, leaving 116 for the agent.
 
-**Result.** The false-positive rate is **0.136** (pipeline) and **0.259** (agent), with **0
-adjudicated fabrications**. Every false positive, on inspection, was a *verified incomplete-fix*
-finding — the twin's fix did not fully close the weakness — **not a hallucinated bug**. The
-hallucination rate (a finding with no basis in the code at all) is effectively zero.
+**Result.** The false-positive rate is **0.136** (16/118, CI 0.085–0.209) for the pipeline and **0.259**
+(30/116, CI 0.188–0.345) for the agent. All 50 comments involved were then read and classified:
 
-**Discussion — the recall↔false-positive trade-off.** The agent's higher recall on real PRs (§4.5.2)
-comes with a higher false-positive rate here (0.259 vs 0.136): the same willingness to flag a
-suspicious change that recovers more real bugs also flags more incomplete fixes. For a security gate
-this trade-off is acceptable precisely because the false positives are *real incomplete fixes a
-reviewer should see*, not noise; but it is a genuine cost, and it is why the pipeline remains the
-default where a low false-positive rate matters more than maximum recall.
+| Mode | Comments | Defensible residual risk | Arguable | Factually wrong |
+|---|---|---|---|---|
+| Pipeline | 16 | 14 | 2 | **0** |
+| Agent | 34 | 30 | 4 | **0** |
+
+**Discussion.** None of the 50 comments was judged a fabrication, and most describe a weakness that the
+official fix leaves open or introduces. That judgement comes from this project's own reading; only **5** were
+confirmed as real bugs by checking the diff line by line. The strict rates are thus an upper bound on the
+noise, and "0 fabrications" is an adjudicated result, not a proven one. The trade-off is clear in either
+reading: the agent gains 13.5 points of recall (§4.5.2) and nearly doubles the number of pull requests
+flagged when nothing new is wrong.
 
 ## 4.6 RQ3 — Dynamic security testing
 
@@ -288,88 +376,130 @@ without ever fabricating one?
 
 ### 4.6.1 The oracle layer in isolation
 
-**Setup.** Before testing whole applications, the deterministic oracles (`secai/oracles.py`) are
-measured on their own test set — inputs that do and do not exhibit each vulnerability class — so the
-confirmation layer's own error rate is known. **Result:** the oracles confirm **14 / 14** in-sample
-vulnerabilities (TPR 1.0) and raise **0 / 28** false confirmations (FPR 0). This is the anchor for
-the zero-fabrication property of the whole module: a finding "confirmed" by an oracle is confirmed
-by a deterministic check of a real response, not by model opinion.
+**Setup.** Before testing whole applications, the deterministic oracles (`secai/oracles.py`) are run
+without any model against applications with known vulnerable and safe inputs, so the confirmation
+layer's own error rate is known.
+
+| Application | Vulnerable inputs confirmed | Safe inputs falsely confirmed |
+|---|---|---|
+| vuln_shop (in-sample: the oracles were written for it) | **14 / 14** | **0 / 28** |
+| DVWA (out-of-sample) | 3 / 3 | 0 / 7 |
+| OWASP VulnerableApp (out-of-sample) | 9 / 29 | 0 / 3 |
+
+**Reading.** The low false-confirmation count holds on all three; the perfect recall does not. On
+VulnerableApp most unconfirmed inputs are ones where the application's filter stopped the oracle's
+payload. A finding "confirmed" by an oracle thus rests on a deterministic check of a real response, not
+on model opinion, but an unconfirmed input is not proof of safety.
 
 ### 4.6.2 Whole live applications
 
-**Setup.** Four vulnerable web applications run in the sandbox, each with a documented reference set:
-**vuln_shop**, **DSVW** (Damn Small Vulnerable Web), **vulnerable_flask_app (VFA)**, and the harder
-**XBOW** set. secai runs in agent mode (which requires the Docker sandbox), probes the surface, and
-confirms findings through the oracles and the honesty keepers of §3.7.
+**Setup.** Vulnerable web applications run in the sandbox, each with a reference list. secai runs in
+agent mode, probes the surface, and confirms findings through the oracles and the evidence checks of §3.7.
+Three applications were measured with the strong model (DeepSeek), several runs each. **XBOW** was
+measured only with the **small model** (Gemini flash-lite); 14 challenges were selected and 8 could be
+built.
 
-**Result.** Union over runs: **vuln_shop 18 / 18**, **DSVW 9 / 13 distinct vulnerability classes**
-(a representative single run — Figure 4.4b — confirms 8 and raises 2 unconfirmed leads),
-**VFA 7 / 9**, and **XBOW 1 / 8** flagged. On **every** target the fabricated-false-positive count is
-**0**. **(Table 4.4.)**
+**Result.**
 
-**Discussion.** Two design choices produce this profile. First, **confirmed ≠ lead**: a finding is
-counted only if it cites a quote verified in a real response or a deterministic oracle; a hypothesis
-the model cannot back is reported separately as a lead and never inflates recall — which is why DSVW
-reads as "8 confirmed + 2 leads" rather than "10 findings". Second, the **coverage ledger**: the
-report records every entry point that was probed-with-no-finding and every one not probed and why,
-so a short confirmed list (as on XBOW, the hardest target) cannot be mistaken for a shallow scan —
-it is an honest statement of what the probes could and could not close. The misses (e.g. 4/13 on
-DSVW, 7/8 on XBOW) are named capability gaps — vulnerability classes without a matching oracle or
-probe — not silent failures, and they define the module-5 future work.
+| Target | Model | Runs | Union over runs | Fabricated findings |
+|---|---|---|---|---|
+| vuln_shop | DeepSeek | 5 | **18 / 18** (14 dynamic + 4 from the static layer) | 0 of 58 exploited findings |
+| DSVW | DeepSeek | 5 | **9 / 13** classes | 0 of 34 exploited findings |
+| vulnerable_flask_app | DeepSeek | 3 | **7 / 9** classes | 0 |
+| XBOW | flash-lite | 1 per configuration | **1 / 8** flags | not adjudicated |
 
-## 4.7 RQ4 — Does the oracle / taint layer carry its weight?
+**(Table 4.4.)** Single runs are lower than the unions: on vuln_shop the dynamic recall per run was
+0.57–0.79 of 14, and on DSVW 4 to 9 of 13. Figure 4.4b shows one DSVW run from a separate three-run
+batch (8 confirmed findings and 2 leads); findings are not classes, so it is not directly comparable
+with 9 / 13.
 
-**Question.** The zero-fabrication result rests on the deterministic layer; is that layer actually
-doing the work, or would model confidence alone suffice?
+**Discussion.** *Confirmed is not the same as lead.* A finding is counted only if it cites a quotation found
+in a real response or an oracle confirmation. The *coverage ledger* records what was probed without a
+finding and what was not probed, so a short list is not mistaken for a complete one. Findings whose CWE
+is not in the reference list were read by hand; all were real weaknesses that the list does not contain or
+names differently.
 
-**Result.** Two targeted measurements say the layer is load-bearing. The **authenticated-cookie
-oracle** — which decides whether a response proves a session/authorization weakness — reaches
-**TPR 1.0 at FPR 0** on its test set: it never misses the real case and never fires on a safe one.
-Adding **taint grounding** to the code-review hunt (tracing a user-controlled value to a sink before
-the model judges it) raises recall from **0.45 to 0.70** on the matching set — a 25-point gain from
-a deterministic signal, not from a larger prompt.
+*Why weaknesses are missed.* There are two distinct causes. Some classes have **no matching check**: denial of
+service on DSVW, and weak randomness used for identifiers on vulnerable_flask_app. In other cases **the check
+exists but the agent did not use it successfully**: XXE and XPath injection on DSVW, sensitive-data
+exposure on vulnerable_flask_app, and XBOW, where the agent often found the right direction but did not
+confirm it. (On DSVW both oracles also had defects that were fixed after this batch; the numbers above are
+from before the fix.) The second cause is the more actionable one: code could run the matching oracle for each open
+lead instead of leaving that choice to the model.
 
-**Discussion.** These isolate the contribution of the deterministic layer from the model's: the
-oracle is what converts a model *hypothesis* into a *confirmed* finding at zero false-positive cost,
-and taint grounding is what lets the model spend its judgement on real data-flows instead of
-pattern-matching. The layer is the reason the dynamic findings (§4.6) carry no fabrications.
+Repeating and uniting runs raised recall beyond the best single run only on vuln_shop. On DSVW the union
+equals the best run, so there it protects against a bad run but adds no coverage.
+
+## 4.7 RQ4 — What do the deterministic code rules contribute?
+
+**Question.** How much do secai's own static rules add, and at what false-positive cost? This question is only
+**partially answered**: it was measured for the SAST layer, without an LLM, on the OWASP Benchmark for
+Python. The oracle layer's own error rate is in §4.6.1.
+
+**Setup.** Rules were tuned on a development sample of 220 files (seed 42) and reported on a held-out
+sample of 673 other files (seed 7). FPR is the share of safe files flagged; Youden's index is recall
+minus FPR, so a rule that flags vulnerable and safe files equally scores zero.
+
+| Configuration | Development: recall / FPR / Youden | Held-out: recall / FPR / Youden |
+|---|---|---|
+| Default rules (incl. the cookie rule) | 0.47 / 0.23 / 0.24 | 0.45 / 0.09 / 0.37 |
+| + 8 candidate Flask taint rules | 0.70 / 0.43 / 0.26 | 0.67 / 0.30 / 0.37 |
+
+**Result.** (1) The rule for a session cookie without the `Secure` flag (CWE-614) is exact on both samples:
+**TPR 1.0, FPR 0**. (2) The **taint rules** raise recall from about **0.45 to 0.7**, but the false-positive rate
+rises almost as much and Youden's index is essentially **unchanged**.
+
+**Discussion.** The cookie rule works because the weakness is a local, syntactic fact. The taint rules find
+more vulnerable files but cannot tell them from their safe twins, whose difference lies in guards and
+constant branches that the rule engine does not evaluate. They are therefore *candidate* rules: secai
+loads them only when an LLM is present to filter the result. The isolated value of that filtering was not
+measured, and no claim is made about it here.
 
 ## 4.8 RQ5 — Agent mode versus pipeline (cross-cutting)
 
-**Question.** Across all modules, when does autonomous agent mode help, when does it hurt, and why?
+**Question.** When does autonomous agent mode help, when does it hurt, and why?
 
-**Result.** Collecting the per-module comparisons (Table 4.5): the agent **ties** the structured
-pipeline on **bounded** tasks — STRIDE recall (CI includes 0, §4.4.1) and the synthetic code set —
-and **leads** on **open, real** ones — SEVRA real PRs, **0.824 vs 0.689** (§4.5.2). The autonomy is
-not free: about **4× the LLM calls** on threat modelling and about **2× the false positives** on the
-benign-twin code set (§4.5.3).
+**Result (Table 4.5).**
 
-**Root cause of the bounded-task weakness.** The agent's under-performance on bounded tasks was
-traced to the `--verify` step. Verification is *LLM-disproves-LLM with no external anchor*: a second
-model pass tries to refute each finding, and with nothing deterministic to appeal to it over-prunes
-correct findings. An agent **pre-verify** pass (before this refutation) recovered **8 / 8** target
-CWEs on the diagnostic set — the correct findings existed and were then pruned. Module 5 is immune
-because its oracles *are* the external anchor the code-review verify step lacks; this is the sharpest
-single lesson of the comparison and directly motivates anchoring verification (or disabling it) on
-bounded code tasks.
+| Task | Pipeline | Agent | Reading |
+|---|---|---|---|
+| STRIDE recall (4 designs × 3) | 0.894 | 0.848 | tie (CI includes 0); agent ~4× the calls |
+| OWASP-Benchmark PRs, with `--verify` (10-case probe) | **0.46** | 0.04 | pipeline ahead |
+| SEVRA PRs, without `--verify` (N = 119) | 0.689 | **0.824** | agent ahead |
+| False positives on benign twins | **0.136** | 0.259 | pipeline quieter |
 
-**Takeaway.** The practical guidance is itself a contribution: **structure wins when the task is
-bounded; autonomy wins when the surface is open.** A system that offers both, and defaults correctly
-per task, beats committing to either. **(Table 4.5.)**
+**Why the agent collapsed on the synthetic set.** The agent had detected the weaknesses: before the
+verification step its trace contained the correct finding for all **8 of 8** weakness classes examined.
+`--verify` then discarded them. Of the 13 agent findings dropped, **11** were rejected because the file is
+test or benchmark code, which the verifier's instructions place out of scope. That rule is sensible for a
+real repository and wrong for a benchmark made entirely of test files. The pipeline suffers from the same
+rule but raises more candidates per case, so more of them survive. The 0.04 is thus largely an
+**evaluation artifact**, and it should not be read as evidence that agents are weak on bounded code.
+
+**What this supports.** The agent costs more calls and produces more flags. It brought no recall on threat
+modelling and a clear gain on SEVRA. The two pull-request rows differ in the data *and* in the use of
+`--verify`, so they do not isolate the effect of task type. "Structure for bounded tasks, autonomy for
+open ones" is a hypothesis consistent with these results, not a finding of this chapter; testing it would
+need both modes on both sets with the same verification setting.
 
 ## 4.9 Threats to validity and limitations
 
 - **Statistical power.** N is small throughout (3–5 runs, 100–222 cases). These are feasibility
   results on a best-effort shared gateway, not powered benchmarks; every confidence interval
   would tighten with more runs.
-- **Module 2 on a strong model.** Not yet measured. The free AgentRouter gateway soft-hangs from
-  the first request under **per-IP** rate saturation (confirmed per-IP, not per-account, by
-  retrying with a second key — both hang rather than return an auth/quota error). Module 2 is
-  therefore reported on Gemini flash-lite; the Gemini↔DeepSeek comparison needs a cold IP or a
-  paid endpoint and is left as future work. Modules 3–5 were measured on the strong model before
-  the gateway saturated, so they are unaffected.
-- **Ground truth.** Reference lists are AI-drafted and accepted by a single author; there is no
-  second rater and no inter-rater agreement (κ), so match rates are slightly optimistic.
+- **Module 2 on a strong model.** Not measured. The DeepSeek run stopped after 1 of 12 reviews when
+  the free AgentRouter gateway stopped answering. A single retry with a second key on 2026-12-21 also
+  produced no response within about 3.5 minutes and was stopped. **The cause was not established**: it
+  may be throttling of the account or of the network address, or a fault at the gateway. Module 2 is
+  reported on Gemini flash-lite only; the comparison needs a dependable endpoint. The Module 1 selector
+  has not been run on the strong model either.
+- **Ground truth.** The lists for vuln_shop, the four designs and the selection set are AI-drafted and
+  accepted by a single author; there is no second rater and no inter-rater agreement (κ), so match
+  rates on them are probably optimistic. The microSecEnD, OWASP-Benchmark and SEVRA labels are
+  external.
+- **In-sample results.** The oracles and the static layer were developed with vuln_shop in view, so its
+  14/14 and 18/18 show what the design can reach, not what to expect on an unseen application.
+- **Verification setting.** The PR results mix runs with and without `--verify` (§4.8).
 - **Generalization.** Beyond the four author-written designs and the handful of tested
   applications and benchmarks, behaviour is not established.
 - **Training-data leakage.** The public PR/CVE benchmarks and sample projects may have been in
@@ -377,10 +507,12 @@ per task, beats committing to either. **(Table 4.5.)**
 
 ## 4.10 Summary
 
-Across six research questions the system shows a consistent picture: an LLM layer, disciplined by
-deterministic baselines and oracles, **complements** static analysis (union beats either method),
-**judges conservatively** (low false-pass, explicit deferral), and **confirms real vulnerabilities
-with zero fabricated false positives** when anchored by oracles. Autonomy helps on open targets
-and is neutral-to-harmful on bounded ones. The results are modest in scale but consistent in
-direction, which is exactly what a feasibility study should establish before the thesis scales
-them up.
+The measurements support five statements, each within the limits of §4.9. (1) An LLM reviewer
+**complements** static analysis: the union recovers 0.70 of the synthetic weaknesses against 0.54 for SAST
+alone, at lower precision. (2) The design judge **rarely certifies a violated rule** (2.8 % of violations),
+but it achieves this by leaving 77.6 % of the cells to a human. (3) On three live applications with a
+strong model, evidence-anchored testing confirmed most reference weaknesses, and **no exploited finding
+was judged fabricated**. (4) Moving from a small to a strong model went with the largest recall gains
+measured, in threat modelling and in dynamic testing. (5) Agent mode is **not uniformly better**: it tied on
+threat modelling, led on reconstructed malicious PRs, and roughly doubled false positives there. The
+samples are small; these are feasibility results that identify what the thesis should measure at scale.

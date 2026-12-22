@@ -10,8 +10,8 @@
 secai is a single analysis engine of **five modules** that follow a software system from its
 requirements to a running deployment: (M1) select the security requirements that apply, (M2)
 review the design against them, (M3) build a STRIDE threat model, (M4) review the code and pull
-requests, and (M5) test the running system. Each module runs stand-alone or as a stage in a
-pipeline whose output feeds the next stage.
+requests, and (M5) test the running system. Each module runs stand-alone; some also accept another
+module's output (Figure 3.2).
 
 **Functional requirements.** The system must (i) recommend applicable security requirements for
 a project, (ii) find design and threat-model gaps, (iii) find code weaknesses and review pull
@@ -23,8 +23,9 @@ human can act on.
 - **Trustworthiness.** A finding must be *backed* — by a cited response, a deterministic oracle,
   or a static rule — not by model confidence alone. The system reports what it could *not* back
   separately (as leads) and reports its false-positive rate explicitly.
-- **Sandboxing.** Dynamic testing runs only inside an isolated, internet-less Docker network;
-  probes are plain HTTP requests the tool sends itself, never AI-authored code executed on the host.
+- **Sandboxing.** By default, dynamic testing runs inside an isolated, internet-less Docker network,
+  as an unprivileged user with all capabilities dropped. Agent mode refuses to run without it. The
+  generated-test mode can run on the host only if the user passes two explicit flags.
 - **Reproducibility.** Runs are checkpointed and persisted; a run that dies on an unstable gateway
   resumes where it stopped; results carry their sample size and data pointer.
 - **Provider neutrality.** The engine targets an LLM *protocol*, not a vendor, so Claude,
@@ -39,7 +40,7 @@ The five modules call three shared layers:
 - **The provider-agnostic LLM layer** (`secai/llm.py`, `settings.py`, `providers.py`). A module asks
   for *structured* output against a schema; the layer routes the call to an Anthropic-protocol or an
   OpenAI-compatible back-end chosen by settings. Because the provider is an API *dialect* and not a
-  vendor, the same code measured on Gemini and on DeepSeek without change.
+  vendor, the same code runs on Gemini and on DeepSeek without change.
 - **The deterministic layer** (no LLM): SAST tools (`code_scan.py` → semgrep, bandit, secrets,
   polyglot, IaC), HTTP **oracles** (`oracles.py`), static-smell checks (`static_smells.py`) and an
   external DAST suite (`external_scanners.py` → nuclei, nikto, sqlmap, wapiti). This layer is what
@@ -47,18 +48,19 @@ The five modules call three shared layers:
 - **Persistence and reporting** (`store.py`, `report.py`): every run is stored and rendered to
   Markdown, SARIF (for code tools) and Threat Dragon (for threat models).
 
-The modules are chained by **artifacts** (Figure 3.2): M1 emits the applicable
-security-requirements catalog; M2 emits design flaws; M3 emits STRIDE threats; M4 emits code
-findings **and the attack-surface entry points** (`code_review.json`); M5 consumes the entry points
-to drive its probes. Each arrow is a file, so any stage can be run, inspected and re-run in
-isolation. The **Docker sandbox** holds the live target for M5.
+The modules are connected by **artifacts**, not by a strict chain (Figure 3.2). M1 supplies the
+security requirements that M2 and M4 check. M2 and M3 both read the design document; M3 does not
+read M2's flaws. M4 reads the source and can optionally take M3's threats as things to look for. M4
+emits code findings **and the attack-surface entry points** (`code_review.json`), which the M5
+pipeline uses to plan its probes; in agent mode M5 can discover the surface itself. Each connection
+is a file, so any stage can be run, inspected and re-run in isolation. The **Docker sandbox** holds the live target for M5.
 
 ### 3.2.1 Core data model
 
 Every artifact passed between modules is a typed, schema-validated object (Pydantic models in
 `secai/models.py` and `policy.py`). The LLM does not return free text; it returns an instance of
-one of these schemas, which is validated on receipt — a malformed or hallucinated field is rejected
-before it can enter a report. The schemas are therefore both the contract between modules and the
+one of these schemas, which is validated on receipt. Validation rejects a malformed answer; it cannot
+tell whether a well-formed one is true, which is the job of the evidence checks below. The schemas are therefore both the contract between modules and the
 first line of the trustworthiness design. The core types follow.
 
 **`Policy` — one security requirement (the unit of the catalog, M1).**
@@ -155,16 +157,15 @@ loading domain guidance), merges and de-duplicates the flaws (`_merge_windows()`
 threshold), then **verifies** each flaw can be anchored back to the document (`verify_flaws()`) and
 refuses to mark a requirement "pass" when it could not actually be checked
 (`distrust_unchecked()`). The output is a list of design flaws plus a pass/fail checklist of the
-requirements. The conservative "silence is not a pass" rule is what keeps the module's false-pass
-rate low (Chapter 4).
+requirements. The conservative "silence is not a pass" rule keeps the module's false-pass rate low, at the
+price of sending most requirements to a human (Chapter 4).
 
 ## 3.5 Module 3 — STRIDE threat modelling
 
 `threat_model()` (`design_review.py`) builds a component-and-data-flow model and enumerates STRIDE
 threats per element (`_threat_model_once()`), optionally mapping them to a catalog and attaching
 threat actors. A **completeness pass** (`complete_threat_model()`) finds elements and STRIDE
-categories left uncovered (`uncovered_elements()`, `stride_gaps()`) and fills them — the step that
-lifts recall most in Chapter 4. Multiple runs are merged and de-duplicated (`merge_runs()`), threats
+categories left uncovered (`uncovered_elements()`, `stride_gaps()`) and asks for the missing threats. Multiple runs are merged and de-duplicated (`merge_runs()`), threats
 that cannot be anchored are dropped (`verify_threats()`), and the model is exported to **Threat
 Dragon** (`to_threat_dragon()`) so it opens in a standard tool.
 
@@ -192,8 +193,8 @@ multi-step scenarios (`run_scenarios()`) and follow-up rounds (`plan_followup()`
 optionally with a planner/worker split and bounded concurrency. Findings are then subjected to the
 **oracles** (`oracles.py`) and a battery of honesty keepers — `keep_cited`, `keep_traceable`,
 `enforce_entry_point_coverage`, `specificity_check`, `replay_check` — that drop any finding not
-backed by cited, reproducible evidence; this is what yields zero fabricated false positives in
-Chapter 4. Two extra layers run unconditionally: the **external DAST suite**
+backed by cited, reproducible evidence; no exploited finding on the three applications of Chapter 4
+was judged fabricated. Two extra layers run unconditionally: the **external DAST suite**
 (`run_external_scanners()`, because a model cannot be relied on to call the tools itself) and a
 **static layer** (`append_static_layer()`) for the four weakness classes no HTTP oracle can confirm
 (CWE-798/327/489/307). The `security_test` sibling reproduces M4 findings as concrete tests.
@@ -218,5 +219,5 @@ Four principles recur across the modules and are the chapter's main design argum
 
 The design turns one LLM engine into a trustworthy pipeline by surrounding it with deterministic
 checks, anchoring every finding to evidence, keeping a coverage ledger, and sandboxing all live
-testing. The same five artifacts chain the modules and let each be measured on its own — the
+testing. The artifacts connect the modules and let each be measured on its own — the
 property Chapter 4 relies on.

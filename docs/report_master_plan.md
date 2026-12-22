@@ -45,15 +45,15 @@ number, N, CI, data pointer and limitation.
 
 | RQ | Claim | Headline number | N | Model | Status |
 |---|---|---|---|---|---|
-| RQ0 | Policy selection beats a baseline | 0.776 vs 0.625 (McNemar p≈0); LLM-among-uncertain F2 0.904 | 192 / 581 | — | ✅ |
-| RQ1 | Design review + STRIDE | M3 recall 0.894 pipeline / 0.848 agent (baseline 0.364); M2 84% correct among decided, 2.8% wrong | 4×3; 425 cells | DeepSeek (M3) / **Gemini (M2)** | ✅ (M2 strong-model = future work) |
-| RQ2 | Code / PR review | SAST 0.54 / LLM 0.31 / **union 0.70**; SEVRA real-PR agent 0.824 > pipeline 0.689, union 0.882 vs frontier 0.407; benign-twin FP 0.136/0.259, 0 fabrications | 100 / 119 | DeepSeek | ✅ |
-| RQ3 | Dynamic pentest with oracles | oracle 14/14 + 0/28; vuln_shop 18/18, DSVW 9/13 (8 confirmed + 2 leads one run), VFA 7/9, XBOW 1/8; **0 fabricated FP** | per-target | DeepSeek | ✅ |
-| RQ4 | Oracle / taint layer works | cookie TPR 1.0 / FPR 0; taint 0.45→0.7 | — | — | ✅ |
-| RQ5 | Agent vs pipeline | tie on bounded tasks (CI includes 0), agent leads on real/unbounded (SEVRA 0.824 vs 0.689); extra cost ~4× calls / ~2× FP; root cause of bounded weakness = `--verify` over-prune | — | DeepSeek | ✅ |
+| RQ0 | (a) LLM step adds recall to selection; (b) written criteria improve judging | (a) F2 0.904 vs 0.878 deterministic, but 0.919 for select-everything-uncertain; (b) 0.776 vs 0.625 (McNemar p<0.001) | (a) 581; (b) 192 | Gemini | ✅ |
+| RQ1 | Design review + STRIDE | M3 recall 0.894 pipeline / 0.848 agent (baseline 0.364); M2 decides 22.4%, defers 77.6%; 84% correct among decided; false-pass 2.8% of violated cells | 4×3; 425 cells | DeepSeek (M3) / **Gemini (M2)** | ✅ (M2 strong-model = future work) |
+| RQ2 | Code / PR review | SAST 0.54 / LLM 0.31 / **union 0.70** (precision 0.42); SEVRA reconstructed-PR agent 0.824 > pipeline 0.689, union 0.882 vs frontier 0.407; benign-twin FP 0.136/0.259, 0 of 50 comments adjudicated wrong | 100 / 119 | DeepSeek | ✅ |
+| RQ3 | Dynamic pentest with oracles | oracle 14/14 + 0/28; vuln_shop 18/18, DSVW 9/13 (8 confirmed + 2 leads one run), VFA 7/9, **0 fabricated** on these three; XBOW 1/8 | per-target | DeepSeek (XBOW: flash-lite) | ✅ |
+| RQ4 | What secai's own SAST rules add | cookie rule TPR 1.0 / FPR 0; taint rules recall 0.45→0.7 but FPR 0.09→0.30, Youden unchanged | 220 + 673 files | none | ⚠️ partial (SAST layer only) |
+| RQ5 | Agent vs pipeline: no general winner | M3 tie; OWASP PRs with `--verify` 0.04 vs 0.46 (artifact: test code ruled out of scope); SEVRA without it 0.824 vs 0.689; ~4× calls / ~2× FP | — | DeepSeek | ✅ |
 
-**Can claim:** feasibility; LLM complements SAST (union > either); 0-FP dynamic testing with
-oracles; agent helps on real unbounded targets.
+**Can claim:** feasibility; LLM complements SAST in recall (union > either); no fabricated dynamic
+finding on three applications; agent leads on SEVRA.
 **Cannot claim:** SOTA; "agent always wins"; statistical power (N small — feasibility, not a
 powered benchmark); human-independent ground truth (single AI-assisted annotator, no kappa).
 
@@ -71,16 +71,16 @@ powered benchmark); human-independent ground truth (single AI-assisted annotator
 
 | Table | Content |
 |---|---|
-| 4.1 | RQ0 selection vs baseline (McNemar) |
+| 4.1a, 4.1b | RQ0 selection (F2); judging with/without criteria (McNemar) |
 | 4.2 | M3 recall (pipeline/agent/baseline) + M2 criteria |
 | 4.3 | M4 union (N=100) + SEVRA + benign-FP |
 | 4.4 | M5 per-target (oracle, vuln_shop, DSVW, VFA, XBOW) |
 | 4.5 | RQ5 agent vs pipeline, cost/FP columns |
 
 ## 6. Status & what remains
-- **Results:** ready to write — all RQs have numbers (feasibility framing).
-- **M2 strong-model (DeepSeek):** blocked by per-IP saturation of the free AgentRouter gateway
-  (confirmed across keys). Reported on Gemini; strong-model comparison = future work. Not a blocker.
+- **Results:** ready to write — all RQs have numbers (RQ4 only partially; feasibility framing).
+- **M2 strong-model (DeepSeek):** the free AgentRouter gateway stopped answering (cause not
+  established). Reported on Gemini; strong-model comparison = future work. Not a blocker.
 - **Housekeeping done:** report screenshots saved durably (`docs/figures/`), DSVW re-captured
   from the 10-finding run, Fig 3.1/3.2 drafted.
 - **To do before submission:** confirm page limit + rubric with advisor;

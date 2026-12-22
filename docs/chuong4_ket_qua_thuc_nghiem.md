@@ -1313,9 +1313,9 @@ An agent read module 5's code (`security_test.py`, `dynamic_scan.py`, `_http_cli
   (DeepSeek `deepseek-v4.1-flash` in §4.3.z, §4.4.4–4.4.6 and §4.5) were collected through a shared free gateway
   (AgentRouter, Anthropic SDK path). That gateway throttles in two distinct ways, and only one is avoidable from
   the client: a *burst* limit — a long sequential run firing calls back-to-back trips a per-minute token cap
-  after ~30 calls, which the opt-in paced mode `SECAI_LLM_MIN_INTERVAL` now spaces around; and *base saturation*
-  — the shared IP throttled for the day, which hangs on the very first call regardless of spacing and can only
-  be waited out or avoided with a paid endpoint. One consequence is recorded rather than hidden: the Module 2
+  after ~30 calls, which the opt-in paced mode `SECAI_LLM_MIN_INTERVAL` now spaces around; and *stalls
+  from the very first call*, regardless of spacing, whose cause (account, network address or the gateway itself)
+  was not established; they can only be waited out or avoided with another endpoint. One consequence is recorded rather than hidden: the Module 2
   (design-review criteria) remeasurement on the strong model is **not yet complete** for this reason — the
   harness checkpoints after every review (`eval/criteria_eval.py`), 1 of 12 reviews was saved before the gateway
   stalled, and it is pending a cold endpoint, not a method problem (the only strong-model gap left; Module 2 has
