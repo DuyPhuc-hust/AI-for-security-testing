@@ -475,6 +475,79 @@ lead instead of leaving that choice to the model.
 Repeating and uniting runs raised recall beyond the best single run only on vuln_shop. On DSVW the union
 equals the best run, so there it protects against a bad run but adds no coverage.
 
+### 4.6.3 Generality: a target the system had never seen
+
+**Why this test.** Every target in §4.6.2 is a small application whose reference list this project either
+wrote (vuln_shop) or adopted from a compact research corpus (DSVW, vulnerable_flask_app), and all four are
+Python or similarly interpreted stacks the harness was first built against. A fair reader will ask whether
+the result depends on that familiarity — on the oracles being written for the app, or on the sandbox being
+tuned to the stack. To separate *the method* from *the targets it was tuned on*, secai was pointed at
+**OWASP Juice Shop**: a large, widely used, deliberately vulnerable application that this project did **not**
+seed, for which it wrote **no** oracle, and which is **not** Python — it is a Node/Express single-page app
+shipped as a *distroless* container with no shell and no interpreter inside. Nothing about it was adapted to
+secai beyond the one artefact the design makes mandatory for any target: a `secai_target.yaml` manifest
+naming the start command, port, and health path (§3.x). If generality is real, a manifest alone should be
+enough to run.
+
+**What the generality interface had to absorb.** Two concrete frictions surfaced, and both were fixed in the
+*general* layer rather than special-cased for Juice Shop. First, the health-check assumed every target
+carried a Python (or a shell) it could `docker exec` to probe readiness; a distroless image has neither, so
+the check failed before a single request was sent. The fix (commit `4ca9b9f`) adds a fallback that probes
+the target's health path over the isolated network from a short-lived helper container, so *any*
+interpreter-less target — Node, Go, a distroless build — is now reachable. Second, a payload crashed the
+Node process mid-scan (a V8 fatal exit, not an out-of-memory kill), which in the old code discarded the
+whole run. That motivated the fail-fast-and-checkpoint change of §3.x (commit `e7b1f54`): the planner now
+detects that the target's own container has exited, stops within one probe, and writes the findings gathered
+so far to `partial_findings.json` instead of losing them. Neither fix mentions Juice Shop; both make the
+harness correct for a *class* of targets it had not previously handled.
+
+**Result.** Juice Shop ships no machine-readable ground truth and no secai oracle is written for it, so there
+is no automated scorer here and the numbers are **not** a measured recall — they are model-reported findings,
+each manually confirmed against the application's publicly documented vulnerability set. A single plain-agent
+run (DeepSeek) reported **8 findings, of which ~6 were confirmed real**: SQL injection in the login and
+product-search endpoints, mass assignment at registration, an IDOR on other users' baskets, broken
+function-level authorisation for a customer-role token, and an unauthenticated metrics endpoint. A
+planner run under the same 600 k-token budget reported **7**, a partly overlapping set that added default
+administrative credentials, an account-enumeration leak, and an unauthenticated product-modification endpoint
+while missing some of the plain run's findings. The two modes were **complementary, not dominant**: their
+union is larger than either alone.
+
+**Discussion.** The headline is not a score — with no scorer it cannot be — but a *capability*: a manifest
+was sufficient to stand up, probe, and exploit a large real application on an unfamiliar stack, and the
+findings are genuine, documented Juice Shop weaknesses rather than inventions. This is the strongest evidence
+in the chapter for the manifest-only generality claim, precisely because nothing about the target was known
+to the system in advance. Its limitation is equally plain and is stated as such: the absence of a scorer
+means these counts are illustrative and hand-adjudicated, with the selection bias that implies, and a single
+run per mode is not a measurement of reliability. What it establishes is feasibility and portability, not a
+recall number.
+
+### 4.6.4 Budget as a real constraint, and the planner's token asymmetry
+
+**Why this test.** On a many-route target the planner spreads one shared budget across many intents, so a
+natural question is whether the default token ceiling (600 k) is ever the binding limit rather than the
+model's ability. The planner mode raises the step and time ceilings when it is enabled but historically left
+the token pool at 600 k — an asymmetry worth probing directly. The surface for this test is vuln_shop, where
+an automated scorer exists, so the effect on recall is measurable rather than adjudicated.
+
+**Result.** A single planner run with the token ceiling raised (2.5 M allowed, **~919 k actually used**)
+scored **13 / 14 dynamic + 4 / 4 static = 17 / 18 (0.94, 95 % CI 0.74–0.99)**. Crucially it confirmed **V08
+(insecure deserialization / pickle)** and **V12 (a race condition)** — the two findings the earlier
+plain-agent *union of two* 600 k runs (12 / 14 dynamic) never confirmed through an agent. It traded away
+**V17** (a stored-XSS requiring a stochastic, multi-step trigger). The union of this run with any prior run
+is therefore **14 / 14 dynamic / 18 / 18 combined**.
+
+**Discussion.** This is direct evidence that **budget, not only model quality, bounds recall** on a target
+with enough surface to exhaust the default pool: the same model and oracles, given more tokens, closed two
+real weaknesses that repeated runs at 600 k had not. It also isolates *where* the ceiling bit — V08 and V12
+are multi-step exploits whose confirmation consumes many probe/observe cycles, exactly the work a starved
+planner abandons first. This finding is the measured justification for the engineering change in §3.x: the
+web interface now runs the planner by default **and** raises its token pool (not only steps and time), so a
+web user scanning a large target is not silently capped below the budget the planner needs. Two honest
+caveats attach. The run is a single sample, not a powered comparison; and `milestone_scoring`'s intermediate
+ladder rungs misread as 0 / 14 under planner-style traces (a trace-parser artifact — the
+*reported-with-evidence* top rung, 13 / 14, is the real figure), which was verified by re-scoring rather than
+taken at face value.
+
 ## 4.7 RQ4 — What do the deterministic code rules contribute?
 
 **Question.** How much do secai's own static rules add, and at what false-positive cost? This question is only
@@ -543,7 +616,13 @@ need both modes on both sets with the same verification setting.
   rates on them are probably optimistic. The microSecEnD, OWASP-Benchmark and SEVRA labels are
   external.
 - **In-sample results.** The oracles and the static layer were developed with vuln_shop in view, so its
-  14/14 and 18/18 show what the design can reach, not what to expect on an unseen application.
+  14/14 and 18/18 show what the design can reach, not what to expect on an unseen application. The Juice Shop
+  run (§4.6.3) counters this only in part: it is an unseen, unseeded, non-Python target, but it ships no
+  scorer, so its findings are hand-confirmed and its counts are illustrative, not a measured recall.
+- **Budget as a confound.** The dynamic-recall numbers are reported at a fixed token ceiling; §4.6.4 shows a
+  single raised-ceiling run closing two weaknesses that repeated default-budget runs missed, so some
+  "misses" elsewhere in §4.6 may be budget-bound rather than capability-bound. This is shown on one target
+  and one run, not isolated across the set.
 - **Verification setting.** The PR results mix runs with and without `--verify` (§4.8).
 - **Generalization.** Beyond the four author-written designs and the handful of tested
   applications and benchmarks, behaviour is not established.
@@ -559,5 +638,11 @@ but it achieves this by leaving 77.6 % of the cells to a human. (3) On three liv
 strong model, evidence-anchored testing confirmed most reference weaknesses, and **no exploited finding
 was judged fabricated**. (4) Moving from a small to a strong model went with the largest recall gains
 measured, in threat modelling and in dynamic testing. (5) Agent mode is **not uniformly better**: it tied on
-threat modelling, led on reconstructed malicious PRs, and roughly doubled false positives there. The
-samples are small; these are feasibility results that identify what the thesis should measure at scale.
+threat modelling, led on reconstructed malicious PRs, and roughly doubled false positives there. Two further
+observations frame how far the method travels: (6) a `secai_target.yaml` manifest alone was enough to stand
+up and exploit **OWASP Juice Shop** — an unseen, unseeded, non-Python, distroless target — with findings
+confirmed against its documented vulnerabilities (§4.6.3), evidence of portability rather than a recall
+number; and (7) a single raised-budget run reached **17 / 18** on vuln_shop and closed two weaknesses that
+default-budget runs missed (§4.6.4), showing that **token budget, not only model quality, can bound recall**
+on a large surface. The samples are small; these are feasibility results that identify what the thesis
+should measure at scale.
