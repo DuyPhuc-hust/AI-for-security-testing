@@ -10,6 +10,9 @@
 
     python eval/evaluate_pr.py reports/pr_sast --benchmark
 
+Since 2026-12-22 `secai pr` adds the static rules' findings itself. Every LLM result stored before that date is LLM-only: pass
+`--pr-args "--no-sast ..."` to reproduce or compare with it.
+
 A case that errors or is refused is recorded as such and is NOT scored as "the reviewer found nothing".
 """
 
@@ -80,7 +83,7 @@ def llm_review(repo: Path, recipe: dict, out: Path, global_args: list[str], pr_a
     data = json.loads((out / "pr_review.json").read_text(encoding="utf-8"))
     change = load_change(repo, "main", "pr")
     return {"comments": [{"file": c["file"], "line": c["line"], "cwe": c.get("cwe") or "", "severity": c["severity"],
-                          "evidence_verified": c.get("evidence_verified"), "counterfactual": c.get("counterfactual")}
+                          "evidence_verified": c.get("evidence_verified"), "counterfactual": c.get("counterfactual"), "source": c.get("source", "llm")}
                          for c in data["comments"]],
             "verdict": data["verdict"], "fixed_finding_ids": data["fixed_finding_ids"],
             "remaining_finding_ids": data["remaining_finding_ids"],

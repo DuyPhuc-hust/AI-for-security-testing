@@ -291,6 +291,11 @@ def _pr(args, llm):
             enforce_verdict(pr, change)
         print(f"[pr] counterfactual check: {labels}" + (f"; {dropped} not_attributed comment(s) dropped (listed)" if dropped else ""),
               file=sys.stderr)
+    if not getattr(args, "no_sast", False):
+        from .pr_sast import add_sast_comments
+        n = add_sast_comments(pr, change)
+        print(f"[pr] static analysis: {n['added']} comment(s) added, {n['agreed']} also found by the model"
+              + (f"; {n['failed_tools']} tool(s) FAILED to run" if n["failed_tools"] else ""), file=sys.stderr)
     if getattr(args, "allowlist", None):
         from .allowlist import apply_allowlist, load_allowlist, settle_verdict
         from .pr_review import enforce_verdict
@@ -630,6 +635,8 @@ def main(argv: list[str] | None = None) -> int:
                     "must fail to refute a comment for it to be kept (default: majority of --verify-rounds)")
     pr.add_argument("--allowlist", type=Path, help="YAML list of accepted findings (file, optional cwe/evidence_contains, a required "
                     "justification); a matching comment is listed as accepted, not reported")
+    pr.add_argument("--no-sast", action="store_true", help="do not add the findings of the static rules (Semgrep, Bandit, "
+                    "secrets, ...) on the changed lines; they cost no tokens and never block a PR on their own")
     pr.add_argument("--fail-on-request-changes", action="store_true", help="exit 1 on request_changes (for CI)")
 
     sc.add_argument("--review", type=Path, default=Path("reports/code_review.json"),

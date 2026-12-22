@@ -422,7 +422,7 @@ $S requirements --draft docs/chuan_bao_mat.md      # draft policies from a text 
 $S design  samples/design/shop_design.md           # module 2
 $S threats samples/design/shop_design.md           # module 3
 $S review  samples/vuln_shop                       # module 4a
-$S pr /path/to/repo --base main --head fix-branch --known reports/code_review.json   # module 4b
+$S pr /path/to/repo --base main --head fix-branch --known reports/code_review.json   # module 4b (LLM + static rules on the added lines; --no-sast for LLM only)
 $S test    samples/vuln_shop --threat-model reports/threat_model.json \
            --fixed samples/vuln_shop_fixed         # module 5
 $S all     samples/vuln_shop --design samples/design/shop_design.md --fixed samples/vuln_shop_fixed

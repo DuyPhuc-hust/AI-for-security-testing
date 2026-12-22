@@ -340,6 +340,9 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
         else:
             review, change = review_pr(repo, "main", "pr", llm, policies, known, tiered=bool(options.get("tiered")),
                                        verify=bool(options.get("verify")), exclusions=options.get("exclusions") or None)
+        if options.get("sast", True):          # free and deterministic, so on in every mode, economy included
+            from .pr_sast import add_sast_comments
+            add_sast_comments(review, change)
         res = Result(report.pr_markdown(review, change, {f.id: f for f in known}), review.model_dump())
         return _with_trace(res, *runs) if runs else res
 

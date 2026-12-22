@@ -613,6 +613,7 @@ def agent_pr(repo: Path, base: str, head: str, llm, requirements: list[Policy],
         # a review cut off by a step/token/time limit covered an unknown part of the change: it neither approves nor resolves
         change.skipped.append(f"the agent stopped early ({run.stopped}); the review of this change is partial")
     for c in review.comments:
+        c.source, c.rule = "llm", ""      # set by the tool only (see review_pr)
         text = change.files.get(c.file)
         if text is None:
             c.evidence_verified = False

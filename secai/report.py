@@ -271,8 +271,9 @@ def pr_markdown(review: PRReview, change, known_by_id: dict) -> str:
     out += ["", f"## Comments ({len(review.comments)})"]
     for c in sorted(review.comments, key=lambda c: (SEVERITY_ORDER[c.severity], c.file, c.line)):
         where = (f"`{c.file}:{c.line}`" + ("" if comment_on_diff(change, c.file, c.line) else " *(not on a changed line)*")
-                 + (" *(quoted code not found)*" if c.evidence_verified is False else ""))
-        meta = " · ".join(x for x in (c.severity, c.cwe or "", ", ".join(c.policy_ids)) if x)
+                 + (" *(quoted code not found)*" if c.evidence_verified is False else "")
+                 + {"sast": " *(static rule, not reviewed by the model)*", "llm+sast": " *(also found by a static rule)*"}.get(c.source, ""))
+        meta = " · ".join(x for x in (c.severity, c.cwe or "", ", ".join(c.policy_ids), c.rule) if x)
         out += ["", f"### {where} — {meta}", _pr_text(c.comment), "", f"**Suggestion:** {_pr_text(c.suggestion)}"]
         if c.verification and review.refinement:
             out += ["", {"confirmed": "**Verified:** a separate check traced it end to end. ",

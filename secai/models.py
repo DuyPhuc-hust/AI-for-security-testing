@@ -673,6 +673,8 @@ class PRComment(BaseModel):
     verification_reason: str = Field(default="", description="Set by the tool, leave empty")
     counterfactual: Optional[Literal["attributed", "not_attributed", "unstable", "unchecked"]] = Field(
         default=None, description="Set by the tool, leave null: result of the optional counterfactual check (secai.pr_counterfactual)")
+    source: Literal["llm", "sast", "llm+sast"] = Field(default="llm", description="Set by the tool, leave as llm")
+    rule: str = Field(default="", description="Set by the tool, leave empty")
 
 
 class PRReview(BaseModel):

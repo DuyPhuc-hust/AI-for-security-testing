@@ -96,13 +96,14 @@ import run_pr_eval  # noqa: E402
 
 DEFAULT_VARIANTS: list[dict] = [
     {"name": "sast-floor", "reviewer": "sast", "pr_args": ""},
-    {"name": "baseline-tiered", "reviewer": "llm", "pr_args": "--tiered"},
-    {"name": "+verify", "reviewer": "llm", "pr_args": "--tiered --verify"},
-    {"name": "+verify-rounds3", "reviewer": "llm", "pr_args": "--tiered --verify --verify-rounds 3"},
-    {"name": "+vote3", "reviewer": "llm", "pr_args": "--tiered --vote 3"},
-    {"name": "+exclusions-off", "reviewer": "llm", "pr_args": "--tiered --exclusions off"},
-    {"name": "+exclusions-strict", "reviewer": "llm", "pr_args": "--tiered --exclusions strict"},
-    {"name": "+counterfactual-drop", "reviewer": "llm", "pr_args": "--tiered --counterfactual --counterfactual-drop"},
+    {"name": "baseline-tiered", "reviewer": "llm", "pr_args": "--tiered --no-sast"},
+    {"name": "+sast", "reviewer": "llm", "pr_args": "--tiered"},        # `secai pr` adds the static rules unless --no-sast
+    {"name": "+verify", "reviewer": "llm", "pr_args": "--tiered --verify --no-sast"},
+    {"name": "+verify-rounds3", "reviewer": "llm", "pr_args": "--tiered --verify --verify-rounds 3 --no-sast"},
+    {"name": "+vote3", "reviewer": "llm", "pr_args": "--tiered --vote 3 --no-sast"},
+    {"name": "+exclusions-off", "reviewer": "llm", "pr_args": "--tiered --exclusions off --no-sast"},
+    {"name": "+exclusions-strict", "reviewer": "llm", "pr_args": "--tiered --exclusions strict --no-sast"},
+    {"name": "+counterfactual-drop", "reviewer": "llm", "pr_args": "--tiered --counterfactual --counterfactual-drop --no-sast"},
 ]
 DEFAULT_BASELINE = "baseline-tiered"
 

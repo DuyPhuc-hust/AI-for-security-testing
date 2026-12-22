@@ -693,6 +693,16 @@ a heavy `vuln_shop` file-mode review, timed out on a brief network blip and was 
   run); one strong model via a third-party gateway. The robust, benchmark-composition-independent claim is the **complementarity and the union lift**, not the
   headline recall of either tool alone.
 
+#### `secai pr` adds the static rules itself (2026-12-22, `secai/pr_sast.py`, no model calls)
+
+The union above existed only in the scorer: `secai pr` did not run SAST. It now does, by default (`--no-sast` turns it off; every LLM
+result stored before this date is LLM-only). Replaying the stored reviews through the new code (`eval/pr_sast_replay.py`, results in
+`eval/results/2026-12-22/pr_sast/`): on the 100 synthetic PRs recall 0.31 -> **0.70** (47/67), grounded precision 0.58 -> 0.46, clean PRs
+with any comment 3 -> 15 of 50, clean PRs blocked 3 -> 3 (a rule-only finding never blocks by itself). **On SEVRA it adds nothing**: pipeline
+82/118 and agent 98/118 before and after; on the benign twins the agent goes from 30 to 31 of 116. So the gain is shown on the synthetic
+benchmark only. SEVRA files are hunk fragments, which handicaps the rules; this is not a measurement of SAST on whole real files (for that, the
+OpenSSF CVE set gave SAST recall 0.16).
+
 ### 4.4.5 A real-world malicious-PR benchmark (SEVRA): the agent does NOT collapse on real code, and both modes beat the frontier baseline (2026-12-17, DeepSeek `deepseek-v4.1-flash`, N=119)
 
 §4.4.4 closes on the admission that the OWASP Benchmark is **synthetic**: its PRs are isolated test

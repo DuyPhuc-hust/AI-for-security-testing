@@ -180,7 +180,8 @@ issues no tool caught, and emits the attack-surface entry points for M5. **(3)**
 hunts, a **verify** pass, and a **variant search** (`variant_search.find_variants()` → re-triage →
 merge) that looks for each confirmed bug elsewhere in the code. A policy checklist
 (`check_policies()`) closes the module. The pull-request variant (`pr_review.py`) reviews a diff
-with tiering, optional ensemble voting and refutation, a counterfactual check and an allowlist, and
+with tiering, adds the static rules' findings on the added lines (`pr_sast.py`; labelled, and never
+blocking a merge on their own), optional ensemble voting and refutation, a counterfactual check and an allowlist, and
 reconciles review state (`pr_state.reconcile()`) so a partial review never declares a finding
 resolved. Output: Markdown + SARIF + entry points.
 

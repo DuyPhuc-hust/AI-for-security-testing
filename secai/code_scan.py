@@ -174,7 +174,8 @@ def parse_bandit(data: dict, root: Path) -> list[Finding]:
     return out
 
 
-def run_semgrep(root: Path, config: str | None, candidates: bool = False) -> tuple[list[Finding], str | None]:
+def run_semgrep(root: Path, config: str | None, candidates: bool = False,
+                obey_suppressions: bool = True) -> tuple[list[Finding], str | None]:
     cfgs = [config] if config else [str(LOCAL_RULES)] + ([str(CANDIDATE_RULES)] if candidates else [])
     # --no-git-ignore: semgrep otherwise only scans files git-tracked in whatever repo happens to contain
     # `root` and respects that repo's .gitignore - nothing to do with the TARGET being reviewed. secai's own
@@ -182,7 +183,7 @@ def run_semgrep(root: Path, config: str | None, candidates: bool = False) -> tup
     # (see .gitignore), so without this flag every web-uploaded project was silently semgrep-scanning zero
     # files (falling back to bandit-only with no warning, since semgrep itself reports "success, 0 findings").
     cmd = ["semgrep", "scan", *[a for c in cfgs for a in ("--config", c)], "--no-git-ignore", "--json", "--quiet",
-           "--metrics=off", str(root)]
+           "--metrics=off", *([] if obey_suppressions else ["--disable-nosem"]), str(root)]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
     except FileNotFoundError:
@@ -195,9 +196,9 @@ def run_semgrep(root: Path, config: str | None, candidates: bool = False) -> tup
         return [], f"semgrep output unreadable ({e}): {proc.stderr[:300]}"
 
 
-def run_bandit(root: Path) -> tuple[list[Finding], str | None]:
+def run_bandit(root: Path, obey_suppressions: bool = True) -> tuple[list[Finding], str | None]:
     cmd = [sys.executable, "-m", "bandit", "-r", str(root), "-f", "json", "-q",
-           "-x", ",".join(str(root / d) for d in SKIP_DIRS)]
+           "-x", ",".join(str(root / d) for d in SKIP_DIRS), *([] if obey_suppressions else ["--ignore-nosec"])]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
     except subprocess.TimeoutExpired:
@@ -354,6 +355,11 @@ def _issue_to_finding(issue: NewIssue, fid: str, source: str, root: Path, rel: s
                    message=issue.title, cwe=_norm_cwe(issue.cwe), snippet=_snippet(root, rel, line),
                    verdict="true_positive", rationale=rationale, fix=issue.fix, evidence=issue.evidence,
                    evidence_verified=verified)
+
+
+def _is_duplicate_place(file: str, line: int, cwe: str | None, f: Finding, window: int = 3) -> bool:
+    """`f` names the same weakness (CWE) in the same file within a few lines."""
+    return f.file == file and abs(f.line - line) <= window and bool(cwe) and f.cwe == cwe
 
 
 def _is_duplicate(issue: NewIssue, rel: str, findings: list[Finding], window: int = 3) -> bool:
@@ -566,18 +572,21 @@ def scan_code(
     agent_files: bool = False,
     polyglot: bool = True,
     iac: bool = True,
+    obey_suppressions: bool = True,
 ) -> ScanResult:
     root = root.resolve()
     files = iter_source_files(root)
     raw: list[Finding] = []
     errors: list[str] = []
+    _suppress = {} if obey_suppressions else {"obey_suppressions": False}   # `# nosec` / `# nosemgrep` in the code under review
     if use_semgrep:
         # candidate taint rules: on when an LLM reviews the results (it filters their false alarms), off for SAST-only
-        found, err = run_semgrep(root, semgrep_config, candidates=llm is not None if candidate_rules is None else candidate_rules)
+        found, err = run_semgrep(root, semgrep_config, candidates=llm is not None if candidate_rules is None else candidate_rules,
+                                 **_suppress)
         raw += found
         errors += [err] if err else []
     if use_bandit:
-        found, err = run_bandit(root)
+        found, err = run_bandit(root, **_suppress)
         raw += found
         errors += [err] if err else []
     if use_secrets:

@@ -393,6 +393,7 @@ def review_pr(repo: Path, base: str, head: str, llm: StructuredLLM, requirements
         review.summary = f"[reviewed in {len(batches)} batches of files] " + review.summary
 
     for c in review.comments:  # deterministic check that the quoted line exists, and fix small line errors
+        c.source, c.rule = "llm", ""      # set by the tool only: a model that wrote "sast" would exempt its comment from the verdict
         text = change.files.get(c.file)
         if text is None:
             c.evidence_verified = False
@@ -455,7 +456,8 @@ def enforce_verdict(review: PRReview, change: Change) -> None:
     """The verdict is what the code can stand behind, not what the model wrote (a prompt-injected "approve" must not
     pass a critical comment): it is never softer than the worst comment, and never "approve" while a comment is open,
     part of the change was skipped, or a CI/script/deploy file was not read."""
-    worst = min((SEVERITY_ORDER[c.severity] for c in review.comments), default=None)
+    # a static-rule finding no model looked at (secai/pr_sast.py) needs a person to read it; alone it does not block a merge
+    worst = min((SEVERITY_ORDER[c.severity] for c in review.comments if c.source != "sast"), default=None)
     if worst is not None and worst <= SEVERITY_ORDER["high"]:
         review.verdict = "request_changes"
     elif review.verdict == "approve" and (review.comments or change.skipped or risky_unreviewed(change.not_reviewed)):

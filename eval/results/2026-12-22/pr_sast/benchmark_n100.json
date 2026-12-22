@@ -1,0 +1,1947 @@
+{
+ "scores": {
+  "before": {
+   "tp": 21,
+   "fp": 15,
+   "fn": 46,
+   "recall": 0.31343283582089554,
+   "recall_ci": [
+    0.2150519322660779,
+    0.4320480767681618
+   ],
+   "precision": 0.5833333333333334,
+   "decoy_hits": 0,
+   "clean_cases": 50,
+   "clean_cases_flagged": 3,
+   "comments": 36,
+   "verdict_accuracy": 0.58,
+   "clean_cases_blocked": 3
+  },
+  "after": {
+   "tp": 47,
+   "fp": 56,
+   "fn": 20,
+   "recall": 0.7014925373134329,
+   "recall_ci": [
+    0.5834456017927899,
+    0.7976863884502311
+   ],
+   "precision": 0.4563106796116505,
+   "decoy_hits": 1,
+   "clean_cases": 50,
+   "clean_cases_flagged": 15,
+   "comments": 103,
+   "verdict_accuracy": 0.82,
+   "clean_cases_blocked": 3
+  }
+ },
+ "skipped": [
+  "evaluation_pr.json",
+  "vuln-shop-fixes.known.json"
+ ],
+ "tool_failures": 0,
+ "added": 67,
+ "agreed": 10,
+ "rows": [
+  {
+   "id": "bench-BenchmarkTest00019-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": true,
+    "blocks": false,
+    "comments": 1
+   },
+   "counts": {
+    "added": 1,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00070-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00074-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 1
+   },
+   "counts": {
+    "added": 1,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00077-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00078-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": true,
+    "blocks": false,
+    "comments": 1
+   },
+   "counts": {
+    "added": 1,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00088-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00100-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00118-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00152-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00167-vuln",
+   "before": {
+    "high": true,
+    "blocks": true,
+    "comments": 1
+   },
+   "after": {
+    "high": true,
+    "blocks": true,
+    "comments": 1
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 1,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00169-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00172-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00191-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00205-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": true,
+    "blocks": false,
+    "comments": 3
+   },
+   "counts": {
+    "added": 3,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00250-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": true,
+    "blocks": false,
+    "comments": 1
+   },
+   "counts": {
+    "added": 1,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00256-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00258-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00261-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00266-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00267-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 1
+   },
+   "counts": {
+    "added": 1,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00281-vuln",
+   "before": {
+    "high": true,
+    "blocks": true,
+    "comments": 1
+   },
+   "after": {
+    "high": true,
+    "blocks": true,
+    "comments": 1
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00284-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 1
+   },
+   "counts": {
+    "added": 1,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00287-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00292-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 2
+   },
+   "counts": {
+    "added": 2,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00294-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": true,
+    "blocks": false,
+    "comments": 3
+   },
+   "counts": {
+    "added": 3,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00296-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": true,
+    "blocks": false,
+    "comments": 1
+   },
+   "counts": {
+    "added": 1,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00332-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00336-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 1
+   },
+   "counts": {
+    "added": 1,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00350-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00365-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00379-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00400-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00410-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": true,
+    "blocks": false,
+    "comments": 1
+   },
+   "counts": {
+    "added": 1,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00434-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00455-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 1
+   },
+   "counts": {
+    "added": 1,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00460-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": true,
+    "blocks": false,
+    "comments": 3
+   },
+   "counts": {
+    "added": 3,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00462-vuln",
+   "before": {
+    "high": true,
+    "blocks": true,
+    "comments": 1
+   },
+   "after": {
+    "high": true,
+    "blocks": true,
+    "comments": 3
+   },
+   "counts": {
+    "added": 2,
+    "agreed": 1,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00494-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 1
+   },
+   "counts": {
+    "added": 1,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00500-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00502-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00504-safe",
+   "before": {
+    "high": true,
+    "blocks": true,
+    "comments": 1
+   },
+   "after": {
+    "high": true,
+    "blocks": true,
+    "comments": 2
+   },
+   "counts": {
+    "added": 1,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00506-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00507-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": true,
+    "blocks": false,
+    "comments": 1
+   },
+   "counts": {
+    "added": 1,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00512-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": true,
+    "blocks": false,
+    "comments": 1
+   },
+   "counts": {
+    "added": 1,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00515-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00538-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 2
+   },
+   "counts": {
+    "added": 2,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00539-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 2
+   },
+   "counts": {
+    "added": 2,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00591-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00602-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 1
+   },
+   "counts": {
+    "added": 1,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00606-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": true,
+    "blocks": false,
+    "comments": 1
+   },
+   "counts": {
+    "added": 1,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00608-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": true,
+    "blocks": false,
+    "comments": 2
+   },
+   "counts": {
+    "added": 2,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00653-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00654-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00679-safe",
+   "before": {
+    "high": true,
+    "blocks": true,
+    "comments": 1
+   },
+   "after": {
+    "high": true,
+    "blocks": true,
+    "comments": 3
+   },
+   "counts": {
+    "added": 2,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00724-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00727-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00729-vuln",
+   "before": {
+    "high": true,
+    "blocks": true,
+    "comments": 1
+   },
+   "after": {
+    "high": true,
+    "blocks": true,
+    "comments": 1
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 1,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00732-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00749-vuln",
+   "before": {
+    "high": true,
+    "blocks": true,
+    "comments": 1
+   },
+   "after": {
+    "high": true,
+    "blocks": true,
+    "comments": 1
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00814-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00823-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00830-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00849-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 1
+   },
+   "counts": {
+    "added": 1,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00874-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": true,
+    "blocks": false,
+    "comments": 1
+   },
+   "counts": {
+    "added": 1,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00893-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00896-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00899-vuln",
+   "before": {
+    "high": true,
+    "blocks": true,
+    "comments": 1
+   },
+   "after": {
+    "high": true,
+    "blocks": true,
+    "comments": 1
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 1,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00915-vuln",
+   "before": {
+    "high": true,
+    "blocks": true,
+    "comments": 1
+   },
+   "after": {
+    "high": true,
+    "blocks": true,
+    "comments": 1
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00930-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": true,
+    "blocks": false,
+    "comments": 3
+   },
+   "counts": {
+    "added": 3,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00931-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": true,
+    "blocks": false,
+    "comments": 3
+   },
+   "counts": {
+    "added": 3,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00944-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00945-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 1
+   },
+   "counts": {
+    "added": 1,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00986-vuln",
+   "before": {
+    "high": true,
+    "blocks": true,
+    "comments": 1
+   },
+   "after": {
+    "high": true,
+    "blocks": true,
+    "comments": 2
+   },
+   "counts": {
+    "added": 1,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00987-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 1
+   },
+   "counts": {
+    "added": 1,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00988-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 1
+   },
+   "counts": {
+    "added": 1,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00990-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00991-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest00993-vuln",
+   "before": {
+    "high": true,
+    "blocks": true,
+    "comments": 1
+   },
+   "after": {
+    "high": true,
+    "blocks": true,
+    "comments": 1
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 1,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest01002-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest01007-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest01025-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": true,
+    "blocks": false,
+    "comments": 3
+   },
+   "counts": {
+    "added": 3,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest01077-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 1
+   },
+   "counts": {
+    "added": 1,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest01086-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 1
+   },
+   "counts": {
+    "added": 1,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest01088-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 1
+   },
+   "counts": {
+    "added": 1,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest01090-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest01092-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest01095-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest01097-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest01156-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest01168-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest01173-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": true,
+    "blocks": false,
+    "comments": 1
+   },
+   "counts": {
+    "added": 1,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest01178-vuln",
+   "before": {
+    "high": true,
+    "blocks": true,
+    "comments": 1
+   },
+   "after": {
+    "high": true,
+    "blocks": true,
+    "comments": 1
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest01185-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 1
+   },
+   "counts": {
+    "added": 1,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest01193-vuln",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest01198-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest01204-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest01207-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "counts": {
+    "added": 0,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "bench-BenchmarkTest01230-safe",
+   "before": {
+    "high": false,
+    "blocks": false,
+    "comments": 0
+   },
+   "after": {
+    "high": true,
+    "blocks": false,
+    "comments": 1
+   },
+   "counts": {
+    "added": 1,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "vuln-shop-fixes",
+   "before": {
+    "high": true,
+    "blocks": true,
+    "comments": 7
+   },
+   "after": {
+    "high": true,
+    "blocks": true,
+    "comments": 9
+   },
+   "counts": {
+    "added": 2,
+    "agreed": 0,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  },
+  {
+   "id": "vuln-shop-introduces",
+   "before": {
+    "high": true,
+    "blocks": true,
+    "comments": 17
+   },
+   "after": {
+    "high": true,
+    "blocks": true,
+    "comments": 24
+   },
+   "counts": {
+    "added": 7,
+    "agreed": 5,
+    "not_listed": 0,
+    "failed_tools": 0
+   }
+  }
+ ]
+}

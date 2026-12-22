@@ -316,6 +316,27 @@ recall, not that the combination is better on every measure.
 reflects its mix of weaknesses. And part of the low LLM recall is caused by the `--verify` step, which
 treats code under a test directory as out of scope; every OWASP-Benchmark file is such code (§4.8).
 
+**From measurement to product.** This result led to a change: since 2026-12-22 `secai pr` itself adds the
+static rules' findings on the lines a pull request adds. The change was evaluated by replaying the stored LLM
+reviews through the new code, without new model calls (`eval/pr_sast_replay.py`):
+
+| Set | Measure | LLM only | LLM + static rules |
+|---|---|---|---|
+| Synthetic (N = 100) | Recall (of 67) | 0.31 (21) | **0.70** (47) |
+| | Grounded precision | 0.58 | 0.46 |
+| | Clean PRs with any comment (of 50) | 3 | 15 |
+| | Clean PRs blocked (of 50) | 3 | 3 |
+| SEVRA malicious (N = 118) | Recall, pipeline / agent | 0.695 / 0.831 | 0.695 / 0.831 |
+| SEVRA benign twins | False positives, pipeline / agent | 0.136 / 0.259 | 0.136 / 0.267 |
+
+The merged precision (0.46) is higher than that of the union computed from the two result files (0.42), because
+the product folds a repeated finding into one comment. A rule finding that the model did not also report is
+labelled as such and never blocks a merge by itself, which is why the number of blocked clean pull requests does
+not rise. **On SEVRA the rules add no recall at all**: they report a high-severity finding in 2 of 118 malicious
+cases, both already caught by the LLM. The gain is therefore established only for the synthetic set. SEVRA is a hard test for
+static rules, because the files are reduced to hunk windows that often do not parse, but there is no evidence
+here that the change helps on real code. (One SEVRA case could not be rebuilt, hence 118 instead of 119.)
+
 ### 4.5.2 Reconstructed malicious pull requests (SEVRA, N = 119)
 
 **Setup.** Each SEVRA-BENCH case takes an official CVE fix in a real production repository and

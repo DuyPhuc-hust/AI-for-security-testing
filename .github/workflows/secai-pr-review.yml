@@ -27,7 +27,7 @@ jobs:
         if: env.HAS_KEY == 'true'
         with:
           python-version: "3.12"
-      - run: pip install anthropic==2.3.0 pydantic==2.14.1 pyyaml==6.0.3 unidiff==0.7.5
+      - run: pip install anthropic==2.3.0 pydantic==2.14.1 pyyaml==6.0.3 unidiff==0.7.5 semgrep==1.182.1 bandit==1.9.4
         if: env.HAS_KEY == 'true'
       - name: Fetch the previous secai review of this PR (its hidden state marker lists earlier findings)
         if: env.HAS_KEY == 'true'

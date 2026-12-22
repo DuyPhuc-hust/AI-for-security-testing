@@ -72,6 +72,6 @@ def apply_allowlist(review: PRReview, entries: list[Allowed]) -> int:
 def settle_verdict(review: PRReview) -> None:
     """After comments were accepted: a request for changes that no longer rests on a critical or high comment (or on a known
     finding still open) is lowered to what the remaining comments support."""
-    serious = any(c.severity in ("critical", "high") for c in review.comments)
+    serious = any(c.severity in ("critical", "high") and c.source != "sast" for c in review.comments)
     if review.verdict == "request_changes" and not serious and not review.remaining_finding_ids:
         review.verdict = "comment" if review.comments else "approve"
