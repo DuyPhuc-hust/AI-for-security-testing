@@ -413,11 +413,16 @@ function renderRun() {
       h("option", { value: "2", selected: true }, "2 (default)"),
       h("option", { value: "1" }, "1 (single pass)"));
     const agentBox = h("input", { type: "checkbox" });
-    const maxSteps = h("input", { type: "number", min: 1, max: 200, value: 30 });
+    // The dynamic scan runs the planner by default (service.agent_scan_planned), which spreads one budget over
+    // many intents, so its agent-mode ceilings start at the planner floor (service.PLANNER_WEB_DEFAULTS); every
+    // other module keeps the single-loop defaults. Leaving a box untouched sends nothing and the server applies
+    // this same floor; changing it wins.
+    const agentDef = key === "scan" ? { steps: 200, tokens: 1500000, mins: 60 } : { steps: 30, tokens: 600000, mins: 30 };
+    const maxSteps = h("input", { type: "number", min: 1, max: 200, value: agentDef.steps });
     // Token and time ceilings for an agent run (the hard stops that guarantee it ends; see service._agent_limits).
     // Tokens is input+output summed across the whole run; minutes is wall-clock, sent to the server as seconds.
-    const maxTokens = h("input", { type: "number", class: "num-wide", min: 10000, max: 5000000, step: 10000, value: 600000 });
-    const agentMins = h("input", { type: "number", min: 1, max: 120, value: 30 });
+    const maxTokens = h("input", { type: "number", class: "num-wide", min: 10000, max: 5000000, step: 10000, value: agentDef.tokens });
+    const agentMins = h("input", { type: "number", min: 1, max: 120, value: agentDef.mins });
     // The extra steps run on their own (service.AUTO_ADVANCED). The only choice offered is the opposite one: save tokens.
     const economy = h("input", { type: "checkbox" });
     const AUTO = {
@@ -430,9 +435,9 @@ function renderRun() {
     const collect = () => {
       const o = {};
       if (economy.checked) o.economy = true;
-      if (agentBox.checked && Number(maxSteps.value) !== 30) o.max_steps = Number(maxSteps.value);
-      if (agentBox.checked && Number(maxTokens.value) !== 600000) o.max_agent_tokens = Number(maxTokens.value);
-      if (agentBox.checked && Number(agentMins.value) !== 30) o.agent_timeout = Number(agentMins.value) * 60;
+      if (agentBox.checked && Number(maxSteps.value) !== agentDef.steps) o.max_steps = Number(maxSteps.value);
+      if (agentBox.checked && Number(maxTokens.value) !== agentDef.tokens) o.max_agent_tokens = Number(maxTokens.value);
+      if (agentBox.checked && Number(agentMins.value) !== agentDef.mins) o.agent_timeout = Number(agentMins.value) * 60;
       return o;
     };
     const busy = state.runs.some((r) => r.module === key && (r.status === "queued" || r.status === "running"));

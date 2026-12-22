@@ -187,9 +187,22 @@ def _hunt_option(options: dict) -> list[str] | None:
     return None if not spec else parse_classes("all" if spec is True else spec)
 
 
-def _agent_limits(options: dict) -> dict:
-    return {"max_steps": int(options.get("max_steps", 30)), "max_tokens": int(options.get("max_agent_tokens", 600_000)),
-            "timeout": int(options.get("agent_timeout", 1_800))}
+# The web runs the planner (agent_scan_planned) by default for a dynamic scan, so a target with many routes is
+# covered breadth-first instead of the single continuous loop drifting into the first entry point. The planner
+# spreads one shared budget across many intents, so - exactly as `secai scan --planner` raises steps/timeout on
+# the CLI - the web's scan defaults are raised too; unlike the CLI it ALSO raises the token pool, because the
+# token asymmetry (steps/timeout up but tokens left at 600k) is precisely what starves a planner on a big target
+# (measured: Juice Shop full-power found FEWER at 600k; vuln_shop needed ~919k to reach 17/18). 1.5M is the
+# measured breadth floor, not a target - the run still stops early when it has nothing left to try, and the user
+# can lower it in the max-tokens box for a small quota.
+PLANNER_WEB_DEFAULTS = {"max_steps": 200, "max_agent_tokens": 1_500_000, "agent_timeout": 3600}
+
+
+def _agent_limits(options: dict, defaults: dict | None = None) -> dict:
+    d = defaults or {}
+    return {"max_steps": int(options.get("max_steps", d.get("max_steps", 30))),
+            "max_tokens": int(options.get("max_agent_tokens", d.get("max_agent_tokens", 600_000))),
+            "timeout": int(options.get("agent_timeout", d.get("agent_timeout", 1_800)))}
 
 
 def _with_trace(result: "Result", *runs: AgentRun) -> "Result":
@@ -397,9 +410,13 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
         entry_points = review["data"]["entry_points"]
         scan_dir = workdir / "dynamic_scan"
         if agent:
-            scan_report, run = agents.agent_scan(source, llm, entry_points, scan_dir,
-                                                 max_requests=int(options.get("max_requests", 400)),
-                                                 skills=bool(options.get("skills")), **lim)
+            # The web scan runs the planner (breadth-first over the attack surface) with its own raised budget,
+            # not the single-loop agent_scan. Recompute lim against PLANNER_WEB_DEFAULTS so an unset max-tokens /
+            # minutes / steps box falls back to the planner floor, while an explicit box value still wins.
+            scan_lim = _agent_limits(options, PLANNER_WEB_DEFAULTS)
+            scan_report, scan_runs = agents.agent_scan_planned(source, llm, entry_points, scan_dir,
+                                                               max_requests=int(options.get("max_requests", 400)),
+                                                               skills=bool(options.get("skills")), **scan_lim)
         else:
             scan_report, _runs = dynamic_scan(source, llm, entry_points, scan_dir, sandbox="docker",
                                               max_requests=int(options.get("max_requests", 400)),
@@ -408,7 +425,7 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
                                               rounds=int(options.get("rounds", 2)),
                                               specialize_by_category=bool(options.get("specialize")),
                                               skills=bool(options.get("skills")))
-            run = None
+            scan_runs = []
         # The external DAST tool suite (nuclei, nikto, sqlmap, wapiti) runs against the same sandboxed target
         # automatically, in both modes: a model is not reliable about choosing to call run_scanner itself
         # (measured), so comprehensive coverage cannot depend on that choice. Its failure is a note, not a
@@ -422,6 +439,6 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
             except Exception as e:  # tools are a bonus layer; their failure must not lose the probe-based report
                 scan_report.not_probed.append(f"external tools skipped: {type(e).__name__}: {e}")
         result = Result(report.scan_markdown(scan_report, scan_dir), scan_report.model_dump())
-        return _with_trace(result, run) if run else result
+        return _with_trace(result, *scan_runs) if scan_runs else result
 
     raise RunError(f"unknown module {module!r}")

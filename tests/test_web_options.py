@@ -121,3 +121,28 @@ def test_the_ui_exposes_token_and_minute_inputs_for_an_agent_run():
     assert "o.max_agent_tokens = " in UI and "o.agent_timeout = " in UI
     assert "max tokens" in UI and "max minutes" in UI
     assert "* 60" in UI          # minutes in the UI are sent to the server as seconds
+
+
+def test_the_web_dynamic_scan_runs_the_planner_with_a_raised_default_budget():
+    """The web scan defaults to the planner (breadth-first over the attack surface), not the single-loop
+    agent_scan, and raises the token pool as well as steps/timeout so the planner is not starved on a big
+    target (2026-12-22). An explicit box value still wins over the floor."""
+    from secai.service import _agent_limits, PLANNER_WEB_DEFAULTS
+    # the raised floor applies only when PLANNER_WEB_DEFAULTS is passed; the bare call is unchanged
+    assert _agent_limits({}) == {"max_steps": 30, "max_tokens": 600_000, "timeout": 1_800}
+    assert _agent_limits({}, PLANNER_WEB_DEFAULTS) == {"max_steps": 200, "max_tokens": 1_500_000, "timeout": 3_600}
+    # an explicit UI value overrides the floor
+    assert _agent_limits({"max_agent_tokens": 600_000}, PLANNER_WEB_DEFAULTS)["max_tokens"] == 600_000
+    # the scan branch calls the planner with the raised defaults, not the single-loop agent_scan
+    scan_branch = SERVICE[SERVICE.index('if module == "scan":'):]
+    assert "agents.agent_scan_planned(" in scan_branch
+    assert "_agent_limits(options, PLANNER_WEB_DEFAULTS)" in scan_branch
+
+
+def test_the_ui_scan_card_defaults_to_the_planner_floor():
+    """The scan card's agent ceilings start at the planner floor (200 steps / 1.5M tokens / 60 min); every other
+    module keeps 30 / 600k / 30. The collect() comparison must use the same per-module default or it would send
+    the floor as if the user had typed it."""
+    assert 'key === "scan" ? { steps: 200, tokens: 1500000, mins: 60 }' in UI
+    assert "{ steps: 30, tokens: 600000, mins: 30 }" in UI
+    assert "!== agentDef.steps" in UI and "!== agentDef.tokens" in UI and "!== agentDef.mins" in UI
