@@ -168,6 +168,94 @@ def test_the_web_dynamic_scan_runs_the_planner_with_a_raised_default_budget():
     assert "_agent_limits(options, PLANNER_WEB_DEFAULTS)" in scan_branch
 
 
+def test_url_scan_options_are_validated_at_the_api_boundary():
+    """A black-box URL scan is gated before it runs: it must be agent mode, the URL must be http(s), and the
+    operator must tick the authorisation box (a live target is not the sandbox a source build gives)."""
+    ok = {"agent": True, "authorize": True, "url": "https://t.example"}
+    assert validate_options("scan", ok) is None
+    assert validate_options("scan", {}) is None                       # no url: grey-box, unaffected
+    assert "http://" in validate_options("scan", {**ok, "url": "ftp://t.example"})
+    assert "agent-only" in validate_options("scan", {**ok, "agent": False})
+    assert "authoris" in validate_options("scan", {**ok, "authorize": False}).lower()
+
+
+def test_web_black_box_scan_dispatches_agent_scan_with_the_url(monkeypatch, tmp_path):
+    """run_module -> agent_scan(None, ..., base_url=URL) in black-box mode: no source upload and no Docker check,
+    and the --seed blob flows through to the agent's seed identities."""
+    import secai.service as svc
+    from secai.agent import AgentRun
+    from secai.service import ProjectFiles
+
+    seen = {}
+
+    def fake_agent_scan(target, llm, entry_points, work_dir, **kw):
+        seen["target"] = target
+        seen["entry_points"] = entry_points
+        seen.update(kw)
+
+        class R:
+            findings = []
+            def model_dump(self):
+                return {"findings": []}
+        return R(), AgentRun(result=None)
+
+    monkeypatch.setattr(svc.agents, "agent_scan", fake_agent_scan)
+    monkeypatch.setattr(svc.report, "scan_markdown", lambda *a, **k: "scan md")
+    # Docker must NOT be consulted on the black-box path (there is no container to build).
+    monkeypatch.setattr(svc.shutil, "which", lambda name: (_ for _ in ()).throw(AssertionError("docker checked in url mode")))
+    files = ProjectFiles(tmp_path)   # no source dir at all
+
+    class L:
+        provider, model, usage = "f", "f", {"input_tokens": 0, "output_tokens": 0, "calls": 0}
+
+    res = svc.run_module("scan", files, [],
+                         {"agent": True, "authorize": True, "url": "https://target.example",
+                          "seed": "description: demo\nseed:\n  users:\n    alice: {id: 1}\n"},
+                         L(), tmp_path / "w", {})
+    assert seen["target"] is None                       # black-box: no source tree
+    assert seen["base_url"] == "https://target.example"
+    assert seen["entry_points"] == []
+    assert seen["description"] == "demo"
+    assert seen["seed"] == {"users": {"alice": {"id": 1}}}
+    assert "agent" in res.data                           # the run trace is attached
+
+
+def test_web_black_box_scan_needs_the_authorisation_box(monkeypatch, tmp_path):
+    """Without the tick, the service refuses before sending a single request - even past the API validator."""
+    import secai.service as svc
+    from secai.service import ProjectFiles, RunError
+
+    monkeypatch.setattr(svc.agents, "agent_scan", lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not run")))
+    files = ProjectFiles(tmp_path)
+
+    class L:
+        provider, model, usage = "f", "f", {"input_tokens": 0, "output_tokens": 0, "calls": 0}
+
+    with pytest.raises(RunError) as ei:
+        svc.run_module("scan", files, [], {"agent": True, "url": "https://t.example"}, L(), tmp_path / "w", {})
+    assert "authoris" in str(ei.value).lower()
+
+
+def test_web_seed_parsing_accepts_a_seed_block_or_a_bare_mapping():
+    from secai.service import _web_seed, RunError
+    assert _web_seed("") == ({}, "")
+    assert _web_seed("   ") == ({}, "")
+    assert _web_seed("description: d\nseed:\n  users: {a: {}}\n") == ({"users": {"a": {}}}, "d")
+    # a bare mapping (no seed: key) is taken as the seed itself
+    assert _web_seed("users: {a: {}}") == ({"users": {"a": {}}}, "")
+    with pytest.raises(RunError):
+        _web_seed("- not\n- a\n- mapping\n")
+
+
+def test_the_ui_scan_card_exposes_the_black_box_url_controls():
+    """The scan card lets you type a live URL, tick authorisation and paste a seed; entering a URL forces agent
+    mode on (black-box is agent-only) and the Run button then gates on the authorisation box, not on source."""
+    assert "const scanUrl =" in UI and "const scanAuthorize =" in UI and "const scanSeed =" in UI
+    assert "o.url =" in UI and "o.authorize =" in UI and "o.seed =" in UI
+    assert "agentBox.checked || (key === \"scan\" && scanUrl.value.trim().length > 0)" in UI   # URL forces agent
+    assert "scanUrl.oninput = sync" in UI and "scanAuthorize.onchange = sync" in UI             # live button gate
+
+
 def test_the_ui_scan_card_defaults_to_the_planner_floor():
     """The scan card's agent ceilings start at the planner floor (200 steps / 1.5M tokens / 60 min); every other
     module keeps the single-loop default (80 steps / 600k / 30 min). The collect() comparison must use the same

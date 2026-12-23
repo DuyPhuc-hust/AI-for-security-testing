@@ -4641,3 +4641,23 @@ Hiệu (agent − pipeline) = **−0.045**, bootstrap CI95 **[−0.091, 0.0]**, 
 **Sửa.** `secai/service.py`: nhánh scan nay lấy `entry_points` rỗng nếu chưa có review, và **chỉ chặn khi KHÔNG phải agent** (`if not entry_points and not agent`) — khớp đúng logic cli.py. Agent mode tự dò surface, baseline (xác định) vẫn cần map từ M4. `secai/static/app.js`: card Dynamic scan đổi `needs` từ `["source", "review"]` → `["source"]`, mô tả ghi rõ "Agent mode tự dò surface; baseline cần code review trước".
 
 **Test.** `tests/test_web_options.py::test_web_agent_scan_runs_without_a_prior_code_review` (patch Docker vắng để cô lập cổng điều kiện): agent scan không review → qua cổng review (dừng ở cổng Docker); baseline không review → vẫn bị chặn. Web suite xanh.
+
+## 2026-12-23 (tiếp 2): M5 black-box — quét một URL sống, không cần source code (CLI + web)
+
+**Vì sao.** Kiểm thử bảo mật không phải lúc nào cũng là white-box: nhiều khi chỉ có một URL của target, không có source. Trước đây M5 (dynamic scan) **bắt buộc** upload source kèm `secai_target.yaml` để secai *build* target trong sandbox (grey-box). Nay bổ sung đường **black-box**: chỉ cần một URL sống. Đây là chỗ nối sạch: lớp HTTP của agent (`TargetHTTP`) nhận một `transport` cắm được — grey-box dùng `docker_transport` (gửi vào container trong mạng cô lập), black-box dùng `url_transport` (gửi thẳng tới URL, **ghim host**, không theo redirect ra ngoài host). Lớp oracle và cơ chế đăng nhập (login seed → cookie/JWT theo identity) **giữ nguyên** không đổi; chỉ route-discovery yếu đi (không đọc được source) và các lớp phụ thuộc source (shell trong container, external DAST scanner, static source layer) tự tắt.
+
+**An toàn (black-box chạm target SỐNG, không phải sandbox).** Ba cổng, fail-closed: (1) **cổng uỷ quyền** — `--authorize` (CLI) / ô tick (web) bắt buộc; thiếu là từ chối, **không gửi một request nào**; (2) **ghim host trong transport** — `url_transport` validate path chỉ-là-path (một `/` đầu, không `//`, không `://`), `allow_redirects=False`, nên mọi request chỉ tới đúng host được uỷ quyền; (3) **agent-only** — planner xác định cần attack-surface map từ M4 mà black-box không có, nên từ chối `--planner`; cũng từ chối `--fixed` và cấm vừa source vừa `--url`.
+
+**Thực hiện.**
+- `secai/agent.py`: thêm `url_transport(base_url, timeout, verify_tls)` ngay sau `docker_transport` — `send(req)->resp` dùng `requests.request(..., allow_redirects=False)`, decode body base64, trả về đúng contract dict (`status`/`headers` là list cặp giữ Set-Cookie trùng/`body`).
+- `secai/agents.py`: `agent_scan` thêm tham số `base_url`/`seed`/`description`; khi `url_mode` thì bỏ `load_manifest`, ép `allow_shell=allow_tools=False`, dựng `TargetHTTP(url_transport(base_url), seed, ...)` với đúng hai tool `http_request` + `run_oracle`, và **bỏ `stack_hints(target)`** (không có source tree — chỉ dựa vào hai playbook API vô điều kiện). Vòng lặp tách ra `_run_scan_loop` dùng chung cả hai đường.
+- `secai/cli.py`: `scan` nhận target nguồn **tuỳ chọn** HOẶC `--url BASE_URL` (+ `--authorize`, `--seed creds.yaml`); `_black_box_checks` ba cổng trên; `_load_seed` đọc YAML (`seed:` block + `description`); nhánh url gọi `agent_scan(None, ..., base_url=...)` single-loop; bỏ qua lớp external-DAST và static-source khi url_mode.
+- `secai/service.py` + `static/app.js` + `app.css`: card Dynamic scan thêm ô **URL sống** + ô **tick uỷ quyền** + ô dán **seed login (YAML)**; nhập URL là chuyển sang black-box (ép agent mode, nút Run gate theo ô uỷ quyền chứ không theo source, cập nhật trực tiếp không re-render để giữ focus); `validate_options` chặn URL không http(s)/thiếu agent/thiếu uỷ quyền ngay ở biên API; `_web_seed` parse YAML dán vào.
+
+**Dùng.**
+```bash
+secai --agent scan --url https://target.example --authorize [--seed creds.yaml]   # black-box
+secai --agent scan src/                                                           # grey-box (build sandbox)
+```
+
+**Test.** `tests/test_blackbox_scan.py` (3: contract của `url_transport` + ghim host + black-box dùng đúng transport và bỏ các tool nguồn), `tests/test_web_options.py` (thêm 5: validate URL ở biên API, web dispatch `agent_scan(None, base_url=…)` không cần Docker, cổng uỷ quyền, `_web_seed`, UI phơi 3 ô). Black-box + CLI + dynamic-scan + agent + web suite: **171 passed**.

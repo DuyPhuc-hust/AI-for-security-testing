@@ -157,6 +157,8 @@ label.field { display: block; margin: 10px 0; font-size: 13.5px; color: var(--in
 .opts-body { display: grid; gap: 10px; padding: 10px 0 2px; }
 .opts-body .fields { display: flex; flex-wrap: wrap; gap: 4px 12px; } .opts-body label.field { margin: 0; flex: 1; min-width: 130px; }
 .opts-body .note { margin: 0; font-size: 13.5px; }
+.opts-body .blackbox { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--rule); display: grid; gap: 8px; }
+.opts-body .blackbox .check { margin: 0; }
 
 /* ---- results ---- */
 .run-row { display: grid; grid-template-columns: 150px 1fr auto; gap: 12px; padding: 10px 12px; border-top: 1px solid var(--rule); align-items: center; cursor: pointer; }

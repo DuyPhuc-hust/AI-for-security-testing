@@ -9,7 +9,7 @@ const MODULES = {
   review: { title: "Code review", desc: "Semgrep and Bandit, then AI triage, attack surface and missed logic flaws.", needs: ["source"], group: "Code" },
   pr: { title: "Pull request review", desc: "Review the patched version as a PR: comments by line, and which findings it fixes.", needs: ["source", "patched"], group: "Code" },
   test: { title: "Security tests", desc: "Generate tests for the code review findings and run them in a Docker sandbox (in-process, or over real HTTP in an isolated network).", needs: ["source", "review"], group: "Test" },
-  scan: { title: "Dynamic scan", desc: "Probe the whole attack surface with bounded HTTP requests sent by secai inside an isolated sandbox; the AI judges the real responses. Needs secai_target.yaml. Agent mode discovers the surface itself; the baseline scan needs a code review first.", needs: ["source"], group: "Test" },
+  scan: { title: "Dynamic scan", desc: "Probe the whole attack surface with bounded HTTP requests; the AI judges the real responses. Grey-box: upload source with a secai_target.yaml and secai builds it in an isolated sandbox. Black-box: give a live URL in Options (agent-only, needs you to confirm authorisation). Agent mode discovers the surface itself; the baseline scan needs a code review first.", needs: ["source"], group: "Test" },
 };
 
 const state = { settings: null, health: {}, projects: [], project: null, policies: [], facets: {}, sets: [], selected: new Set(),
@@ -412,6 +412,12 @@ function renderRun() {
     const scanRounds = h("select", { id: `rounds-${key}` },
       h("option", { value: "2", selected: true }, "2 (default)"),
       h("option", { value: "1" }, "1 (single pass)"));
+    // Black-box: scan a live URL directly, no source upload. Entering a URL switches the scan card to agent-only
+    // black-box mode; the authorisation box is then required (a live target is not the sandbox a source build gives).
+    const scanUrl = h("input", { type: "url", class: "num-wide", placeholder: "https://target.example — blank = scan uploaded source" });
+    const scanAuthorize = h("input", { type: "checkbox" });
+    const scanSeed = h("textarea", { rows: 3, class: "num-wide",
+      placeholder: "optional login seed (YAML): a `seed:` block with login + users, and a `description:`" });
     const agentBox = h("input", { type: "checkbox" });
     // The dynamic scan runs the planner by default (service.agent_scan_planned), which spreads one budget over
     // many intents, so its agent-mode ceilings start at the planner floor (service.PLANNER_WEB_DEFAULTS); every
@@ -442,7 +448,21 @@ function renderRun() {
     };
     const busy = state.runs.some((r) => r.module === key && (r.status === "queued" || r.status === "running"));
     const status = missing.length ? badge(`needs ${missing.map((n) => n === "review" ? "a code review run" : n).join(", ")}`, "req") : latest[key] ? badge("ran before", "ok") : null;
-    return h("div", { class: "card run-card" },
+    const scanOpts = () => {
+      const o = { max_requests: Number(scanMaxReq.value) || 400, max_probes: Number(scanMaxProbes.value) || 60,
+                  max_probes_per_entry: Number(scanMaxPerEntry.value) || 3, rounds: Number(scanRounds.value) || 2 };
+      if (scanUrl.value.trim()) { o.url = scanUrl.value.trim(); o.authorize = scanAuthorize.checked;
+        if (scanSeed.value.trim()) o.seed = scanSeed.value; }
+      return o;
+    };
+    // A black-box URL scan is agent-only, so entering a URL forces agent mode on regardless of the checkbox.
+    const scanAgent = () => agentBox.checked || (key === "scan" && scanUrl.value.trim().length > 0);
+    const runBtn = h("button", { class: "btn accent", disabled: busy || missing.length > 0,
+      onclick: guard(() => startRun(key, { ...(key === "review" ? (noAI.checked ? { no_llm: true } : {})
+        : key === "test" ? { mode: httpMode.value, max_requests: Number(maxReq.value) || 200 }
+        : key === "scan" ? scanOpts() : {}), ...collect() }, key === "scan" ? scanAgent() : agentBox.checked)) },
+      busy ? "Running…" : "Run");
+    const outer = h("div", { class: "card run-card" },
       h("div", { class: "head" }, h("h2", {}, m.title), status),
       h("p", { class: "desc" }, m.desc),
       h("details", { class: "opts" }, h("summary", {}, "Options"),
@@ -456,6 +476,11 @@ function renderRun() {
             h("label", { class: "field" }, "Max requests", scanMaxReq),
             h("label", { class: "field" }, "Max probes total", scanMaxProbes),
             h("label", { class: "field" }, "Probes / entry point", scanMaxPerEntry)) : null,
+          key === "scan" ? h("div", { class: "blackbox" },
+            h("p", { class: "note" }, "Black-box: scan a live URL instead of uploaded source (no secai_target.yaml, no sandbox). Agent-only."),
+            h("label", { class: "field" }, "Live target URL", scanUrl),
+            h("label", { class: "check" }, scanAuthorize, "I am authorised to security-test this live target"),
+            h("label", { class: "field" }, "Seed logins (optional)", scanSeed)) : null,
           AUTO[key] ? h("div", {},
             h("p", { class: "note" }, "Runs in advanced mode automatically: " + AUTO[key] + "."),
             h("label", { class: "check" }, economy, "Save tokens (turn the extra steps off; for a small free quota)")) : null,
@@ -466,11 +491,15 @@ function renderRun() {
             h("span", { class: "muted small" }, "max minutes"), agentMins))),
       h("div", { class: "foot" },
         h("span", { class: "stat" }, ["design", "review", "pr", "test"].includes(key) ? `${state.selected.size} policies selected` : ""),
-        h("button", { class: "btn accent", disabled: busy || missing.length > 0, onclick: guard(() => startRun(key, { ...(key === "review" ? (noAI.checked ? { no_llm: true } : {})
-          : key === "test" ? { mode: httpMode.value, max_requests: Number(maxReq.value) || 200 }
-          : key === "scan" ? { max_requests: Number(scanMaxReq.value) || 400, max_probes: Number(scanMaxProbes.value) || 60,
-                               max_probes_per_entry: Number(scanMaxPerEntry.value) || 3,
-                               rounds: Number(scanRounds.value) || 2 } : {}), ...collect() }, agentBox.checked)) }, busy ? "Running…" : "Run")));
+        runBtn));
+    if (key === "scan") {
+      // A URL in the box is black-box mode: source is no longer required, but the authorisation box is. Toggle the
+      // Run button live (no re-render, so the fields keep focus) as the URL and the box change.
+      const urlMode = () => scanUrl.value.trim().length > 0;
+      const sync = () => { runBtn.disabled = busy || (urlMode() ? !scanAuthorize.checked : missing.length > 0); };
+      scanUrl.oninput = sync; scanAuthorize.onchange = sync; sync();
+    }
+    return outer;
   };
   const sections = ["Plan", "Code", "Test"].map((name) => [
     h("div", { class: "section-title" }, h("h2", {}, name),

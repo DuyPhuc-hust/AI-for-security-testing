@@ -63,6 +63,14 @@ def validate_options(module: str, options: dict) -> str | None:
         mode = options.get("mode", "inprocess")
         if mode not in ("inprocess", "http"):
             return f"options.mode must be 'inprocess' or 'http', got {mode!r}"
+    if module == "scan" and str(options.get("url") or "").strip():
+        url = str(options["url"]).strip()
+        if not (url.startswith("http://") or url.startswith("https://")):
+            return "options.url must be an http:// or https:// base URL"
+        if not options.get("agent"):
+            return "A URL (black-box) scan is agent-only - turn on agent mode"
+        if not options.get("authorize"):
+            return "Tick the authorisation box: a URL scan hits a live target you must be permitted to test"
     for name, (lo, hi) in _NUMERIC_OPTIONS.get(module, {}).items():
         if name not in options:
             continue
@@ -203,6 +211,21 @@ def _agent_limits(options: dict, defaults: dict | None = None) -> dict:
     return {"max_steps": int(options.get("max_steps", d.get("max_steps", 80))),
             "max_tokens": int(options.get("max_agent_tokens", d.get("max_agent_tokens", 600_000))),
             "timeout": int(options.get("agent_timeout", d.get("agent_timeout", 1_800)))}
+
+
+def _web_seed(raw) -> tuple[dict, str]:
+    """A black-box web scan's stand-in for the manifest: the user may paste a YAML/JSON blob carrying a `seed`
+    block (login spec + known users) and an optional `description`. Empty means an unauthenticated scan."""
+    if not raw or not str(raw).strip():
+        return {}, ""
+    import yaml
+    try:
+        data = yaml.safe_load(str(raw))
+    except yaml.YAMLError as e:
+        raise RunError(f"Seed config is not valid YAML/JSON: {e}")
+    if not isinstance(data, dict):
+        raise RunError("Seed config must be a mapping (a `seed:` block and an optional `description:`).")
+    return data.get("seed", data), data.get("description", "")
 
 
 def _with_trace(result: "Result", *runs: AgentRun) -> "Result":
@@ -398,6 +421,26 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
         return _with_trace(res, *runs) if runs else res
 
     if module == "scan":
+        scan_dir = workdir / "dynamic_scan"
+        scan_url = str(options.get("url") or "").strip()
+        if scan_url:
+            # Black-box: scan a live URL directly, no source upload and no sandbox. The agent talks to the target
+            # over a host-pinned transport with only http_request + run_oracle. It is agent-only (no source map
+            # for the deterministic planner) and gated on an explicit authorisation tick - a live target is not
+            # the isolated container a source build gives, so secai will not send a request without it.
+            if not agent:
+                raise RunError("Black-box URL scan is agent-only - turn on agent mode.")
+            if not options.get("authorize"):
+                raise RunError("Confirm you are authorised: a URL scan hits a LIVE target you must have permission "
+                               "to security-test. secai will not send a request to it until you tick the box.")
+            seed, description = _web_seed(options.get("seed"))
+            scan_report, scan_run = agents.agent_scan(None, llm, [], scan_dir, base_url=scan_url, seed=seed,
+                                                      description=description,
+                                                      max_requests=int(options.get("max_requests", 400)),
+                                                      skills=bool(options.get("skills")),
+                                                      **_agent_limits(options))
+            result = Result(report.scan_markdown(scan_report, scan_dir), scan_report.model_dump())
+            return _with_trace(result, scan_run)
         source = _require(files.source, "source code (zip) containing secai_target.yaml")
         if not (source / "secai_target.yaml").exists():
             raise RunError("Dynamic scan needs a secai_target.yaml at the root of the uploaded source "
@@ -412,7 +455,6 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
                            "attack-surface map (or use agent mode, which discovers the attack surface itself).")
         if shutil.which("docker") is None:
             raise RunError("Docker is required to run the scan safely in a sandbox.")
-        scan_dir = workdir / "dynamic_scan"
         if agent:
             # The web scan runs the planner (breadth-first over the attack surface) with its own raised budget,
             # not the single-loop agent_scan. Recompute lim against PLANNER_WEB_DEFAULTS so an unset max-tokens /
