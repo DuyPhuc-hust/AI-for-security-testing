@@ -4661,3 +4661,15 @@ secai --agent scan src/                                                         
 ```
 
 **Test.** `tests/test_blackbox_scan.py` (3: contract của `url_transport` + ghim host + black-box dùng đúng transport và bỏ các tool nguồn), `tests/test_web_options.py` (thêm 5: validate URL ở biên API, web dispatch `agent_scan(None, base_url=…)` không cần Docker, cổng uỷ quyền, `_web_seed`, UI phơi 3 ô). Black-box + CLI + dynamic-scan + agent + web suite: **171 passed**.
+
+## 2026-12-23 (tiếp 3): rà soát kỹ + làm cứng black-box trước khi merge
+
+**Rà soát.** Audit code-level + **kiểm chứng thực nghiệm** (server HTTP local thật, không mock): 302 trỏ off-host **không** bị theo (host-pin giữ với `requests` thật), Set-Cookie trùng được giữ, base64 round-trip đúng; luồng **login seed → cookie → request xác thực** chạy end-to-end tới `/me`. Một reviewer độc lập (subagent đọc toàn bộ diff + code xung quanh, verify ghim host bằng `urlsplit` trên `//evil`, `/@evil`, `/..//evil`, `/%2F%2Fevil`…) kết luận: **host-pinning và cổng uỷ quyền đều vững, fail-closed, không có đường vòng; không bug correctness**. Chỉ còn 3 điểm robustness, đã vá:
+
+1. **TLS-verify + timeout hardcode → cho override.** `url_transport(timeout=10, verify_tls=True)` trước đây không chỉnh được — target staging/nội bộ thường self-signed hoặc chậm. Thêm CLI `--insecure` (bỏ verify TLS) + `--timeout SECONDS` (mặc định 10); web có ô tick "Allow a self-signed / untrusted TLS cert" + option `timeout` (validate 1–120s ở biên API). Thread qua `agent_scan(verify_tls=…, request_timeout=…)` → `url_transport`. Mặc định vẫn verify (secure-by-default).
+2. **CLI `_load_seed` bắt `yaml.YAMLError`/`OSError`** → `SystemExit` sạch thay vì traceback thô (đồng bộ với `_web_seed` bên web).
+3. **Khai báo `requests>=2.31` trong pyproject** — trước chỉ có nhờ `semgrep` kéo gián tiếp; cài sạch mà đồ thị phụ thuộc rụng nó sẽ `ModuleNotFoundError` ngay lần scan black-box đầu.
+
+(Hai nit thẩm mỹ reviewer nêu — card hiện trần planner 200 nhưng black-box dùng single-loop 80; vừa upload source vừa nhập URL thì URL thắng — để lại, vô hại, `collect()` đã nén giá trị mặc định nên ngân sách vẫn đúng.)
+
+**Test.** `tests/test_blackbox_scan.py` nay 8 (thêm: integration server-thật khoá host-pin + login replay; 6 cổng CLI fail-closed gồm scheme; `_load_seed` lỗi YAML sạch; CLI wiring `--insecure/--timeout`; passthrough `verify_tls/timeout` tới transport). `tests/test_web_options.py` thêm validate timeout + passthrough `verify_tls/request_timeout` + ô insecure. Full fast suite xanh.

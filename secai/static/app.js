@@ -416,6 +416,7 @@ function renderRun() {
     // black-box mode; the authorisation box is then required (a live target is not the sandbox a source build gives).
     const scanUrl = h("input", { type: "url", class: "num-wide", placeholder: "https://target.example (blank: scan uploaded source)" });
     const scanAuthorize = h("input", { type: "checkbox" });
+    const scanInsecure = h("input", { type: "checkbox" });
     const scanSeed = h("textarea", { rows: 3, class: "num-wide",
       placeholder: "optional login seed (YAML): a `seed:` block with login + users, and a `description:`" });
     const agentBox = h("input", { type: "checkbox" });
@@ -452,6 +453,7 @@ function renderRun() {
       const o = { max_requests: Number(scanMaxReq.value) || 400, max_probes: Number(scanMaxProbes.value) || 60,
                   max_probes_per_entry: Number(scanMaxPerEntry.value) || 3, rounds: Number(scanRounds.value) || 2 };
       if (scanUrl.value.trim()) { o.url = scanUrl.value.trim(); o.authorize = scanAuthorize.checked;
+        if (scanInsecure.checked) o.insecure = true;
         if (scanSeed.value.trim()) o.seed = scanSeed.value; }
       return o;
     };
@@ -480,6 +482,7 @@ function renderRun() {
             h("p", { class: "note" }, "Black-box: scan a live URL instead of uploaded source (no secai_target.yaml, no sandbox). Agent-only."),
             h("label", { class: "field" }, "Live target URL", scanUrl),
             h("label", { class: "check" }, scanAuthorize, "I am authorised to security-test this live target"),
+            h("label", { class: "check" }, scanInsecure, "Allow a self-signed / untrusted TLS cert (staging, internal)"),
             h("label", { class: "field" }, "Seed logins (optional)", scanSeed)) : null,
           AUTO[key] ? h("div", {},
             h("p", { class: "note" }, "Runs in advanced mode automatically: " + AUTO[key] + "."),

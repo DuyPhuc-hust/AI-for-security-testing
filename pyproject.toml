@@ -20,6 +20,7 @@ dependencies = [
     "uvicorn[standard]>=0.30",
     "python-multipart>=0.0.9",
     "httpx>=0.27",
+    "requests>=2.31",         # secai/agent.py url_transport: host-pinned HTTP to a live black-box target (keeps duplicate Set-Cookie via raw.headers)
     "unidiff>=0.7.5",
     "pygments>=2.15",         # secai/languages.py: 600 language recognisers (BSD-2-Clause)
     "tomli>=2.0; python_version < '3.11'",

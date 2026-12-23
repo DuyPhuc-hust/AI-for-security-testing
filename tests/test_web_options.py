@@ -177,6 +177,9 @@ def test_url_scan_options_are_validated_at_the_api_boundary():
     assert "http://" in validate_options("scan", {**ok, "url": "ftp://t.example"})
     assert "agent-only" in validate_options("scan", {**ok, "agent": False})
     assert "authoris" in validate_options("scan", {**ok, "authorize": False}).lower()
+    assert validate_options("scan", {**ok, "timeout": 30}) is None
+    assert "options.timeout" in validate_options("scan", {**ok, "timeout": 0})
+    assert "options.timeout" in validate_options("scan", {**ok, "timeout": 999})
 
 
 def test_web_black_box_scan_dispatches_agent_scan_with_the_url(monkeypatch, tmp_path):
@@ -209,14 +212,15 @@ def test_web_black_box_scan_dispatches_agent_scan_with_the_url(monkeypatch, tmp_
         provider, model, usage = "f", "f", {"input_tokens": 0, "output_tokens": 0, "calls": 0}
 
     res = svc.run_module("scan", files, [],
-                         {"agent": True, "authorize": True, "url": "https://target.example",
-                          "seed": "description: demo\nseed:\n  users:\n    alice: {id: 1}\n"},
+                         {"agent": True, "authorize": True, "url": "https://target.example", "insecure": True,
+                          "timeout": 25, "seed": "description: demo\nseed:\n  users:\n    alice: {id: 1}\n"},
                          L(), tmp_path / "w", {})
     assert seen["target"] is None                       # black-box: no source tree
     assert seen["base_url"] == "https://target.example"
     assert seen["entry_points"] == []
     assert seen["description"] == "demo"
     assert seen["seed"] == {"users": {"alice": {"id": 1}}}
+    assert seen["verify_tls"] is False and seen["request_timeout"] == 25.0   # TLS / timeout knobs flow through
     assert "agent" in res.data                           # the run trace is attached
 
 
@@ -251,6 +255,7 @@ def test_the_ui_scan_card_exposes_the_black_box_url_controls():
     """The scan card lets you type a live URL, tick authorisation and paste a seed; entering a URL forces agent
     mode on (black-box is agent-only) and the Run button then gates on the authorisation box, not on source."""
     assert "const scanUrl =" in UI and "const scanAuthorize =" in UI and "const scanSeed =" in UI
+    assert "const scanInsecure =" in UI and "o.insecure = true" in UI    # allow a self-signed staging cert
     assert "o.url =" in UI and "o.authorize =" in UI and "o.seed =" in UI
     assert "agentBox.checked || (key === \"scan\" && scanUrl.value.trim().length > 0)" in UI   # URL forces agent
     assert "scanUrl.oninput = sync" in UI and "scanAuthorize.onchange = sync" in UI             # live button gate

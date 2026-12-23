@@ -364,9 +364,12 @@ def _load_seed(path) -> tuple[dict, str]:
     if path is None:
         return {}, ""
     import yaml
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError) as e:
+        raise SystemExit(f"error: --seed {path}: {e}")
     if not isinstance(data, dict):
-        raise SystemExit(f"error: --seed {path}: expected a YAML mapping")
+        raise SystemExit(f"error: --seed {path}: expected a YAML mapping (a `seed:` block and an optional `description:`)")
     return data.get("seed", data), data.get("description", "")
 
 
@@ -420,6 +423,7 @@ def _scan(args, llm):
         scan_report, run = agents.agent_scan(None, llm, [], work_dir, base_url=args.url, seed=seed,
                                              description=description, max_requests=args.max_requests,
                                              skills=args.skills or not args.no_skills, mcp_servers=mcp_servers,
+                                             verify_tls=not args.insecure, request_timeout=args.timeout,
                                              **_limits(args))
         _save_trace(args, "dynamic_scan", run)
     elif args.agent:
@@ -706,6 +710,11 @@ def main(argv: list[str] | None = None) -> int:
                     help="with --url: a YAML file carrying a 'seed' block (login spec + users) and optional "
                          "'description', so the agent can authenticate; same shape as a manifest's (see "
                          "samples/vuln_shop/secai_target.yaml).")
+    sc.add_argument("--insecure", action="store_true",
+                    help="with --url: do NOT verify the target's TLS certificate (for a staging/internal host with a "
+                         "self-signed or untrusted cert). Off by default - certificates are verified.")
+    sc.add_argument("--timeout", type=float, default=10.0, metavar="SECONDS",
+                    help="with --url: per-request timeout in seconds (default 10). Raise it for a slow target.")
     sc.add_argument("--max-requests", type=int, default=800, help="hard cap on requests the scan may send")
     sc.add_argument("--max-probes", type=int, default=120, help="hard cap on total probes planned")
     sc.add_argument("--max-probes-per-entry", type=int, default=5, help="hard cap on probes per entry point")

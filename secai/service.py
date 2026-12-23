@@ -71,6 +71,10 @@ def validate_options(module: str, options: dict) -> str | None:
             return "A URL (black-box) scan is agent-only - turn on agent mode"
         if not options.get("authorize"):
             return "Tick the authorisation box: a URL scan hits a live target you must be permitted to test"
+        if "timeout" in options:
+            t = options["timeout"]
+            if isinstance(t, bool) or not isinstance(t, (int, float)) or not (1 <= t <= 120):
+                return f"options.timeout must be a number of seconds between 1 and 120, got {t!r}"
     for name, (lo, hi) in _NUMERIC_OPTIONS.get(module, {}).items():
         if name not in options:
             continue
@@ -438,6 +442,8 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
                                                       description=description,
                                                       max_requests=int(options.get("max_requests", 400)),
                                                       skills=bool(options.get("skills")),
+                                                      verify_tls=not options.get("insecure"),
+                                                      request_timeout=float(options.get("timeout", 10.0)),
                                                       **_agent_limits(options))
             result = Result(report.scan_markdown(scan_report, scan_dir), scan_report.model_dump())
             return _with_trace(result, scan_run)

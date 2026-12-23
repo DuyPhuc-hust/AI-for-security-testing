@@ -991,7 +991,8 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
                run_id: str | None = None, allow_shell: bool = False, allow_tools: bool = True,
                skills: bool = False, fixed_target: Path | None = None, shell_allow: list[list[str]] | None = None,
                shell_max_risk: str | None = None, mcp_servers: list[dict] | None = None,
-               base_url: str | None = None, seed: dict | None = None, description: str = "", **limits) -> tuple[ScanReport, AgentRun]:
+               base_url: str | None = None, seed: dict | None = None, description: str = "",
+               verify_tls: bool = True, request_timeout: float = 10.0, **limits) -> tuple[ScanReport, AgentRun]:
     """`base_url` (black-box mode, `secai scan --url https://host[:port]`): instead of building the target from
     source and running it in a sandboxed container, send every request to a live target the operator is
     authorised to test, through `url_transport` (host-pinned, no redirects off-host). There is no source to read
@@ -1111,7 +1112,8 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
             f"{surface}{extra}Request budget: {max_requests}. Scan it, then submit the report.")
     if url_mode:
         from .oracles import oracle_tool
-        http = TargetHTTP(url_transport(base_url), target_seed, max_requests, work_dir / "requests.log")
+        http = TargetHTTP(url_transport(base_url, timeout=request_timeout, verify_tls=verify_tls),
+                          target_seed, max_requests, work_dir / "requests.log")
         tools = [http.tool(), oracle_tool(http)]      # no file_tools (no source), no shell/scanner (no container)
         if mcp_servers:
             from .mcp_client import mcp_tools
