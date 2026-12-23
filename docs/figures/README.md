@@ -17,6 +17,16 @@ local `secai serve` web app.
 | `fig4_6_code_union.png` | 4.6 | M4 SAST/LLM/union recall (N=100) |
 | `fig4_7_sevra_vs_frontier.png` | 4.7 | M4 SEVRA recall on reconstructed malicious PRs vs frontier (N = 119) |
 
+Black-box URL scan (M5), for the implementation chapter — the web form that runs an agent scan against a
+live URL with no source (captured 2026-12-23, `secai serve`, no scan run):
+
+| File | Figure | Shows |
+|---|---|---|
+| `web_blackbox_scan_card_light.png` | 3.x | Dynamic-scan card, Options open: live-URL field, authorisation tick, allow-self-signed-TLS tick, seed-login YAML; badge "black-box (live URL)", Run enabled (light) |
+| `web_blackbox_scan_card_dark.png` | 3.x | the same card in dark mode |
+| `web_blackbox_scan_runtab_light.png` | 3.x | the whole Run-modules tab for context (light) |
+| `web_blackbox_scan_runtab_dark.png` | 3.x | the whole Run-modules tab (dark) |
+
 The DSVW screenshot is a crop of the summary header and findings table; the other screenshots show
 the wider page and may need cropping before typesetting. All were captured headless via
 Playwright (`channel=chrome`) against a read-only `secai serve` on the stored runs.
