@@ -37,7 +37,10 @@ from .models import Policy
 
 T = TypeVar("T", bound=BaseModel)
 
-DEFAULT_MAX_STEPS = 30
+DEFAULT_MAX_STEPS = 80           # single-loop step ceiling; raised 30->80 on 2026-12-23 after measuring that
+                                 # every default-budget vuln_shop run stopped at max_steps (never at the token
+                                 # or time ceiling, never by the model submitting early), so steps was the one
+                                 # binding limit; the planner path overrides this with PLANNER_DEFAULT_MAX_STEPS
 DEFAULT_MAX_TOKENS = 600_000     # input + output tokens across the whole run (a ceiling, not a target)
 DEFAULT_TIMEOUT = 1800           # seconds of wall-clock time
 MAX_TOOL_RESULT_CHARS = 8000
