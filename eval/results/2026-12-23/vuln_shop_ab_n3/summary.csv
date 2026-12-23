@@ -1,0 +1,7 @@
+arm,run,dynamic
+with,1,10/14
+with,2,10/14
+with,3,8/14
+without,1,9/14
+without,2,12/14
+without,3,10/14

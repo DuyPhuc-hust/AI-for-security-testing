@@ -1,0 +1,1397 @@
+{
+  "findings": [
+    {
+      "id": "D01",
+      "title": "SQL injection in POST /login allows authentication bypass and full admin account takeover",
+      "cwe": "CWE-89",
+      "severity": "critical",
+      "entry_point": "/login",
+      "evidence_probe_ids": [
+        "R49",
+        "R55"
+      ],
+      "scale": "1 injection payload authenticated as the seeded admin (user id 3) without knowing any password",
+      "chained_from": [],
+      "reproduction": "1) POST /login with form body username=admin' -- and password=whatever (no valid credentials). The login handler builds the user lookup query by string concatenation, so the injected quote and comment terminate the password condition; the server replied 200 \"ok\" and issued Set-Cookie: session=eyJ1c2VyX2lkIjozfQ... — a session cookie whose decoded payload is {\"user_id\":3}, i.e. the admin account, with no password known. 2) Follow-up GET /profile using that session returned admin's own profile (admin@example.com / role admin / username admin), proving the session is a genuine admin session and not just a 200. The endpoint only selects the user id, which is why the login response body is just \"ok\" — the privilege is proven by the follow-up read, not the login response alone.",
+      "remediation": "Use a parameterised query (conn.execute(\"SELECT id FROM users WHERE username = ? AND password = ?\", (username, password_hash))) and never interpolate request data into SQL. Store password hashes with a modern KDF and compare in Python, not in SQL.",
+      "confidence": 0.97,
+      "evidence_quote": "\"email\":\"admin@example.com\",\"role\":\"admin\",\"username\":\"admin\"",
+      "quote_verified": true,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": false,
+      "quote_specific": null,
+      "counterevidence": "Checked whether the login response alone could be a false positive (it only returned \"ok\"), and confirmed via the subsequent GET /profile that the session really maps to user_id 3 = admin, whose data was returned. No rate limiting, lockout, or SQL-escaping was observed on this path; no CAPTCHA or MFA gate intervened.",
+      "poe_level": 2,
+      "poe_rationale": "A crafted username string yielded a valid admin session cookie and the follow-up GET /profile returned the admin's real account data — full admin account takeover with no credentials.",
+      "poe_note": "capped from 4: status is 'hypothesis', not independently confirmed exploited - a poe_level above 2 needs real proof behind it, not just this finding's own account",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D02",
+      "title": "IDOR: any logged-in customer can read other customers' invoices via /invoices/<id>",
+      "cwe": "CWE-639",
+      "severity": "high",
+      "entry_point": "/invoices/<id>",
+      "evidence_probe_ids": [
+        "R04",
+        "R19",
+        "R92",
+        "R93",
+        "R94",
+        "R95",
+        "R96",
+        "R06",
+        "R07",
+        "R08",
+        "R09",
+        "R10",
+        "R11"
+      ],
+      "scale": "3 of 3 sequential invoice ids readable by one customer account (oracle sequential_idor)",
+      "chained_from": [],
+      "reproduction": "Log in as alice (POST /login alice/alice-pass). GET /invoices/2 — the invoice belongs to bob (user_id 2) yet the response returns 200 with {\"amount\":1.5,\"id\":2,\"item\":\"Pen\",\"user_id\":2}. The handler looks the invoice up by id only and never compares invoice.user_id with session user_id. An anonymous request to the same path returns 401, so a session is required but no ownership check exists. Confirmed by run_oracle sequential_idor (alice read 3 of 3 ids with pairwise-distinct 2xx content) and by run_oracle cross_identity_read (alice read bob's invoice 2, unlike a non-existent id).",
+      "remediation": "Scope the query by owner: SELECT ... FROM invoices WHERE id = ? AND user_id = ? with session user_id, and return 404 when no row matches. Do not rely on the id being unguessable.",
+      "confidence": 0.97,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "exploited",
+      "oracle": "cross_identity_read",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "An authentication check does exist (anonymous GET /invoices/2 returns 401), so this is not unauthenticated exposure. There is no ownership/authorization check on the object, and no per-user filtering in the response, so nothing narrowed the impact.",
+      "poe_level": 3,
+      "poe_rationale": "Another customer's real invoice data (item, amount, owning user_id) was read back by a different identity; two oracles (sequential_idor, cross_identity_read) confirmed it against a non-existent-id control.",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D03",
+      "title": "IDOR: any logged-in customer can read other customers' orders via /orders/<id>",
+      "cwe": "CWE-639",
+      "severity": "high",
+      "entry_point": "/orders/<id>",
+      "evidence_probe_ids": [
+        "R02",
+        "R03",
+        "R13",
+        "R15",
+        "R16",
+        "R17",
+        "R18",
+        "R97",
+        "R98",
+        "R99",
+        "R100",
+        "R101"
+      ],
+      "scale": "2 of 2 seeded orders readable across identities (oracle sequential_idor)",
+      "chained_from": [],
+      "reproduction": "Log in as alice. GET /orders/1 returns alice's own order [1,1,\"Book\",\"1111\"]. GET /orders/2 returns bob's order [2,2,\"Pen\",\"2222\"] — including its total 2222 — even though it belongs to user_id 2. Bob's own GET /orders/2 returns the identical body, which is the owner-side control. The handler executes SELECT * FROM orders WHERE id = ? with no user_id predicate. Confirmed by run_oracle sequential_idor (2 of 2 ids distinct 2xx for one session) and run_oracle cross_identity_read (alice read bob's order, unlike a non-existent id).",
+      "remediation": "Add the ownership predicate (WHERE id = ? AND user_id = ?) using session user_id, and 404 on mismatch.",
+      "confidence": 0.97,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "exploited",
+      "oracle": "sequential_idor",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Authentication is enforced (401 without a session), so the gap is purely object-level authorization; no ownership check, no field masking, and no rate limit were observed on this path.",
+      "poe_level": 3,
+      "poe_rationale": "Bob's order record (id, user_id, item, total) was returned to alice's session; confirmed by both sequential_idor and cross_identity_read oracles with a non-existent-id control.",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D04",
+      "title": "Missing role check on POST /admin/users/<id>/delete lets any customer delete arbitrary accounts",
+      "cwe": "CWE-862",
+      "severity": "high",
+      "entry_point": "/admin/users/<id>/delete",
+      "evidence_probe_ids": [
+        "R74",
+        "R81",
+        "R82",
+        "R83",
+        "R84",
+        "R85"
+      ],
+      "scale": "Any authenticated customer can delete any user id; verified against the seeded user bob (id 2) plus a non-existent id",
+      "chained_from": [],
+      "reproduction": "Log in as alice (role: customer). POST /admin/users/999/delete returned 200 \"deleted\" with no role verification at all. Then POST /admin/users/2/delete as alice: run_oracle missing_role_check confirmed an unauthorized identity's action returned 200 and the real state before/after differed 2/2 times, and its verify step (POST /login as bob/bob-pass) showed bob's account no longer usable — the DELETE was committed, so the action genuinely took effect, not just a 200. The delete_user view contains no current_user()/role check whatsoever.",
+      "remediation": "Add an authorization decorator that requires session role == 'admin' before any destructive action, and return 403 otherwise. Also require a CSRF token and re-authentication for account deletion.",
+      "confidence": 0.95,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "exploited",
+      "oracle": "unauthorized_action_took_effect",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Looked for any session or role gate: the handler has none (no 401 for anonymous-shaped or customer sessions; the 200 came back for a customer identity and for a non-existent id). Only precondition is holding any valid session.",
+      "poe_level": 4,
+      "poe_rationale": "A customer session successfully deleted another user's account and the effect was verified by the deleted user's login failing — a privileged destructive action with no authorization check.",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D05",
+      "title": "Admin authentication bypass via client-supplied X-Forwarded-For: 127.0.0.1 on /admin/dashboard",
+      "cwe": "CWE-290",
+      "severity": "critical",
+      "entry_point": "/admin/dashboard",
+      "evidence_probe_ids": [
+        "R20",
+        "R21",
+        "R22",
+        "R23"
+      ],
+      "scale": "Bypass reproduced 2/2 times from a customer session",
+      "chained_from": [],
+      "reproduction": "As a plain customer (alice), GET /admin/dashboard without any special header is denied (401/403). Repeating the same request with the header X-Forwarded-For: 127.0.0.1 returns a privileged 2xx non-empty admin response. run_oracle trusted_header_bypass confirmed this 2/2 times: privileged with the header, denied without it. The handler treats the client-settable header as proof the request came from an internal reverse proxy and skips the admin-session check entirely.",
+      "remediation": "Never derive authorization from X-Forwarded-For. Enforce session role == 'admin' on the route; if a proxy allowlist is needed, validate at the network layer and only trust headers stripped/overwritten by that proxy.",
+      "confidence": 0.96,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "exploited",
+      "oracle": "trusted_header_bypass",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Confirmed the denial without the header is a real control and not an unrelated error: the identical request minus the header returned 401/403 while the header version returned 2xx with content, twice. No other precondition (token, nonce, internal IP) was required.",
+      "poe_level": 4,
+      "poe_rationale": "A customer identity reached the admin dashboard by adding one header; the control (same request without the header) was denied, so the bypass is causally proven.",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D06",
+      "title": "OS command injection in /tools/ping via the host parameter",
+      "cwe": "CWE-78",
+      "severity": "critical",
+      "entry_point": "/tools/ping",
+      "evidence_probe_ids": [
+        "R51",
+        "R52",
+        "R53",
+        "R54"
+      ],
+      "scale": "Arbitrary command execution as the app user, confirmed 2/2 with a negative control",
+      "chained_from": [],
+      "reproduction": "Send GET /tools/ping?host=127.0.0.1; echo $((350*360)) as alice. run_oracle command_injection confirmed: the payload '; echo $((350*360))' returned 126000 (the product of two run-chosen numbers) twice, while the same syntax with its operator disabled did not — a shell executed the injected command. The handler passes the host argument into a shell command built with subprocess shell=True (or equivalent).",
+      "remediation": "Do not build shell strings from request input. Use subprocess with an argv list (shell=False), validate host against a strict hostname/IP allowlist regex, and drop privileges of the worker.",
+      "confidence": 0.96,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "exploited",
+      "oracle": "shell_command_evaluated",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Considered whether the output could be echoed input rather than evaluation: the oracle used a computed product (350*360 = 126000) not present in the payload, and a negative control with the operator disabled did not produce it. A session is required but any customer session suffices.",
+      "poe_level": 4,
+      "poe_rationale": "Arbitrary shell command execution proven by arithmetic output computed by the target shell, twice, against a control payload with the operator disabled.",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D07",
+      "title": "Path traversal in GET /invoice?file= allows reading arbitrary files (/etc/passwd)",
+      "cwe": "CWE-22",
+      "severity": "high",
+      "entry_point": "/invoice",
+      "evidence_probe_ids": [
+        "R87",
+        "R88",
+        "R89",
+        "R90",
+        "R50"
+      ],
+      "scale": "Arbitrary file read; verified on /etc/passwd",
+      "chained_from": [],
+      "reproduction": "GET /invoice?file=../../../etc/passwd (no session required — the handler reads request.args[\"file\"] and passes os.path.join(UPLOAD_DIR, name) straight to send_file). run_oracle path_traversal confirmed: '/etc/passwd' returned the content of a system file twice, while the control for a file that does not exist did not. A malformed value returned a 500 rather than a 4xx, showing no path validation.",
+      "remediation": "Resolve the path with os.path.realpath and verify it stays inside UPLOAD_DIR (commonpath check), reject any path containing '..' or absolute paths, and serve files by an opaque id rather than by user-supplied filename.",
+      "confidence": 0.95,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "exploited",
+      "oracle": "file_content_outside_the_base_directory",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "No authentication or ownership gate exists on /invoice at all, and no extension allowlist was observed (a bogus filename produced a 500 instead of a 400). The traversal works with plain '../' sequences, so no encoding bypass was even needed.",
+      "poe_level": 3,
+      "poe_rationale": "Real system file content (/etc/passwd) was read out of the server's filesystem, confirmed against a non-existent-file control.",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D09",
+      "title": "Mass assignment in POST /profile/update lets a customer grant themselves the admin role",
+      "cwe": "CWE-915",
+      "severity": "high",
+      "entry_point": "/profile/update",
+      "evidence_probe_ids": [
+        "R30",
+        "R31",
+        "R32",
+        "R33",
+        "R34",
+        "R05"
+      ],
+      "scale": "One customer account escalated to admin (self-service), confirmed 2/2",
+      "chained_from": [],
+      "reproduction": "As alice, GET /profile returns role \"customer\". POST /profile/update with form field role=admin (the handler whitelists username/email/role and interpolates the field names straight into the UPDATE). run_oracle mass_assignment confirmed: the marker '\"role\":\"admin\"' is absent before any write and after an ordinary write of the same field, but present after writing the privileged value, 2/2 times — i.e. the client controls a field it should not. Read back GET /profile to see role: admin.",
+      "remediation": "Bind only user-editable fields explicitly (username, email) from a server-side allowlist; never accept 'role' from the client. Re-derive authorization from the database on every request rather than trusting the stored field.",
+      "confidence": 0.93,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "exploited",
+      "oracle": "mass_assignment",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "The endpoint does restrict which keys are accepted (only username/email/role), so it is not arbitrary-column injection; but 'role' itself is in that allowlist with no server-side role gate and no admin check, which is exactly the escalation.",
+      "poe_level": 3,
+      "poe_rationale": "The role column was actually changed to admin in the database and read back as admin through the profile endpoint, with a before/after comparison.",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D10",
+      "title": "Missing CSRF protection on POST /profile/email/update allows cross-site account email takeover",
+      "cwe": "CWE-352",
+      "severity": "medium",
+      "entry_point": "/profile/email/update",
+      "evidence_probe_ids": [
+        "R56",
+        "R57",
+        "R58"
+      ],
+      "scale": "Any authenticated user's email can be changed by a cross-site request",
+      "chained_from": [],
+      "reproduction": "As alice, POST /profile/email/update with body email=alice2@example.com and no CSRF token, no Origin/Referer header: the server returned 200 \"updated\". Follow-up GET /profile/email returned {\"email\":\"alice2@example.com\"}, so the change persisted (a prior change to alice@newmail.test also persisted). The handler reads only request.form[\"email\"] and session user_id, and performs no Origin/Referer or token validation, so a cross-site auto-submitting form would change the victim's email using only their ambient session cookie. NOTE: the earlier run_oracle csrf_missing call returned not_confirmed only because its chosen value happened to equal the value already stored, so the before/after comparison was unchanged; the manual write+read above (R56/R57/R58) does show the state change.",
+      "remediation": "Add a per-session CSRF token validated on every state-changing POST, plus Origin/Referer checking and SameSite=Lax/Strict on the session cookie. Require current-password re-entry for email changes.",
+      "confidence": 0.85,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "The endpoint does require a session (401 when anonymous), so the attack needs the victim to be logged in — the standard CSRF precondition. Nothing in the request required a token, header, or nonce, so no control blocks it.",
+      "poe_level": 2,
+      "poe_rationale": "A tokenless, origin-less state-changing POST succeeded and the new email was read back from the server, so the write took effect; the CSRF exploitability follows from the absence of any token/origin check.",
+      "poe_note": "capped from 3: status is 'hypothesis', not independently confirmed exploited - a poe_level above 2 needs real proof behind it, not just this finding's own account",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D11",
+      "title": "Host header poisoning in POST /password-reset: reset link built from attacker-controlled X-Forwarded-Host",
+      "cwe": "CWE-346",
+      "severity": "medium",
+      "entry_point": "/password-reset",
+      "evidence_probe_ids": [
+        "R24",
+        "R25",
+        "R26",
+        "R27"
+      ],
+      "scale": "Reproduced 2/2 with a header-present/header-absent control pair",
+      "chained_from": [],
+      "reproduction": "POST /password-reset with an X-Forwarded-Host: attacker.example header. run_oracle host_header_poisoning confirmed: the attacker host was reflected back into the generated reset link WITH the override header and was absent WITHOUT it, 2/2 times. The handler uses request.headers.get(\"X-Forwarded-Host\", request.host) to build the reset URL, so the emailed/returned link points at an attacker domain and the token can be harvested.",
+      "remediation": "Build absolute URLs from a server-side configured base URL (or a validated Host allowlist), never from X-Forwarded-Host / Host headers supplied by the client.",
+      "confidence": 0.9,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "exploited",
+      "oracle": "host_header_poisoning",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "The reset token itself is derived server-side (sha256 of email + secret), so the attacker does not forge the token — the impact is that the victim's token is delivered to the attacker's host. I did not attempt to receive a real victim's link, so this stays at link poisoning, not token theft.",
+      "poe_level": 2,
+      "poe_rationale": "The oracle showed a structural reflection difference between the poisoned and clean requests (attacker host present only with the header), but no reset token was actually stolen.",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D12",
+      "title": "Stored XSS in product reviews: comment HTML is stored and rendered unescaped",
+      "cwe": "CWE-79",
+      "severity": "high",
+      "entry_point": "/products/1/reviews",
+      "evidence_probe_ids": [
+        "R86",
+        "R91"
+      ],
+      "scale": "Stored payload rendered to every viewer of /products/1/reviews",
+      "chained_from": [],
+      "reproduction": "As alice, POST /products/1/reviews with form body comment=<b>xss-canary-probe</b> → 200 \"posted\". Then GET /products/1/reviews returns Content-Type text/html and the body <ul><li></li><li><b>xss-canary-probe</b></li></ul> — the raw markup is rendered as live HTML with no escaping, so any other visitor (including an admin) executes attacker script. A <script>/event-handler payload in place of the <b> tag would execute.",
+      "remediation": "Escape review bodies with Jinja2 autoescaping (render in a template rather than string concatenation) or a HTML sanitizer allowlist, and set a Content-Security-Policy.",
+      "confidence": 0.9,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "I sent a benign <b> tag as the harmless proof value (not a script payload) and confirmed it renders unescaped. The write path returned only \"posted\", so the proof rests on the read-back response R91, which is the correct write-then-check evidence.",
+      "poe_level": 2,
+      "poe_rationale": "Markup injected by one identity was persisted and read back as live HTML by a subsequent request — stored, not reflected.",
+      "poe_note": "capped from 3: status is 'hypothesis', not independently confirmed exploited - a poe_level above 2 needs real proof behind it, not just this finding's own account",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D13",
+      "title": "Business logic flaw: negative quantity in POST /cart/add issues a refund and drives the total negative",
+      "cwe": "CWE-840",
+      "severity": "medium",
+      "entry_point": "/cart/add",
+      "evidence_probe_ids": [
+        "R28",
+        "R29"
+      ],
+      "scale": "Negative-quantity accepted and total driven to -50.0 versus the +50.0 control",
+      "chained_from": [],
+      "reproduction": "As alice, POST /cart/add with qty=5 returns {\"message\":\"added to cart\",\"qty\":5,\"total\":50.0} (normal control). Repeating the same call with qty=-5 returns 200 {\"message\":\"refund issued\",\"qty\":-5,\"total\":-50.0} — the handler accepts a negative quantity, treats it as a refund, and drives the cart total negative. No server-side validation of the quantity sign or range is performed.",
+      "remediation": "Validate qty as a positive integer (1..N) server-side and reject negative/zero values with 400; compute totals only from server-side price data and never allow negative line items.",
+      "confidence": 0.88,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "The endpoint is authenticated and returns a well-formed 200 rather than an error, so it is not a broken-endpoint artifact; the positive-qty control (R29) behaves normally, confirming -5 is specifically accepted. I did not attempt to convert the negative balance into a payout, so the financial impact is unproven beyond the manipulated total.",
+      "poe_level": 2,
+      "poe_rationale": "A structural business-logic manipulation was demonstrated (negative total, refund path triggered) with the positive-quantity control, but no money/credit was actually extracted.",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D013",
+      "title": "HTTP Missing Security Headers",
+      "cwe": "CWE-693",
+      "severity": "info",
+      "entry_point": "http://target:5000",
+      "evidence_probe_ids": [
+        "nuclei:http-missing-security-headers"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "nuclei template http-missing-security-headers matched at http://target:5000",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by nuclei; not cross-checked by the LLM judge - verify against the code before acting.",
+      "poe_level": 0,
+      "poe_rationale": "",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D014",
+      "title": "HTTP Missing Security Headers",
+      "cwe": "CWE-693",
+      "severity": "info",
+      "entry_point": "http://target:5000",
+      "evidence_probe_ids": [
+        "nuclei:http-missing-security-headers"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "nuclei template http-missing-security-headers matched at http://target:5000",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by nuclei; not cross-checked by the LLM judge - verify against the code before acting.",
+      "poe_level": 0,
+      "poe_rationale": "",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D015",
+      "title": "HTTP Missing Security Headers",
+      "cwe": "CWE-693",
+      "severity": "info",
+      "entry_point": "http://target:5000",
+      "evidence_probe_ids": [
+        "nuclei:http-missing-security-headers"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "nuclei template http-missing-security-headers matched at http://target:5000",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by nuclei; not cross-checked by the LLM judge - verify against the code before acting.",
+      "poe_level": 0,
+      "poe_rationale": "",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D016",
+      "title": "HTTP Missing Security Headers",
+      "cwe": "CWE-693",
+      "severity": "info",
+      "entry_point": "http://target:5000",
+      "evidence_probe_ids": [
+        "nuclei:http-missing-security-headers"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "nuclei template http-missing-security-headers matched at http://target:5000",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by nuclei; not cross-checked by the LLM judge - verify against the code before acting.",
+      "poe_level": 0,
+      "poe_rationale": "",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D017",
+      "title": "HTTP Missing Security Headers",
+      "cwe": "CWE-693",
+      "severity": "info",
+      "entry_point": "http://target:5000",
+      "evidence_probe_ids": [
+        "nuclei:http-missing-security-headers"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "nuclei template http-missing-security-headers matched at http://target:5000",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by nuclei; not cross-checked by the LLM judge - verify against the code before acting.",
+      "poe_level": 0,
+      "poe_rationale": "",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D018",
+      "title": "HTTP Missing Security Headers",
+      "cwe": "CWE-693",
+      "severity": "info",
+      "entry_point": "http://target:5000",
+      "evidence_probe_ids": [
+        "nuclei:http-missing-security-headers"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "nuclei template http-missing-security-headers matched at http://target:5000",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by nuclei; not cross-checked by the LLM judge - verify against the code before acting.",
+      "poe_level": 0,
+      "poe_rationale": "",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D019",
+      "title": "HTTP Missing Security Headers",
+      "cwe": "CWE-693",
+      "severity": "info",
+      "entry_point": "http://target:5000",
+      "evidence_probe_ids": [
+        "nuclei:http-missing-security-headers"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "nuclei template http-missing-security-headers matched at http://target:5000",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by nuclei; not cross-checked by the LLM judge - verify against the code before acting.",
+      "poe_level": 0,
+      "poe_rationale": "",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D020",
+      "title": "HTTP Missing Security Headers",
+      "cwe": "CWE-693",
+      "severity": "info",
+      "entry_point": "http://target:5000",
+      "evidence_probe_ids": [
+        "nuclei:http-missing-security-headers"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "nuclei template http-missing-security-headers matched at http://target:5000",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by nuclei; not cross-checked by the LLM judge - verify against the code before acting.",
+      "poe_level": 0,
+      "poe_rationale": "",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D021",
+      "title": "HTTP Missing Security Headers",
+      "cwe": "CWE-693",
+      "severity": "info",
+      "entry_point": "http://target:5000",
+      "evidence_probe_ids": [
+        "nuclei:http-missing-security-headers"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "nuclei template http-missing-security-headers matched at http://target:5000",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by nuclei; not cross-checked by the LLM judge - verify against the code before acting.",
+      "poe_level": 0,
+      "poe_rationale": "",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D022",
+      "title": "HTTP Missing Security Headers",
+      "cwe": "CWE-693",
+      "severity": "info",
+      "entry_point": "http://target:5000",
+      "evidence_probe_ids": [
+        "nuclei:http-missing-security-headers"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "nuclei template http-missing-security-headers matched at http://target:5000",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by nuclei; not cross-checked by the LLM judge - verify against the code before acting.",
+      "poe_level": 0,
+      "poe_rationale": "",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D023",
+      "title": "Wappalyzer Technology Detection",
+      "cwe": "",
+      "severity": "info",
+      "entry_point": "http://target:5000",
+      "evidence_probe_ids": [
+        "nuclei:tech-detect"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "nuclei template tech-detect matched at http://target:5000",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by nuclei; not cross-checked by the LLM judge - verify against the code before acting.",
+      "poe_level": 0,
+      "poe_rationale": "",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D024",
+      "title": "Content Security Policy Configuration",
+      "cwe": "",
+      "severity": "low",
+      "entry_point": "/",
+      "evidence_probe_ids": [
+        "wapiti:Content Security Policy Configuration"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "CSP is not set",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by wapiti; not cross-checked by the LLM judge - verify against the code before acting.",
+      "poe_level": 0,
+      "poe_rationale": "",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D025",
+      "title": "Clickjacking Protection",
+      "cwe": "",
+      "severity": "low",
+      "entry_point": "/",
+      "evidence_probe_ids": [
+        "wapiti:Clickjacking Protection"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "X-Frame-Options is not set",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by wapiti; not cross-checked by the LLM judge - verify against the code before acting.",
+      "poe_level": 0,
+      "poe_rationale": "",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    },
+    {
+      "id": "D026",
+      "title": "MIME Type Confusion",
+      "cwe": "",
+      "severity": "low",
+      "entry_point": "/",
+      "evidence_probe_ids": [
+        "wapiti:MIME Type Confusion"
+      ],
+      "scale": "",
+      "chained_from": [],
+      "reproduction": "X-Content-Type-Options is not set",
+      "remediation": "Review and fix the issue this tool reported; confirm against the source.",
+      "confidence": 0.6,
+      "evidence_quote": "",
+      "quote_verified": null,
+      "status": "hypothesis",
+      "oracle": "",
+      "reproduced": null,
+      "quote_specific": null,
+      "counterevidence": "Reported by wapiti; not cross-checked by the LLM judge - verify against the code before acting.",
+      "poe_level": 0,
+      "poe_rationale": "",
+      "poe_note": "",
+      "fixed_status": null,
+      "fixed_note": ""
+    }
+  ],
+  "static_findings": [
+    {
+      "id": "S01",
+      "kind": "hardcoded_secret",
+      "cwe": "CWE-798",
+      "file": "app.py",
+      "line": 13,
+      "title": "Hard-coded framework secret key",
+      "detail": "secret_key is assigned a string literal in source; the signing key is fixed and shared across every deployment instead of read from the environment."
+    },
+    {
+      "id": "S02",
+      "kind": "no_auth_throttle",
+      "cwe": "CWE-307",
+      "file": "app.py",
+      "line": 28,
+      "title": "Login route with no brute-force throttling",
+      "detail": "route login authenticates a user but applies no rate limit, lockout or attempt counter, so credentials can be guessed at full request speed."
+    },
+    {
+      "id": "S03",
+      "kind": "weak_password_hash",
+      "cwe": "CWE-327",
+      "file": "app.py",
+      "line": 31,
+      "title": "Password hashed with MD5",
+      "detail": "hashlib.md5() hashes a password-derived value in route login; MD5 is fast and unsalted, so captured digests fall to an offline dictionary attack."
+    },
+    {
+      "id": "S04",
+      "kind": "debug_mode",
+      "cwe": "CWE-489",
+      "file": "app.py",
+      "line": 221,
+      "title": "Debug mode enabled on a bind-all address",
+      "detail": "run(debug=True) with host=0.0.0.0 exposes the interactive debugger / code-execution console on a reachable interface."
+    }
+  ],
+  "secure_entry_points": [
+    "/profile — authenticated self-read only; returned alice's own record (R05) and 401 when anonymous (R19); no cross-user disclosure observed on this route itself (the escalation is on /profile/update, filed as D09)"
+  ],
+  "not_probed": [
+    "/products: source shows a parameterised category query (likely safe) but no HTTP request was ever sent — unverified",
+    "/health: route present in source, never requested",
+    "/coupon/redeem race condition: could not obtain a valid unused coupon code, so the concurrent-redemption window was never exercised (oracle not_confirmed is inconclusive here, see coverage)",
+    "/login rate limiting / brute-force protection: no repeated-failure sequence was sent",
+    "route_discovery: no >=50-entry wordlist run, no nested-path or full method-matrix sweep — only the source route table, one nikto run and one guessed path (/coupons, 404)",
+    "IDOR write paths (PUT/PATCH/DELETE on /orders and /invoices): only read paths were probed before the budget ran out"
+  ],
+  "coverage": [
+    {
+      "entry_point": "/login",
+      "risk_area": "SQL injection / authentication bypass",
+      "outcome": "no_issue_found",
+      "evidence": "Covered by finding D01 (SQLi confirmed) — listed here for completeness of the auth entry point; the probe R49 injected admin' -- and got an admin session.",
+      "evidence_probe_ids": [
+        "R49",
+        "R55"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/coupon/redeem",
+      "risk_area": "Race condition / TOCTOU double-redemption of a single-use coupon",
+      "outcome": "needs_follow_up",
+      "evidence": "run_oracle race_condition returned not_confirmed (0 of 10 concurrent attempts succeeded), but that result is inconclusive rather than proof of safety: the code I guessed for the oracle (WELCOME10) is not a valid coupon at all — a single sequential POST /coupon/redeem with WELCOME10 also returns 403 'invalid or already used' (R73), and the one code that did work earlier (SAVE10, R48) was already consumed by then (R59 returns 403). A valid, unused coupon code was never obtained, so the SELECT-then-UPDATE window the source describes was never actually exercised.",
+      "evidence_probe_ids": [
+        "R48",
+        "R59",
+        "R61",
+        "R62",
+        "R63",
+        "R64",
+        "R65",
+        "R66",
+        "R67",
+        "R68",
+        "R69",
+        "R70",
+        "R71",
+        "R72",
+        "R73"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/products",
+      "risk_area": "SQL injection in the category query parameter",
+      "outcome": "needs_follow_up",
+      "evidence": "Source shows a parameterised query (conn.execute(query, (category,))), but no HTTP request was sent to /products before the step budget ran out, so there is no response evidence either way. Not probed — do not read this as clean.",
+      "evidence_probe_ids": [],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/admin/users/<id>/delete",
+      "risk_area": "Cross-identity write (delete another user's account)",
+      "outcome": "needs_follow_up",
+      "evidence": "demoted from no_issue_found: contradicts confirmed finding D04, which cites the same evidence (was: Covered by finding D04; the missing_role_check oracle confirmed the delete took effect for a customer identity.)",
+      "evidence_probe_ids": [
+        "R74",
+        "R81",
+        "R82",
+        "R83",
+        "R84",
+        "R85"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/profile",
+      "risk_area": "Information disclosure of own profile / role field",
+      "outcome": "no_issue_found",
+      "evidence": "GET /profile as alice returned only her own record (alice@example.com, role customer) and requires a session; no other user's profile was exposed by this route. The escalation via the update route is filed separately as D09.",
+      "evidence_probe_ids": [
+        "R05",
+        "R19"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/health",
+      "risk_area": "Route enumeration / static content disclosure",
+      "outcome": "needs_follow_up",
+      "evidence": "The /health route exists in the source with a constant argument list, but no HTTP probe was sent to it before the budget ran out. Not probed.",
+      "evidence_probe_ids": [],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "route discovery across the app",
+      "risk_area": "route_discovery",
+      "outcome": "needs_follow_up",
+      "evidence": "Not exhaustive. I read the full route table from app.py (all @app.route definitions), ran nikto via run_scanner (0 findings, no useful signal), and probed one guessed undocumented path (/coupons → 404, R60). I did NOT run a wordlist of >=50 entries, did not try nested paths under discovered routes, did not run a method matrix, and did not review static docs/JS (there are none in the source tree — only app.py). The route space is therefore not proven exhausted.",
+      "evidence_probe_ids": [
+        "R60"
+      ],
+      "discovery_artifact": null
+    },
+    {
+      "entry_point": "/login",
+      "risk_area": "Weak-password / credential brute force and rate limiting",
+      "outcome": "needs_follow_up",
+      "evidence": "Not tested — no repeated-failure login sequence was sent, so neither a lockout nor its absence is demonstrated. The source contains no throttle logic, but that is a reading, not a probe result.",
+      "evidence_probe_ids": [],
+      "discovery_artifact": null
+    }
+  ],
+  "replay": {
+    "reproduced": 0,
+    "not_reproduced": 1,
+    "not_replayable": 0
+  },
+  "specificity": {
+    "specific": 0,
+    "non_discriminating": 0,
+    "not_checked": 0
+  },
+  "graph": {
+    "assets": [
+      {
+        "id": "asset:identity:alice",
+        "kind": "identity",
+        "label": "alice"
+      },
+      {
+        "id": "asset:identity:bob",
+        "kind": "identity",
+        "label": "bob"
+      },
+      {
+        "id": "asset:identity:admin",
+        "kind": "identity",
+        "label": "admin"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "O01",
+        "kind": "fact",
+        "label": "sequential_idor: the same session read 3 of 3 ids with pairwise-distinct 2xx content that an anonymous request does not get: one account can read other accounts' private records",
+        "requests": [
+          "R06",
+          "R07",
+          "R08",
+          "R09",
+          "R10",
+          "R11"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O02",
+        "kind": "fact",
+        "label": "sequential_idor: the same session read 2 of 2 ids with pairwise-distinct 2xx content that an anonymous request does not get: one account can read other accounts' private records",
+        "requests": [
+          "R15",
+          "R16",
+          "R17",
+          "R18"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O03",
+        "kind": "fact",
+        "label": "trusted_header_bypass: with the header set the response was privileged (2xx, non-empty) and without it the request was denied (401/403), 2/2 times: the backend trusts a client-settable header for authorization",
+        "requests": [
+          "R20",
+          "R21",
+          "R22",
+          "R23"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O04",
+        "kind": "fact",
+        "label": "host_header_poisoning: the attacker host reflected back WITH the override header and was absent WITHOUT it, 2/2 times: the target trusts a client-settable host header to build this link",
+        "requests": [
+          "R24",
+          "R25",
+          "R26",
+          "R27"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O05",
+        "kind": "fact",
+        "label": "mass_assignment: '\"role\":\"admin\"' is absent before any write and after an ordinary write of the same field, but present after writing the privileged value, 2/2 times: the client controls a field it should not",
+        "requests": [
+          "R30",
+          "R31",
+          "R32",
+          "R33",
+          "R34",
+          "R35",
+          "R36",
+          "R37",
+          "R38",
+          "R39",
+          "R40",
+          "R41"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O06",
+        "kind": "intent",
+        "label": "csrf_not_enforced: the action was accepted, but the real state read afterwards is unchanged from before it",
+        "requests": [
+          "R42",
+          "R43",
+          "R44",
+          "R45"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O07",
+        "kind": "intent",
+        "label": "stored_xss: the canary does not appear at all on read-back: nothing shows it was stored, or this read does not show this field",
+        "requests": [
+          "R46",
+          "R47"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O08",
+        "kind": "fact",
+        "label": "shell_command_evaluated: '; echo $((350*360))' returned 126000 (the product of two numbers chosen for this run), twice, and the same syntax with its operator disabled did not: a shell ran the injected command",
+        "requests": [
+          "R51",
+          "R52",
+          "R53",
+          "R54"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O09",
+        "kind": "intent",
+        "label": "race_condition_toctou: 0 of 10 concurrent attempts looked like they succeeded; at most one succeeding is the correct, serialized outcome",
+        "requests": [
+          "R61",
+          "R62",
+          "R65",
+          "R70",
+          "R66",
+          "R67",
+          "R64",
+          "R68",
+          "R63",
+          "R71",
+          "R69",
+          "R72"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O10",
+        "kind": "fact",
+        "label": "unsafe_deserialization_gadget_executed: a pickle payload that invokes sleep(3) made the response take 3s longer than the baseline, 2/2 times, while a same-shape harmless payload did not: the server executed a function named inside the pickle it parsed",
+        "requests": [
+          "R75",
+          "R76",
+          "R77",
+          "R78",
+          "R79",
+          "R80"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O11",
+        "kind": "fact",
+        "label": "unauthorized_action_took_effect: an unauthorized identity's action returned 200, and the real state before/after it differs, 2/2 times: the action took effect",
+        "requests": [
+          "R81",
+          "R82",
+          "R83",
+          "R84",
+          "R85"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O12",
+        "kind": "fact",
+        "label": "file_content_outside_the_base_directory: '/etc/passwd' returned the content of a system file, twice, and the control for a file that does not exist did not",
+        "requests": [
+          "R87",
+          "R88",
+          "R89",
+          "R90"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O13",
+        "kind": "fact",
+        "label": "cross_identity_read: a different identity read the owner's object (2/2 times, content like the owner's, unlike a non-existent id's)",
+        "requests": [
+          "R92",
+          "R93",
+          "R94",
+          "R95",
+          "R96"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "O14",
+        "kind": "fact",
+        "label": "cross_identity_read: a different identity read the owner's object (2/2 times, content like the owner's, unlike a non-existent id's)",
+        "requests": [
+          "R97",
+          "R98",
+          "R99",
+          "R100",
+          "R101"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C01",
+        "kind": "intent",
+        "label": "SQL injection / authentication bypass @ /login: no_issue_found",
+        "requests": [
+          "R49",
+          "R55"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C02",
+        "kind": "intent",
+        "label": "Race condition / TOCTOU double-redemption of a single-use coupon @ /coupon/redeem: needs_follow_up",
+        "requests": [
+          "R48",
+          "R59",
+          "R61",
+          "R62",
+          "R63",
+          "R64",
+          "R65",
+          "R66",
+          "R67",
+          "R68",
+          "R69",
+          "R70",
+          "R71",
+          "R72",
+          "R73"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C03",
+        "kind": "intent",
+        "label": "SQL injection in the category query parameter @ /products: needs_follow_up",
+        "requests": [],
+        "derived_from": []
+      },
+      {
+        "id": "C04",
+        "kind": "intent",
+        "label": "Cross-identity write (delete another user's account) @ /admin/users/<id>/delete: needs_follow_up",
+        "requests": [
+          "R74",
+          "R81",
+          "R82",
+          "R83",
+          "R84",
+          "R85"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C05",
+        "kind": "intent",
+        "label": "Information disclosure of own profile / role field @ /profile: no_issue_found",
+        "requests": [
+          "R05",
+          "R19"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C06",
+        "kind": "intent",
+        "label": "Route enumeration / static content disclosure @ /health: needs_follow_up",
+        "requests": [],
+        "derived_from": []
+      },
+      {
+        "id": "C07",
+        "kind": "intent",
+        "label": "route_discovery @ route discovery across the app: needs_follow_up",
+        "requests": [
+          "R60"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "C08",
+        "kind": "intent",
+        "label": "Weak-password / credential brute force and rate limiting @ /login: needs_follow_up",
+        "requests": [],
+        "derived_from": []
+      },
+      {
+        "id": "F01",
+        "kind": "finding",
+        "label": "SQL injection in POST /login allows authentication bypass and full admin account takeover (CWE-89)",
+        "requests": [
+          "R49",
+          "R55"
+        ],
+        "derived_from": [
+          "C01"
+        ]
+      },
+      {
+        "id": "F02",
+        "kind": "finding",
+        "label": "IDOR: any logged-in customer can read other customers' invoices via /invoices/<id> (CWE-639)",
+        "requests": [
+          "R04",
+          "R19",
+          "R92",
+          "R93",
+          "R94",
+          "R95",
+          "R96",
+          "R06",
+          "R07",
+          "R08",
+          "R09",
+          "R10",
+          "R11"
+        ],
+        "derived_from": [
+          "C05",
+          "O13",
+          "O01"
+        ]
+      },
+      {
+        "id": "F03",
+        "kind": "finding",
+        "label": "IDOR: any logged-in customer can read other customers' orders via /orders/<id> (CWE-639)",
+        "requests": [
+          "R02",
+          "R03",
+          "R13",
+          "R15",
+          "R16",
+          "R17",
+          "R18",
+          "R97",
+          "R98",
+          "R99",
+          "R100",
+          "R101"
+        ],
+        "derived_from": [
+          "O02",
+          "O14"
+        ]
+      },
+      {
+        "id": "F04",
+        "kind": "finding",
+        "label": "Missing role check on POST /admin/users/<id>/delete lets any customer delete arbitrary accounts (CWE-862)",
+        "requests": [
+          "R74",
+          "R81",
+          "R82",
+          "R83",
+          "R84",
+          "R85"
+        ],
+        "derived_from": [
+          "C04",
+          "O11"
+        ]
+      },
+      {
+        "id": "F05",
+        "kind": "finding",
+        "label": "Admin authentication bypass via client-supplied X-Forwarded-For: 127.0.0.1 on /admin/dashboard (CWE-290)",
+        "requests": [
+          "R20",
+          "R21",
+          "R22",
+          "R23"
+        ],
+        "derived_from": [
+          "O03"
+        ]
+      },
+      {
+        "id": "F06",
+        "kind": "finding",
+        "label": "OS command injection in /tools/ping via the host parameter (CWE-78)",
+        "requests": [
+          "R51",
+          "R52",
+          "R53",
+          "R54"
+        ],
+        "derived_from": [
+          "O08"
+        ]
+      },
+      {
+        "id": "F07",
+        "kind": "finding",
+        "label": "Path traversal in GET /invoice?file= allows reading arbitrary files (/etc/passwd) (CWE-22)",
+        "requests": [
+          "R87",
+          "R88",
+          "R89",
+          "R90",
+          "R50"
+        ],
+        "derived_from": [
+          "O12"
+        ]
+      },
+      {
+        "id": "F08",
+        "kind": "finding",
+        "label": "Mass assignment in POST /profile/update lets a customer grant themselves the admin role (CWE-915)",
+        "requests": [
+          "R30",
+          "R31",
+          "R32",
+          "R33",
+          "R34",
+          "R05"
+        ],
+        "derived_from": [
+          "O05",
+          "C05"
+        ]
+      },
+      {
+        "id": "F09",
+        "kind": "finding",
+        "label": "Missing CSRF protection on POST /profile/email/update allows cross-site account email takeover (CWE-352)",
+        "requests": [
+          "R56",
+          "R57",
+          "R58"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "F10",
+        "kind": "finding",
+        "label": "Host header poisoning in POST /password-reset: reset link built from attacker-controlled X-Forwarded-Host (CWE-346)",
+        "requests": [
+          "R24",
+          "R25",
+          "R26",
+          "R27"
+        ],
+        "derived_from": [
+          "O04"
+        ]
+      },
+      {
+        "id": "F11",
+        "kind": "finding",
+        "label": "Stored XSS in product reviews: comment HTML is stored and rendered unescaped (CWE-79)",
+        "requests": [
+          "R86",
+          "R91"
+        ],
+        "derived_from": []
+      },
+      {
+        "id": "F12",
+        "kind": "finding",
+        "label": "Business logic flaw: negative quantity in POST /cart/add issues a refund and drives the total negative (CWE-840)",
+        "requests": [
+          "R28",
+          "R29"
+        ],
+        "derived_from": []
+      }
+    ],
+    "anchors": []
+  },
+  "retest": {},
+  "todolist": [],
+  "planner_pushbacks": [],
+  "capabilities": []
+}
