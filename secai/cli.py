@@ -339,16 +339,51 @@ def _test(args, llm, findings: list[Finding], threats: ThreatModel | None):
     print(f"[test] {vuln}/{len(results)} tests reproduced a vulnerability -> {paths[0]}")
 
 
+def _black_box_checks(args) -> None:
+    """Refuse a black-box (`--url`) run that is unsafe or unsupported. The authorisation gate is the important
+    one: a live target is NOT the isolated sandbox the source path builds, so secai will not send to it until
+    the operator states they are allowed to."""
+    if not args.agent:
+        raise SystemExit("error: --url is black-box agent mode; add --agent (the baseline scan plans from a source map)")
+    if args.target is not None:
+        raise SystemExit("error: pass EITHER a source directory OR --url, not both")
+    if args.planner:
+        raise SystemExit("error: --url does not support --planner yet; use plain --agent")
+    if args.fixed:
+        raise SystemExit("error: --fixed (retest a fixed build) does not apply to a black-box URL target")
+    if not args.authorize:
+        raise SystemExit("error: --url scans a LIVE target you must be authorised to test. Re-run with --authorize "
+                         "to confirm you have permission; secai will not send a request to it otherwise.")
+
+
+def _load_seed(path) -> tuple[dict, str]:
+    """A black-box run's stand-in for the manifest: a YAML file with a `seed` block (login spec + users) and an
+    optional `description`. A bare mapping (no `seed:` key) is taken as the seed itself."""
+    if path is None:
+        return {}, ""
+    import yaml
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    if not isinstance(data, dict):
+        raise SystemExit(f"error: --seed {path}: expected a YAML mapping")
+    return data.get("seed", data), data.get("description", "")
+
+
 def _scan(args, llm):
-    entry_points = []
-    if args.review.exists():
-        entry_points = json.loads(args.review.read_text()).get("entry_points", [])
-    # The deterministic probe planner needs module 4's attack-surface map; the agent can discover the surface
-    # itself (crawl with run_scanner, read the source, probe paths), so it may run with none.
-    if not entry_points and not args.agent:
-        raise SystemExit(f"error: {args.review} has no entry points - run 'secai review' on this target first "
-                         "(or use --agent, which discovers the attack surface itself)")
+    url_mode = bool(getattr(args, "url", None))
     work_dir = args.out / "dynamic_scan"
+    entry_points = []
+    if url_mode:
+        _black_box_checks(args)
+    else:
+        if args.target is None:
+            raise SystemExit("error: give a source directory to scan, or --url BASE_URL to scan a live target black-box")
+        if args.review.exists():
+            entry_points = json.loads(args.review.read_text()).get("entry_points", [])
+        # The deterministic probe planner needs module 4's attack-surface map; the agent can discover the surface
+        # itself (crawl with run_scanner, read the source, probe paths), so it may run with none.
+        if not entry_points and not args.agent:
+            raise SystemExit(f"error: {args.review} has no entry points - run 'secai review' on this target first "
+                             "(or use --agent, which discovers the attack surface itself)")
     shell_allow = None
     if args.shell_allow:
         from .argv_rules import parse_argv_pattern
@@ -376,7 +411,16 @@ def _scan(args, llm):
             raise SystemExit(f"error: --mcp-servers: {e}")
         if not args.agent:
             raise SystemExit("error: --mcp-servers needs --agent")
-    if args.agent:
+    if url_mode:
+        # Black-box: no source tree, no sandbox. The agent talks to the live target over url_transport (host-pinned
+        # to args.url), using only http_request + run_oracle. --seed carries the login spec / known users.
+        seed, description = _load_seed(args.seed)
+        scan_report, run = agents.agent_scan(None, llm, [], work_dir, base_url=args.url, seed=seed,
+                                             description=description, max_requests=args.max_requests,
+                                             skills=args.skills or not args.no_skills, mcp_servers=mcp_servers,
+                                             **_limits(args))
+        _save_trace(args, "dynamic_scan", run)
+    elif args.agent:
         if args.sandbox != "docker":
             raise SystemExit("error: --agent scan needs --sandbox docker (the target runs in the isolated network)")
         if args.planner:
@@ -414,7 +458,7 @@ def _scan(args, llm):
     # as a tool it can reach for on its own (to re-run one tool narrowly, e.g. after a lead), but a model does
     # not reliably choose to call it (measured: a full run with the tool offered and budget to spare still
     # left it unused), so comprehensive coverage cannot depend on that choice - this runs unconditionally.
-    if not args.no_external_tools and args.sandbox == "docker":
+    if not url_mode and not args.no_external_tools and args.sandbox == "docker":
         from .external_scanners import run_external_scanners
         try:
             ext, tool_errors = run_external_scanners(args.target, args.out / "dynamic_scan_tools",
@@ -431,7 +475,7 @@ def _scan(args, llm):
     # The agent is black-box; this runs the deterministic secai/static_smells.py over the target's own source
     # (which ships beside the HTTP manifest) and records it in a SEPARATE report section. On by default when the
     # target is a source tree; --no-static-layer turns it off.
-    if not getattr(args, "no_static_layer", False):
+    if not url_mode and not getattr(args, "no_static_layer", False):
         from .dynamic_scan import append_static_layer
         n_static = append_static_layer(scan_report, args.target)
         if n_static:
@@ -539,8 +583,11 @@ def main(argv: list[str] | None = None) -> int:
     sc = sub.add_parser("scan", help="5b. dynamic scan: probe the whole attack surface and report findings "
                         "(discovers new issues, not just known ones)")
     a = sub.add_parser("all", help="run threats -> design -> review -> test")
-    for p in (r, t, sc, a):
+    for p in (r, t, a):
         p.add_argument("target", type=Path, help="source code directory")
+    sc.add_argument("target", type=Path, nargs="?",
+                    help="source code directory to build and scan in a sandbox (grey-box). Omit it and pass "
+                         "--url to scan a live target black-box instead.")
     for p in (r, a):
         p.add_argument("--no-semgrep", action="store_true")
         p.add_argument("--no-bandit", action="store_true")
@@ -646,6 +693,17 @@ def main(argv: list[str] | None = None) -> int:
                          "the four config/crypto/auth-policy classes no HTTP oracle can confirm (hard-coded secret CWE-798, "
                          "weak password hash CWE-327, debug mode CWE-489, no login throttle CWE-307). On by default; its "
                          "findings go in the report's separate `static_findings` section, never mixed with the dynamic ones")
+    sc.add_argument("--url", metavar="BASE_URL",
+                    help="black-box mode: scan a LIVE target at this base URL (scheme://host[:port]) instead of "
+                         "building one from source. Needs --agent and --authorize; discovers the attack surface by "
+                         "crawling/probing (no source), and the in-container tools + out-of-band oracles do not apply.")
+    sc.add_argument("--authorize", action="store_true",
+                    help="with --url: confirm you are authorised to security-test that live target. Required - the "
+                         "scan refuses to send a single request without it.")
+    sc.add_argument("--seed", type=Path, metavar="YAML",
+                    help="with --url: a YAML file carrying a 'seed' block (login spec + users) and optional "
+                         "'description', so the agent can authenticate; same shape as a manifest's (see "
+                         "samples/vuln_shop/secai_target.yaml).")
     sc.add_argument("--max-requests", type=int, default=800, help="hard cap on requests the scan may send")
     sc.add_argument("--max-probes", type=int, default=120, help="hard cap on total probes planned")
     sc.add_argument("--max-probes-per-entry", type=int, default=5, help="hard cap on probes per entry point")

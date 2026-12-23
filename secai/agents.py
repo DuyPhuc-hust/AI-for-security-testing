@@ -1073,7 +1073,11 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
                   " (named mcp__<server>__<tool>) - each tool's own description and schema explain what it does.\n\n")
     if skills:
         from .skill_lib import category_skills, preload_notes, skill_index, stack_hints
-        hints = [*stack_hints(target), "offensive-api-abuse", "offensive-api-security"]    # the last two unconditionally: this agent always tests an HTTP API
+        # stack_hints reads the source tree to guess the framework/stack; a black-box run has none, so it
+        # leans on the two unconditional API playbooks (and whatever the agent fetches once it fingerprints
+        # the live target itself).
+        stack = [] if url_mode else stack_hints(target)
+        hints = [*stack, "offensive-api-abuse", "offensive-api-security"]    # the last two unconditionally: this agent always tests an HTTP API
         notes = preload_notes(set(), hints)                     # no sink kinds here (no static code-scan sink inventory for this entry point); frameworks/services/API only
         if notes:
             extra += "Playbook notes for the frameworks and services found (background; what proves a finding, what to rule out):\n" + notes + "\n\n"
