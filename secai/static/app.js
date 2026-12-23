@@ -499,7 +499,15 @@ function renderRun() {
       // A URL in the box is black-box mode: source is no longer required, but the authorisation box is. Toggle the
       // Run button live (no re-render, so the fields keep focus) as the URL and the box change.
       const urlMode = () => scanUrl.value.trim().length > 0;
-      const sync = () => { runBtn.disabled = busy || (urlMode() ? !scanAuthorize.checked : missing.length > 0); };
+      const orig = status ? { t: status.textContent, c: status.className } : null;
+      const sync = () => {
+        runBtn.disabled = busy || (urlMode() ? !scanAuthorize.checked : missing.length > 0);
+        // the source-requirement badge is wrong in black-box mode (no source needed) - reflect the mode instead
+        if (status) {
+          if (urlMode()) { status.textContent = "black-box (live URL)"; status.className = "badge ok"; }
+          else if (orig) { status.textContent = orig.t; status.className = orig.c; }
+        }
+      };
       scanUrl.oninput = sync; scanAuthorize.onchange = sync; sync();
     }
     return outer;
