@@ -414,7 +414,7 @@ function renderRun() {
       h("option", { value: "1" }, "1 (single pass)"));
     // Black-box: scan a live URL directly, no source upload. Entering a URL switches the scan card to agent-only
     // black-box mode; the authorisation box is then required (a live target is not the sandbox a source build gives).
-    const scanUrl = h("input", { type: "url", class: "num-wide", placeholder: "https://target.example — blank = scan uploaded source" });
+    const scanUrl = h("input", { type: "url", class: "num-wide", placeholder: "https://target.example (blank: scan uploaded source)" });
     const scanAuthorize = h("input", { type: "checkbox" });
     const scanSeed = h("textarea", { rows: 3, class: "num-wide",
       placeholder: "optional login seed (YAML): a `seed:` block with login + users, and a `description:`" });
