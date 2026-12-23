@@ -3,6 +3,8 @@
 import re
 from pathlib import Path
 
+import pytest
+
 from secai.service import validate_options
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -101,6 +103,33 @@ def test_web_agent_review_does_not_need_the_single_shot_checkpoint(monkeypatch, 
 
     res = svc.run_module("review", files, [], {"agent": True}, L(), tmp_path / "w" / "run", {})
     assert "agent" in res.data
+
+
+def test_web_agent_scan_runs_without_a_prior_code_review(monkeypatch, tmp_path):
+    """Agent mode discovers the attack surface itself (like the CLI's `scan --agent`), so the web no longer
+    forces a code review before an agent scan; the baseline (deterministic) scan still needs one. Docker is
+    stubbed absent so neither path runs a real scan - we only exercise the precondition gate."""
+    import secai.service as svc
+    from secai.service import ProjectFiles, RunError
+
+    monkeypatch.setattr(svc.shutil, "which", lambda name: None)   # docker "absent": both paths stop after the review gate
+    files = ProjectFiles(tmp_path)
+    files.source.mkdir()
+    (files.source / "secai_target.yaml").write_text("start: [python, app.py]\nport: 5000\n")
+
+    class L:
+        provider, model, usage = "f", "f", {"input_tokens": 0, "output_tokens": 0, "calls": 0}
+
+    # agent scan, NO prior review: it must get PAST the review gate (and stop at the docker check instead)
+    with pytest.raises(RunError) as ei_agent:
+        svc.run_module("scan", files, [], {"agent": True}, L(), tmp_path / "wa", {})
+    assert "Docker is required" in str(ei_agent.value)
+    assert "code review first" not in str(ei_agent.value)
+
+    # baseline scan, NO prior review: still refused, pointing at the review (or agent mode)
+    with pytest.raises(RunError) as ei_base:
+        svc.run_module("scan", files, [], {}, L(), tmp_path / "wb", {})
+    assert "code review first" in str(ei_base.value)
 
 
 def test_agent_token_and_timeout_ceilings_are_validated_and_wired_to_the_budget():

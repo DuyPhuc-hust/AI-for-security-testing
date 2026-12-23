@@ -4633,3 +4633,11 @@ Hiệu (agent − pipeline) = **−0.045**, bootstrap CI95 **[−0.091, 0.0]**, 
 **Không đổi:** web scan động vẫn chạy planner ở trần riêng (`PLANNER_WEB_DEFAULTS` = 200 / 1.5M / 3600); CLI `--planner` vẫn 200 / 3600. Cửa sổ đo A/B cũ (chạy ở trần 30) vẫn trung thực vì kết quả ghi rõ đã chạy ở 30 — số đo không bị viết lại.
 
 **Test.** `tests/test_web_options.py` (3 assertion + comment), `tests/test_cli.py`, `tests/test_agent.py` cập nhật/giữ xanh. Full fast suite `-m "not slow"`: **1611 passed, 1 skipped, 34 deselected**.
+
+## 2026-12-23 (tiếp): web cho phép scan agent chạy KHÔNG cần chạy code review (M4) trước
+
+**Vì sao.** CLI `scan --agent` xưa nay chạy độc lập — agent **tự dò attack surface** nên entry_points rỗng vẫn chạy (cli.py chỉ chặn đường baseline khi rỗng). Nhưng web lại ép **phải có kết quả review trước** cho MỌI chế độ, kể cả agent (`service.py`: *"Run the code review first"*). Đây là chỗ web khắt khe hơn CLI một cách không cần thiết, buộc người dùng chạy thừa một bước M4 trước khi scan.
+
+**Sửa.** `secai/service.py`: nhánh scan nay lấy `entry_points` rỗng nếu chưa có review, và **chỉ chặn khi KHÔNG phải agent** (`if not entry_points and not agent`) — khớp đúng logic cli.py. Agent mode tự dò surface, baseline (xác định) vẫn cần map từ M4. `secai/static/app.js`: card Dynamic scan đổi `needs` từ `["source", "review"]` → `["source"]`, mô tả ghi rõ "Agent mode tự dò surface; baseline cần code review trước".
+
+**Test.** `tests/test_web_options.py::test_web_agent_scan_runs_without_a_prior_code_review` (patch Docker vắng để cô lập cổng điều kiện): agent scan không review → qua cổng review (dừng ở cổng Docker); baseline không review → vẫn bị chặn. Web suite xanh.

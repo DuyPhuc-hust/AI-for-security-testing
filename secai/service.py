@@ -403,11 +403,15 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
             raise RunError("Dynamic scan needs a secai_target.yaml at the root of the uploaded source "
                            "(start command, port, health check, seed logins; see samples/vuln_shop/secai_target.yaml).")
         review = latest.get("review")
-        if not review or not (review.get("data") or {}).get("entry_points"):
-            raise RunError("Run the code review first: the dynamic scan plans probes from its attack-surface map.")
+        entry_points = ((review or {}).get("data") or {}).get("entry_points") or []
+        # The baseline (deterministic) scan plans its probes from module 4's attack-surface map, so it needs one;
+        # agent mode discovers the surface itself (as the CLI's `scan --agent` does), so it runs without a prior
+        # review. This mirrors cli.py, where only the non-agent path refuses an empty entry-point list.
+        if not entry_points and not agent:
+            raise RunError("Run the code review first: the baseline dynamic scan plans probes from its "
+                           "attack-surface map (or use agent mode, which discovers the attack surface itself).")
         if shutil.which("docker") is None:
             raise RunError("Docker is required to run the scan safely in a sandbox.")
-        entry_points = review["data"]["entry_points"]
         scan_dir = workdir / "dynamic_scan"
         if agent:
             # The web scan runs the planner (breadth-first over the attack surface) with its own raised budget,

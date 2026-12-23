@@ -9,7 +9,7 @@ const MODULES = {
   review: { title: "Code review", desc: "Semgrep and Bandit, then AI triage, attack surface and missed logic flaws.", needs: ["source"], group: "Code" },
   pr: { title: "Pull request review", desc: "Review the patched version as a PR: comments by line, and which findings it fixes.", needs: ["source", "patched"], group: "Code" },
   test: { title: "Security tests", desc: "Generate tests for the code review findings and run them in a Docker sandbox (in-process, or over real HTTP in an isolated network).", needs: ["source", "review"], group: "Test" },
-  scan: { title: "Dynamic scan", desc: "Probe the whole attack surface with bounded HTTP requests sent by secai inside an isolated sandbox; the AI judges the real responses. Needs secai_target.yaml.", needs: ["source", "review"], group: "Test" },
+  scan: { title: "Dynamic scan", desc: "Probe the whole attack surface with bounded HTTP requests sent by secai inside an isolated sandbox; the AI judges the real responses. Needs secai_target.yaml. Agent mode discovers the surface itself; the baseline scan needs a code review first.", needs: ["source"], group: "Test" },
 };
 
 const state = { settings: null, health: {}, projects: [], project: null, policies: [], facets: {}, sets: [], selected: new Set(),
