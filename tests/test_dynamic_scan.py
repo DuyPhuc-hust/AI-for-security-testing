@@ -315,7 +315,7 @@ def test_enforce_entry_point_coverage_runs_in_both_dynamic_scan_and_agent_scan()
     import inspect
     from secai import agents, dynamic_scan
     assert "enforce_entry_point_coverage" in inspect.getsource(dynamic_scan.dynamic_scan)
-    assert "enforce_entry_point_coverage" in inspect.getsource(agents.agent_scan)
+    assert "enforce_entry_point_coverage" in inspect.getsource(agents._run_scan_loop)
 
 
 # ---------------- keep_coverage_cited: ruled_out/no_issue_found need a real probe id, just like a finding ----------------
@@ -442,7 +442,7 @@ def test_keep_traceable_and_dynamic_scan_also_run_keep_discovery_coverage_honest
     import inspect
     from secai import agents, dynamic_scan
     assert "keep_discovery_coverage_honest" in inspect.getsource(dynamic_scan.keep_traceable)
-    assert "keep_discovery_coverage_honest" in inspect.getsource(agents.agent_scan)
+    assert "keep_discovery_coverage_honest" in inspect.getsource(agents._run_scan_loop)
     assert "keep_discovery_coverage_honest" in inspect.getsource(agents.agent_scan_planned)
 
 
@@ -492,7 +492,7 @@ def test_agent_scan_runs_keep_coverage_consistent_after_oracle_confirmation_and_
     # or an oracle-confirmed (not quote-confirmed) finding's contradiction would be missed
     import inspect
     from secai import agents
-    src = inspect.getsource(agents.agent_scan)
+    src = inspect.getsource(agents._run_scan_loop)
     assert src.index("keep_coverage_consistent(report)") > src.index("replay_check(report, http.replay)")
 
 
@@ -531,7 +531,7 @@ def test_keep_traceable_also_runs_keep_secure_entry_points_consistent():
 def test_agent_scan_runs_keep_secure_entry_points_consistent_after_keep_coverage_consistent():
     import inspect
     from secai import agents
-    src = inspect.getsource(agents.agent_scan)
+    src = inspect.getsource(agents._run_scan_loop)
     assert src.index("keep_secure_entry_points_consistent(report)") > src.index("keep_coverage_consistent(report)")
 
 
@@ -584,7 +584,7 @@ def test_keep_traceable_also_runs_keep_poe_honest():
 def test_agent_scan_runs_keep_poe_honest_after_keep_coverage_consistent():
     import inspect
     from secai import agents
-    src = inspect.getsource(agents.agent_scan)
+    src = inspect.getsource(agents._run_scan_loop)
     assert src.index("keep_poe_honest(report)") > src.index("keep_coverage_consistent(report)")
 
 
@@ -1039,5 +1039,5 @@ def test_specificity_check_claims_nothing_with_too_few_other_responses_and_skips
 def test_agent_scan_runs_specificity_check_after_replay():
     import inspect
     from secai import agents
-    src = inspect.getsource(agents.agent_scan)
+    src = inspect.getsource(agents._run_scan_loop)
     assert src.index("specificity_check(report, http.texts)") > src.index("replay_check(report, http.replay)")

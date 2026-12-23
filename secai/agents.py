@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 
 from .agent import (DEFAULT_MAX_STEPS, DEFAULT_MAX_TOKENS, DEFAULT_TIMEOUT, AgentLoop, AgentRun, Budget, BudgetExhausted,
                     Tool, TargetHTTP, _schema, docker_transport, file_tools, policy_tools, shell_tool,
-                    transport_client)
+                    transport_client, url_transport)
 from .code_scan import (INFRA_FILES, iter_source_files, THREAT_NOTE, TRIAGE_SYSTEM, ScanResult, _norm_cwe, _snippet, dedupe, scan_code,
                         summarize_threat_checks, threats_block)
 from .criteria_judge import judge_policy
@@ -947,11 +947,60 @@ def scan_gate(report: ScanReport, http: TargetHTTP, require_probe: bool = False)
     return "; ".join(problems[:6]) + ("" if len(problems) <= 6 else f"; ... {len(problems) - 6} more") if problems else None
 
 
+def _run_scan_loop(llm, tools, http, task: str, entry_points: list[dict], limits: dict) -> tuple[ScanReport, AgentRun, dict]:
+    """Run the agent loop against a live `http` (docker- or url-backed) and apply every gate / consistency /
+    graph pass to the report it submits. Shared by `agent_scan`'s two paths - the only thing that differs
+    between the sandboxed-container path and the black-box URL path is how `http` and `tools` were built, so
+    everything from the loop onward lives here. Returns the finished report, the run, and a copy of `http.specs`
+    (what was sent, kept for a later retest once the live object may be gone)."""
+    run = _loop(llm, tools, limits).run(AGENT_SCAN_SYSTEM, task, ScanReport, gate=lambda result, _run: scan_gate(result, http, require_probe=True))
+    report = run.result
+    # an id the agent invented cannot be traced to a real response, and a quote must be in what that response showed
+    from .dynamic_scan import (enforce_entry_point_coverage, keep_cited, keep_coverage_cited, keep_coverage_consistent, reset_tool_fields,
+                                keep_discovery_coverage_honest, keep_poe_honest, keep_secure_entry_points_consistent,
+                                replay_check, rescue_unreported_oracle_confirmations, scan_responses_for_exposed_secrets, specificity_check)
+    reset_tool_fields(report)
+    keep_cited(report, http.texts)
+    keep_coverage_cited(report, http.texts)
+    keep_discovery_coverage_honest(report)
+    confirmed = {rid: r.kind for r in http.oracle_results if r.verdict == "confirmed" for rid in r.requests}
+    for f in report.findings:          # a finding resting on requests an oracle confirmed is proven by the oracle, not by a quote
+        kinds = [confirmed[i] for i in f.evidence_probe_ids if i in confirmed]
+        f.oracle = kinds[0] if kinds else ""  # the model can write anything here despite the schema's "leave empty" - never trust it, only code sets this
+        if kinds:
+            f.status = "exploited"
+    # an oracle confirmed a weakness the model never submitted (ran out of steps, or just didn't): don't lose it
+    rescue_unreported_oracle_confirmations(report, http)
+    # deterministic data-exposure: flag an unmasked card number sitting in a body the scan already pulled
+    scan_responses_for_exposed_secrets(report, http)
+    # then code sends the safe requests of each proof again, while the target is still up: a quote that does not come back is no proof
+    report.replay = replay_check(report, http.replay)
+    report.specificity = specificity_check(report, http.texts)
+    keep_coverage_consistent(report)
+    keep_secure_entry_points_consistent(report)
+    keep_poe_honest(report)
+    enforce_entry_point_coverage(report, entry_points)
+    # built AFTER every other gate/consistency pass, from their already-verified output - see
+    # secai/exploration_graph.py's module docstring (ARTEX idea, code-constructed, not agent-authored)
+    from .exploration_graph import build_from_scan
+    report.graph = build_from_scan(report, http, entry_points).to_dict()
+    return report, run, dict(http.specs)
+
+
 def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_requests: int = DEFAULT_MAX_REQUESTS,
                run_id: str | None = None, allow_shell: bool = False, allow_tools: bool = True,
                skills: bool = False, fixed_target: Path | None = None, shell_allow: list[list[str]] | None = None,
-               shell_max_risk: str | None = None, mcp_servers: list[dict] | None = None, **limits) -> tuple[ScanReport, AgentRun]:
-    """`allow_shell=True` (opt-in, secai scan --agent --shell): also give the agent `run_in_target`, which runs
+               shell_max_risk: str | None = None, mcp_servers: list[dict] | None = None,
+               base_url: str | None = None, seed: dict | None = None, description: str = "", **limits) -> tuple[ScanReport, AgentRun]:
+    """`base_url` (black-box mode, `secai scan --url https://host[:port]`): instead of building the target from
+    source and running it in a sandboxed container, send every request to a live target the operator is
+    authorised to test, through `url_transport` (host-pinned, no redirects off-host). There is no source to read
+    and no container, so the file tools, the in-container shell, the external DAST scanners and the out-of-band
+    oracles are all left out; `seed` (login spec + users) and `description` stand in for the manifest's. Route
+    discovery is by crawling/probing alone, so recall is typically lower than the source-assisted path - but the
+    oracle layer confirms exactly as it does there. `fixed_target` retest does not apply (no second build to run).
+
+    `allow_shell=True` (opt-in, secai scan --agent --shell): also give the agent `run_in_target`, which runs
     an arbitrary shell command INSIDE the sandboxed target container (never on the host). The container is the
     project's existing sandbox - `--internal` network, no host access, cap-dropped, read-only but /tmp - so
     this widens what the agent may do against the target without widening the blast radius beyond that box.
@@ -987,8 +1036,16 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
     from .external_scanners import scanner_tool
     from .oracles import KINDS as ORACLE_KINDS
 
-    target = target.resolve()
-    manifest = load_manifest(target)
+    url_mode = base_url is not None
+    if url_mode:
+        # Black-box: no source to read and no container to build, so there is no sandbox-internal network. The
+        # in-container shell and the external DAST scanners have nothing to run against, so they are forced off.
+        allow_shell = allow_tools = False
+        target_seed, target_desc = seed or {}, description
+    else:
+        target = target.resolve()
+        manifest = load_manifest(target)
+        target_seed, target_desc = manifest.seed, manifest.description
     work_dir = Path(work_dir)
     work_dir.mkdir(parents=True, exist_ok=True)
     (work_dir / "requests.log").unlink(missing_ok=True)
@@ -1027,6 +1084,15 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
                   "one is one call away):\n" + skill_index() + "\n\n")
     if entry_points:
         surface = (f"# Attack surface (from code review)\n{json.dumps(entry_points, separators=(',', ':'))}\n\n")
+    elif url_mode:
+        surface = ("# Attack surface\nThis is a BLACK-BOX target: you have no source code, only the live base URL. "
+                   "Discover the surface by requesting it - fetch the root and the pages it links, read any "
+                   "sitemap.xml / robots.txt / OpenAPI-Swagger document it exposes, and probe likely paths with "
+                   "http_request (a wordlist of common routes, nested paths under what you find, every HTTP method, "
+                   "common parameters). Report only what a real response demonstrates. If you conclude the route "
+                   "space itself is exhausted, record it as a coverage row with risk_area 'route_discovery' and a "
+                   "complete discovery_artifact (>=50 paths tried, nested paths, parameters, every method): a "
+                   "handful of guessed 404s is NOT exhaustive and will be demoted to needs_follow_up.\n\n")
     else:
         surface = ("# Attack surface\nNone was provided - discover it yourself: read the source (list_files/"
                    "read_file/grep) to find routes, crawl with run_scanner, and probe likely paths with "
@@ -1037,58 +1103,38 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
                    "tried under routes already found, parameters tested, every HTTP method tried, static docs/"
                    "JS reviewed): a handful of guessed paths that all 404'd is NOT exhaustive, and that outcome "
                    "will be demoted to needs_follow_up if the artifact is missing or incomplete.\n\n")
-    task = (f"# Target\n{manifest.description}\n\nSeed identities: {json.dumps(manifest.seed.get('users', {}))}\n\n"
+    task = (f"# Target\n{target_desc}\n\nSeed identities: {json.dumps(target_seed.get('users', {}))}\n\n"
             f"{surface}{extra}Request budget: {max_requests}. Scan it, then submit the report.")
-    with running_target(target, manifest, run_id) as (net, port), transport_client(net, run_id) as client:
-        http = TargetHTTP(docker_transport(client, port), manifest.seed, max_requests,
-                          work_dir / "requests.log")
-        http.port = port                       # the oracles that make the target fetch its own URL need to know where it listens
+    if url_mode:
         from .oracles import oracle_tool
-        tools = [*file_tools(target), http.tool(), oracle_tool(http)]
-        if allow_shell:
-            tools.append(shell_tool(f"secai-target-{run_id}", allow_patterns=shell_allow, max_risk=shell_max_risk))
-        if allow_tools:
-            tools.append(scanner_tool(net, port, work_dir / "scanner_out"))
+        http = TargetHTTP(url_transport(base_url), target_seed, max_requests, work_dir / "requests.log")
+        tools = [http.tool(), oracle_tool(http)]      # no file_tools (no source), no shell/scanner (no container)
         if mcp_servers:
             from .mcp_client import mcp_tools
             tools += mcp_tools(mcp_servers)
         if skills:
             tools.append(_playbook_tool())
             tools.append(_skill_tool())
-        run = _loop(llm, tools, limits).run(AGENT_SCAN_SYSTEM, task, ScanReport, gate=lambda result, _run: scan_gate(result, http, require_probe=True))
-        report = run.result
-        # an id the agent invented cannot be traced to a real response, and a quote must be in what that response showed
-        from .dynamic_scan import (enforce_entry_point_coverage, keep_cited, keep_coverage_cited, keep_coverage_consistent, reset_tool_fields,
-                                    keep_discovery_coverage_honest, keep_poe_honest, keep_secure_entry_points_consistent,
-                                    replay_check, rescue_unreported_oracle_confirmations, scan_responses_for_exposed_secrets, specificity_check)
-        reset_tool_fields(report)
-        keep_cited(report, http.texts)
-        keep_coverage_cited(report, http.texts)
-        keep_discovery_coverage_honest(report)
-        confirmed = {rid: r.kind for r in http.oracle_results if r.verdict == "confirmed" for rid in r.requests}
-        for f in report.findings:          # a finding resting on requests an oracle confirmed is proven by the oracle, not by a quote
-            kinds = [confirmed[i] for i in f.evidence_probe_ids if i in confirmed]
-            f.oracle = kinds[0] if kinds else ""  # the model can write anything here despite the schema's "leave empty" - never trust it, only code sets this
-            if kinds:
-                f.status = "exploited"
-        # an oracle confirmed a weakness the model never submitted (ran out of steps, or just didn't): don't lose it
-        rescue_unreported_oracle_confirmations(report, http)
-        # deterministic data-exposure: flag an unmasked card number sitting in a body the scan already pulled
-        scan_responses_for_exposed_secrets(report, http)
-        # then code sends the safe requests of each proof again, while the target is still up: a quote that does not come back is no proof
-        report.replay = replay_check(report, http.replay)
-        report.specificity = specificity_check(report, http.texts)
-        keep_coverage_consistent(report)
-        keep_secure_entry_points_consistent(report)
-        keep_poe_honest(report)
-        enforce_entry_point_coverage(report, entry_points)
-        # built AFTER every other gate/consistency pass, from their already-verified output - see
-        # secai/exploration_graph.py's module docstring (ARTEX idea, code-constructed, not agent-authored)
-        from .exploration_graph import build_from_scan
-        report.graph = build_from_scan(report, http, entry_points).to_dict()
-        specs = dict(http.specs)       # keep a copy: the original target's http object stays valid after this
-                                       # `with` block exits, but its specs are only ever read from here on
-    if fixed_target is not None:
+        report, run, specs = _run_scan_loop(llm, tools, http, task, entry_points, limits)
+    else:
+        with running_target(target, manifest, run_id) as (net, port), transport_client(net, run_id) as client:
+            http = TargetHTTP(docker_transport(client, port), target_seed, max_requests,
+                              work_dir / "requests.log")
+            http.port = port                       # the oracles that make the target fetch its own URL need to know where it listens
+            from .oracles import oracle_tool
+            tools = [*file_tools(target), http.tool(), oracle_tool(http)]
+            if allow_shell:
+                tools.append(shell_tool(f"secai-target-{run_id}", allow_patterns=shell_allow, max_risk=shell_max_risk))
+            if allow_tools:
+                tools.append(scanner_tool(net, port, work_dir / "scanner_out"))
+            if mcp_servers:
+                from .mcp_client import mcp_tools
+                tools += mcp_tools(mcp_servers)
+            if skills:
+                tools.append(_playbook_tool())
+                tools.append(_skill_tool())
+            report, run, specs = _run_scan_loop(llm, tools, http, task, entry_points, limits)
+    if fixed_target is not None and not url_mode:
         # runs AFTER the original target has torn down - the retester needs only `specs` (what was sent, not a
         # live connection to replay it against) and spins up its OWN, separate sandboxed instance of the fixed
         # build. See secai/retester.py's module docstring (ARTEX idea: re-run a finding, record Still

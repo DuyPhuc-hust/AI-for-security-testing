@@ -677,6 +677,43 @@ def docker_transport(container: str, port: int, host: str = TRANSPORT_HOST) -> C
     return send
 
 
+def url_transport(base_url: str, timeout: float = 10.0, verify_tls: bool = True) -> Callable[[dict], dict]:
+    """Black-box transport: send each request to a live target at `base_url` (scheme://host[:port]) that the
+    operator is authorised to test, in place of a container secai built. Returns exactly the dict shape
+    docker_transport does (status / headers as a list of (name, value) pairs, keeping duplicate Set-Cookie /
+    body), so TargetHTTP, the oracles and the login flow work through it unchanged.
+
+    Host-pinned by construction: `TargetHTTP._send` validates `req["path"]` as path-only (a single leading '/',
+    no scheme, no host), so every request goes to `base_url` and only there - the model cannot steer the scan to
+    another host through a path. Redirects are NOT followed (allow_redirects=False), so a 3xx pointing at a
+    different host cannot pull the scan off-target either. Unlike the docker path there is no `--internal`
+    network isolating the target, so out-of-band oracles (SSRF to an internal collaborator, blind callbacks) and
+    the in-container tools (`run_in_target`, the external DAST scanners) do not apply here; the caller leaves them
+    out of the black-box tool set."""
+    import requests
+    base = base_url.rstrip("/")
+
+    def send(req: dict) -> dict:
+        path = req["path"]
+        if not path.startswith("/") or "://" in path:
+            raise RuntimeError("path must be target-relative (no host or scheme)")
+        body = req["body"]
+        if body is None:
+            data = None
+        elif req.get("body_encoding") == "base64":
+            data = base64.b64decode(body)
+        else:
+            data = body.encode()
+        try:
+            r = requests.request(req["method"], base + path, headers=req["headers"], data=data,
+                                 allow_redirects=False, timeout=timeout, verify=verify_tls)
+        except requests.RequestException as e:
+            raise RuntimeError(str(e)[:200])
+        raw = r.raw.headers if getattr(r, "raw", None) is not None and r.raw.headers else r.headers
+        return {"status": r.status_code, "headers": list(raw.items()), "body": r.text[:200_000]}
+    return send
+
+
 # --------------------------------------------------------------------------
 # Tool: run a command INSIDE the one sandboxed target container (opt-in)
 # --------------------------------------------------------------------------
