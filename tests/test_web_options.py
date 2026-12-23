@@ -107,7 +107,7 @@ def test_agent_token_and_timeout_ceilings_are_validated_and_wired_to_the_budget(
     """The web can set the agent's token and time ceilings (2026-12-22), the two hard stops the CLI already
     exposes. Defaults preserve the previous behaviour; the UI's values flow into _agent_limits (the Budget)."""
     from secai.service import _agent_limits, validate_options
-    assert _agent_limits({}) == {"max_steps": 30, "max_tokens": 600_000, "timeout": 1_800}
+    assert _agent_limits({}) == {"max_steps": 80, "max_tokens": 600_000, "timeout": 1_800}
     assert _agent_limits({"max_agent_tokens": 2_500_000, "agent_timeout": 2_700, "max_steps": 200}) == {
         "max_steps": 200, "max_tokens": 2_500_000, "timeout": 2_700}
     # both are range-checked at the API boundary, on every agent module
@@ -128,8 +128,8 @@ def test_the_web_dynamic_scan_runs_the_planner_with_a_raised_default_budget():
     agent_scan, and raises the token pool as well as steps/timeout so the planner is not starved on a big
     target (2026-12-22). An explicit box value still wins over the floor."""
     from secai.service import _agent_limits, PLANNER_WEB_DEFAULTS
-    # the raised floor applies only when PLANNER_WEB_DEFAULTS is passed; the bare call is unchanged
-    assert _agent_limits({}) == {"max_steps": 30, "max_tokens": 600_000, "timeout": 1_800}
+    # the raised floor applies only when PLANNER_WEB_DEFAULTS is passed; the bare call is the single-loop default
+    assert _agent_limits({}) == {"max_steps": 80, "max_tokens": 600_000, "timeout": 1_800}
     assert _agent_limits({}, PLANNER_WEB_DEFAULTS) == {"max_steps": 200, "max_tokens": 1_500_000, "timeout": 3_600}
     # an explicit UI value overrides the floor
     assert _agent_limits({"max_agent_tokens": 600_000}, PLANNER_WEB_DEFAULTS)["max_tokens"] == 600_000
@@ -141,8 +141,8 @@ def test_the_web_dynamic_scan_runs_the_planner_with_a_raised_default_budget():
 
 def test_the_ui_scan_card_defaults_to_the_planner_floor():
     """The scan card's agent ceilings start at the planner floor (200 steps / 1.5M tokens / 60 min); every other
-    module keeps 30 / 600k / 30. The collect() comparison must use the same per-module default or it would send
-    the floor as if the user had typed it."""
+    module keeps the single-loop default (80 steps / 600k / 30 min). The collect() comparison must use the same
+    per-module default or it would send the floor as if the user had typed it."""
     assert 'key === "scan" ? { steps: 200, tokens: 1500000, mins: 60 }' in UI
-    assert "{ steps: 30, tokens: 600000, mins: 30 }" in UI
+    assert "{ steps: 80, tokens: 600000, mins: 30 }" in UI
     assert "!== agentDef.steps" in UI and "!== agentDef.tokens" in UI and "!== agentDef.mins" in UI

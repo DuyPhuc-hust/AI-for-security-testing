@@ -200,7 +200,7 @@ PLANNER_WEB_DEFAULTS = {"max_steps": 200, "max_agent_tokens": 1_500_000, "agent_
 
 def _agent_limits(options: dict, defaults: dict | None = None) -> dict:
     d = defaults or {}
-    return {"max_steps": int(options.get("max_steps", d.get("max_steps", 30))),
+    return {"max_steps": int(options.get("max_steps", d.get("max_steps", 80))),
             "max_tokens": int(options.get("max_agent_tokens", d.get("max_agent_tokens", 600_000))),
             "timeout": int(options.get("agent_timeout", d.get("agent_timeout", 1_800)))}
 

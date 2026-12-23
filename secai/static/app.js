@@ -417,7 +417,7 @@ function renderRun() {
     // many intents, so its agent-mode ceilings start at the planner floor (service.PLANNER_WEB_DEFAULTS); every
     // other module keeps the single-loop defaults. Leaving a box untouched sends nothing and the server applies
     // this same floor; changing it wins.
-    const agentDef = key === "scan" ? { steps: 200, tokens: 1500000, mins: 60 } : { steps: 30, tokens: 600000, mins: 30 };
+    const agentDef = key === "scan" ? { steps: 200, tokens: 1500000, mins: 60 } : { steps: 80, tokens: 600000, mins: 30 };
     const maxSteps = h("input", { type: "number", min: 1, max: 200, value: agentDef.steps });
     // Token and time ceilings for an agent run (the hard stops that guarantee it ends; see service._agent_limits).
     // Tokens is input+output summed across the whole run; minutes is wall-clock, sent to the server as seconds.
