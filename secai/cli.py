@@ -343,6 +343,8 @@ def _black_box_checks(args) -> None:
     """Refuse a black-box (`--url`) run that is unsafe or unsupported. The authorisation gate is the important
     one: a live target is NOT the isolated sandbox the source path builds, so secai will not send to it until
     the operator states they are allowed to."""
+    if not (args.url.startswith("http://") or args.url.startswith("https://")):
+        raise SystemExit("error: --url must be an http:// or https:// base URL (scheme://host[:port][/base-path])")
     if not args.agent:
         raise SystemExit("error: --url is black-box agent mode; add --agent (the baseline scan plans from a source map)")
     if args.target is not None:

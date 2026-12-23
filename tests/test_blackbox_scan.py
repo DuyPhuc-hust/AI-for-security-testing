@@ -101,6 +101,26 @@ def test_agent_scan_black_box_uses_url_transport_and_drops_the_source_tools(monk
     assert "BLACK-BOX" in captured["task"] and "no source code" in captured["task"]
 
 
+def test_cli_black_box_gates_fail_closed():
+    """`_black_box_checks` is the CLI's fail-closed gate: a live-URL scan must be http(s), agent mode, carry no
+    source dir, no planner, no fixed build, and above all must be authorised - each is refused before any run."""
+    from types import SimpleNamespace
+
+    from secai.cli import _black_box_checks
+
+    def args(**over):
+        base = {"url": "https://t.example", "agent": True, "target": None, "planner": False,
+                "fixed": None, "authorize": True}
+        return SimpleNamespace(**{**base, **over})
+
+    assert _black_box_checks(args()) is None                      # the fully-valid combination passes
+    for over, msg in [({"url": "ftp://t.example"}, "http"), ({"agent": False}, "agent"),
+                      ({"target": Path("src")}, "EITHER"), ({"planner": True}, "planner"),
+                      ({"fixed": Path("f")}, "fixed"), ({"authorize": False}, "authorised")]:
+        with pytest.raises(SystemExit, match=msg):
+            _black_box_checks(args(**over))
+
+
 def test_agent_scan_black_box_ignores_fixed_target_retest(monkeypatch, tmp_path):
     """fixed_target spins up a second sandboxed build to re-run proofs against; a black-box URL has no build to
     spin up, so the retest is skipped (not attempted and crashed)."""
