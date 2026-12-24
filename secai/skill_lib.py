@@ -117,18 +117,11 @@ def judging_notes(categories: list[str] | tuple[str, ...], limit: int = 6000) ->
     return f"{FRAMING}\n\n{body}"
 
 
-# ---- the whole library, for the agent's `get_skill` tool ----------------------------------------------------------------------------------------------
-# Beyond the per-category notes above (module 5's planner and judge), the agent can read any skill file itself: one tool, called when it meets a framework
-# or weakness class it wants the playbook for. Files of all groups have a front matter `name` and `description`.
-#
-# Every group Strix ships is vendored and reachable here, including the last four, added for catalogue completeness rather than because secai can act on
-# them the way Strix does: `coordination` assumes Strix's own multi-agent orchestration (create_agent/wait_for_agents), which secai does not have (one
-# agent, one loop); `reconnaissance` assumes live, internet-reachable recon (certificate transparency, passive DNS), while secai's sandbox is an isolated,
-# internet-less Docker network; `tooling` is CLI syntax for a model driving nmap/ffuf/sqlmap/etc. itself, whereas secai's external scanners (nuclei, nikto,
-# sqlmap, wapiti - external_scanners.py) are invoked with code-built flags, never typed by the model. `scan_modes` is mixed: `deep`/`quick`/`standard` name
-# Strix's own CLI flag, not a secai concept, but `diff` (diff-scoped PR review) matched module 4b closely enough that its substance - a pre-existing sink
-# the diff newly reaches, a shared control it weakens at sibling call sites, a control it removes being a finding with no new code to point at - is wired
-# directly into `secai.pr_review.SYSTEM`, not just left in the catalogue.
+# The whole library, for the agent's `get_skill` tool. The agent can read any skill file itself. Every Strix
+# group is vendored and reachable here; the last four (coordination, reconnaissance, tooling, scan_modes) are
+# kept for catalogue completeness rather than because secai acts on them the way Strix does (secai is one agent
+# in one isolated sandbox, with code-built scanner flags). `scan_modes`' `diff` substance is wired into
+# secai.pr_review.SYSTEM, not just left here.
 LIBRARY_GROUPS = ("vulnerabilities", "analysis", "frameworks", "protocols", "technologies", "cloud", "custom",
                   "coordination", "reconnaissance", "scan_modes", "tooling")
 SKILL_FRAMING = ("Reference playbook from Strix (written for an agent that exploits live targets). Use it as background for what to look for and what counts as proof; "
@@ -143,11 +136,8 @@ CLAUDE_RED_FRAMING = ("Reference material copied unmodified from a third-party s
                       "of what a file assumes (live hardware, a wireless adapter, a domain controller, a target outside the sandbox) is likely "
                       "unavailable here regardless.")
 _FRONT = re.compile(r"\A---\s*\nname:\s*([^\n]+?)\s*\ndescription:\s*([^\n]+?)\s*\n(?:[a-z_]+:[^\n]*\n)*---")
-# A description written as a YAML folded (`>`) or literal (`|`) block scalar, continuing on indented lines below it -
-# _FRONT's single-line regex does not match this form at all (one real file needs it, Claude-Red's offensive-netexec;
-# before this, _FRONT.match returned None for it and the fallback below also missed, silently degrading its
-# catalogue description to its own directory name). Folded vs literal does not matter here: either way the lines are
-# rejoined with spaces into one short description, never reproduced as markdown.
+# A description written as a YAML folded (`>`) or literal (`|`) block scalar: _FRONT's single-line regex does not
+# match it, so the lines are rejoined with spaces into one short description (never reproduced as markdown).
 _FRONT_BLOCK = re.compile(r"\A---\s*\nname:\s*([^\n]+?)\s*\ndescription:\s*[|>][+-]?\s*\n((?:[ \t]+[^\n]*\n)+)(?:[a-z_]+:[^\n]*\n)*---")
 _CLAUDE_RED_DESC = re.compile(r"^## Description\s*\n+(.+?)(?:\n##|\Z)", re.MULTILINE | re.DOTALL)
 
@@ -221,9 +211,9 @@ def skill_text(name: str, limit: int = 7000) -> str:
     return f"{framing}\n\n{body}"
 
 
-# a framework or service the code uses -> the skill that has its playbook (names as in the catalogue). Most entries are Strix's own catalogue
-# keys (plain names); a few also name a Claude-Red key (its "offensive-*" directory name) for a topic Strix does not cover, added 2026-11-14 so
-# a detectable signal auto-injects real content instead of leaving it reachable only by `get_skill` guessing the exact name.
+# A framework/service the code uses -> the skill with its playbook (catalogue names). Most are Strix catalogue
+# keys; a few name a Claude-Red key ("offensive-*") for a topic Strix does not cover, so a detectable signal
+# auto-injects real content.
 _STACK = {"fastapi": r"\bfastapi\b|\bstarlette\b", "django": r"\bdjango\b", "nextjs": r"\bnext/|from ['\"]next|\"next\"\s*:", "nestjs": r"@nestjs/",
           "graphql": r"\bgraphql\b", "oauth": r"\boauth|openid|authlib|passport", "firebase": r"\bfirebase\b", "supabase": r"\bsupabase\b", "auth0": r"\bauth0\b",
           "electron-desktop-apps": r"\belectron\b", "llm-applications": r"\bopenai\b|\banthropic\b|\blangchain\b|\bllama[-_ ]?index\b", "aws": r"\bboto3\b|\baws-sdk\b|@aws-sdk",
@@ -234,8 +224,8 @@ _STACK = {"fastapi": r"\bfastapi\b|\bstarlette\b", "django": r"\bdjango\b", "nex
           "offensive-cloud": r"\bboto3\b|\baws-sdk\b|@aws-sdk|azure[-_.]?(identity|storage|sdk)|google-cloud-|@google-cloud/",
           "offensive-k8s-attacks": r"\bkubernetes\b|apiVersion:\s*apps/v1"}
 
-# A marker file's mere presence (not code content `iter_source_files` would even see - CI configs and lockfiles are
-# data/config, not "code" by secai/polyglot.py's own judgment) that a Claude-Red topic applies. Checked once per scan.
+# A marker file's mere presence (CI configs, lockfiles - data/config, not "code") that a Claude-Red topic
+# applies. Checked once per scan.
 _FILE_MARKERS = {"offensive-cicd-pipeline": (".github/workflows", ".gitlab-ci.yml", "Jenkinsfile", ".circleci", "azure-pipelines.yml", ".travis.yml"),
                  "offensive-cicd-secrets": (".github/workflows", ".gitlab-ci.yml", "Jenkinsfile", ".circleci"),
                  "offensive-supply-chain": ("package.json", "requirements.txt", "go.mod", "Pipfile", "Gemfile", "pyproject.toml"),
@@ -274,10 +264,9 @@ def skill_index(desc_limit: int = 70) -> str:
     return "\n".join(f"-- {group} --\n" + "\n".join(sorted(rows)) for group, rows in sorted(by_group.items()))
 
 
-# ---- preloaded into the agent's task, so a small model does not have to ask --------------------------------------------------------------------------
-# Measured (vulpy, agent review, gemini-3.5-flash-lite): offered `get_skill` as a tool, the model called it once, with no name, and read no skill. Strix itself puts the
-# skills it selects into the prompt; here the sections that decide a verdict (what proves it, what to rule out, where it hides) are added for the kinds of site the code
-# inventory found and the frameworks the project uses, each capped, within one total cap.
+# Preloaded into the agent's task, so a small model does not have to ask. A small model offered `get_skill` as a
+# tool does not reliably call it, so (like Strix) the verdict-deciding sections (what proves it, what to rule
+# out, where it hides) are injected for the detected site kinds and frameworks, each capped within one total cap.
 KIND_SKILLS = {"sql": ["sql-injection"], "command": ["rce", "argument-injection"], "code-exec": ["rce"], "deserialization": ["insecure-deserialization"],
                "file": ["path-traversal-lfi-rfi", "insecure-file-uploads"], "outbound-request": ["ssrf"], "template": ["ssti", "xss"], "redirect": ["open-redirect"],
                "authz-endpoint": ["idor", "broken-function-level-authorization"], "credential-endpoint": ["weak-password-detection", "authentication-jwt"], "cookie": ["csrf"]}
@@ -303,10 +292,8 @@ def preload_notes(kinds, hints, per_skill: int = 1100, total: int = 7000) -> str
     '' when none match. Most of Claude-Red's files have no section named `PRELOAD_SECTIONS` at all (they use their own upstream headings,
     e.g. "Quick Workflow"): when none of those sections are found, this falls back to a capped prefix of the whole file rather than silently
     contributing nothing, so a `_STACK`/`_FILE_MARKERS` hit for a Claude-Red skill still injects real content."""
-    # "counterevidence" goes FIRST, not last: it is unconditional (every call wants it, unlike the kind/hint-driven
-    # entries after it), so its budget slot must be reserved before anything else can exhaust `total` and `break` the
-    # loop early - with Claude-Red's larger ~1100-char raw-prefix fallback now common, appending it last let it be
-    # silently dropped exactly when the budget was tightest, the opposite of "always there".
+    # "counterevidence" goes FIRST: it is unconditional (every call wants it), so its budget slot is reserved
+    # before the kind/hint-driven entries can exhaust `total` and break the loop early.
     names = list(dict.fromkeys(["counterevidence", *(n for k in sorted(kinds) for n in KIND_SKILLS.get(k, [])), *hints]))   # sorted: a set iterates in hash order, so the 7000-character cap cut different skills from run to run
     cat = catalogue()
     parts, used = [], 0

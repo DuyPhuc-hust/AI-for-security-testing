@@ -79,8 +79,7 @@ class Change:
 
 
 def _git(repo: Path, *args: str) -> str:
-    # core.quotepath=off: git then prints a path like é.py as it is, not as "\\303\\251.py" in quotes (which hid it from the
-    # suffix test); a file that is not UTF-8 is decoded with replacement, so one such file cannot abort the whole review
+    # core.quotepath=off: non-ASCII paths print verbatim (not octal-quoted); replacement decoding keeps a non-UTF-8 file from aborting the review
     proc = subprocess.run(["git", "-C", str(repo), "-c", "core.quotepath=off", *args], capture_output=True)
     if proc.returncode != 0:
         raise ValueError(f"git {args[0]} failed: {proc.stderr.decode('utf-8', 'replace').strip()[:300]}")
@@ -133,7 +132,7 @@ def _diff_path(path: str) -> str:
     return path
 
 
-# git ends the ---/+++ header lines of a path that holds a space with a tab; unidiff rejects that header
+# git tab-terminates ---/+++ header lines for a path with a space; unidiff rejects that header
 _HEADER_TAB = re.compile(r'(?m)^((?:---|\+\+\+) (?:a/|b/|/dev/null|")[^\n]*?)\t$')
 
 
@@ -364,7 +363,7 @@ def review_pr(repo: Path, base: str, head: str, llm: StructuredLLM, requirements
     (it used to be refused). `tiered` adds the specialist reviewers of the change's risk tier to every batch."""
     change = load_change(repo, base, head)
     if not change.files:
-        # nothing of a reviewed type changed: asking a model about an empty diff and answering "approve" would claim a review
+        # nothing of a reviewed type changed: don't claim a review over an empty diff
         listed = ", ".join(change.not_reviewed[:30]) or "none"
         return PRReview(summary="No changed file of a reviewed type, so nothing was reviewed. Changed files not read: " + listed,
                         verdict="comment", comments=[], fixed_finding_ids=[], remaining_finding_ids=[]), change
@@ -392,8 +391,8 @@ def review_pr(repo: Path, base: str, head: str, llm: StructuredLLM, requirements
     if len(batches) > 1:
         review.summary = f"[reviewed in {len(batches)} batches of files] " + review.summary
 
-    for c in review.comments:  # deterministic check that the quoted line exists, and fix small line errors
-        c.source, c.rule = "llm", ""      # set by the tool only: a model that wrote "sast" would exempt its comment from the verdict
+    for c in review.comments:  # check the quoted line exists; fix small line errors
+        c.source, c.rule = "llm", ""      # tool-set only: a model-written "sast" would exempt its comment from the verdict
         text = change.files.get(c.file)
         if text is None:
             c.evidence_verified = False
@@ -411,10 +410,7 @@ def review_pr(repo: Path, base: str, head: str, llm: StructuredLLM, requirements
     return review, change
 
 
-# --------------------------------------------------------------------------
-# Risk tiering + specialist reviewers (the shape of Cloudflare's reviewer: several narrow reviewers, then one
-# consolidation, with the amount of review scaled to the risk of the change)
-# --------------------------------------------------------------------------
+# Risk tiering + specialist reviewers (Cloudflare's shape: several narrow reviewers, then one consolidation, scaled to the change's risk)
 
 SENSITIVE_PATH = re.compile(r"(auth|login|session|token|secret|passw|crypt|permission|acl|rbac|admin|payment|"
                             r"billing|upload|sql|quer(y|ies)|(^|[/_.\-])db([/_.\-]|$)|database|middleware|oauth|jwt|cors|csrf)", re.IGNORECASE)
@@ -456,7 +452,7 @@ def enforce_verdict(review: PRReview, change: Change) -> None:
     """The verdict is what the code can stand behind, not what the model wrote (a prompt-injected "approve" must not
     pass a critical comment): it is never softer than the worst comment, and never "approve" while a comment is open,
     part of the change was skipped, or a CI/script/deploy file was not read."""
-    # a static-rule finding no model looked at (secai/pr_sast.py) needs a person to read it; alone it does not block a merge
+    # a SAST-only finding (secai/pr_sast.py) needs a human read; alone it does not block a merge
     worst = min((SEVERITY_ORDER[c.severity] for c in review.comments if c.source != "sast"), default=None)
     if worst is not None and worst <= SEVERITY_ORDER["high"]:
         review.verdict = "request_changes"
@@ -492,12 +488,7 @@ def comment_on_diff(change: Change, file: str, line: int) -> bool:
     return line in change.added_lines.get(file, set())
 
 
-# --------------------------------------------------------------------------
-# Vote across several independent passes (Cursor Bugbot's idea, blog "Building Bugbot", 01/2026: several
-# independent review passes, voted together, as a check against a single pass's false positives at scale -
-# secai's own full-222-PR measurement found grounded precision and the clean-PR false-alarm rate both WORSE
-# than SAST-only, the exact problem this targets; see docs/related_work.md §21).
-# --------------------------------------------------------------------------
+# Vote across several independent passes (Cursor Bugbot's idea; see docs/related_work.md §21), a check against one pass's false positives
 
 VOTE_LINE_TOLERANCE = 3
 

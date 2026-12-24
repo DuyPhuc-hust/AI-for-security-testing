@@ -215,9 +215,8 @@ def _cap_probes(probes: list[Probe], max_per_entry: int, max_total: int) -> list
             continue
         per_entry[p.entry_point] = per_entry.get(p.entry_point, 0) + 1
         kept.append(p)
-    # Probe ids are the model's, and every specialised call (`--specialize`, one per category) starts its own P01...:
-    # run_probes and the evidence texts key by id, so two probes sharing one got each other's response and a quote
-    # was checked against the wrong request (found 2026-12-07). Re-id a repeat; a unique id stays as the model wrote it.
+    # Probe ids are the model's and every specialised call restarts at P01..., so two probes could share an id and a
+    # quote be checked against the wrong request. Re-id a repeat; a unique id stays as the model wrote it.
     seen: set[str] = set()
     for i, p in enumerate(kept):
         if p.id in seen:
@@ -255,11 +254,9 @@ def plan_probes(entry_points: list[dict], manifest: TargetManifest, llm: Structu
     return ProbePlan(probes=_cap_probes(raw, max_per_entry, max_total))
 
 
-# Specialised planning passes, inspired by the idea of per-vulnerability-class expertise seen in Strix's
-# skills/vulnerabilities/*.md (read for this project, not copied: own wording below) and in its delegation
-# pattern of several focused workers over one generalist. Each pass is still just a second PLAN_SYSTEM call
-# that proposes DATA (Probe objects) - no tool execution, no code, no agent that decides its own next step;
-# it is prompt specialisation, not an execution capability.
+# Specialised planning passes, inspired by per-vulnerability-class expertise in Strix's skills/vulnerabilities/*.md
+# (read, not copied) and its focused-worker pattern. Each pass is still just a PLAN_SYSTEM call proposing DATA
+# (Probe objects) - no tool execution, no agent deciding its own next step; prompt specialisation, not execution.
 SCAN_CATEGORIES_FILE = DATA_ROOT / "policies" / "scan_categories.yaml"
 
 
@@ -387,13 +384,9 @@ def _merge_round_log(main_dir: Path, extra_dir: Path) -> None:
             fh.write(json.dumps(entry | {"n": i}) + "\n")
 
 
-# --------------------------------------------------------------------------
-# Multi-step scenarios: for cases a single-shot Probe cannot express - chaining a value
-# extracted from one response into a later request (e.g. a dynamically created id, a CSRF
-# token), or a bounded repeat series (e.g. brute-force). Still no AI-authored code: `send`,
-# `extract`, `assert` and `repeat` are the only operations, interpreted deterministically by
-# secai/_scenario_runner.py - see that module's docstring. The model only ever proposes DATA.
-# --------------------------------------------------------------------------
+# Multi-step scenarios for cases a single-shot Probe cannot express: chaining a value from one response into a later
+# request (a created id, a CSRF token), or a bounded repeat (brute-force). No AI-authored code - `send`/`extract`/
+# `assert`/`repeat` are the only operations, interpreted deterministically by secai/_scenario_runner.py.
 
 SCENARIO_PLAN_SYSTEM = """You are a security tester planning a FEW multi-step test scenarios where a
 single request cannot show the weakness - because a later request needs a value from an earlier
@@ -583,8 +576,8 @@ def keep_traceable(report: ScanReport, runs: list[ProbeRun], scenario_runs: list
     reset_tool_fields(report)
     keep_cited(report, texts)
     keep_coverage_cited(report, texts)
-    # The agent path has run this since 2026-11-24; the baseline did not, so a baseline finding quoting boilerplate
-    # (`<!DOCTYPE html>`) found in every response still came out `exploited` (found 2026-12-07).
+    # The baseline (unlike the agent path) did not run this, so a finding quoting boilerplate (`<!DOCTYPE html>`)
+    # present in every response could still come out `exploited`.
     report.specificity = specificity_check(report, texts)
     keep_discovery_coverage_honest(report)
     keep_coverage_consistent(report)
@@ -600,8 +593,8 @@ def keep_cited(report: ScanReport, texts: dict[str, str]) -> None:
         f.chained_from = [i for i in f.chained_from if i in texts]       # same discipline: an invented chain link is no link at all
         quote = _squash(f.evidence_quote)
         f.quote_verified = (any(quote in _squash(texts[i]) for i in f.evidence_probe_ids) if quote else None)
-        # XBOW ("can't be proven, doesn't ship") and Shannon ("No exploit, no report") keep a claim apart from a proof; here the proof is
-        # mechanical: the finding quoted a passage and that passage is in a response the target really gave. The model cannot set it.
+        # Keep claim apart from proof: the proof is mechanical - the finding quoted a passage and that passage is in a
+        # response the target really gave. The model cannot set it.
         f.status = "exploited" if f.quote_verified else "hypothesis"
     report.findings = [f for f in report.findings if f.evidence_probe_ids]
 
@@ -623,8 +616,8 @@ def keep_coverage_cited(report: ScanReport, texts: dict[str, str]) -> None:
 
 MIN_DISCOVERY_WORDLIST_ENTRIES = 50
 
-# Ported from ARTEX's isRouteDiscoveryRiskArea (agent/discovery_gate.go) - a risk_area name about the
-# route/endpoint SPACE itself, not one known route's own vulnerability risk.
+# Ported from ARTEX's isRouteDiscoveryRiskArea (agent/discovery_gate.go): a risk_area about the route/endpoint
+# SPACE itself, not one known route's vulnerability risk.
 _ROUTE_DISCOVERY_RISK_AREAS = frozenset({"route_discovery", "api_routes", "routes", "endpoints", "surface_discovery",
                                         "route_enumeration", "endpoint_enumeration"})
 _ROUTE_DISCOVERY_SUBSTRINGS = ("route_discovery", "endpoint_discovery", "surface_discovery")

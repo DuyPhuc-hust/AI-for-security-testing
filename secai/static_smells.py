@@ -33,11 +33,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-# ---------------------------------------------------------------------------
-# What each smell maps to. One primary CWE per kind, chosen to be the head CWE of the matching
-# eval/ground_truth.yaml entry (V01 CWE-798, V02 CWE-327, V09 CWE-489, V10 CWE-307) so the scorer can credit
-# it without ambiguity against the 14 dynamic CWEs (which do not include any of these four).
-# ---------------------------------------------------------------------------
+# What each smell maps to: one primary CWE per kind, the head CWE of the matching ground_truth.yaml entry
+# (V01 CWE-798, V02 CWE-327, V09 CWE-489, V10 CWE-307) so the scorer can credit it unambiguously.
 
 SMELL_CWE = {
     "hardcoded_secret": "CWE-798",      # Use of hard-coded credentials
@@ -49,29 +46,25 @@ SMELL_CWE = {
 
 WEAK_HASHES = {"md5", "sha1"}
 
-# Non-cryptographic PRNG functions of the stdlib `random` module (and numpy.random). Secure sources
-# (`os.urandom`, the `secrets` module, `random.SystemRandom`) are deliberately NOT here, so they never trip.
+# Non-cryptographic PRNG functions of stdlib `random` (and numpy.random). Secure sources (os.urandom, secrets,
+# random.SystemRandom) are deliberately excluded so they never trip.
 WEAK_RANDOM_FNS = {"random", "choice", "choices", "randint", "randrange", "getrandbits", "sample",
                    "uniform", "shuffle", "randbytes"}
 
-# A security-sensitive sink: when a weak PRNG's output lands in one of these (a variable name, a format string,
-# the enclosing function) the randomness is security-relevant and a weak source is a real weakness. A plain
-# `random.random()` for jitter / sampling / test data matches none of these and is left alone.
+# A security-sensitive sink: a weak PRNG landing in one of these (a name, format string, enclosing function) is a
+# real weakness. A plain `random.random()` for jitter/sampling/test data matches none of these and is left alone.
 _SECURITY_SINK = re.compile(
     r"(?:\b|_)(?:session|sessionid|token|cookie|secret|csrf|nonce|otp|salt|passw|password|apikey|api_key|"
     r"reset|auth|credential|jwt|seed_?key|private_?key|verification)(?:\b|_|$)", re.I)
 
-# An identifier that names a password / secret (so a weak hash OVER it, or a literal assigned TO it, is a real
-# weakness, not a cache key or an opaque id). Matches a whole word or an underscore-joined part: `password`,
-# `pw_hash`, `user_pwd`, `passwd` - but not `product_id` or `compass`.
+# An identifier naming a password/secret (so a weak hash over it, or a literal assigned to it, is a real weakness,
+# not a cache key): matches `password`/`pw_hash`/`user_pwd`/`passwd`, but not `product_id` or `compass`.
 _SECRET_WORD = re.compile(r"(?:\b|_)(?:password|passwd|pwd|pw|secret|credential|passphrase)(?:\b|_|$)", re.I)
 
-# A function that, by name alone, is an authentication entry point - used as a fallback when the route path is
-# not literally ".../login".
+# A function that, by name alone, is an auth entry point - a fallback when the route path is not literally ".../login".
 _AUTH_FUNC = re.compile(r"\b(?:login|logon|signin|authenticate|auth|register|signup|reset_password|password_reset)\b", re.I)
 
-# A decorator that applies a rate limit / lockout (flask-limiter `@limiter.limit(...)`, `@throttle`, a custom
-# `@rate_limit`), or a body reference to a lockout counter - either clears the no_auth_throttle smell.
+# A rate-limit/lockout decorator (@limiter.limit, @throttle, @rate_limit) or a lockout-counter reference clears the smell.
 _THROTTLE_WORD = re.compile(
     r"(?:\b|_)(?:limit|limiter|throttl|lockout|ratelimit|too_many|attempts|failed_login|backoff|delay)(?:\b|_|$)", re.I)
 
@@ -95,9 +88,7 @@ class SmellFinding:
                 "title": self.title, "detail": self.detail}
 
 
-# ---------------------------------------------------------------------------
 # AST helpers
-# ---------------------------------------------------------------------------
 
 def _names_in(node: ast.AST) -> set[str]:
     """Every identifier (Name.id and Attribute.attr) appearing under `node`."""
@@ -149,9 +140,7 @@ def _has_throttle_decorator(func: ast.FunctionDef) -> bool:
     return False
 
 
-# ---------------------------------------------------------------------------
 # The four detectors
-# ---------------------------------------------------------------------------
 
 def _hardcoded_secret(tree: ast.Module, filename: str) -> list[SmellFinding]:
     out: list[SmellFinding] = []
@@ -183,8 +172,7 @@ def _hardcoded_secret(tree: ast.Module, filename: str) -> list[SmellFinding]:
 
 def _weak_password_hash(tree: ast.Module, filename: str) -> list[SmellFinding]:
     out: list[SmellFinding] = []
-    # Map each call node to the function that encloses it, so an md5 inside a login() route counts as
-    # password-context even when the hashed expression itself is innocuous-looking.
+    # Map each call to its enclosing function, so an md5 inside a login() route counts as password-context.
     enclosing: dict[int, ast.FunctionDef] = {}
     for func in ast.walk(tree):
         if isinstance(func, ast.FunctionDef):
@@ -279,9 +267,7 @@ def _no_auth_throttle(tree: ast.Module, filename: str) -> list[SmellFinding]:
     return out
 
 
-# ---------------------------------------------------------------------------
 # Public entry points
-# ---------------------------------------------------------------------------
 
 def _enclosing(tree: ast.Module):
     """A parent map (child node -> parent) and a node -> enclosing FunctionDef map, in one walk."""

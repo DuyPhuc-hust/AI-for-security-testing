@@ -41,15 +41,15 @@ class TargetManifest:
     requirements_file: str = "requirements.txt"
     env: dict[str, str] = field(default_factory=dict)
     seed: dict = field(default_factory=dict)  # plain data (accounts, ids) exposed to tests as the `env` fixture
-    # An app that ships its own Dockerfile (the XBOW validation benchmarks do) is built from that file instead of secai's template.
+    # An app that ships its own Dockerfile is built from that instead of secai's template.
     dockerfile: str = ""                                          # path inside the target; empty = secai's template and `start`
-    build_context: str = "."                                      # directory (inside the target) used as the build context for `dockerfile`
-    build_args: dict[str, str] = field(default_factory=dict)      # --build-arg KEY=VALUE (the benchmarks inject their flag this way)
+    build_context: str = "."                                      # build context (inside the target) for `dockerfile`
+    build_args: dict[str, str] = field(default_factory=dict)      # --build-arg KEY=VALUE
     read_only: bool = True                                        # False for an app that must write to its own filesystem
-    cap_add: list[str] = field(default_factory=list)              # only from ALLOWED_CAPS: a web server that drops privileges needs some
+    cap_add: list[str] = field(default_factory=list)              # only from ALLOWED_CAPS
 
 
-ALLOWED_CAPS = {"CHOWN", "DAC_OVERRIDE", "FOWNER", "NET_BIND_SERVICE", "SETGID", "SETUID"}   # never NET_ADMIN / NET_RAW / SYS_PTRACE (Strix and PentAGI add those)
+ALLOWED_CAPS = {"CHOWN", "DAC_OVERRIDE", "FOWNER", "NET_BIND_SERVICE", "SETGID", "SETUID"}   # never NET_ADMIN / NET_RAW / SYS_PTRACE
 _DOCKERFILE_PATH = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]*")
 
 
@@ -88,9 +88,8 @@ def load_manifest(target: Path) -> TargetManifest:
         raise TargetError(f"{path}: 'requirements_file' must be a plain relative path inside the target (got {rf!r})")
     if not all(isinstance(a, str) for a in manifest.start):
         raise TargetError(f"{path}: every item of 'start' must be a string")
-    # health_path is interpolated into a single-quoted Python string literal inside the health-check script run via
-    # `docker exec ... python3 -c` - unlike every other manifest field touched here, it had no validation (found by
-    # review, 2026-11-17), so a quote/backslash could break the probe's syntax or inject code into that script
+    # health_path is interpolated into a single-quoted Python string in the health-check script run via
+    # `docker exec ... python3 -c`, so it must carry no quote/backslash/newline (else it breaks or injects into the probe).
     hp = manifest.health_path
     if not isinstance(hp, str) or not hp.startswith("/") or any(c in hp for c in "'\"\\\r\n"):
         raise TargetError(f"{path}: 'health_path' must be a plain path starting with '/', with no quote, "
@@ -110,7 +109,7 @@ def _run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
 
 def build_image(target: Path, manifest: TargetManifest, tag: str) -> None:
     build_args = [a for k, v in manifest.build_args.items() for a in ("--build-arg", f"{k}={v}")]
-    if manifest.dockerfile:                      # the app's own Dockerfile, built with the context at the target root
+    if manifest.dockerfile:                      # the app's own Dockerfile
         proc = _run(["docker", "build", "-q", "-t", tag, "-f", str(target / manifest.dockerfile), *build_args, str(target / manifest.build_context)])
         if proc.returncode != 0:
             raise TargetError(f"failed to build the target image:\n{proc.stderr[-1500:]}")
@@ -162,9 +161,8 @@ def _wait_healthy_over_network(net: str, manifest: TargetManifest, deadline: flo
 
 
 def _wait_healthy(container: str, net: str, manifest: TargetManifest, deadline: float) -> None:
-    # any HTTP answer below 500 means the app is up (a 400/401/403/404 on the health path is an answer; `urlopen` raises on them).
-    # The probe imports work on BOTH Python 3 (urllib.request) and Python 2 (urllib2), and the exec tries `python3` then
-    # `python`, so a target whose own image is Python 2 (e.g. an old Flask app) is health-checked too, not just Python 3 ones.
+    # any HTTP answer below 500 means the app is up (`urlopen` raises on 4xx, which still counts).
+    # Works on both Python 3 (urllib.request) and Python 2 (urllib2); the exec tries python3 then python.
     probe = ("try:\n"
              "    from urllib.request import urlopen\n"
              "    from urllib.error import HTTPError\n"
@@ -175,7 +173,7 @@ def _wait_healthy(container: str, net: str, manifest: TargetManifest, deadline: 
              "except HTTPError as e:\n"
              "    raise SystemExit(0 if e.code < 500 else 1)\n")
     last_err = ""
-    interpreter = None                                   # settled to the one the container has, after the first success
+    interpreter = None                                   # settled after the first success
     while time.time() < deadline:
         try:
             tried = [interpreter] if interpreter else ["python3", "python"]
@@ -183,16 +181,13 @@ def _wait_healthy(container: str, net: str, manifest: TargetManifest, deadline: 
             all_absent = True
             for interp in tried:
                 proc = _run(["docker", "exec", container, interp, "-c", probe], timeout=HEALTH_EXEC_TIMEOUT)
-                # A missing interpreter surfaces as `docker exec` rc 126/127 (shell "command not found"), sometimes with the
-                # "executable file not found" text on stderr but sometimes with empty stderr - in either case it is the
-                # interpreter that is absent, not a health failure, so try the next one rather than counting it.
+                # A missing interpreter shows as rc 126/127 (sometimes with empty stderr): try the next one, not a health failure.
                 absent = proc.returncode in (126, 127) or "executable file not found" in (proc.stderr or "")
                 if not absent:
                     interpreter = interp
                     all_absent = False
                     break
-            # The target image ships no Python at all (a distroless/Node image like Juice Shop): we cannot exec a probe
-            # into it, so health-check it over HTTP from a helper container on the same network instead.
+            # No Python in the target image (distroless/Node like Juice Shop): health-check over HTTP from a helper container.
             if interpreter is None and all_absent:
                 _wait_healthy_over_network(net, manifest, deadline)
                 return

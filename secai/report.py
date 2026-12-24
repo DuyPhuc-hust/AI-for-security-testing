@@ -15,11 +15,9 @@ from .models import (SEVERITY_ORDER, DesignReview, Finding, NotTestable, Policy,
                      SecurityTestResult, ThreatModel)
 
 _SARIF_LEVEL = {"critical": "error", "high": "error", "medium": "warning", "low": "note", "info": "note"}
-# GitHub code scanning's own `security-severity` rule property (a 0-10 CVSS-like score, read by its UI to rank/filter
-# alerts; `level` alone collapses critical/high and low/info into the same two buckets). Values are GitHub's own
-# documented convention, read from openai/codex-security (Apache-2.0) `plugins/codex-security/references/
-# sarif-adapter.md`, which states them cleanly; `info` has no positive score and gets no property at all, matching
-# that doc's "a rule with no positive score omits the field".
+# GitHub code scanning's `security-severity` rule property (0-10 CVSS-like score; `level` alone collapses critical/high
+# and low/info). Values are GitHub's convention, from openai/codex-security (Apache-2.0) sarif-adapter.md; `info` scores
+# nothing and omits the property.
 _SARIF_SECURITY_SEVERITY = {"critical": "9.5", "high": "8.0", "medium": "5.0", "low": "2.0"}
 
 
@@ -28,8 +26,7 @@ def _md(text: str | None) -> str:
     name or title cannot start a heading or a link on its own line; HTML and link brackets are escaped; a leading marker
     (`#`, `>`, `-`, a list number) cannot turn the line into a block."""
     t = re.sub(r"\s*[\r\n\x0b\x0c\x85\u2028\u2029]+\s*", " ", text or "").strip()
-    # Inside a balanced `code span` markdown shows the characters literally (no HTML, no links), so they are left alone there: escaping them printed `$this-&gt;getRealPath()` in the web view,
-    # whose renderer escapes once more. Everything outside a code span is escaped as before.
+    # Inside a balanced `code span` markdown is literal, so leave it unescaped (double-escaping printed `$this-&gt;...` in the web view); escape everything outside.
     escape = lambda x: x.replace("<", "&lt;").replace(">", "&gt;").replace("[", "\\[").replace("]", "\\]")      # noqa: E731
     t = "".join(part if part.startswith("`") and part.endswith("`") and len(part) > 1 else escape(part) for part in re.split(r"(`[^`]+`)", t))
     return "\\" + t if re.match(r"(?:[#>|*+-]|\d+[.)])", t) else t
@@ -71,9 +68,7 @@ def checklist_markdown(policies: list[Policy], results: list[PolicyResult]) -> l
     return out
 
 
-# --------------------------------------------------------------------------
 # Modules 2 and 3 - design review and threat model
-# --------------------------------------------------------------------------
 
 def design_markdown(dr: DesignReview, source: str, policies: list[Policy]) -> str:
     out = [f"# Design review - {_md(source)}", "", _md(dr.summary), "",
@@ -289,9 +284,7 @@ def pr_markdown(review: PRReview, change, known_by_id: dict) -> str:
     return "\n".join(out) + "\n"
 
 
-# --------------------------------------------------------------------------
 # Module 4 - code review
-# --------------------------------------------------------------------------
 
 def _active(findings: list[Finding]) -> list[Finding]:
     return [f for f in findings if f.reported]
@@ -459,9 +452,7 @@ def code_sarif(scan: ScanResult) -> dict:
             "runs": [{"tool": {"driver": {"name": "secai", "rules": list(rules.values())}}, "results": results}]}
 
 
-# --------------------------------------------------------------------------
 # Module 5 - findings: security testing
-# --------------------------------------------------------------------------
 
 _STATUS_LABEL = {"vulnerable": "VULNERABLE (test failed)", "secure": "secure (test passed)",
                  "error": "error (test broken)", "rejected": "rejected (unsafe/invalid code)"}
@@ -529,9 +520,7 @@ def write(out_dir: Path, name: str, markdown: str, data, sarif: dict | None = No
     return paths
 
 
-# --------------------------------------------------------------------------
 # Module 5b - dynamic security scan (data-only probes, judged from real responses)
-# --------------------------------------------------------------------------
 
 def _finding_table(findings: list) -> list[str]:
     return ["| ID | Severity | CWE | Entry point | Title | Scale | Confidence | PoE |", "|---|---|---|---|---|---|---|---|"] + \

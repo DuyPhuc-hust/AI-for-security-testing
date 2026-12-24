@@ -14,9 +14,7 @@ Severity = Literal["critical", "high", "medium", "low", "info"]
 SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 
 
-# --------------------------------------------------------------------------
 # Module 1 - Design review (STRIDE threat modeling)
-# --------------------------------------------------------------------------
 
 class Component(BaseModel):
     name: str
@@ -114,9 +112,7 @@ class ThreatCompletion(BaseModel):
     not_applicable: list[NotApplicable] = Field(default_factory=list)
 
 
-# --------------------------------------------------------------------------
 # Module 3 - Source code security testing (SAST + LLM triage)
-# --------------------------------------------------------------------------
 
 class Finding(BaseModel):
     """A normalised finding, whatever produced it."""
@@ -135,25 +131,24 @@ class Finding(BaseModel):
     confidence: Optional[float] = None
     rationale: Optional[str] = None
     fix: Optional[str] = None
-    # Evidence check (deterministic): did the quoted code really appear where the model said?
+    # Deterministic evidence check: did the quoted code really appear where the model said?
     evidence: str = ""
     evidence_verified: Optional[bool] = None
-    # Optional second, sceptical pass over findings judged real by the first pass
+    # Optional sceptical second pass over findings the first pass judged real
     filter_keep: Optional[bool] = None
     filter_confidence: Optional[float] = None
     filter_reason: Optional[str] = None
-    # Optional adversarial verification (secai/verify.py): a fresh verifier tried to disprove the finding.
-    # needs_validation = not proven, not disproven; it stays reported but is labelled as such.
+    # Optional adversarial verification (secai/verify.py): needs_validation = not proven, not disproven.
     verification: Optional[Literal["confirmed", "needs_validation", "rejected"]] = None
     verification_reason: str = ""
     exploit_path: str = ""
     missing_fact: str = ""
-    # Set by secai/exclusions.py: the deterministic rule that dropped this finding as a known noise class.
+    # Set by secai/exclusions.py: the noise rule that dropped this finding.
     excluded_by: str = ""
-    # Set by secai/ownership.py: the nearest enclosing directory that declares itself a package (its own manifest), '' for the project's own files. A label, never a filter.
+    # Set by secai/ownership.py: nearest enclosing package dir ('' for the project's own files). A label, never a filter.
     package: str = ""
-    # What is specific to THIS place (for a line-pattern finding: the call that matched, and why it was ranked as it was); `message` stays the description of the kind of issue, the same for every
-    # place of that kind, so the report can describe a kind once and list its places.
+    # What is specific to THIS place; `message` stays the description of the kind, so the report can
+    # describe a kind once and list its places.
     detail: str = ""
 
     @property
@@ -227,9 +222,7 @@ class TriageBatch(BaseModel):
         default_factory=list, description="one entry per threat given in the task; empty when none were given")
 
 
-# --------------------------------------------------------------------------
 # Module 3 - Security testing (generated, executed tests)
-# --------------------------------------------------------------------------
 
 class SecurityTest(BaseModel):
     name: str = Field(description="pytest function name, test_<target id lowercased>_<slug>")
@@ -257,8 +250,7 @@ class SecurityTestResult(BaseModel):
     title: str
     status: Literal["vulnerable", "secure", "error", "rejected"]
     detail: str = ""
-    # Same test run against a fixed build (optional): a valid test is
-    # "vulnerable" on the original and "secure" on the fixed build.
+    # Same test on a fixed build (optional): a valid test is "vulnerable" on the original, "secure" on the fix.
     fixed_status: Optional[Literal["vulnerable", "secure", "error", "rejected"]] = None
 
     @property
@@ -268,10 +260,8 @@ class SecurityTestResult(BaseModel):
         return self.status == "vulnerable" and self.fixed_status == "secure"
 
 
-# --------------------------------------------------------------------------
-# Module 5b - dynamic security scan: data-only probes, executed deterministically
-# (never AI-authored code), then an LLM judges the real responses into a report.
-# --------------------------------------------------------------------------
+# Module 5b - dynamic security scan: data-only probes executed deterministically (never AI-authored code),
+# then an LLM judges the real responses into a report.
 
 class Probe(BaseModel):
     id: str = Field(description="P01, P02, ...")
@@ -460,13 +450,9 @@ class ScanReport(BaseModel):
                                      "earned them, never on the planner's or worker's say-so alone. Empty outside planner mode")
 
 
-# --------------------------------------------------------------------------
-# Multi-step scenarios: a bounded, data-only DSL for probes that need more than one
-# request - extracting a value from one response to use in a later one, or asserting
-# a relationship between two responses. Still no AI-authored code: `op` picks one of
-# four fixed, engine-implemented operations; a fixed interpreter (secai/dynamic_scan.py)
-# walks the steps and decides what to do, exactly as it already does for single-step Probe.
-# --------------------------------------------------------------------------
+# Multi-step scenarios: a bounded, data-only DSL for probes needing more than one request (extract a value
+# from one response for a later one, or assert a relationship). `op` picks one of four engine-implemented
+# operations; a fixed interpreter (secai/dynamic_scan.py) walks the steps - no AI-authored code.
 
 ExtractType = Literal["status", "header", "json_path", "regex", "text_contains"]
 AssertOp = Literal["status_in", "status_not_in", "contains", "not_contains", "equals_value",
@@ -543,12 +529,9 @@ class ScenarioRun(BaseModel):
     aborted_reason: str = ""
 
 
-# --------------------------------------------------------------------------
-# Module 5c - exploit development: the AI writes REAL exploit code (not just probe data), executed
-# against the user's own app in the same isolated, internet-less sandbox, through the same budgeted,
-# logged HTTP client. The exploit code itself declares its outcome via finish(ok, evidence), which the
-# runner records - this is real exploitation, not a simulation, but confirmation-grounded and bounded.
-# --------------------------------------------------------------------------
+# Module 5c - exploit development: the AI writes REAL exploit code (not just probe data), run against the
+# user's own app in the same isolated, internet-less sandbox through the same budgeted, logged HTTP client.
+# The code declares its outcome via finish(ok, evidence) - real exploitation, but grounded and bounded.
 
 class ExploitTask(BaseModel):
     id: str = Field(description="X01, X02, ...")
@@ -574,9 +557,7 @@ class ExploitOutcome(BaseModel):
     requests_sent: int = 0
 
 
-# --------------------------------------------------------------------------
 # Security checklist (policies applied inside design and code review)
-# --------------------------------------------------------------------------
 
 class Policy(BaseModel):
     id: str
@@ -623,17 +604,13 @@ class PolicyBatch(BaseModel):
     results: list[PolicyResult]
 
 
-# --------------------------------------------------------------------------
 # Module 1 - Security requirements (drafting policies from prose)
-# --------------------------------------------------------------------------
 
 class PolicyDraft(BaseModel):
     policies: list[Policy]
 
 
-# --------------------------------------------------------------------------
 # Module 2 - Design review (flaws measured against the requirements)
-# --------------------------------------------------------------------------
 
 class DesignFlaw(BaseModel):
     id: str = Field(description="D01, D02, ...")
@@ -654,9 +631,7 @@ class DesignReview(BaseModel):
                                      "external interfaces, network zones, a security assessment), each with the first sentence that answers it (secai.design_completeness)")
 
 
-# --------------------------------------------------------------------------
 # Module 4 - Code review of a pull request / diff
-# --------------------------------------------------------------------------
 
 class PRComment(BaseModel):
     file: str

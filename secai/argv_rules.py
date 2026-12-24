@@ -74,9 +74,8 @@ from __future__ import annotations
 import json
 import re
 
-# A port of ARTEX's argvArity table (intercept/argv.go): how many leading tokens of a command form its
-# prefix - the program name plus its subcommands. The longest entry matching the start of the argv wins; an
-# unlisted program's prefix is just its own name (arity 1).
+# Port of ARTEX's argvArity table (intercept/argv.go): how many leading tokens form a command's prefix (program +
+# subcommands). Longest matching entry wins; an unlisted program's prefix is just its name (arity 1).
 ARGV_ARITY: dict[str, int] = {
     "cat": 1, "cd": 1, "ls": 1, "rm": 1, "grep": 1, "head": 1, "tail": 1,
     "echo": 1, "pwd": 1, "find": 1, "curl": 1, "wget": 1, "nmap": 1,
@@ -87,12 +86,10 @@ ARGV_ARITY: dict[str, int] = {
 
 ARGV_MAX_TOKENS = 8
 
-# A program that runs its own argv (or a `-c`/`-S`-style command string) as another command: the "prefix" of
-# `command rm -rf /` would be ["command"], so no argv rule could ever legitimately match what it actually runs.
-# Ported from ARTEX's `isShellWrapper` + `wrapperSpecs` (intercept/argv_compound.go) - not their unwrap-and-
-# recheck MECHANISM (secai has no inner rule to recheck against in a flat allow-list), just the list of
-# program NAMES they identify as "transparently relays a wrapped command" - see "Known divergences from ARTEX"
-# above for why a bare refusal, not a recursive check, is the right fix for secai's fail-closed allow-list.
+# Programs that run their own argv (or a `-c`/`-S`-style command string) as another command: the prefix of
+# `command rm -rf /` is ["command"], so no argv rule could match what actually runs. These are refused outright.
+# The NAMES are ported from ARTEX's `isShellWrapper`/`wrapperSpecs` (intercept/argv_compound.go); secai's
+# fail-closed allow-list refuses rather than adopting their unwrap-and-recheck (see "Known divergences" above).
 _WRAPPERS = frozenset({
     "command", "builtin", "env", "exec", "eval",
     "sh", "bash", "zsh", "dash", "ksh", "fish",                                   # shell -c / --command
@@ -101,10 +98,8 @@ _WRAPPERS = frozenset({
     "flock", "parallel", "xargs", "strace", "ltrace", "chroot", "busybox",        # command-string / argv relays
 })
 
-# Bash reserved words / compound-statement or declaration keywords: a real parser never reaches a simple
-# CallExpr for these (they are their own AST node), so this list stands in for that structural check. "!"
-# (negation) is included here too, not because it is a keyword, but for the same reason: it can never be part
-# of a simple command's own argv.
+# Bash reserved words / compound-statement or declaration keywords: a real parser never reaches a simple CallExpr
+# for these, so this list stands in for that structural check. "!" is included for the same reason, not as a keyword.
 _CONTROL_KEYWORDS = frozenset({
     "if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac", "function",
     "select", "time", "export", "declare", "local", "readonly", "unset", "return", "break", "continue",
@@ -115,12 +110,9 @@ _METACHARS = frozenset(";&|()`$<>{}\n")       # outside quotes, any of these dis
 _GLOB_CHARS = frozenset("*?[]~")              # marks a word non-literal; only disqualifying INSIDE the prefix
 _ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
-# `find`'s own clauses can embed a full wrapped command (`find /tmp -exec rm -rf /important \;`) with no `{}`
-# and no shell metacharacter at all - the usual `{}` placeholder isn't required when the wrapped command
-# doesn't need to reference the matched path, so the brace-based `_METACHARS` refusal above never fires. `find`
-# itself is not in `_WRAPPERS` (it is a genuinely useful recon tool, in `ARGV_ARITY` by default); only these
-# four clause-introducing flags are refused - ported from ARTEX's `findExecMatches` (intercept/argv_compound.go),
-# which treats `find` specially for the identical reason, not lumped into its generic wrapperSpecs table.
+# `find`'s own clauses can embed a wrapped command (`find /tmp -exec rm -rf /important \;`) with no `{}` and no
+# metacharacter, so the `_METACHARS` refusal never fires. `find` stays in `ARGV_ARITY` (a useful recon tool);
+# only these four clause-introducing flags are refused - ported from ARTEX's `findExecMatches` (intercept/argv_compound.go).
 _FIND_EXEC_FLAGS = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
 
 

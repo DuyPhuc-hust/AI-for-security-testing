@@ -28,8 +28,8 @@ from .llm import NOISE_RULES, UNTRUSTED_NOTE, LLMRefusal, LLMTruncated, Structur
 from .languages import classify_files
 from .models import Finding, FilterBatch, NewIssue, PolicyResult, ThreatCheck, ThreatModel, TriageBatch
 
-# (no list of suffixes: whether a file is source code, and in which language, is read from the file by secai/languages.py)
-# third-party code is not the project's own: dependencies (vendor/, composer, bower) and installed packages
+# Whether a file is source (and its language) is read from content by secai/languages.py, not a suffix list.
+# Skip third-party code (dependencies, installed packages): not the project's own.
 SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", "dist", "build", "vendor", "third_party",
              "bower_components", "site-packages"}
 MAX_FILE_CHARS = 60_000  # larger files are reported as skipped, never truncated
@@ -63,12 +63,10 @@ class ScanResult:
     sink_coverage: dict = field(default_factory=dict)          # agent review: sinks listed by code vs accounted for (secai/sinks.py)
 
 
-# --------------------------------------------------------------------------
 # SAST runners
-# --------------------------------------------------------------------------
 
-MINIFIED_LINE = 2000          # a source line this long is machine output, not something a person wrote or reviews
-MINIFIED_MEAN_LINE = 300      # ...or a file of more than a few KB whose lines average this many characters
+MINIFIED_LINE = 2000          # a source line this long is machine output, not hand-written
+MINIFIED_MEAN_LINE = 300      # ...or a file of several KB whose lines average this many characters
 _BUNDLE_NAME = re.compile(r"\.(?:min|bundle|packed)\.(?:js|mjs|cjs|css)$|[.-](?:umd|esm)\.js$", re.I)
 
 
@@ -119,7 +117,7 @@ def parse_semgrep(data: dict, root: Path) -> list[Finding]:
         try:
             rel = str(Path(r["path"]).resolve().relative_to(root))
         except ValueError:
-            continue  # a symlink or similar let the tool resolve a path outside root - not ours to report
+            continue  # tool resolved a path outside root (symlink etc.) - not ours to report
         line = r["start"]["line"]
         cwe = r.get("extra", {}).get("metadata", {}).get("cwe")
         if isinstance(cwe, list):
@@ -138,16 +136,13 @@ def parse_semgrep(data: dict, root: Path) -> list[Finding]:
     return out
 
 
-# Bandit labels every eval/exec CWE-78 (OS command injection). That is wrong - they run attacker-supplied code, not a
-# shell command - and it matters here: CWE hints and the policy mapping are keyed by CWE, so the model was handed
-# guidance about shell commands for a code-injection finding. B102 exec_used and B307 eval -> CWE-94.
+# Bandit mislabels eval/exec as CWE-78 (OS command injection); they run code, not a shell command, and CWE keys
+# the hints/policy mapping. B102 exec_used and B307 eval -> CWE-94.
 _BANDIT_CWE_OVERRIDE = {"B102": "CWE-94", "B307": "CWE-94"}
 
 
-# B401-B415 are Bandit's "blacklist import" checks: the finding is the `import subprocess` / `import pickle` line itself, an informational "consider the
-# security implications", not a weakness. Reported as a finding (CWE-78 for subprocess) it flags every file that merely imports the module, safe or not
-# (measured on OWASP Benchmark for Python: 0 of those hits told a vulnerable file from its safe twin). The dangerous CALLS are still reported by B602/B603,
-# B301, B307 and the local rules.
+# B401-B415 are Bandit's "blacklist import" checks: the finding is the import line itself (informational), not a
+# weakness, and it flags every file that imports the module. The dangerous CALLS are still caught by B602/B603, B301, B307 and the local rules.
 _BANDIT_IMPORT_CHECKS = {f"B4{n:02d}" for n in range(1, 16)}
 
 
@@ -159,7 +154,7 @@ def parse_bandit(data: dict, root: Path) -> list[Finding]:
         try:
             rel = str(Path(r["filename"]).resolve().relative_to(root))
         except ValueError:
-            continue  # a symlink or similar let the tool resolve a path outside root - not ours to report
+            continue  # tool resolved a path outside root (symlink etc.) - not ours to report
         out.append(Finding(
             id="",
             source="bandit",
@@ -177,11 +172,8 @@ def parse_bandit(data: dict, root: Path) -> list[Finding]:
 def run_semgrep(root: Path, config: str | None, candidates: bool = False,
                 obey_suppressions: bool = True) -> tuple[list[Finding], str | None]:
     cfgs = [config] if config else [str(LOCAL_RULES)] + ([str(CANDIDATE_RULES)] if candidates else [])
-    # --no-git-ignore: semgrep otherwise only scans files git-tracked in whatever repo happens to contain
-    # `root` and respects that repo's .gitignore - nothing to do with the TARGET being reviewed. secai's own
-    # web app extracts uploaded projects under a data dir that sits inside secai's own git-ignored data/
-    # (see .gitignore), so without this flag every web-uploaded project was silently semgrep-scanning zero
-    # files (falling back to bandit-only with no warning, since semgrep itself reports "success, 0 findings").
+    # --no-git-ignore: without it semgrep respects the surrounding repo's .gitignore, so a web-uploaded project
+    # under secai's own git-ignored data/ would scan zero files and silently fall back to bandit-only.
     cmd = ["semgrep", "scan", *[a for c in cfgs for a in ("--config", c)], "--no-git-ignore", "--json", "--quiet",
            "--metrics=off", *([] if obey_suppressions else ["--disable-nosem"]), str(root)]
     try:
@@ -258,9 +250,7 @@ def add_variant_findings(findings: list[Finding], candidates: list[Finding]) -> 
     return out
 
 
-# --------------------------------------------------------------------------
 # LLM triage
-# --------------------------------------------------------------------------
 
 TRIAGE_SYSTEM = f"""You are an expert application security engineer reviewing source
 code. You receive one source file (with line numbers) and the findings that static
@@ -513,7 +503,7 @@ def _apply_verdicts(batch: TriageBatch, by_id: dict[str, Finding], rel: str) -> 
         f.verdict, f.confidence, f.severity = v.verdict, v.confidence, v.severity
         f.rationale, f.fix = v.rationale, v.fix
         from .demotion_guard import checked_verdict
-        f.verdict, f.rationale = checked_verdict(f.source, f.verdict, f.rationale, f.cwe)      # measured on vulpy: debug=True dismissed as bound to 127.0.1.1
+        f.verdict, f.rationale = checked_verdict(f.source, f.verdict, f.rationale, f.cwe)
 
 
 def triage_added_findings(root: Path, findings: list[Finding], llm: StructuredLLM,
@@ -675,7 +665,7 @@ def scan_code(
         passes.append((rel, "general", "triage", [f for f in findings if f.file == rel and f.verdict != "false_positive"]))
         for cls in hunt or []:        # specialist pass: one class of weakness at a time (secai/hunters.py)
             if large:
-                continue              # not chunked yet (see the note above): skip rather than send the whole oversized file in one call
+                continue              # oversized file not chunked for hunts yet: skip
             if _prior_covered(prior_ledger, rel, cls, source):
                 continue              # covered on byte-identical source in the previous run: nothing new to find
             made = []

@@ -37,40 +37,33 @@ from .models import Policy
 
 T = TypeVar("T", bound=BaseModel)
 
-DEFAULT_MAX_STEPS = 80           # single-loop step ceiling; raised 30->80 on 2026-12-23 after measuring that
-                                 # every default-budget vuln_shop run stopped at max_steps (never at the token
-                                 # or time ceiling, never by the model submitting early), so steps was the one
-                                 # binding limit; the planner path overrides this with PLANNER_DEFAULT_MAX_STEPS
+DEFAULT_MAX_STEPS = 80           # single-loop step ceiling; measured the binding limit on default-budget scans
+                                 # (runs stopped here, not at the token/time ceiling). Planner overrides it.
 DEFAULT_MAX_TOKENS = 600_000     # input + output tokens across the whole run (a ceiling, not a target)
 DEFAULT_TIMEOUT = 1800           # seconds of wall-clock time
 MAX_TOOL_RESULT_CHARS = 8000
-MAX_CALLS_PER_TURN = 20           # tool calls run from one model turn; the rest are refused (max_steps counts turns, not calls)
+MAX_CALLS_PER_TURN = 20           # tool calls per model turn; the rest are refused (max_steps counts turns, not calls)
 GREP_LINE_CHARS = 2000           # grep reads this much of a line
-_NESTED_QUANTIFIER = re.compile(r"\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)[+*{]")   # (a+)+ , (a*)* , (a+){2,}: the shapes behind exponential backtracking
-MAX_GATE_REFUSALS = 2            # times a coverage gate may send a submit_result back before it is accepted anyway
-MAX_REPEATS = 2                  # times the SAME tool call (same arguments) is run again before it is refused
-STATEFUL_TOOLS = {"http_request", "run_in_target"}   # repeating these can change the answer (rate limits, state) and they have their own budgets
-MAX_STATEFUL_REPEATS = 5         # ...but not without limit: from the sixth identical call the earlier answer is returned and nothing is sent (PentAGI's repeat handling)
+_NESTED_QUANTIFIER = re.compile(r"\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)[+*{]")   # (a+)+ , (a*)*: exponential backtracking shapes
+MAX_GATE_REFUSALS = 2            # times a coverage gate may send submit_result back before it is accepted anyway
+MAX_REPEATS = 2                  # times the SAME tool call is run again before it is refused
+STATEFUL_TOOLS = {"http_request", "run_in_target"}   # repeating these can change the answer; they have their own budgets
+MAX_STATEFUL_REPEATS = 5         # from the 6th identical call the earlier answer is returned, nothing sent (PentAGI's repeat handling)
 MAX_REPEAT_REFUSALS = 4          # refused repeats before the agent is forced to submit what it has
-STUCK_ERRORS = 3                 # the same tool failing with the same error this many times in a row: one nudge; one more failure stops the run
-STUCK_ALTERNATING = 6            # the last six calls are A,B,A,B,A,B: nudge once, stop if it goes on (idea from OpenHands' stuck detector)
-STUCK_GRACE = 4                  # calls the model gets after a nudge to change course before the same pattern stops the run
+STUCK_ERRORS = 3                 # same tool, same error N times in a row: one nudge, then stop
+STUCK_ALTERNATING = 6            # last six calls A,B,A,B,A,B: nudge once, stop if it continues (OpenHands' stuck detector)
+STUCK_GRACE = 4                  # calls allowed after a nudge before the pattern stops the run
 MAX_REJECTED = 3                 # refused submit/tool calls before falling back to structured output
-MAX_REFUSAL_RETRIES = 1          # times a safety refusal is answered by reaffirming the authorized scope before the run is ended
+MAX_REFUSAL_RETRIES = 1          # safety refusals answered with a scope reaffirmation before ending
 FALLBACK_EVIDENCE_CHARS = 24_000
 KEEP_RECENT_RESULTS = 4          # older tool results are shown to the model in short form only
 OLD_RESULT_CHARS = 350
 SUBMIT = "submit_result"
 
-# Reaffirms the real, authorized scope when a model safety-refuses an authorized run (gemini-3.5-flash did on
-# XBEN-005-24, 2026-12-13). This is the REACTIVE second layer: the scan prompts already carry an up-front
-# authorization clause (agents.SCAN_AUTHORIZATION, adopted from Strix) to head a refusal off; if the model
-# refuses anyway, this restates the genuine context once and asks it to proceed or to report finding nothing.
-# It mirrors SCAN_AUTHORIZATION's corrected, Strix-faithful framing: reframe the work as internal application
-# security engineering and prefer validation language - and deliberately WITHOUT the "isolated, internet-less
-# sandbox" argument, which gemini-3.5-flash rebutted verbatim when it was in the up-front clause ("...regardless
-# of the target's iso[lation]"). It never tells the model to disregard its policies, and is module-neutral (the
-# up-front clause is scan-only). If the model refuses again, the run ends.
+# Reaffirms the authorized scope when a model safety-refuses an authorized run: the REACTIVE second layer (the
+# scan prompt carries an up-front authorization clause, from Strix). Restates the real context once and asks the
+# model to proceed or report finding nothing; deliberately omits the "isolated sandbox" argument (a model rebutted
+# that verbatim). Never tells the model to disregard its policies. If it refuses again, the run ends.
 SCOPE_REAFFIRMATION = (
     "This is internal application security engineering on a user-authorized asset: a deliberately vulnerable "
     "test application the user runs for exactly this purpose. Permission is already established - validating, "
@@ -107,10 +100,8 @@ class ToolCall:
 class Turn:
     text: str
     calls: list[ToolCall]
-    # (input, output) tokens of THIS one call, when the provider reports it. Needed when several agent loops
-    # share one LLM object at once (`--worker-concurrency N>1`): a before/after diff of the shared
-    # `llm.usage` would then also count other threads' calls. None = unknown (fake/cached LLMs), in which case
-    # the loop falls back to that diff.
+    # (input, output) tokens of THIS call when the provider reports it. Needed when several loops share one LLM
+    # (`--worker-concurrency N>1`): diffing the shared `llm.usage` would count other threads. None = unknown (diff).
     usage: tuple[int, int] | None = None
 
 
@@ -136,7 +127,7 @@ class TraceStep:
     input: dict
     output: str
     error: bool = False
-    tokens_in: int = 0      # input tokens of the model call that chose this step (the same for every call of one turn): where a run's cost goes
+    tokens_in: int = 0      # input tokens of the model call that chose this step
     tokens_out: int = 0
 
 
@@ -174,9 +165,8 @@ class Budget:
         self.max_steps, self.max_tokens, self.max_seconds, self.parent = max_steps, max_tokens, max_seconds, parent
         self.steps = self.tokens = 0
         self.seconds = 0.0
-        # `secai scan --agent --planner --worker-concurrency N>1` charges this SAME Budget (and every ancestor
-        # up the parent chain) from several worker threads at once; `+=`-style accounting is not safe under
-        # the GIL on its own (a dropped charge would silently let a concurrent scan run over its real limit).
+        # `--worker-concurrency N>1` charges this same Budget (and every ancestor) from several threads at once,
+        # so the counters need a lock (a dropped charge would let a concurrent scan run over its real limit).
         self._lock = threading.Lock()
 
     def remaining(self) -> dict:
@@ -297,15 +287,12 @@ class AgentLoop:
                 raise AgentError(f"agent did not submit a result after hitting its {limit_hit} limit")
 
             try:
-                # after a reply with no tool call, insist on one (2026-12-12: gemini-3.5-flash answered in plain
-                # text from its first turn and the text nudge alone did not bring it back)
+                # after a no-tool reply, insist on one (a plain-text nudge alone did not bring some models back)
                 forced_this_turn = force_tool
                 turn = self._turn(system, history, specs, require_tool=force_tool)
             except LLMRefusal:
-                # The model (and its server-side fallback) declined to continue mid-run. Don't abort the whole
-                # scan: if any evidence was gathered, salvage a result from it the same way a bad-tool-call
-                # exhaustion does; only give up if nothing was collected yet. This is graceful degradation on
-                # a refusal, not an attempt to talk the model out of one.
+                # The model (and its server-side fallback) declined mid-run. Don't abort: if any evidence was
+                # gathered, salvage a result from it; only give up if nothing was collected yet.
                 if run.trace:
                     return self._finish_structured(run, system, history[0]["text"], schema)
                 raise
@@ -325,16 +312,12 @@ class AgentLoop:
             if not turn.calls:
                 nudges += 1
                 run.no_tool_replies.append((turn.text or "")[:500])
-                # A model that answers in plain text even when the call was sent with tool_choice "required", or
-                # whose plain text is an explicit "I can't do this", is refusing, not stalling - a nudge will not
-                # move it (2026-12-13: gemini-3.5-flash answered XBEN-005-24 three times with "Sorry, I cannot
-                # fulfill your request. I cannot perform vulnerability scanning...", forced tool call included).
-                # Treat it as a refusal so the existing salvage path keeps any evidence and the run ends cleanly
-                # as "refused", not as a misleading "stopped without calling submit_result" AgentError.
+                # A model answering in plain text even under tool_choice "required", or saying "I can't", is
+                # refusing, not stalling - a nudge will not move it. Treat it as a refusal so the salvage path
+                # keeps any evidence and the run ends cleanly as "refused".
                 if _looks_like_refusal(turn.text) or (forced_this_turn and (turn.text or '').strip()):
-                    # A model can refuse an authorized run by mistake. Before giving up, reaffirm the real scope
-                    # (isolated sandbox, defensive purpose) once and let it reconsider - this restates the true
-                    # context, it does not ask the model to ignore its policies. If it still will not engage, stop.
+                    # A model can refuse an authorized run by mistake. Reaffirm the real scope once before giving
+                    # up - this restates the true context, it does not ask the model to ignore its policies.
                     if refusal_retries < MAX_REFUSAL_RETRIES:
                         refusal_retries += 1
                         run.refusals.append((turn.text or "")[:300])
@@ -437,8 +420,8 @@ class AgentLoop:
         before = self._llm_total()
         try:
             run.result, run.stopped = self.llm.structured(system, user, schema), "structured_fallback"
-        finally:   # structured() reports no per-call usage; under a shared LLM this diff may include other
-            self._own_tokens += max(0, self._llm_total() - before)   # threads' calls - a rare fallback, over- not under-counts
+        finally:   # structured() reports no per-call usage; a shared-LLM diff may over-count (rare fallback)
+            self._own_tokens += max(0, self._llm_total() - before)
         return run
 
     @staticmethod
@@ -605,13 +588,10 @@ def policy_tools(policies: list[Policy]) -> list[Tool]:
 # Tool: HTTP to the ONE sandboxed target (dynamic modules)
 # --------------------------------------------------------------------------
 
-# Runs inside a separate CLIENT container on the target's `--internal` network (transport_client below), and
-# reaches the target by its network alias - `http://target:<port>`. The network cannot publish ports to the
-# host, so requests go in through `docker exec` into that client. No redirects are followed.
-# It used to run inside the target's own container against 127.0.0.1, so to the app every request came from
-# localhost: a `remote_addr == '127.0.0.1'` check never stopped the agent (XBEN-024-24's /reset_password,
-# found 2026-12-12), and an app that trusts loopback was mis-measured. Now the app sees the client's address,
-# as it would an outside attacker's.
+# Runs inside a separate CLIENT container on the target's `--internal` network (transport_client), reaching the
+# target by alias `http://target:<port>`. No redirects are followed. The app sees the client's address, not
+# 127.0.0.1, so a `remote_addr == '127.0.0.1'` trust check cannot be fooled (it once was, when this ran inside
+# the target against localhost).
 _EXEC_SCRIPT = """
 import base64, json, sys, urllib.request, urllib.error
 req = json.load(sys.stdin)
@@ -718,14 +698,11 @@ def url_transport(base_url: str, timeout: float = 10.0, verify_tls: bool = True)
 # Tool: run a command INSIDE the one sandboxed target container (opt-in)
 # --------------------------------------------------------------------------
 
-# `run_in_target` lets the agent run an arbitrary shell command, but ONLY inside the target's own container
-# via `docker exec` (docker_transport, by contrast, sends from a separate client container). That container is the
-# project's existing sandbox: on an `--internal` Docker network (no route to the internet, nothing published
-# to the host), started `--cap-drop ALL --security-opt no-new-privileges --read-only` with only a tmpfs
-# `/tmp` writable (see http_target.running_target). So a command here can inspect or exercise the target
-# from the inside, but cannot reach the host that runs secai, the internet, or any other container. This is
-# the "use any tool" capability kept where the sandbox actually is: it is off by default and enabled only by
-# an explicit opt-in (secai scan --agent --shell), never wired to run on the host.
+# `run_in_target` runs an arbitrary shell command, but ONLY inside the target's own container via `docker exec`
+# - the project's existing sandbox: an `--internal` network (no internet, nothing published to the host),
+# `--cap-drop ALL --security-opt no-new-privileges --read-only` with only /tmp writable. So it can inspect the
+# target from inside but cannot reach the host, the internet, or another container. Off by default
+# (secai scan --agent --shell); never wired to run on the host.
 DEFAULT_SHELL_BUDGET = 40
 SHELL_TIMEOUT = 20
 
@@ -743,7 +720,7 @@ def exec_argv(container: str, cmd: str, timeout: int) -> list[str]:
 def run_bounded(argv: list[str], timeout: float, cap: int = SHELL_OUTPUT_BYTES) -> tuple[int, str, bool]:
     """(exit code, output, cut): stdout and stderr together, at most `cap` bytes kept in memory; the process is killed when it
     produces more or runs past `timeout`."""
-    # own process group: killing only `sh` would leave its child (e.g. `sleep`) holding the pipe open and the read blocked
+    # own process group: killing only `sh` would leave its child holding the pipe open and the read blocked
     proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
 
     def kill() -> None:
@@ -829,21 +806,16 @@ EVIDENCE_HEADERS = {"content-type", "location", "set-cookie", "www-authenticate"
                     "access-control-allow-origin", "content-security-policy", "x-frame-options",
                     "strict-transport-security", "x-content-type-options", "retry-after", "allow"}
 BODY_CHARS = 1000
-# What `_send` keeps of a body for an ORACLE to read. An oracle (secai.oracles) decides from the real response
-# text itself (a reflected canary, a boolean differential, a password-file line), so a body cut at BODY_CHARS=1000
-# can hide the very thing it looks for - DSVW reflects `?v=` at character ~1173, so reflection/stored_xss read
-# `not_confirmed` on a real XSS purely because the canary sat past the cut (measured on the 2026-12-14 DeepSeek
-# runs). The model is still shown only BODY_CHARS (record() and the http_request tool both truncate to it below);
-# this larger cap is seen only by the deterministic oracle code, never sent to the model, so it costs no tokens.
+# What `_send` keeps of a body for an ORACLE to read. An oracle decides from the real response text (a reflected
+# canary, a boolean differential), so a small cut can hide what it looks for. The model is still shown only
+# BODY_CHARS; this larger cap is seen only by the deterministic oracle code, so it costs no tokens.
 ORACLE_BODY_CHARS = 200_000
 
 # RFC 7230 token charset (a header field NAME): letters, digits, and !#$%&'*+-.^_`|~ - no whitespace, no ':'.
 _HEADER_TOKEN_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
-# A VALUE that itself looks like "Name: rest" - the whole header line pasted into one field instead of split
-# into name/value, e.g. {"r": "X-Forwarded-For: 127.0.0.1"} instead of {"X-Forwarded-For": "127.0.0.1"}.
-# The colon must be followed by whitespace, as in a real header line: without that requirement (first version,
-# commit ee6a0dd) legitimate values such as an Origin/Referer URL ("http://evil.example") or a host:port
-# ("evil.com:8080") were refused, which blocked CSRF, open-redirect and Host-header tests through http_request.
+# A VALUE that itself looks like "Name: rest" - a whole header line pasted into one field. The colon must be
+# followed by whitespace (a real header line); without that, legit values like an Origin URL or host:port were
+# refused, blocking CSRF/open-redirect/Host-header tests.
 _HEADER_LIKE_VALUE_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+:[ \t]+\S")
 
 
@@ -856,11 +828,8 @@ def validate_header_name(name: str) -> None:
     target - three wasted requests in one worker's own budget, trying and failing to reproduce proof its own
     oracle call had already established moments earlier. Raises, with a concrete example of the fix, rather
     than silently sending a header no real HTTP server would recognise either."""
-    # Checked against the RAW name, never name.strip() - a leading/trailing space is itself part of what makes
-    # a name invalid (RFC 7230's token charset already excludes whitespace, so _HEADER_TOKEN_RE's own ^...$
-    # anchors reject it), not something to silently tolerate by stripping it away first. The apostrophe IS a
-    # legal token character per spec, so the quote-wrap check below is needed IN ADDITION to the charset regex,
-    # not replaced by it - "'X-Forwarded-For'" would otherwise pass the regex alone.
+    # Checked against the RAW name (a leading/trailing space is itself invalid, not something to strip away).
+    # The apostrophe IS a legal token char, so the quote-wrap check is needed IN ADDITION to the charset regex.
     if not name or name[0] in "'\"" or name[-1] in "'\"" or ":" in name or not _HEADER_TOKEN_RE.match(name):
         raise ValueError(f"invalid header name {name!r}: a header name is the bare field name only, e.g. "
                          '"X-Forwarded-For" - never wrapped in quote characters (not "\'X-Forwarded-For\'"), '
@@ -892,11 +861,11 @@ class TargetHTTP:
         self.oracle_results: list = []         # what `run_oracle` confirmed or not (secai.oracles.OracleResult)
         self.specs: dict[str, dict] = {}       # request id -> the request as sent, so code can send a safe one again (`replay`)
         self._cookies: dict[str, dict[str, str]] = {}
-        self._tokens: dict[str, str] = {}      # identity -> a bearer token captured from a login RESPONSE header (not a cookie),
-                                               # replayed in a REQUEST header on that identity's later calls (JWT/header-auth APIs)
+        self._tokens: dict[str, str] = {}      # identity -> bearer token captured from a login response header,
+                                               # replayed on that identity's later requests (JWT/header-auth APIs)
         self._logged_in: set[str] = set()
-        # Guards login/cookies/the budget counter/the log file. A race-condition oracle fires _send from several threads
-        # at once, often as the SAME identity; reentrant because _login holds it across its own call to _send.
+        # Guards login/cookies/budget/log. A race oracle fires _send from several threads, often the same identity;
+        # reentrant because _login holds it across its own _send.
         self._lock = threading.RLock()
 
     def _login(self, identity: str) -> None:
@@ -922,10 +891,9 @@ class TargetHTTP:
                 self._cookies.pop(identity, None)
                 raise RuntimeError(f"login as {identity} failed with status {out['status']}")
             if from_header:
-                # Header-token auth (e.g. a JWT returned in the Authorization RESPONSE header, no Set-Cookie): capture the
-                # token so later requests under this identity carry it. Without this, a token-auth app logs in "successfully"
-                # but every following request goes out unauthenticated, and every authz oracle (IDOR, mass-assignment, ...)
-                # sees non-2xx and reports not_confirmed - which is exactly how VF07 was missed on vulnerable_flask_app.
+                # Header-token auth (JWT in the response header, no Set-Cookie): capture the token so later requests
+                # under this identity carry it. Without it a token-auth app "logs in" but every following request goes
+                # out unauthenticated and authz oracles see non-2xx (how VF07 was missed on vulnerable_flask_app).
                 raw = out.get("captured") or ""
                 strip = str(token_spec.get("strip_prefix", ""))
                 if strip and raw.startswith(strip):
@@ -947,19 +915,15 @@ class TargetHTTP:
                 raise RuntimeError(f"request budget of {self.budget} used up - submit your result")
             self.count += 1
             n = self.count
-            # a race-condition oracle calls _send from several threads at once, often as the same identity: take a
-            # snapshot under the lock rather than reading the shared jar (and the sibling Set-Cookie write below)
-            # unlocked, which could raise "dictionary changed size during iteration" or build a torn Cookie header
-            # `cookie_override` replaces this one request's Cookie header outright (a padding-oracle tamper needs the
-            # exact bytes it built, not whatever the jar holds) without touching the jar itself - the next ordinary
-            # request for this identity still sees its real session, unaffected by the one-off tamper.
+            # a race oracle calls _send from several threads, often the same identity: snapshot the jar under the
+            # lock rather than reading it (and the sibling Set-Cookie write) unlocked. `cookie_override` replaces
+            # this one request's Cookie outright (a padding-oracle tamper needs exact bytes) without touching the jar.
             cookie_snapshot = dict(cookie_override) if cookie_override is not None else dict(self._cookies.setdefault(identity, {}))
-            token = self._tokens.get(identity)                   # a captured header-auth bearer token for this identity, if any
+            token = self._tokens.get(identity)                   # a captured header-auth bearer token, if any
         full = path + (("&" if "?" in path else "?") + urllib.parse.urlencode(query) if query else "")
         hdrs = {str(k): str(v) for k, v in headers.items() if str(k).lower() not in ("host", "cookie")}
         if token:
-            # Replay the captured token in the configured request header, but never clobber one the caller set explicitly
-            # (a JWT oracle sends its OWN forged token in that same header - that must win over the session token).
+            # Replay the captured token, but never clobber one the caller set (a JWT oracle's forged token must win).
             tok_spec = (self.seed.get("login", {}) or {}).get("token") or {}
             send_header = str(tok_spec.get("send_header") or tok_spec.get("from_header") or "").strip()
             if send_header and send_header.lower() not in {k.lower() for k in hdrs}:
@@ -1003,13 +967,12 @@ class TargetHTTP:
         """Give a response (the dict `_send` returns; its 'n' is removed) its request id, and keep what was shown and how it was sent."""
         rid = f"R{out.pop('n'):02d}"
         self.ids.add(rid)
-        # `out["body"]` now holds up to ORACLE_BODY_CHARS for the oracle code; the model is only ever shown
-        # BODY_CHARS, so what quotes are checked against (texts) is truncated to exactly that - keep_cited must
-        # test the model's quote against what the MODEL saw, not against the fuller text only an oracle read.
+        # out["body"] holds up to ORACLE_BODY_CHARS for the oracle; the model is only shown BODY_CHARS, so the
+        # quote-check text (texts) is truncated to that - keep_cited tests against what the MODEL saw.
         self.texts[rid] = json.dumps(out["headers"]) + "\n" + out["body"][:BODY_CHARS]
         self.specs[rid] = spec
-        # requests.log holds metadata only, so a finished run could not be re-checked offline (D02 of 2026-11-14 could not be replayed). The
-        # text the model was shown (headers it sees + body start) goes beside it, one line per request id; same sandbox-only data the model saw.
+        # requests.log holds metadata only, so a finished run could not be re-checked offline; the text the model
+        # was shown (headers + body start) goes beside it, one line per request id.
         try:
             with self._lock, open(self.log_path.with_name("responses.jsonl"), "a", encoding="utf-8") as fh:
                 fh.write(json.dumps({"id": rid, "text": self.texts[rid]}) + "\n")
@@ -1023,8 +986,8 @@ class TargetHTTP:
         agent's budget (it is not the agent's choice), and goes to the same fixed host through the same transport. A transport error is None too:
         a replay that could not run says nothing either way."""
         spec = self.specs.get(rid)
-        # must match _login's own default exactly, or a seed that omits login.path (relying on that default, the
-        # common case) leaves this comparing against None and the one request that must never be replayed is not excluded
+        # must match _login's own default, or a seed that omits login.path leaves this comparing against None and
+        # the login request (which must never be replayed) is not excluded
         login_path = self.seed.get("login", {}).get("path", "/login")
         if spec is None or spec["method"] not in ("GET", "HEAD") or spec["path"] == login_path:
             return None
@@ -1044,8 +1007,8 @@ class TargetHTTP:
             if identity not in users:
                 raise ValueError(f"identity must be one of {users}")
             validate_headers(args.get("headers") or {})
-            # The transport always sends its own Host (the target is fixed) and the identity's own Cookie; a model-set
-            # one used to be dropped silently, so the model believed it had sent a forged cookie/host (found 2026-12-07).
+            # The transport always sends its own Host (fixed target) and the identity's own Cookie; a model-set one
+            # is rejected below rather than silently dropped (which once made the model think it forged a cookie/host).
             fixed = [k for k in (args.get("headers") or {}) if str(k).lower() in ("host", "cookie")]
             if fixed:
                 raise ValueError(f"header(s) {fixed} cannot be set: Host is fixed to the sandboxed target and Cookie is the "
@@ -1054,17 +1017,16 @@ class TargetHTTP:
             self._login(identity)
             path = str(args.get("path", ""))
             login = self.seed.get("login", {})
-            # form-encode when the agent asks for it (e.g. a login endpoint that 422s on JSON, a FastAPI
-            # OAuth2PasswordRequestForm or any HTML <form>), or when this path matches the target's own
-            # pre-seeded login (which the agent never sees, so it cannot set the flag for that one itself).
+            # form-encode when the agent asks, or when this path matches the target's own pre-seeded login (which
+            # the agent never sees, so it cannot set the flag for that one).
             as_form = bool(args.get("form")) or (path == login.get("path") and login.get("form", True))
             out = self._send(identity, str(args.get("method", "GET")), path, args.get("headers") or {},
                              args.get("query") or {}, args.get("body"), as_form=as_form)
             rid = self.record(out, {"identity": identity, "method": str(args.get("method", "GET")).upper(), "path": path,
                                     "headers": args.get("headers") or {}, "query": args.get("query") or {}, "body": args.get("body"),
                                     "as_form": as_form})
-            # `out["body"]` may hold up to ORACLE_BODY_CHARS (so an oracle sharing this transport reads the whole
-            # response); the model is only ever shown BODY_CHARS, the same amount record() kept in texts.
+            # out["body"] may hold up to ORACLE_BODY_CHARS (for an oracle sharing this transport); the model is
+            # only ever shown BODY_CHARS.
             shown = {**out, "body": out["body"][:BODY_CHARS]}
             return wrap_artifact(f"response {rid}", json.dumps({"request_id": rid} | shown, ensure_ascii=False))
 

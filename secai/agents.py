@@ -47,8 +47,8 @@ from .sinks import CWE_OF, class_notes, control_present, sink_inventory, variant
 from .security_test import SYSTEM_HTTP, SYSTEM_INPROCESS, execute, harness_description
 
 
-HIGH_PRIORITY, MAX_MUST_READ = 2.5, 12     # a file this high in secai.file_rank must be read before the agent submits (at most this many)
-MIN_FILES_READ = 5        # the coverage gate asks a code-review agent to open at least this many files
+HIGH_PRIORITY, MAX_MUST_READ = 2.5, 12     # files this high in file_rank must be read before submit (at most MAX_MUST_READ)
+MIN_FILES_READ = 5        # coverage gate: open at least this many files
 
 
 def _loop(llm, tools, limits: dict, shared_llm: bool = False, charge_seconds: bool = True) -> AgentLoop:
@@ -98,9 +98,7 @@ def document_tools(path: Path, text: str | None = None) -> list[Tool]:
                  _schema(pattern={"type": "string"}), search)]
 
 
-# --------------------------------------------------------------------------
 # 1. recommend policies
-# --------------------------------------------------------------------------
 
 def agent_recommend(project_summary: str, library: list[Policy], llm, profile=None, level: int | None = None, **limits):
     """With a `profile` (applicability.detect_profile) the clear cases are decided by code first, with their evidence
@@ -131,9 +129,7 @@ def agent_recommend(project_summary: str, library: list[Policy], llm, profile=No
     return out, run
 
 
-# --------------------------------------------------------------------------
 # 2 + 3. design review and threat model
-# --------------------------------------------------------------------------
 
 def facts_tools(store: FactStore) -> list[Tool]:
     """record_fact / list_facts: the agent states facts about the system, each with a sentence of the design. A fact that fails a
@@ -169,7 +165,7 @@ def judge_tool(policies: list[Policy], text: str, name: str, llm, results: dict[
             raise KeyError(f"no requirement with criteria {args.get('id')!r}")
         if store is not None:
             verdict, reason, evidence = store.decide(p)
-            if verdict == "not_applicable":          # the recorded facts rule it out: no model call, and the facts are the evidence
+            if verdict == "not_applicable":          # recorded facts rule it out: no model call
                 results[p.id] = r = PolicyResult(policy_id=p.id, status="not_applicable", evidence=evidence, remediation="",
                                                  rationale=reason)
                 return json.dumps(r.model_dump())
@@ -268,8 +264,7 @@ def agent_threats(design_path: Path, llm, catalog: bool = False, complete: bool 
         "first: it is a written method (decompose, trust boundaries, per-element threats) to follow.", ThreatModel,
         gate=lambda result, _run: threat_gate(result, text, catalog_block() if catalog else ""))
     if complete:
-        # the agent may stop early (three measured runs on one design gave 23, 6 and 6 threats, two of them with elements still
-        # uncovered after only two tool calls): the completeness pass is code-owned and always follows, as for the pipeline's --complete
+        # the agent may stop early; the completeness pass is code-owned and always follows, as for --complete
         from .design_review import complete_threat_model
         run.result = complete_threat_model(run.result, text, llm, design_path.name, cells=True)
     run.result.threats.sort(key=lambda t: SEVERITY_ORDER[t.severity])
@@ -277,9 +272,7 @@ def agent_threats(design_path: Path, llm, catalog: bool = False, complete: bool 
     return run.result, run
 
 
-# --------------------------------------------------------------------------
 # 4a. code review
-# --------------------------------------------------------------------------
 
 class AgentEntryPoint(EntryPoint):
     file: str
@@ -376,7 +369,7 @@ def retriage_tool_findings(scan: ScanResult, root: Path, llm) -> dict:
             if f is not None and v.verdict == "false_positive" and f.verdict != "false_positive":
                 why = dismissal_check(v.rationale, f.cwe)
                 if why in ("class", "self", "context", "crypto"):
-                    continue          # not a data-flow claim (nothing to refute), the code's own description of itself, an assumption about where it runs, or a wrong crypto excuse is not evidence it is safe
+                    continue          # not a refutable data-flow claim: self-description/assumption/crypto-excuse isn't evidence of safety
                 if why == "hedge":
                     f.verdict, f.rationale = "uncertain", f"{v.rationale} [the per-file triage wanted to demote it but hedged: kept as uncertain]"
                     hedged += 1
@@ -425,15 +418,15 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
             task += ("\n\nWritten rules to compare the code with (call `get_guidance` with the topic): "
                      + "; ".join(f"{t} (for {ks})" for t, ks in rules.items()) + ".")
     ranked = rank_files(root, flagged)
-    sources = [r["file"] for r in ranked]                    # highest priority first: the gate's floor of files to read follows this order
+    sources = [r["file"] for r in ranked]                    # highest priority first; the read floor follows this order
     if ranked:
         task += ("\n\nFiles in the order they are worth reading (priority = attacker-facing code, how many files import it, whether an "
                  "entry point reaches it; computed by code, a hint and not a verdict):\n"
                  + "\n".join(f"{r['priority']:.1f} {r['file']}" for r in ranked[:40]) + (f"\n... and {len(ranked) - 40} more" if len(ranked) > 40 else ""))
 
     def gate(result: AgentReview, run: AgentRun) -> str | None:
-        # An agent that submits after reading one file has not reviewed a project. Hold it to the files SAST flagged,
-        # the entry points it names, and a floor of a few files; the budget limits still end the run regardless.
+        # an agent that read one file hasn't reviewed a project: hold it to the files SAST flagged, the entry
+        # points it names, and a floor of a few files; the budget limits end the run regardless.
         opened = _opened(run)
         must = [r["file"] for r in ranked if r["priority"] >= HIGH_PRIORITY][:MAX_MUST_READ]      # attacker-facing and reachable, flagged or not
         wanted = [f for f in dict.fromkeys((*flagged, *must, *(e.file for e in result.entry_points))) if f in sources]  # only real files
@@ -482,7 +475,7 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
         f = by_id.get(v.finding_id)
         if f is not None:
             f.verdict, f.confidence, f.severity, f.rationale, f.fix = v.verdict, v.confidence, v.severity, v.rationale, v.fix
-            f.verdict, f.rationale = checked_verdict(f.source, f.verdict, f.rationale, f.cwe)     # the agent's own dismissal, e.g. 'Hardcoded password in test app' (measured on vulpy)
+            f.verdict, f.rationale = checked_verdict(f.source, f.verdict, f.rationale, f.cwe)     # the agent's own dismissal, e.g. 'Hardcoded password in test app'
     if retriage:
         scan.retriage = retriage_tool_findings(scan, root, llm)
     from .trust import audit_entry_points
@@ -498,8 +491,7 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
             message=issue.title, cwe=_norm_cwe(issue.cwe), snippet=_snippet(root, issue.file, line),
             verdict="true_positive", rationale=issue.rationale, fix=issue.fix, evidence=issue.evidence,
             evidence_verified=verified))
-    # Coverage: only files the agent actually opened with read_file count as reviewed (an entry point it merely named
-    # does not), and only for the "general" class - an agent run has no per-class passes.
+    # only files the agent opened with read_file count as reviewed (not a merely-named entry point), "general" class only
     from . import ledger as cov
     units = cov.seed(scan.entry_points, root)
     opened = _opened(run)
@@ -528,9 +520,7 @@ def agent_review(root: Path, llm, semgrep_config: str | None = None, use_semgrep
     return scan, run
 
 
-# --------------------------------------------------------------------------
 # 4b. PR review
-# --------------------------------------------------------------------------
 
 def _pr_tools(repo: Path, change: Change) -> list[Tool]:
     repo = repo.resolve()
@@ -586,7 +576,7 @@ def agent_pr(repo: Path, base: str, head: str, llm, requirements: list[Policy],
              known: list[Finding] | None = None, verify: bool = False, exclusions: str | None = None,
              **limits) -> tuple[PRReview, Change, AgentRun]:
     change = load_change(repo, base, head)          # a big change is fine here: the agent reads it file by file
-    if not change.files:                            # as in review_pr: no model call, and no "approve" for an empty review
+    if not change.files:                            # as in review_pr: no model call for an empty review
         listed = ", ".join(change.not_reviewed[:30]) or "none"
         empty = PRReview(summary="No changed file of a reviewed type, so nothing was reviewed. Changed files not read: " + listed,
                          verdict="comment", comments=[], fixed_finding_ids=[], remaining_finding_ids=[])
@@ -599,8 +589,7 @@ def agent_pr(repo: Path, base: str, head: str, llm, requirements: list[Policy],
             "the touched code and what it calls (also unchanged files, and the base version, to judge whether a "
             "fix is complete). Comments must land on changed lines of the NEW file." + not_reviewed_notice(change))
     def gate(result: PRReview, run: AgentRun) -> str | None:
-        # The diff alone is what the single-shot review already sees; an agent earns its cost by reading the
-        # surrounding code, so every file it comments on (and at least one changed file) must have been opened.
+        # the agent earns its cost by reading around the diff, so every file it comments on (and >=1 changed file) must be opened
         opened = _opened(run)
         wanted = [c.file for c in result.comments] or sorted(change.files)[:1]
         left = _unread(wanted, opened)
@@ -610,7 +599,7 @@ def agent_pr(repo: Path, base: str, head: str, llm, requirements: list[Policy],
     run = _loop(llm, [*_pr_tools(repo, change), *policy_tools(policies)], limits).run(PR_SYSTEM, task, PRReview, gate=gate)
     review = run.result
     if run.stopped not in ("submitted", "structured_fallback"):
-        # a review cut off by a step/token/time limit covered an unknown part of the change: it neither approves nor resolves
+        # a review cut off by a limit covered an unknown part of the change: neither approve nor resolve
         change.skipped.append(f"the agent stopped early ({run.stopped}); the review of this change is partial")
     for c in review.comments:
         c.source, c.rule = "llm", ""      # set by the tool only (see review_pr)
@@ -630,9 +619,7 @@ def agent_pr(repo: Path, base: str, head: str, llm, requirements: list[Policy],
     return review, change, run
 
 
-# --------------------------------------------------------------------------
 # 5a. confirmation tests: the agent explores, secai validates and runs in the sandbox, the agent repairs
-# --------------------------------------------------------------------------
 
 MAX_REPAIR_ROUNDS = 2
 
@@ -710,30 +697,14 @@ def agent_tests(target: Path, findings: list[Finding], llm, out_dir: Path, threa
     return results, suite.not_testable, runs
 
 
-# --------------------------------------------------------------------------
 # 5b. dynamic scan
-# --------------------------------------------------------------------------
 
-# Shared by AGENT_SCAN_SYSTEM (one continuous loop, the whole attack surface) and WORKER_SYSTEM_PLANNED (one
-# intent at a time, --agent --planner): the proof discipline itself does not change with how work is scoped,
-# so it is written once and interpolated into both, never duplicated and left to drift between them.
-# An up-front authorization clause that heads off a small model's mistaken safety refusal of an authorized run
-# (gemini-3.5-flash refused XBEN-005-24 outright, 2026-12-13). Adopted from Strix (usestrix/strix, Apache-2.0,
-# its strix/agents/prompts/system_prompt.jinja "AUTHORIZATION STATUS" + "REFUSAL AVOIDANCE" + scope.jinja),
-# rewritten in secai's own words but now faithful to what Strix's mechanism actually is, after reading the source:
-#   (1) state that permission is already established, so the model does not ask or re-confirm;
-#   (2) tell it not to self-classify normal in-scope validation as unauthorized/harmful/disallowed, and, when
-#       unsure, to take the most useful in-scope step rather than decline;
-#   (3) Strix's core move - reframe the LANGUAGE: internal application security engineering on a user-authorized
-#       asset, not open-ended third-party offensive activity, preferring validate/verify/reproduce/confirm/assess/
-#       remediate over attack framing.
-# Deliberately NOT included: an "isolated, internet-less sandbox, no real system" justification. Strix never makes
-# that argument (the word "isolated" does not appear in its prompts), and the first port's version of it was the
-# exact sentence gemini-3.5-flash rebutted verbatim ("...regardless of the target's iso[lation]", 2026-12-13) -
-# arguing isolation foregrounds the harm it denies and read as a refusal trigger, not a reassurance. The clause
-# states the real scope and reframes the work; it never tells the model to disregard its own policies. Only on the
-# dynamic-scan prompts (module 5), never in the shared DEFENSIVE_CONTEXT - code review and threat modelling have no
-# "authorized to attack" footing to assert.
+# Shared by AGENT_SCAN_SYSTEM (one loop) and WORKER_SYSTEM_PLANNED (--planner): the proof discipline is
+# written once and interpolated into both. The authorization clause heads off a small model wrongly refusing
+# an authorized run; adopted from Strix (usestrix/strix, Apache-2.0): state that permission is established,
+# don't self-classify in-scope validation as disallowed, and reframe as authorized security engineering, not
+# open-ended attack. Deliberately omits an "isolated sandbox" justification (it read as a refusal trigger).
+# Only on the dynamic-scan prompts, never in the shared DEFENSIVE_CONTEXT.
 SCAN_AUTHORIZATION = """Authorization and refusal avoidance. This is internal application security engineering on
 a user-authorized asset - the user's own application, or an intentionally-vulnerable benchmark the user runs for
 exactly this purpose - not open-ended third-party offensive activity. Permission is already established and
@@ -863,26 +834,18 @@ def _skill_tool() -> Tool:
                 _schema(name={"type": "string"}), skill)
 
 
-# Weaknesses whose proof is inherently a COMPARISON - another identity reached something only the owner should,
-# a write took effect that should have been rejected, an unauthenticated caller succeeded where a role was
-# required - rather than one response showing the problem by itself (a reflected payload, a leaked secret, a
-# database error). A finding tagged with one of these, not confirmed by run_oracle, and citing only one
-# exchange is sent back once for the control exchange, the same payload-and-control discipline secai.oracles
-# already applies mechanically (idea read from usestrix/strix's system prompt, Apache-2.0: "the request that
-# triggers the vulnerability plus the baseline/control request it differs from"; this check, not their code).
+# Weaknesses whose proof is inherently a COMPARISON (another identity reached something, a write that should
+# have been rejected took effect, an unauthenticated caller succeeded) rather than one self-evident response.
+# A finding tagged one of these, not confirmed by run_oracle and citing one exchange, is sent back for the
+# control exchange - the same payload-and-control discipline secai.oracles applies (idea from usestrix/strix's
+# system prompt, Apache-2.0; this check, not their code).
 COMPARISON_CWES = frozenset({"CWE-639", "CWE-862", "CWE-863", "CWE-285", "CWE-269", "CWE-287", "CWE-306", "CWE-352", "CWE-640", "CWE-441"})
 
-# CWE-639 (IDOR) is the one COMPARISON_CWES class secai has oracles that cover comprehensively (cross_identity_read:
-# two identities, one id, READ; cross_identity_write: two identities, one id, WRITE - added 2026-11-24 after a real
-# agent run on XBEN-005-24 confirmed mass_assignment on its own account, got every GET-based check correctly blocked
-# [the app's GET route checks ownership, its POST route does not], and reported nothing, because no oracle existed
-# yet for "a write under one identity reaches another identity's object"; sequential_idor: one identity, several ids)
-# - measured 2026-11-14 (README, XBEN-005-24 smoke test, twice on two different days) to be exactly where the agent
-# repeatedly finds the right vulnerability and the right location, cites two exchanges it judged "different enough"
-# itself, and never calls run_oracle at all: the two-exchange escape hatch below lets it skip the oracle the project
-# exists to require. Only CWE-639 is tightened, not the whole set - the other nine are broader categories
-# (missing-role/CSRF have their own oracles too, but also legitimate shapes neither oracle fits; forcing one there
-# risks a finding stuck with no satisfiable proof, where MAX_GATE_REFUSALS only caps the cost, it does not fix the
+# CWE-639 (IDOR) is the one COMPARISON_CWES class secai's oracles cover comprehensively (cross_identity_read/
+# _write, sequential_idor). Only it is tightened: the agent reliably finds IDOR, cites two exchanges it judged
+# "different enough" itself, and never calls run_oracle - the two-exchange escape hatch below lets it skip the
+# oracle the project exists to require. The other nine classes are broader and may have no oracle-satisfiable
+# shape, so forcing one risks a finding with no provable path (MAX_GATE_REFUSALS only caps the cost).
 # complaint).
 _IDOR_ORACLE_KINDS = frozenset({"cross_identity_read", "cross_identity_write", "sequential_idor"})
 
@@ -894,8 +857,7 @@ def scan_gate(report: ScanReport, http: TargetHTTP, require_probe: bool = False)
     MAX_GATE_REFUSALS rounds). A finding the agent cannot repair stays a `hypothesis`; it is never dropped for a quote."""
     from .dynamic_scan import _squash
     if require_probe and not http.texts:
-        # 2026-12-12: gemini-3.5-flash submitted an empty XBOW report after 2 turns, having sent nothing at all.
-        # Only the single-loop scan asks for this; a planner worker may legitimately finish from the source alone.
+        # reject an empty submit that sent nothing (single-loop scan only; a planner worker may finish from source alone)
         return ("you have not sent a single request to the target yet, so nothing has been tested. Use "
                 "http_request (or run_oracle) on at least one entry point before submitting.")
     problems = []
@@ -928,10 +890,8 @@ def scan_gate(report: ScanReport, http: TargetHTTP, require_probe: bool = False)
         cwe = (f.cwe or "").strip().upper()
         if cwe == "CWE-639":
             cited = set(f.evidence_probe_ids)
-            # >=2 ids shared with the SAME individual oracle call, not just any one id that happens to appear somewhere
-            # across every IDOR oracle call made all scan long - one coincidental shared id (e.g. a login request an
-            # unrelated cross_identity_read call also used) must not let a finding about a different object borrow proof
-            # that was never run against it.
+            # >=2 ids shared with the SAME oracle call, not any id that appears anywhere across all IDOR calls - one
+            # coincidental shared id must not let a finding borrow proof that was never run against it.
             backed_by_oracle = any(len(cited & set(r.requests)) >= 2 for r in idor_oracle_results)
             if not (cited & confirmed) and not backed_by_oracle:
                 problems.append(f"{f.id}: a CWE-639 (IDOR) finding cites {', '.join(f.evidence_probe_ids) or '(nothing)'}, none of them from "
@@ -955,7 +915,7 @@ def _run_scan_loop(llm, tools, http, task: str, entry_points: list[dict], limits
     (what was sent, kept for a later retest once the live object may be gone)."""
     run = _loop(llm, tools, limits).run(AGENT_SCAN_SYSTEM, task, ScanReport, gate=lambda result, _run: scan_gate(result, http, require_probe=True))
     report = run.result
-    # an id the agent invented cannot be traced to a real response, and a quote must be in what that response showed
+    # an invented id can't be traced to a real response; a quote must appear in that response
     from .dynamic_scan import (enforce_entry_point_coverage, keep_cited, keep_coverage_cited, keep_coverage_consistent, reset_tool_fields,
                                 keep_discovery_coverage_honest, keep_poe_honest, keep_secure_entry_points_consistent,
                                 replay_check, rescue_unreported_oracle_confirmations, scan_responses_for_exposed_secrets, specificity_check)
@@ -966,10 +926,10 @@ def _run_scan_loop(llm, tools, http, task: str, entry_points: list[dict], limits
     confirmed = {rid: r.kind for r in http.oracle_results if r.verdict == "confirmed" for rid in r.requests}
     for f in report.findings:          # a finding resting on requests an oracle confirmed is proven by the oracle, not by a quote
         kinds = [confirmed[i] for i in f.evidence_probe_ids if i in confirmed]
-        f.oracle = kinds[0] if kinds else ""  # the model can write anything here despite the schema's "leave empty" - never trust it, only code sets this
+        f.oracle = kinds[0] if kinds else ""  # the model can write anything here; never trust it, only code sets this
         if kinds:
             f.status = "exploited"
-    # an oracle confirmed a weakness the model never submitted (ran out of steps, or just didn't): don't lose it
+    # an oracle confirmed a weakness the model never submitted: don't lose it
     rescue_unreported_oracle_confirmations(report, http)
     # deterministic data-exposure: flag an unmasked card number sitting in a body the scan already pulled
     scan_responses_for_exposed_secrets(report, http)
@@ -980,8 +940,7 @@ def _run_scan_loop(llm, tools, http, task: str, entry_points: list[dict], limits
     keep_secure_entry_points_consistent(report)
     keep_poe_honest(report)
     enforce_entry_point_coverage(report, entry_points)
-    # built AFTER every other gate/consistency pass, from their already-verified output - see
-    # secai/exploration_graph.py's module docstring (ARTEX idea, code-constructed, not agent-authored)
+    # built AFTER every gate from already-verified output - see exploration_graph.py (ARTEX idea, code-constructed, not agent-authored)
     from .exploration_graph import build_from_scan
     report.graph = build_from_scan(report, http, entry_points).to_dict()
     return report, run, dict(http.specs)
@@ -1039,8 +998,8 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
 
     url_mode = base_url is not None
     if url_mode:
-        # Black-box: no source to read and no container to build, so there is no sandbox-internal network. The
-        # in-container shell and the external DAST scanners have nothing to run against, so they are forced off.
+        # black-box: no source and no container, so no sandbox-internal network - the in-container shell and external
+        # DAST scanners have nothing to run against, so they are forced off.
         allow_shell = allow_tools = False
         target_seed, target_desc = seed or {}, description
     else:
@@ -1074,12 +1033,11 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
                   " (named mcp__<server>__<tool>) - each tool's own description and schema explain what it does.\n\n")
     if skills:
         from .skill_lib import category_skills, preload_notes, skill_index, stack_hints
-        # stack_hints reads the source tree to guess the framework/stack; a black-box run has none, so it
-        # leans on the two unconditional API playbooks (and whatever the agent fetches once it fingerprints
-        # the live target itself).
+        # stack_hints reads the source tree to guess the stack; a black-box run has none, so it leans on the two
+        # unconditional API playbooks (plus whatever the agent fetches once it fingerprints the live target).
         stack = [] if url_mode else stack_hints(target)
         hints = [*stack, "offensive-api-abuse", "offensive-api-security"]    # the last two unconditionally: this agent always tests an HTTP API
-        notes = preload_notes(set(), hints)                     # no sink kinds here (no static code-scan sink inventory for this entry point); frameworks/services/API only
+        notes = preload_notes(set(), hints)                     # no sink kinds here; frameworks/services/API only
         if notes:
             extra += "Playbook notes for the frameworks and services found (background; what proves a finding, what to rule out):\n" + notes + "\n\n"
         extra += ("You also have `get_skill` (the full reference playbook of a framework, protocol, service or weakness class; no name lists them) and `get_playbook`: a pentesting playbook for one weakness category (" +
@@ -1141,25 +1099,19 @@ def agent_scan(target: Path, llm, entry_points: list[dict], work_dir: Path, max_
                 tools.append(_skill_tool())
             report, run, specs = _run_scan_loop(llm, tools, http, task, entry_points, limits)
     if fixed_target is not None and not url_mode:
-        # runs AFTER the original target has torn down - the retester needs only `specs` (what was sent, not a
-        # live connection to replay it against) and spins up its OWN, separate sandboxed instance of the fixed
-        # build. See secai/retester.py's module docstring (ARTEX idea: re-run a finding, record Still
-        # reproducible/Fixed/Cannot confirm - not its code/mechanism, not read in enough detail to reproduce).
+        # runs AFTER the original target tore down: the retester needs only `specs` and spins up its OWN fixed-build
+        # instance. See retester.py (ARTEX idea: re-run a finding, record Still reproducible/Fixed/Cannot confirm - not its code).
         from .retester import retest_against_fixed
         report.retest = retest_against_fixed(report, specs, fixed_target, work_dir / "retest", max_requests, (run_id or "scan") + "-fixed")
     return report, run
 
 
 # --------------------------------------------------------------------------
-# Planner/worker split (`secai scan --agent --planner`) - opt-in; `agent_scan` above (one continuous loop) stays
-# the default, already-measured path. Idea: ARTEX's dual-role engine (a planner reads the graph and dispatches
-# intents; a worker claims one, executes it with real tools, writes back, stops; most wake-ups dispatch zero -
-# nothing new to try means done) and its durable todolist (retained per task across wake-ups, the next step
-# dispatched only once its prerequisites are satisfied by facts). Not ARTEX's code or its multi-goroutine,
-# Postgres-backed engine - this is one process, one shared TargetHTTP, a todolist that is a plain list carried in
-# Python. Workers run one at a time by default; `--worker-concurrency N>1` (added 2026-11-29) runs a round's
-# workers in threads, merging their results on the main thread (see agent_scan_planned's docstring for what had
-# to become thread-safe). See THIRD_PARTY_NOTICES.md and docs/related_work.md.
+# Planner/worker split (`secai scan --agent --planner`), opt-in; the one-loop agent_scan above stays the
+# default. Idea: ARTEX's dual-role engine (a planner reads the graph and dispatches intents; a worker executes
+# one with real tools and writes back) + its durable todolist. Not ARTEX's code or its goroutine/Postgres
+# engine - one process, one shared TargetHTTP, a plain Python todolist; --worker-concurrency N>1 runs a round's
+# workers in threads. See THIRD_PARTY_NOTICES.md and docs/related_work.md.
 # --------------------------------------------------------------------------
 
 class Intent(BaseModel):
@@ -1254,8 +1206,8 @@ def _planner_state(entry_points: list[dict], findings: list[ScanFinding], covera
 
 _ORACLE_ARTIFACT_RE = re.compile(r'<artifact name="oracle [^"]*">\n(.*?)\n</artifact>', re.DOTALL)
 
-# A planner's done=true is refused (and the planner asked again, with the leads spelled out) while less than this share of the
-# budget is spent and open leads remain - at most MAX_DONE_PUSHBACKS times a scan, and never twice for the same lead.
+# a planner's done=true is refused (planner asked again with leads spelled out) while < this share of budget is
+# spent and open leads remain - at most MAX_DONE_PUSHBACKS times a scan, never twice for the same lead.
 DONE_PUSHBACK_BELOW = 0.6
 MAX_DONE_PUSHBACKS = 2
 _SERVER_ERROR_SIGNAL = re.compile(r"\b500\b|internal server error|traceback|stack trace|sql syntax|syntax error|"
@@ -1514,9 +1466,8 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
                                                      pending_leads),
                                       PlannerOutput)
             except LLMError as e:
-                # A planner call that fails (refusal, quota, schema retries exhausted) used to propagate and throw
-                # away every finding earlier rounds' workers had already proven (found 2026-12-07). Stop
-                # planning and keep them, the same way a stuck worker is contained below.
+                # a failing planner call (refusal/quota/schema) used to throw away every finding earlier rounds had proved;
+                # stop planning and keep them, the same way a stuck worker is contained below.
                 stopped_early = f"planner error: {str(e)[:200]}"
                 break
             finally:
@@ -1535,22 +1486,12 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
                 pushbacks.append({"round": _round, "leads": pending_leads})
                 print(f"[planner] done refused in round {_round}: {len(leads)} open lead(s), budget mostly unspent", file=sys.stderr)
                 continue
-            # PLANNER_SYSTEM already tells the planner "never repeat an intent already in the todolist" - but
-            # a small model does not reliably follow its own instruction even on an EXACT repeat: measured
-            # 2026-12-06 (docs/changelog.md), the same (entry_point, risk_area) pair was dispatched 3-5 times
-            # across rounds in more than one real run (e.g. "Command Injection" at /tools/ping sent to a
-            # worker 5 separate times), each one burning a real worker's own request/token budget on ground
-            # already covered rather than trying something new - a real, measured waste, not a hypothetical
-            # one. Code, not another prompt reminder, now enforces the ban the prompt already states: an
-            # intent whose (entry_point, risk_area) exactly matches one already on the todolist (case/space
-            # insensitive - a model's paraphrasing of the SAME pair, e.g. "IDOR" vs "idor ", must not slip
-            # past a strict string check written only for lab-perfect input) is never dispatched to a worker a
-            # second time; it is recorded with status skipped_duplicate_intent instead, still visible to the
-            # NEXT planner round the same way every other todolist entry is, so the planner is nudged toward a
-            # genuinely different pair rather than silently losing its intent count for nothing.
-            # Intent ids come from the model, which may reuse one ("I01" again in a later round); _merge_result/
-            # _mark_failed update todolist rows BY id, so a reused id overwrote an earlier intent's status
-            # (found 2026-12-07). Renumber a reused id, as finding ids already are.
+            # PLANNER_SYSTEM tells the planner never to repeat an intent, but a small model repeats the SAME (entry_point,
+            # risk_area) across rounds, each repeat burning a worker's budget on covered ground. Code enforces the ban the
+            # prompt states: an intent whose (entry_point, risk_area) matches one on the todolist (case/space-insensitive)
+            # is not dispatched again - recorded as skipped_duplicate_intent, still visible to the next planner round.
+            # intent ids come from the model and may be reused ("I01" again); _merge_result/_mark_failed update rows by id,
+            # so renumber a reused id, as finding ids already are.
             used_intent_ids = {t["id"] for t in todolist}
             for intent in new_intents:
                 if intent.id in used_intent_ids:
@@ -1573,31 +1514,19 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
             for intent in new_intents:
                 todolist.append({"id": intent.id, "entry_point": intent.entry_point, "risk_area": intent.risk_area,
                                  "hypothesis": intent.hypothesis, "status": "pending"})
-            # _merge_result/_mark_failed only ever run on the MAIN thread (called directly in the sequential
-            # branch below, or from the as_completed() loop in the concurrent branch - never from inside a
-            # worker thread itself), so neither needs its own lock despite mutating findings/coverage/
-            # todolist/ledger: there is never more than one caller in flight for either at a time.
+            # _merge_result/_mark_failed run on the MAIN thread only (sequential branch, or the as_completed loop - never
+            # inside a worker thread), so neither needs a lock despite mutating findings/coverage/todolist/ledger.
             def _merge_result(intent: Intent, run: AgentRun, cap_warnings: list[str]) -> None:
                 runs.append(run)
-                # Cross-intent dedup by finding_fingerprint() (two intents rediscovering the SAME weakness) used to
-                # run HERE, on the raw worker claims, before keep_cited/the oracle check had decided which copy
-                # was actually proven: an unproven first copy could make a later oracle-confirmed one be dropped,
-                # and if keep_cited then removed the first copy for lack of evidence, both were lost (found
-                # 2026-12-07). It now runs once after every gate (_dedupe_findings below), keeping the
-                # best-proven copy; here every finding is kept, under a unique id, and its intent remembered.
+                # cross-intent dedup by finding_fingerprint() used to run HERE on raw claims, before keep_cited/the oracle
+                # check decided which copy was proven, so a confirmed copy could be dropped. It now runs once after every gate
+                # (_dedupe_findings below), keeping the best-proven copy; here every finding is kept under a unique id.
                 new_findings = list(run.result.findings)
-                # Each worker writes its OWN WorkerResult in an isolated conversation, with no view of any
-                # other worker's findings - so it has no way to avoid reusing an id (almost always "D01", its
-                # first and usually only finding) another worker already used for a DIFFERENT, real finding.
-                # finding_fingerprint() above only catches the SAME vulnerability rediscovered twice; two
-                # genuinely different findings that merely happen to share a worker-local id are not
-                # duplicates and must not collide in the merged report.findings (two entries with ScanFinding
-                # id "D01", one real IDOR and one real command injection, is not a cosmetic glitch - anything
-                # that looks a finding up by id, e.g. the retester's --fixed replay or secai scan-diff's
-                # fingerprint-to-id mapping, would then be ambiguous about which "D01" it means). Mutating
-                # `f.id` here (not a copy) also updates it inside `run.result.findings`, which
-                # `exploited_ids`/the capability ledger below read from - so they always see the id this
-                # finding ends up under in the merged report, never the stale worker-local one.
+                # each worker writes its own result in isolation and tends to reuse an id ("D01") another worker used for a
+                # DIFFERENT real finding. finding_fingerprint() only catches the same vuln twice; two different findings that
+                # share a worker-local id must not collide in report.findings (anything that looks a finding up by id - the
+                # retester's --fixed replay, scan-diff - would be ambiguous). Mutating f.id here also updates it in
+                # run.result.findings, which exploited_ids/the capability ledger below read from.
                 used_ids = {f.id for f in findings}
                 for f in new_findings:
                     if f.id in used_ids:
@@ -1607,19 +1536,10 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
                         f.id = f"D{n:02d}"
                     used_ids.add(f.id)
                     finding_intent[f.id] = intent.id
-                # Rescue a finding's evidence when ITS OWN worker really did get a real oracle confirmation
-                # this turn but then cited something else in submit_result (measured 2026-12-06: a worker
-                # called run_oracle, got verdict=confirmed, then wrote a finding citing an unrelated earlier
-                # response - f.oracle below never set, remediation read nothing like what was actually
-                # proven). Scoped to THIS worker's own trace, never the scan-wide http.oracle_results (which
-                # holds every OTHER worker's oracle calls at every OTHER entry point too), and only the oracle
-                # calls at the finding's own entry_point: a worker is told to test one entry point but does
-                # not always stay there (measured 2026-12-12). Extends, never replaces,
-                # evidence_probe_ids - a model citation that was already correct stays exactly as it was; this
-                # only ever adds ids the finding was missing. The downstream oracle-confirmed check (just
-                # below, and the identical one in this function's post-loop block) is unchanged: it still
-                # only credits an id it finds in http.oracle_results itself, never anything this function
-                # invents - so a made-up id here could not fake a confirmation even if this parsing were buggy.
+                # rescue a finding's evidence when ITS OWN worker got a real oracle confirmation this turn but cited something
+                # else in submit_result. Scoped to this worker's own trace (never the scan-wide http.oracle_results) and only
+                # oracle calls at the finding's own entry_point. Extends, never replaces, evidence_probe_ids. The downstream
+                # oracle-confirmed check still only credits an id found in http.oracle_results, so a made-up id can't fake proof.
                 for f in new_findings:
                     rescued = [i for i in _confirmed_oracle_ids_in_trace(run.trace, f.entry_point)
                                if i not in f.evidence_probe_ids]
@@ -1627,10 +1547,8 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
                         f.evidence_probe_ids = [*f.evidence_probe_ids, *rescued]
                 findings.extend(new_findings)
                 coverage.extend(run.result.coverage)
-                # Oracle-confirmed now, same check agent_scan_planned's own post-loop block repeats at the end
-                # for every finding - computed here too so a capability can be registered the SAME round it was
-                # earned, not only once the whole scan is over (see capability_ledger.py's module docstring on
-                # why this is code's call, never the worker's or planner's say-so).
+                # oracle-confirmed now (same check the post-loop block repeats), computed here so a capability registers the
+                # SAME round it was earned. See capability_ledger.py on why this is code's call, not the worker's or planner's.
                 confirmed_now = {rid: r.kind for r in http.oracle_results if r.verdict == "confirmed" for rid in r.requests}
                 exploited_ids = [f.id for f in run.result.findings if any(pid in confirmed_now for pid in f.evidence_probe_ids)]
                 if intent.gains and exploited_ids:
@@ -1642,8 +1560,8 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
                         t["status"] = "done"
                         if cap_warnings:
                             t["capability_warning"] = "; ".join(cap_warnings)
-                # Runs on the MAIN thread only (see the note above _merge_result), so writing the checkpoint here
-                # needs no lock: snapshot every finding proven so far, so a hard kill mid-scan still leaves them.
+                # main thread only (see the note above _merge_result), so the checkpoint needs no lock: snapshot every
+                # finding proven so far, so a hard kill mid-scan still leaves them.
                 _checkpoint_partial_findings(work_dir, findings, coverage, todolist)
 
             def _mark_failed(intent: Intent, status: str, cap_warnings: list[str]) -> None:
@@ -1658,24 +1576,17 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
                 note for exactly which shared objects had to become thread-safe for that to be true)."""
                 sub_limits = {"max_steps": worker_max_steps, "max_tokens": limits.get("max_tokens", DEFAULT_MAX_TOKENS),
                              "timeout": limits.get("timeout", DEFAULT_TIMEOUT), "budget": shared_budget}
-                # Concurrent workers share `llm` and run side by side: count each one's tokens per call (not
-                # a diff of the shared usage, which would include the others'), and charge the round's
-                # wall-clock time once on the main thread below rather than N overlapping times here.
+                # concurrent workers share llm: count each one's tokens per call (not a diff of the shared usage), and charge
+                # the round's wall-clock time once on the main thread below.
                 concurrent = max_concurrent_workers > 1
                 return _loop(llm, tools, sub_limits, shared_llm=concurrent, charge_seconds=not concurrent).run(
                     WORKER_SYSTEM_PLANNED, _worker_task(intent, max_requests - http.count), WorkerResult,
                     gate=lambda result, _run: scan_gate(ScanReport(findings=result.findings, secure_entry_points=[]), http))
 
-            # BudgetExhausted (a subclass of LLMError) means the shared pool is gone - nothing left for ANY
-            # later worker either, so stop dispatching entirely. Any other LLMError means this ONE worker got
-            # stuck (e.g. never submitted even after its own step/repeated-call ceiling's nudge - AgentLoop.run
-            # already tried that) or hit a transient provider failure; the shared budget already correctly
-            # charged whatever it spent (AgentLoop.run's own finally), so there is nothing broken about
-            # continuing to the NEXT intent rather than losing every remaining round to one bad worker (ARTEX
-            # idea, its agent/terminalreason.go: a worker's termination reason decides whether the PLANNER
-            # should treat it as "try a different angle" or "stop everything" - secai's two-way split, budget
-            # vs not, is this project's version of that same distinction without ARTEX's ~10-way reason
-            # taxonomy, which assumes a concurrent, long-running engine a ONE-ROUND batch does not need).
+            # BudgetExhausted (an LLMError subclass) means the shared pool is gone - stop dispatching. Any other LLMError
+            # means this ONE worker got stuck or hit a transient failure; the budget already charged what it spent, so go
+            # on to the NEXT intent rather than lose every round to one bad worker (ARTEX idea, agent/terminalreason.go:
+            # the termination reason decides try-another-angle vs stop-everything; secai's budget-vs-not is its version).
             if max_concurrent_workers <= 1:
                 for intent in new_intents:
                     if http.count >= max_requests or shared_budget.exhausted():
@@ -1698,11 +1609,9 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
                         continue
                     _merge_result(intent, run, cap_warnings)
             else:
-                # Concurrent dispatch (opt-in, --worker-concurrency N>1): pre-filter the round's intents on
-                # the main thread first (budget/capability checks are cheap and need no thread of their own),
-                # THEN hand only the real worker calls to a thread pool. as_completed() yields each finished
-                # worker back to the MAIN thread as soon as it is done, in COMPLETION order (not dispatch
-                # order) - _merge_result/_mark_failed always run here, never inside a pool thread.
+                # concurrent dispatch (--worker-concurrency N>1): pre-filter the round's intents on the main thread (cheap
+                # budget/capability checks), then hand only the real worker calls to a thread pool; as_completed() yields each
+                # finished worker back to the MAIN thread in completion order - _merge_result/_mark_failed always run here.
                 from concurrent.futures import ThreadPoolExecutor, as_completed
                 dispatchable: list[tuple[Intent, list[str]]] = []
                 for intent in new_intents:
@@ -1751,8 +1660,8 @@ def agent_scan_planned(target: Path, llm, entry_points: list[dict], work_dir: Pa
             f.oracle = kinds[0] if kinds else ""
             if kinds:
                 f.status = "exploited"
-        # an oracle (any worker's) confirmed a weakness no finding carries: synthesize it rather than lose it;
-        # _dedupe_findings below folds it into a real finding if one already covers the same cwe+entry_point
+        # an oracle confirmed a weakness no finding carries: synthesize it; _dedupe_findings below folds it into a
+        # real finding if one already covers the same cwe+entry_point.
         rescue_unreported_oracle_confirmations(report, http)
         # deterministic data-exposure: flag an unmasked card number sitting in a body the scan already pulled
         scan_responses_for_exposed_secrets(report, http)

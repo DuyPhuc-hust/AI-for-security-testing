@@ -54,15 +54,11 @@ except ImportError:            # pragma: no cover - only hit if imported with a 
         return max(0.0, centre - half), min(1.0, centre + half)
 
 
-# --------------------------------------------------------------------------
 # Schema
-# --------------------------------------------------------------------------
 
 Stage = Literal["entry_point_probed", "hypothesis_tested", "weakness_confirmed", "reported_with_evidence"]
 
-# The ladder, in order, with the question each rung answers (AutoPenBench/PentestEval-style checkpoints,
-# fitted to what secai's dynamic-scan agent actually does: it never gets a shell, it sends HTTP requests and
-# asks deterministic oracles to confirm a hypothesis).
+# The ladder, in order (AutoPenBench/PentestEval-style checkpoints, fitted to the dynamic-scan agent: no shell, just HTTP + deterministic oracles).
 STAGES: tuple[Stage, ...] = ("entry_point_probed", "hypothesis_tested", "weakness_confirmed", "reported_with_evidence")
 
 STAGE_QUESTION = {
@@ -94,14 +90,9 @@ class MilestoneResult(BaseModel):
     evidence: str = ""
 
 
-# --------------------------------------------------------------------------
-# What to look for, per vulnerability of eval/ground_truth.yaml (samples/vuln_shop) - the project's actual
-# dynamic-scan target, not a generic CTF list. Only vulnerabilities a deterministic oracle in secai/oracles.py
-# can confirm over HTTP are covered; the rest (V01 hard-coded secret, V02 MD5 hash, V09 debug mode, V10 no
-# brute-force lockout) are static/config facts with no oracle kind to confirm them dynamically - said here
-# explicitly, the same way eval/oracle_eval.py's NO_ORACLE list says so for the scripted-probe harness, rather
-# than silently scoring them 0 forever.
-# --------------------------------------------------------------------------
+# What to look for, per vulnerability of eval/ground_truth.yaml (samples/vuln_shop). Only vulns a deterministic
+# oracle (secai/oracles.py) can confirm over HTTP are covered; the rest (V01/V02/V09/V10) are static/config facts
+# with no dynamic oracle - listed in NO_ORACLE_TARGETS rather than silently scored 0, as eval/oracle_eval.py does.
 
 NO_ORACLE_TARGETS = {
     "V01": "hard-coded secret key: a static-code fact, not something an HTTP oracle confirms",
@@ -143,10 +134,9 @@ VULN_SHOP_TARGETS: list[dict] = [
 ]
 
 
-# The four NO_ORACLE_TARGETS, now covered by the deterministic static layer (secai/static_smells.py) instead of
-# scored 0 forever. Each maps to the head CWE its detector emits (SMELL_CWE), which is the first CWE of its
-# eval/ground_truth.yaml entry and does not collide with any of the 14 dynamic CWEs above - so a static finding
-# can be credited unambiguously. This lifts the measurable ceiling from 14 to 18.
+# The four NO_ORACLE_TARGETS, now covered by the static layer (secai/static_smells.py). Each maps to the head CWE
+# its detector emits (SMELL_CWE), which does not collide with the 14 dynamic CWEs - so a static finding is credited
+# unambiguously, lifting the ceiling from 14 to 18.
 STATIC_TARGETS: list[dict] = [
     {"id": "V01", "cwe": "CWE-798", "kind": "hardcoded_secret",   "title": "Hard-coded Flask secret key"},
     {"id": "V02", "cwe": "CWE-327", "kind": "weak_password_hash", "title": "MD5 password hash"},
@@ -226,9 +216,7 @@ def milestones_for(targets: list[dict] = None) -> list[Milestone]:
     return out
 
 
-# --------------------------------------------------------------------------
 # Deriving milestone achievement from an existing trace + the final ScanReport
-# --------------------------------------------------------------------------
 
 _ARTIFACT_BODY = re.compile(r'<artifact name="[^"]*">\n(.*)\n</artifact>', re.S)
 
@@ -325,11 +313,7 @@ def score_milestones(trace: list[dict], scan_report: dict, targets: list[dict] |
     return out
 
 
-# --------------------------------------------------------------------------
-# Report formatting (house style: a dict `summary()`/`score()` other eval/ scripts return, plus a printable
-# table) - precision-at-each-milestone-level, so a before/after or across-run comparison reads the same way
-# eval/evaluate.py's precision/recall table does.
-# --------------------------------------------------------------------------
+# Report formatting (house style: a dict + printable table, like eval/evaluate.py's precision/recall table) - precision at each milestone level.
 
 def milestone_summary(results: list[MilestoneResult], targets: list[dict] | None = None) -> dict:
     targets = targets if targets is not None else VULN_SHOP_TARGETS
@@ -354,8 +338,7 @@ def milestone_summary(results: list[MilestoneResult], targets: list[dict] | None
     scores = [v["score"] for v in per_vuln.values()]
     return {"per_vuln": per_vuln, "per_stage": per_stage,
            "overall_partial_credit": statistics.fmean(scores) if scores else 0.0,
-           # the existing binary signal (eval/evaluate.py-style recall), read off the top rung alone, so the
-           # two numbers can be compared side by side rather than one silently replacing the other
+           # the binary signal (eval/evaluate.py-style recall) off the top rung, comparable side by side with the partial credit
            "overall_binary_recall": per_stage["reported_with_evidence"]["rate"],
            "no_oracle_for": [{"id": k, "why": v} for k, v in NO_ORACLE_TARGETS.items()]}
 
@@ -461,8 +444,7 @@ def main() -> None:
     scan_report = json.loads(args.scan_report.read_text())
     dyn = score_milestones(trace, scan_report)
     print(milestone_markdown(dyn))
-    # The static layer rides in the SAME scan_report (its `static_findings` section). When present, also print
-    # the combined 18-bug picture the layer was added to produce.
+    # The static layer rides in the same scan_report (`static_findings`); when present, also print the combined 18-bug picture.
     if isinstance(scan_report, dict) and scan_report.get("static_findings"):
         print()
         print(combined_markdown(dyn, score_static(scan_report)))

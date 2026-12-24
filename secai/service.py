@@ -34,11 +34,8 @@ class RunError(RuntimeError):
     """A problem the user can fix (missing input, missing prerequisite)."""
 
 
-# Per-module numeric options and their valid range, mirroring the CLI's own argparse bounds
-# (secai/cli.py's --max-requests/--max-probes/--max-probes-per-entry/--rounds). Checked eagerly at
-# POST /runs (see web.py's start_run) instead of surfacing as a run that goes straight from "running" to
-# "error" once execute() hits `int(options.get(...))` - same outcome, just visible immediately instead of
-# only after polling the run.
+# Per-module numeric options and valid ranges, mirroring the CLI argparse bounds. Checked eagerly at POST /runs
+# (web.py's start_run) so a bad value is rejected immediately instead of surfacing as a run that errors on poll.
 _AGENT_OPTIONS = {"max_steps": (1, 200), "max_agent_tokens": (10_000, 5_000_000), "agent_timeout": (60, 7_200)}
 _NUMERIC_OPTIONS: dict[str, dict[str, tuple[int, int]]] = {
     **{m: dict(_AGENT_OPTIONS) for m in ("recommend", "design", "threats", "review", "pr")},
@@ -199,14 +196,10 @@ def _hunt_option(options: dict) -> list[str] | None:
     return None if not spec else parse_classes("all" if spec is True else spec)
 
 
-# The web runs the planner (agent_scan_planned) by default for a dynamic scan, so a target with many routes is
-# covered breadth-first instead of the single continuous loop drifting into the first entry point. The planner
-# spreads one shared budget across many intents, so - exactly as `secai scan --planner` raises steps/timeout on
-# the CLI - the web's scan defaults are raised too; unlike the CLI it ALSO raises the token pool, because the
-# token asymmetry (steps/timeout up but tokens left at 600k) is precisely what starves a planner on a big target
-# (measured: Juice Shop full-power found FEWER at 600k; vuln_shop needed ~919k to reach 17/18). 1.5M is the
-# measured breadth floor, not a target - the run still stops early when it has nothing left to try, and the user
-# can lower it in the max-tokens box for a small quota.
+# The web runs the planner (agent_scan_planned) by default so a many-route target is covered breadth-first instead
+# of the single loop drifting into the first entry point. The planner shares one budget across intents, so its
+# steps/timeout AND token pool are raised (a big token pool matters because steps/timeout up but tokens at 600k
+# starves a planner). 1.5M is a breadth floor, not a target - the run still stops early, and the user can lower it.
 PLANNER_WEB_DEFAULTS = {"max_steps": 200, "max_agent_tokens": 1_500_000, "agent_timeout": 3600}
 
 
@@ -239,10 +232,8 @@ def _with_trace(result: "Result", *runs: AgentRun) -> "Result":
     return result
 
 
-# What a web run does on its own. The user supplies a key and a provider and presses Run: every step below has a
-# reason to be on (verify: measured; the rest: cheap, or scoped to what the design/code actually contains) and none
-# multiplies calls by the size of the project (so no hunters, no per-class planning). `economy` turns them all off for
-# a small quota; a key set explicitly in `options` always wins.
+# What a web run enables on its own. Every step below is cheap or scoped to the design/code, and none multiplies
+# calls by project size (no hunters, no per-class planning). `economy` turns them all off for a small quota.
 AUTO_ADVANCED = {
     "design": {"guides": True},
     "threats": {"catalog": True, "complete": True},
@@ -428,10 +419,9 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
         scan_dir = workdir / "dynamic_scan"
         scan_url = str(options.get("url") or "").strip()
         if scan_url:
-            # Black-box: scan a live URL directly, no source upload and no sandbox. The agent talks to the target
-            # over a host-pinned transport with only http_request + run_oracle. It is agent-only (no source map
-            # for the deterministic planner) and gated on an explicit authorisation tick - a live target is not
-            # the isolated container a source build gives, so secai will not send a request without it.
+            # Black-box: scan a live URL directly, no source and no sandbox. The agent talks to the target over a
+            # host-pinned transport (http_request + run_oracle only). Agent-only, and gated on an explicit
+            # authorisation tick - a live target is not the isolated container a source build gives, so no request without it.
             if not agent:
                 raise RunError("Black-box URL scan is agent-only - turn on agent mode.")
             if not options.get("authorize"):
@@ -453,18 +443,16 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
                            "(start command, port, health check, seed logins; see samples/vuln_shop/secai_target.yaml).")
         review = latest.get("review")
         entry_points = ((review or {}).get("data") or {}).get("entry_points") or []
-        # The baseline (deterministic) scan plans its probes from module 4's attack-surface map, so it needs one;
-        # agent mode discovers the surface itself (as the CLI's `scan --agent` does), so it runs without a prior
-        # review. This mirrors cli.py, where only the non-agent path refuses an empty entry-point list.
+        # The baseline scan plans probes from module 4's attack-surface map, so it needs one; agent mode discovers
+        # the surface itself and runs without a prior review (mirrors cli.py: only the non-agent path needs entry points).
         if not entry_points and not agent:
             raise RunError("Run the code review first: the baseline dynamic scan plans probes from its "
                            "attack-surface map (or use agent mode, which discovers the attack surface itself).")
         if shutil.which("docker") is None:
             raise RunError("Docker is required to run the scan safely in a sandbox.")
         if agent:
-            # The web scan runs the planner (breadth-first over the attack surface) with its own raised budget,
-            # not the single-loop agent_scan. Recompute lim against PLANNER_WEB_DEFAULTS so an unset max-tokens /
-            # minutes / steps box falls back to the planner floor, while an explicit box value still wins.
+            # The web scan runs the planner with its raised budget, not the single-loop agent_scan. Recompute lim
+            # against PLANNER_WEB_DEFAULTS so an unset box falls back to the planner floor; an explicit value still wins.
             scan_lim = _agent_limits(options, PLANNER_WEB_DEFAULTS)
             scan_report, scan_runs = agents.agent_scan_planned(source, llm, entry_points, scan_dir,
                                                                max_requests=int(options.get("max_requests", 400)),
@@ -478,10 +466,8 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
                                               specialize_by_category=bool(options.get("specialize")),
                                               skills=bool(options.get("skills")))
             scan_runs = []
-        # The external DAST tool suite (nuclei, nikto, sqlmap, wapiti) runs against the same sandboxed target
-        # automatically, in both modes: a model is not reliable about choosing to call run_scanner itself
-        # (measured), so comprehensive coverage cannot depend on that choice. Its failure is a note, not a
-        # crash of the scan - Docker's own absence was already checked above, before either path ran.
+        # The external DAST suite (nuclei, nikto, sqlmap, wapiti) runs against the sandboxed target automatically in
+        # both modes, since a model is not reliable about calling run_scanner itself. Its failure is a note, not a crash.
         if not options.get("no_external_tools"):
             from .external_scanners import run_external_scanners
             try:

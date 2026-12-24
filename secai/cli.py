@@ -22,13 +22,9 @@ from pathlib import Path
 from . import agents, pr_state, report
 from .agent import DEFAULT_MAX_STEPS, DEFAULT_MAX_TOKENS, DEFAULT_TIMEOUT, AgentRun, trace_data, trace_markdown
 
-# `scan --agent --planner` shares ONE step/time budget across the planner's own calls AND every worker's own
-# calls (secai/agents.py's agent_scan_planned, Budget) - a single continuous agent loop only ever has the
-# latter, so DEFAULT_MAX_STEPS/DEFAULT_TIMEOUT (sized for that one-loop case) leave little room for more than a
-# couple of workers to use their own --worker-max-steps allotment before the shared pool runs out, well short
-# of what --planner-rounds/--intents-per-round could otherwise explore. Used only when the user does not pass
-# --max-steps/--agent-timeout explicitly (see main()'s resolution right after parsing) - an explicit value,
-# including one that happens to equal DEFAULT_MAX_STEPS, is never overridden.
+# `scan --agent --planner` shares ONE step/time budget across the planner AND every worker (agents.py's
+# agent_scan_planned, Budget), so the planner path needs a larger default than the one-loop case. Used only
+# when the user passes neither --max-steps nor --agent-timeout; an explicit value is never overridden.
 PLANNER_DEFAULT_MAX_STEPS = 200
 PLANNER_DEFAULT_TIMEOUT = 3600
 from .code_scan import scan_code
@@ -254,11 +250,9 @@ def _pr(args, llm):
     known = []
     if args.known and args.known.exists():
         known = [Finding.model_validate(f) for f in json.loads(args.known.read_text())["findings"]]
-    # --verify-rounds/--verify-quorum opt in to a second, independent ensemble shape (vote the REFUTATION step
-    # instead of the detection passes --vote already votes): detection + exclusions run exactly as below, but the
-    # single internal verify pass is suppressed (verify=False below) and replaced, after the fact, by
-    # refine_review_voted() running `rounds` independent refutation passes per comment. Idea: arXiv:2604.19049
-    # ("Refute-or-Promote"), reimplemented by shape only, not independently verified here.
+    # --verify-rounds/--verify-quorum vote the REFUTATION step instead of the detection passes --vote votes: the
+    # single internal verify pass is suppressed and replaced by refine_review_voted() running `rounds` refutation
+    # passes per comment. Idea: arXiv:2604.19049 ("Refute-or-Promote"), reimplemented by shape only.
     verify_rounds = getattr(args, "verify_rounds", None)
     voted_verify = bool(args.verify and verify_rounds)
     inner_verify = args.verify and not voted_verify
@@ -458,12 +452,9 @@ def _scan(args, llm):
                                           max_requests=args.max_requests, max_probes=args.max_probes,
                                           max_per_entry=args.max_probes_per_entry, rounds=args.rounds,
                                           specialize_by_category=args.specialize, skills=args.skills)
-    # Automatically run the whole external DAST tool suite (nuclei, nikto, sqlmap, wapiti) against the same
-    # sandboxed target, unless explicitly turned off. Findings are appended to the report; a tool failure is
-    # recorded as a note, never a crash of the scan. Runs in --agent mode too: the agent ALSO has run_scanner
-    # as a tool it can reach for on its own (to re-run one tool narrowly, e.g. after a lead), but a model does
-    # not reliably choose to call it (measured: a full run with the tool offered and budget to spare still
-    # left it unused), so comprehensive coverage cannot depend on that choice - this runs unconditionally.
+    # Run the full external DAST suite (nuclei, nikto, sqlmap, wapiti) against the same sandboxed target unless
+    # turned off; findings are appended, a tool failure is a note, never a crash. Runs in --agent mode too (the
+    # agent also has run_scanner), but a model does not reliably call it, so this runs unconditionally.
     if not url_mode and not args.no_external_tools and args.sandbox == "docker":
         from .external_scanners import run_external_scanners
         try:
@@ -478,9 +469,8 @@ def _scan(args, llm):
             print(f"[scan] warning: external tools skipped: {e}", file=sys.stderr)
 
     # Static layer: the four config/crypto/auth-policy classes no HTTP oracle can confirm (CWE-798/327/489/307).
-    # The agent is black-box; this runs the deterministic secai/static_smells.py over the target's own source
-    # (which ships beside the HTTP manifest) and records it in a SEPARATE report section. On by default when the
-    # target is a source tree; --no-static-layer turns it off.
+    # Runs secai/static_smells.py over the target's own source into a SEPARATE report section. On by default for
+    # a source tree; --no-static-layer turns it off.
     if not url_mode and not getattr(args, "no_static_layer", False):
         from .dynamic_scan import append_static_layer
         n_static = append_static_layer(scan_report, args.target)

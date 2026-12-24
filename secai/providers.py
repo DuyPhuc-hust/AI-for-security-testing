@@ -35,33 +35,29 @@ class OpenAICompatLLM:
     def __init__(self, model: str, base_url: str | None = None, api_key: str | None = None,
                  client: openai.OpenAI | None = None):
         self.model = model
-        # Local servers (Ollama, vLLM) ignore the key but the SDK insists on a non-empty one.
-        # A custom base_url is a DNS name the server does not control and may stay configured for the
-        # life of a long-running process; PinnedTransport re-resolves and re-validates it immediately
-        # before every real connection instead of trusting a one-time check made at Settings-save time
-        # (see secai/network_guard.py - idea from BaaRai/ARTEX's "pin at dial time", AGPL-3.0, idea only).
+        # Local servers (Ollama/vLLM) ignore the key but the SDK demands a non-empty one.
+        # PinnedTransport re-resolves and re-validates a custom base_url before every connection, not once at
+        # save time (secai/network_guard.py; "pin at dial time" idea from BaaRai/ARTEX, AGPL-3.0, idea only).
         self.client = client or openai.OpenAI(api_key=api_key or "not-needed", base_url=base_url, max_retries=2,
                                               http_client=httpx.Client(transport=PinnedTransport()) if base_url else None)
         self.null_content_ok = not base_url or any(h in base_url for h in _NULL_CONTENT_OK)
         self.usage = {"input_tokens": 0, "output_tokens": 0, "calls": 0}
-        self._usage_lock = threading.Lock()   # see secai/llm.py's LLM._usage_lock - same reason
-        self.on_wait = None   # optional callback(str) told when a call is waiting out a provider limit
-        self.wait_budget = TOTAL_WAIT   # seconds one call may spend waiting; 0 = fail at the first limit (key test)
-        self._no_required_tool_choice = False   # set once the server has rejected tool_choice="required"
+        self._usage_lock = threading.Lock()   # same reason as LLM._usage_lock
+        self.on_wait = None   # callback(str) when a call waits out a provider limit
+        self.wait_budget = TOTAL_WAIT   # seconds a call may wait; 0 = fail at the first limit (key test)
+        self._no_required_tool_choice = False   # set once the server rejects tool_choice="required"
 
-    # Weaker OpenAI-compatible models (e.g. Gemini flash) return schema-breaking JSON now and then; since the
-    # output is non-deterministic, re-asking usually fixes it, so a validation failure is retried a few times
-    # (with the validation error fed back) before giving up.
+    # Weak OpenAI-compatible models (e.g. Gemini flash) sometimes return schema-breaking JSON; re-ask a few
+    # times with the validation error fed back before giving up.
     _SCHEMA_ATTEMPTS = 3
 
     def structured(self, system: str, user: str, schema: type[T]) -> T:
         return with_retry(lambda: self._structured_once(system, user, schema), self.on_wait, budget=self.wait_budget)
 
     def _structured_once(self, system: str, user: str, schema: type[T]) -> T:
-        # Portable structured output: ask for a JSON object and validate with Pydantic ourselves, instead of
-        # the SDK's .parse() strict-json_schema helper. Real OpenAI handles .parse() fine, but other
-        # OpenAI-compatible endpoints (Gemini, some gateways) answer the strict-schema path with a response
-        # the SDK cannot parse (a null message), crashing the whole run. json_object mode works everywhere.
+        # Portable structured output: ask for a JSON object and validate with Pydantic ourselves. The SDK's
+        # strict .parse() crashes on some OpenAI-compatible endpoints (Gemini/gateways return an unparseable
+        # null message); json_object mode works everywhere.
         schema_json = json.dumps(schema.model_json_schema(), ensure_ascii=False)
         system_full = (f"{system}\n\n{DEFENSIVE_CONTEXT}\n\n"
                        "Reply with ONE JSON object only - no markdown, no code fences, no prose - that "
@@ -81,7 +77,7 @@ class OpenAICompatLLM:
             except openai.APIStatusError as e:
                 if e.status_code == 400 and ("failed_generation" in str(e.body or e.message) + str(e.message)
                                               or "Failed to generate JSON" in str(e.message)):
-                    # the provider's own JSON-mode check rejected what the model wrote: a flake like a schema miss
+                    # provider's JSON-mode check rejected the output: a flake like a schema miss
                     last_error = None
                     if attempt < self._SCHEMA_ATTEMPTS - 1:
                         continue
@@ -100,13 +96,9 @@ class OpenAICompatLLM:
             choice = response.choices[0]
             message = choice.message
             if message is None:
-                # A null message with finish_reason "stop" is NOT a documented refusal signal anywhere in
-                # the OpenAI spec - in practice (confirmed against Gemini's OpenAI-compatible endpoint)
-                # it is sometimes a genuine decline, but sometimes just that one request flaking; the exact
-                # same request immediately retried can come back with a full, valid answer. Since a true
-                # decline is rare and a flake is not, treat it like a re-askable failure (same budget as a
-                # schema-validation miss) instead of giving up on the first empty message; only report it
-                # as a refusal once every attempt comes back empty.
+                # A null message with finish_reason "stop" is not a documented refusal; against Gemini's
+                # endpoint it is often just a flake an immediate retry fixes. Re-ask (schema budget) and only
+                # call it a refusal once every attempt comes back empty.
                 if attempt < self._SCHEMA_ATTEMPTS - 1:
                     continue
                 raise LLMRefusal("empty response")
@@ -122,7 +114,7 @@ class OpenAICompatLLM:
             try:
                 return schema.model_validate_json(content)
             except ValidationError as e:
-                last_error = e  # re-ask, showing the model exactly what it got wrong
+                last_error = e  # re-ask, showing the model what was wrong
                 messages += [{"role": "assistant", "content": content},
                              {"role": "user", "content": "That JSON did not match the schema: "
                               f"{e.error_count()} errors - {'; '.join(str(x) for x in e.errors()[:5])}. "
@@ -172,7 +164,7 @@ class OpenAICompatLLM:
         message = choice.message
         if message is None or getattr(message, "refusal", None) or choice.finish_reason == "content_filter":
             raise LLMRefusal(None)
-        if choice.finish_reason == "length":  # usually a long submit_result: the model can retry shorter
+        if choice.finish_reason == "length":  # usually a long submit_result; the model can retry shorter
             raise LLMBadToolCall("your reply was cut off because it was too long. Be concise: one short sentence "
                                  "per rationale/evidence field, no repetition, and submit again")
         calls = []
@@ -181,15 +173,15 @@ class OpenAICompatLLM:
                 args = json.loads(c.function.arguments or "{}")
             except json.JSONDecodeError:
                 args = {}  # the tool reports the missing arguments back to the model
-            # Gemini 3 (OpenAI-compatible endpoint) rejects the next request unless this comes back verbatim
+            # Gemini 3 rejects the next request unless this comes back verbatim
             extra = getattr(c, "extra_content", None) or (getattr(c, "model_extra", None) or {}).get("extra_content")
             calls.append(ToolCall(c.id, c.function.name, args if isinstance(args, dict) else {}, extra))
         return Turn(message.content or "", calls,
                     usage=((response.usage.prompt_tokens or 0, response.usage.completion_tokens or 0) if response.usage else None))
 
 
-# Hosts known to accept `content: null` on an assistant message that carries tool calls (the OpenAI spec allows it). Others (Ollama, vLLM,
-# LM Studio, ...) may refuse it: Ollama answers 400 "invalid message content type: <nil>" (measured with ollama 0.40.14), so they get "".
+# Hosts that accept `content: null` on an assistant tool-call message (OpenAI spec allows it). Others (Ollama,
+# vLLM, LM Studio) may refuse it (Ollama: 400 "invalid message content type: <nil>"), so they get "".
 _NULL_CONTENT_OK = ("api.openai.com", "googleapis.com")
 
 

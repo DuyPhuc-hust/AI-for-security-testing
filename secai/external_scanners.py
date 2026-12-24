@@ -44,10 +44,7 @@ def _cwe(value) -> str:
     return f"CWE-{m.group(1)}" if m else ""
 
 
-# --------------------------------------------------------------------------
-# Per-tool output parsers: raw tool output (stdout) -> list of partial finding dicts.
-# Each returns dicts with title/severity/cwe/entry_point/reproduction; ids/confidence are filled by the caller.
-# --------------------------------------------------------------------------
+# Per-tool parsers: stdout -> partial finding dicts (title/severity/cwe/entry_point/reproduction); ids/confidence filled by the caller.
 
 def parse_nuclei(stdout: str) -> list[dict]:
     """nuclei -jsonl: one JSON object per line."""
@@ -190,9 +187,7 @@ def _first_json_object(text: str) -> dict | None:
     return None
 
 
-# --------------------------------------------------------------------------
 # Tool registry
-# --------------------------------------------------------------------------
 
 @dataclass
 class Scanner:
@@ -207,8 +202,7 @@ TOOLS: list[Scanner] = [
             lambda base: ["nuclei", "-u", base, "-jsonl", "-disable-update-check", "-silent",
                           "-timeout", "10", "-retries", "1"],
             parse_nuclei,
-            # with its full template set (~14k) loaded, nuclei was OOM-killed (exit 137) at 1g (measured 2026-12-07)
-            memory="2g"),
+            memory="2g"),  # full template set (~14k) OOM-kills at 1g
     Scanner("nikto",
             lambda base: ["nikto", "-h", base, "-Format", "json", "-o", "/dev/stdout", "-nointeractive",
                           "-maxtime", "600s"],
@@ -254,13 +248,9 @@ def scanner_tool(net: str, port: int, work_dir: Path, timeout: int = DEFAULT_TOO
         summary = [{"title": p["title"], "severity": p.get("severity", "info"), "cwe": p.get("cwe", ""),
                     "at": p.get("entry_point", ""), "evidence_id": f"{name}:{p.get('ref','') or i}"}
                    for i, p in enumerate(parsed[:50])]
-        # Same untrusted-content boundary every other tool's output gets (http_request, run_oracle, file
-        # reads) - a scanner's "title"/"at" fields can themselves hold target-controlled text (nikto's msg,
-        # sqlmap's info), so this was the one tool in the whole codebase returning raw, unwrapped JSON
-        # straight into the model's context (ARTEX idea: agent/bbot_ingest.go's discipline around ingesting
-        # an external recon tool's output - only typed/validated fields drive anything, and even those get
-        # the same untrusted-boundary treatment as any other target-influenced text; see
-        # THIRD_PARTY_NOTICES.md).
+        # Same untrusted-content boundary as every other tool's output: a scanner's title/at fields can hold
+        # target-controlled text (nikto msg, sqlmap info). ARTEX idea (agent/bbot_ingest.go: only typed fields
+        # drive anything, and even those get the untrusted boundary; see THIRD_PARTY_NOTICES.md).
         from .llm import wrap_artifact
         return wrap_artifact(f"run_scanner: {name}", json.dumps({"tool": name, "error": err, "count": len(parsed), "findings": summary}))
 
@@ -294,15 +284,13 @@ def _run_tool(scanner: Scanner, net: str, base_url: str, timeout: int) -> tuple[
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired as e:
-        # Killing the docker CLI does not stop the container: it kept scanning, stayed attached to the target's
-        # network, and the network could then not be removed (found 2026-12-07). Remove it by name.
+        # Killing the docker CLI leaves the container scanning and attached to the network (which then can't be removed): remove it by name.
         subprocess.run(["docker", "rm", "-f", name], capture_output=True)
         return (e.stdout.decode() if isinstance(e.stdout, bytes) else (e.stdout or "")), f"{scanner.name} timed out after {timeout}s"
     except FileNotFoundError:
         return "", "docker not found"
-    # A tool that crashed or is missing from the image (e.g. a binary for the wrong CPU architecture) printed
-    # nothing and its non-zero exit was ignored, reading as "0 findings" (found 2026-12-07). Several scanners exit
-    # non-zero when they DO find something, so only an exit with no output at all is reported as a failure.
+    # A crashed/missing tool prints nothing yet a non-zero exit read as "0 findings". Several scanners exit non-zero on a
+    # find, so only a non-zero exit with no output at all is a failure.
     if proc.returncode != 0 and not proc.stdout.strip():
         return proc.stdout, f"{scanner.name} exited with status {proc.returncode} and no output: {(proc.stderr or '').strip()[-300:]}"
     return proc.stdout, None

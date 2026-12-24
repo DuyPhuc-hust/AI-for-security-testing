@@ -19,8 +19,8 @@ from pathlib import Path
 from .languages import Detected, classify_files, detect_file
 from .models import Finding
 
-# The language of a file is read from the file (secai/languages.py, Pygments: 600 languages by name and by content), not from a table of suffixes. A language is "deep" when a Semgrep rule file
-# in rules/ or rules-candidates/ names it, so adding a rule file for a new language changes the coverage report with no edit here.
+# A file's language is read from content (secai/languages.py, Pygments), not a suffix table. A language is
+# "deep" when a Semgrep rule file in rules/ or rules-candidates/ names it, so adding one updates coverage with no edit here.
 _DEEP_CACHE: frozenset[str] | None = None
 
 
@@ -69,9 +69,8 @@ def rule(rid: str, cwe: str, sev: str, msg: str, langs: set[str] | None, rx: str
         _FALLBACK.add(rid)
 
 
-# Two structural vetoes, applied to the call-shaped rules (a call is something that is run: `system(...)`, `fopen(...)`, `md5(...)`). They read the shape of the line, not the language,
-# the folder or the file name. Found on a CMS scan (351 findings, 297 from these rules): the match sat inside a quoted message ('system() failed', a translated label holding
-# `<code>proc_open()</code>') or was a method of an object (`Form::file(...)`, `$request->file(...)`) that merely shares a name with a global function.
+# Structural vetoes for call-shaped rules: skip a match that sits inside a quoted message ('system() failed')
+# or is a method of an object (`Form::file(...)`) that merely shares a name with a global function.
 CODE_ONLY = {"cmd-go", "cmd-php", "cmd-ruby", "cmd-csharp", "cmd-c", "cmd-rust", "cmd-jvm", "cmd-script", "eval-php", "eval-ruby", "eval-csharp", "eval-script",
              "path-php", "path-go", "path-ruby", "path-csharp", "path-c", "path-rust", "weak-random"}      # not weak-hash: it also matches an import path, "crypto/md5", which is code inside quotes
 FUNCTION_NAMES = {"cmd-php", "path-php", "eval-php"}          # a bare function name: when an object's method carries the name, it is another function
@@ -104,12 +103,9 @@ def member_call(line: str, pos: int) -> bool:
     return line[max(0, pos - 2):pos] in ("->", "::")
 
 
-# Ranking, not dropping. A line-pattern rule sees a dangerous call with a variable; whether the variable is attacker data is a question of data flow it cannot answer. Two cheap structural signals
-# lower the severity to `low` (the finding stays, with the reason in its message) when they are absent:
-#  * the call families (command, file path, eval/include, SQL, SSRF) need data that comes from outside: a file that reads no request input at all can only be reached through another file;
-#  * a weak hash or weak random generator matters when it protects a secret: the line has to say password, token, key, session... A cache key or a seed row does not.
-# Measured on a CMS scan (200 line-pattern findings): about half were file handles, cache keys, seed data and internal paths. The word lists are API and vocabulary names of request input and of credentials,
-# not names of folders, files or projects.
+# Ranking, not dropping: two cheap structural signals lower severity to `low` (the finding stays, with the reason
+# in its message) when absent - the source-gated families need request input in the file/nearby; weak hash/random
+# matters only when the line names a secret (password, token, key, session), not a cache key.
 INPUT_SOURCES = re.compile(r"\$_(?:GET|POST|REQUEST|COOKIE|FILES|SERVER)\b|\$request\b|\bRequest::|\brequest\s*\(|\binput\s*\(|php://input|\bgetParameter\b|\bparams\b|\bFormValue\b|\br\.(?:URL|Form|Body|Header)\b|\bHttpContext\b"
                            r"|\bRequest\.(?:Query|Form|Params|QueryString|Headers)\b|\bARGV\b|\bargv\b|\bstdin\b|\bgetenv\b|\bos\.Args\b|\bReadLine\s*\(|\bcgi\b|\bformData\b|\bGET\[|\bPOST\[", re.I)
 SOURCE_GATED = ("cmd-", "path-", "eval-", "sql-", "ssrf")
@@ -255,8 +251,8 @@ rule("sql-c", "CWE-89", "high", "SQL text built with sprintf/strcat - SQL inject
 rule("sql-script", "CWE-89", "high", "SQL built from a string with a variable - SQL injection if untrusted data reaches it.", {"Perl", "Lua", "Elixir", "Dart", "Swift", "Shell"},
      r"(?i:\b(?:select|insert|update|delete)\b[^\"']*[\"']\s*(?:\.|\+|\|\|)\s*\$|->do\(\s*\"[^\"]*\$|->prepare\(\s*\"[^\"]*\$|Repo\.query!?\(\s*[A-Za-z_]\w*\s*[,)]|rawQuery\(\s*\"[^\"]*\$)")
 
-# --- PHP constructs added 2026-11-06 (module 4 research round): written for secai from the public behaviour of PHP and of the Laravel / WordPress APIs; no rule text copied.
-# `unserialize` on request data goes before the general `deser` rule, which would claim the same line first (one finding per line, first rule wins).
+# --- PHP constructs: written for secai from the public behaviour of PHP and Laravel/WordPress; no rule text copied.
+# `unserialize` on request data goes before the general `deser` rule (one finding per line, first rule wins).
 rule("unserialize-request", "CWE-502", "high", "unserialize() on request data - arbitrary object injection, and code execution through any gadget class.", {"PHP"},
      r"\bunserialize\s*\(\s*(?:\$_(?:GET|POST|COOKIE|REQUEST)\b|base64_decode\(\s*\$_|[^;]*->(?:input|get|cookie|query)\s*\()",
      check=lambda m: "allowed_classes" not in m.string)
@@ -323,9 +319,9 @@ rule("tls-off", "CWE-295", "high", "TLS certificate or host-name verification is
      r"|TrustAllCerts|trustAllCerts|NoopHostnameVerifier|ALLOW_ALL_HOSTNAME_VERIFIER|badCertificateCallback|--insecure|curl\s[^\n]*\s-k\s")
 
 # --- HTML output built from input (CWE-79)
-# Output marked as already-safe HTML (Laravel HtmlString, Razor Html.Raw, Rails raw/html_safe, Angular bypassSecurityTrust, Django SafeString): the escaping is skipped on purpose, and whether it is a flaw depends on where
-# the content came from, which a line cannot tell. A lead of medium severity, kept apart from the request-data-straight-to-page rule below. The word `raw` counts only as a call (`raw(x)`, `<%= raw x %>`):
-# measured on a CMS scan, the earlier `raw` + any word matched prose in 48 translated labels ('Full Iframe Code (raw HTML)').
+# Output marked as already-safe HTML (HtmlString, Html.Raw, raw/html_safe, bypassSecurityTrust, SafeString):
+# escaping is skipped on purpose and whether it's a flaw depends on the content's origin, which a line can't tell.
+# A medium-severity lead; `raw` counts only as a call (`raw(x)`, `<%= raw x %>`), not as a word in prose.
 rule("html-marked-safe", "CWE-79", "medium", "Output is marked as already-safe HTML, so escaping is skipped - cross-site scripting if any part of it is attacker data.", None,
      r"\bnew\s+HtmlString\s*\(|\bHtml\.Raw\s*\(|\bMvcHtmlString\.Create\s*\(|\bhtml_safe\b|\bSafeString\b|\bBypassSecurityTrust\w+|(?<![\w$>.:'\"])raw\s*\(|<%=\s*raw\s+[@\w]")
 rule("xss", "CWE-79", "high", "Request data is written to the page raw, or escaping is bypassed - cross-site scripting.", None,
@@ -341,8 +337,8 @@ rule("xxe", "CWE-611", "high", "XML parsing with external entities or DTD proces
 rule("unsafe-c", "CWE-676", "high", "Function that cannot bound its output (gets, strcpy, strcat, sprintf, scanf %s) - buffer overflow if the input is longer than the buffer.", {"C", "C++", "Objective-C"},
      r"(?<![\w.>])(?:gets|strcpy|strcat|sprintf|vsprintf|stpcpy|wcscpy|wcscat|mktemp|tmpnam|getwd)\s*\(|\bscanf\s*\(\s*\"[^\"]*%s|(?<![\w.>])(?:printf|fprintf|syslog|snprintf)\s*\([^\"]*,?\s*[a-z_]\w*\s*\)\s*;")
 
-# --- rules added from the rule list of gosec (securego/gosec, Apache-2.0, (c) 2016 Hewlett Packard Enterprise Development LP and contributors): which Go
-# constructs it audits. The patterns are written here; gosec's code is AST/SSA based and is not copied.
+# --- rules from the gosec rule list (securego/gosec, Apache-2.0, (c) 2016 Hewlett Packard Enterprise): which Go
+# constructs it audits. Patterns written here; gosec's AST/SSA code is not copied.
 rule("go-dir-perms", "CWE-276", "medium", "Directory created with a mode wider than 0750.", {"Go"},
      r"\b(?:os\.)?(?:Mkdir|MkdirAll)\([^;\n]*,\s*(?:os\.FileMode\()?(?P<mode>0o?[0-7]{3,4})\b", check=_loose_mode(0o750))
 rule("go-file-perms", "CWE-276", "medium", "File created or chmod'ed with a mode wider than 0600.", {"Go"},
@@ -379,9 +375,9 @@ rule("cookie-flags", "CWE-614", "low", "Cookie set without the Secure flag.", {"
      r"\bsetcookie\s*\(|\bhttp\.Cookie\{|\bcookies\[[^\]]+\]\s*=|\bnew\s+HttpCookie\(|\bResponse\.Cookies\.Append\(|\bSecure\s*=\s*false|\bsecure:\s*false|\bHttpOnly\s*=\s*false|\bhttponly:\s*false")
 
 
-# --- Language-independent fallback (names, not syntax). A language that no rule above names (Zig, Haskell, Erlang, Julia, OCaml, Nim, Lisp, COBOL, ... anything Pygments recognises) used to be skipped; it
-# is now read, and these rules look for the NAME of a well-known risky API as an identifier, whatever the call syntax (`Md5.init`, `md5 "x"`, `crypto:hash(md5, X)`, `Sys.command`, `os:cmd`).
-# They are leads of low severity: a name is not a call, and nothing here knows the language. They never run for a language that has rules of its own, where the precise ones apply.
+# --- Language-independent fallback (names, not syntax): for a language no rule above names, look for the NAME
+# of a well-known risky API as an identifier, whatever the call syntax. Low-severity leads (a name is not a
+# call); never run for a language that has its own rules.
 _ID_BEFORE = r"(?<![A-Za-z0-9_-])"            # a hyphen joins words in CSS and Lisp (`-apple-system`, `system-ui`): not an identifier boundary
 _ID_AFTER = r"(?![A-Za-z0-9_-])"
 rule("weak-hash-name", "CWE-328", "low", "A weak hash function (MD5, SHA-1) is named - not collision resistant; check what it protects.", None,
