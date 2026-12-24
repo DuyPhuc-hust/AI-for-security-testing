@@ -91,9 +91,12 @@ powered benchmark); human-independent ground truth (single AI-assisted annotator
   host-pinned `TargetHTTP` transport; safety verified fail-closed (independent review + real-server
   test). Goes in Ch3 (design/implementation, Fig 3.3) + a §5 future-work line. **Recall unmeasured
   by design** — the claim is applicability (white-box no longer required), not a number.
+- **Black-box §3 paragraph: done** — `chapter3_design_draft_en.md` §3.7 now carries two present-tense
+  paragraphs ("Grey-box and black-box targets" + "Testing a live target safely", Fig 3.3). Only the
+  **§5 future-work line** ("measure black-box vs grey-box recall on a labelled target") remains, and it
+  lands when Ch5 is written.
 - **To do before submission:** confirm page limit + rubric with advisor;
-  copy the SoICT LaTeX template and pour in Ch4 first; add the black-box §3 paragraph (Fig 3.3) and
-  the "measure black-box vs grey-box recall" line to §5 future work.
+  copy the SoICT LaTeX template and pour in Ch4 first; write Ch1/Ch2/Ch5 from their source docs.
 
 ## 7. Source URLs
 - SoICT templates: `https://soict.hust.edu.vn/template_datn` (application EN: `overleaf.com/read/hdnvvbzqhtwy`).

@@ -224,6 +224,33 @@ they are not a canned firing sequence and carry no target-specific knowledge. Th
 (nuclei, nikto, sqlmap, wapiti) do bring their own payload databases, but their output is kept as unconfirmed
 leads unless an oracle or a cited response independently confirms it.
 
+**Grey-box and black-box targets.** The transport beneath the oracles is pluggable, so the same module tests a
+target it builds *and* one it is only given a URL for. In the default **grey-box** mode secai builds the target
+from its source in the sandboxed container and reaches it over `docker_transport`, and the attack surface comes
+from M4's entry points (or, in agent mode, is discovered). In **black-box** mode (`secai scan --agent --url
+scheme://host[:port]`) there is no source and no container: the agent talks to a live target through
+`url_transport`, which returns the same response shape, so the login flow, the oracles and the whole
+`ScanReport` discipline run unchanged — a black-box finding is held to exactly the same evidence bar, and the
+zero-fabrication property is a property of that confirmation layer, not of how the target was reached. A
+`--seed` file (a login specification and a set of users) and a one-line description stand in for the manifest,
+and route discovery is by crawling and probing alone, so recall is typically lower than the source-assisted
+path; the point is **applicability** — white-box access is no longer required to run the module. Figure 3.3
+shows the two modes in the web form. Measuring the black-box-versus-grey-box recall gap on a labelled target is
+left to future work (Section 5); it is a missing *number*, not a missing capability.
+
+**Testing a live target safely.** Pointing an autonomous agent at a real host makes the safety design
+load-bearing, and three properties are enforced *fail-closed*. (i) **Authorisation** — `--url` refuses to run
+without `--authorize`, an explicit statement that the operator is permitted to security-test that host. (ii)
+**Host-pinning by construction** — `TargetHTTP._send` accepts only a target-relative path (one leading `/`, no
+scheme, no host), so every request lands on the supplied base URL and nowhere else; the model cannot steer the
+scan to a third party through a crafted path. (iii) **No redirects** — a 3xx response is never followed, so a
+redirect pointing off-host cannot pull the scan off-target either. Because there is no container and no
+internet-less `--internal` network to contain callbacks, the capabilities that depend on that isolation — the
+in-container shell, the external DAST scanners, and the out-of-band (blind-callback / SSRF-collaborator)
+oracles — are deliberately removed from the black-box tool set, which reduces to `http_request` and
+`run_oracle`. Black-box mode therefore trades coverage for the ability to test a system one cannot rebuild,
+under safety invariants that an independent review and a real-server test confirmed close fail-closed.
+
 ## 3.8 Cross-cutting design principles
 
 Four principles recur across the modules and are the chapter's main design argument:
