@@ -34,7 +34,7 @@ The Docker image for module 5 is built automatically on the first `scan`/`test` 
 
 ## Usage
 
-### Web app (best for a demo)
+### Web app
 
 ```bash
 .venv/bin/python -m secai serve            # http://127.0.0.1:8000  (data in ./data)
