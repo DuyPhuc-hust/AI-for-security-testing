@@ -27,11 +27,14 @@ from .settings import Settings, SettingsError
 from .service import MODULES, ProjectFiles, RunError, needs_llm, run_module, validate_options
 from .store import Store, now
 from .threat_dragon import to_threat_dragon
-from .uploads import MAX_ZIP_BYTES, UploadError, extract_zip
+from .uploads import MAX_ZIP_BYTES, UploadError, _limit, extract_zip
 
 log = logging.getLogger("secai.web")
 STATIC = Path(__file__).resolve().parent / "static"
-MAX_DESIGN_BYTES = 1_000_000
+# A design document is plain text/Markdown fed to the LLM, so the real ceiling is the model's context window, not this gate;
+# the cap only guards a full disk on the local, login-less server. Default 10 MB (~2.5M tokens of text, far past any context);
+# change it with SECAI_MAX_DESIGN_MB.
+MAX_DESIGN_BYTES = _limit("SECAI_MAX_DESIGN_MB", 10) * 1024 * 1024
 SAFE_HOSTS = {"127.0.0.1", "localhost", "[::1]", "testserver"}
 FILE_KINDS = ("design", "source", "patched")
 
@@ -284,7 +287,7 @@ def create_app(data_dir: Path, llm_factory: Callable[[], StructuredLLM] | None =
         if not raw.strip():
             raise HTTPException(422, "provide a design document file or text")
         if len(raw) > MAX_DESIGN_BYTES:
-            raise HTTPException(413, "design document larger than 1 MB")
+            raise HTTPException(413, f"design document larger than {MAX_DESIGN_BYTES // 2**20} MB")
         try:
             decoded = raw.decode("utf-8")
         except UnicodeDecodeError:

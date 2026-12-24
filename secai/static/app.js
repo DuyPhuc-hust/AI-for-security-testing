@@ -379,7 +379,7 @@ function renderInputs() {
   const root = document.getElementById("tab-inputs");
   if (!state.project) return mount(root, needProject());
   mount(root, 
-    uploadCard("design", "Design document", "Architecture or design description (Markdown or text, up to 1 MB). Used by the design review and the threat model.", ".md,.txt,text/*", true),
+    uploadCard("design", "Design document", "Architecture or design description (Markdown or text, up to 10 MB). Used by the design review and the threat model.", ".md,.txt,text/*", true),
     uploadCard("source", "Source code", "A .zip of the code base (up to 300 MB and 30,000 files by default). For security tests, include a secai_harness.py at the root (see samples/vuln_shop).", ".zip"),
     uploadCard("patched", "Patched version", "Optional. A .zip of the fixed code or pull-request version: used by the PR review, and to validate generated tests (they must fail on the source and pass here).", ".zip"));
 }

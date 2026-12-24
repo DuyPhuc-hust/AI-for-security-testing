@@ -160,6 +160,25 @@ def test_delete_file_removes_it_and_is_idempotent(client):
     assert client.delete(f"/api/projects/{pid}/files/not-a-kind", headers=H).status_code == 422
 
 
+def test_design_upload_limit_is_raised_and_configurable(client, monkeypatch):
+    import secai.web as web
+    pid = new_project(client)
+    # The default cap is now 10 MB (was 1 MB): a 2 MB document is accepted where it used to be rejected.
+    assert web.MAX_DESIGN_BYTES >= 10 * 2**20
+    doc = ("# Design\n" + "a" * 1000 + "\n") * 2000  # ~2 MB of UTF-8 text, over the old 1 MB cap
+    assert len(doc.encode()) > 1_000_000
+    r = client.post(f"/api/projects/{pid}/design",
+                    files={"file": ("design.md", doc.encode(), "text/markdown")}, headers=H)
+    assert r.status_code == 200, r.text
+    assert client.get(f"/api/projects/{pid}", headers=H).json()["files"]["design"] is True
+    # The cap and its 413 message both follow the constant, which SECAI_MAX_DESIGN_MB sets at import.
+    monkeypatch.setattr(web, "MAX_DESIGN_BYTES", 3 * 2**20)
+    r = client.post(f"/api/projects/{pid}/design",
+                    files={"file": ("big.md", b"a" * (3 * 2**20 + 10), "text/markdown")}, headers=H)
+    assert r.status_code == 413
+    assert "3 MB" in r.json()["detail"]
+
+
 def test_upload_flattens_wrapper_dir_and_skips_git(client):
     pid = new_project(client)
     buf = io.BytesIO()
