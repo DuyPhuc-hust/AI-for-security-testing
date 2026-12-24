@@ -120,28 +120,23 @@ Global CLI options: `--model` (default `claude-opus-5-5`), `--effort low|medium|
 Five modules over a shared requirements catalog and a deterministic verification layer; the CLI and
 the FastAPI web app are two front-ends over the same code.
 
-**Code (`secai/`):**
-
-| Layer | Main files | Role |
-|---|---|---|
-| Front-ends | `cli.py`, `web.py`, `service.py`, `store.py`, `static/` | CLI + FastAPI web UI, SQLite, background runs |
-| 1 · Requirements | `requirements.py`, `library.py`, `policy.py` | requirements catalog, presets, selection |
-| 2 & 3 · Design | `design_review.py` | design review + STRIDE threat model |
-| 4 · Code / PR | `code_scan.py`, `pr_review.py`, `pr_sast.py` | code review (4a) + PR review (4b) |
-| 5a · Tests | `security_test.py` | confirmation tests: generate → AST check → sandbox |
-| 5b · Scan | `dynamic_scan.py`, `oracles.py`, `http_target.py` | dynamic scan + deterministic oracles |
-| Agent mode | `agent.py`, `agents.py` | bounded tool loop (grey-box + black-box transport) |
-| Shared | `llm.py`, `providers.py`, `report.py`, `models.py` | LLM clients, reporting, Pydantic schemas |
-
-**Top-level directories:**
-
-| Directory | Contents |
-|---|---|
-| `policies/` | requirement catalog + presets (OWASP ASVS / Top-10 / design-review / …) |
-| `samples/` | `vuln_shop` (planted bugs, testing only) + sample design documents |
-| `eval/` | ground-truth data + deterministic scorers |
-| `tests/` | ~1600 tests (simulated LLM, no API cost) |
-| `docs/` | design, results, related work, changelog |
+```
+├── secai/                            # Python package: all modules + the CLI/web front-ends
+│   ├── cli.py, web.py                # CLI + FastAPI web app (SQLite store, background runs)
+│   ├── static/                       # plain-HTML / JS web UI
+│   ├── requirements.py, library.py   # module 1 — requirements catalog, presets, selection
+│   ├── design_review.py              # modules 2 + 3 — design review + STRIDE threat model
+│   ├── code_scan.py, pr_review.py    # module 4 — code review (4a) + PR review (4b)
+│   ├── security_test.py              # module 5a — confirmation tests: generate → AST → sandbox
+│   ├── dynamic_scan.py, oracles.py   # module 5b — dynamic scan + deterministic oracles
+│   ├── agent.py, agents.py           # agent-mode tool loop (grey-box + black-box)
+│   └── llm.py, report.py, models.py  # LLM clients, reporting, Pydantic schemas
+├── policies/                         # requirement catalog + presets (ASVS / Top-10 / design-review)
+├── samples/                          # vuln_shop (planted bugs, test only) + sample design docs
+├── eval/                             # ground-truth data + deterministic scorers
+├── tests/                            # ~1600 tests (simulated LLM, no API cost)
+└── docs/                             # design, results, related work, changelog
+```
 
 Pipeline: the module LLM *proposes* a finding; deterministic code then *disposes* — evidence must
 quote the real file verbatim, oracles re-send payloads and compare the responses themselves, and a
