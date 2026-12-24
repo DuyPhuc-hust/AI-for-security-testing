@@ -53,8 +53,8 @@ ENABLED_BY: dict[str, list[str]] = {
     "cookies": ["has_web_ui", "has_network"], "html_output": ["has_web_ui"], "web_forms": ["has_web_ui"],
     "cors": ["has_web_ui", "has_network"],
     "admin": ["has_users"], "file_upload": ["has_users", "has_network"],
-    # Not here on purpose: business_logic and payments (a batch tool that processes order files has business rules without
-    # users), pii, crypto, secrets, logging, container, os_commands. They are judged, or recorded directly with their own sentence.
+    # Deliberately omitted (judged, or recorded directly instead): business_logic, payments, pii, crypto, secrets,
+    # logging, container, os_commands - e.g. a batch tool has business rules without users.
     "database": ["has_persistent_data"], "backup": ["has_persistent_data"],
     "http_client": ["has_network"], "webhooks": ["has_network"], "microservices": ["has_network"],
     "llm": ["uses_llm"],
@@ -100,8 +100,8 @@ EXISTENCE = (r"(?:has|have|use|uses|support|supports|offer|offers|expose|exposes
              r"open|opens|keep|keeps|store|stores|persist|persists|run|runs|rely\s+on|relies\s+on)")
 
 
-# "A command-line tool, run by cron, ..." says what kind of system it is. That rules out a web interface, but only while the rest of
-# the design shows none of what a served application has (the guard `applicability._serves_clients` applies to the type words).
+# "A command-line tool, run by cron" rules out a web interface, but only while the rest of the design shows nothing a
+# served application has (guarded by applicability._serves_clients).
 CLI_FACT = "is_command_line_tool"
 SERVES_CLIENTS = ("login", "sessions", "cookies", "cors", "html_output", "web_forms", "jwt")
 DERIVED_ABSENT: dict[str, list[str]] = {"has_web_ui": [CLI_FACT]}

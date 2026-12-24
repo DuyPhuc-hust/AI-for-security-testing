@@ -19,8 +19,7 @@ from pathlib import Path
 from .languages import Detected, classify_files, detect_file
 from .models import Finding
 
-# A file's language is read from content (secai/languages.py, Pygments), not a suffix table. A language is
-# "deep" when a Semgrep rule file in rules/ or rules-candidates/ names it, so adding one updates coverage with no edit here.
+# Language is read from content (secai/languages.py), not a suffix. "deep" = a Semgrep rule file names it.
 _DEEP_CACHE: frozenset[str] | None = None
 
 
@@ -69,11 +68,10 @@ def rule(rid: str, cwe: str, sev: str, msg: str, langs: set[str] | None, rx: str
         _FALLBACK.add(rid)
 
 
-# Structural vetoes for call-shaped rules: skip a match that sits inside a quoted message ('system() failed')
-# or is a method of an object (`Form::file(...)`) that merely shares a name with a global function.
+# Structural vetoes: skip a match inside a quoted message, or a method call sharing a global function's name.
 CODE_ONLY = {"cmd-go", "cmd-php", "cmd-ruby", "cmd-csharp", "cmd-c", "cmd-rust", "cmd-jvm", "cmd-script", "eval-php", "eval-ruby", "eval-csharp", "eval-script",
-             "path-php", "path-go", "path-ruby", "path-csharp", "path-c", "path-rust", "weak-random"}      # not weak-hash: it also matches an import path, "crypto/md5", which is code inside quotes
-FUNCTION_NAMES = {"cmd-php", "path-php", "eval-php"}          # a bare function name: when an object's method carries the name, it is another function
+             "path-php", "path-go", "path-ruby", "path-csharp", "path-c", "path-rust", "weak-random"}      # not weak-hash: it matches import paths like "crypto/md5"
+FUNCTION_NAMES = {"cmd-php", "path-php", "eval-php"}          # bare function name; an object method of the same name is different
 
 
 def inside_text(line: str, pos: int) -> bool:
@@ -84,8 +82,8 @@ def inside_text(line: str, pos: int) -> bool:
         c = line[i]
         if quote:
             if c == "\\":
-                if pos - 1 in (i, i + 1):      # a match starting right on, or right after, an escaped character
-                    inside_at_pos = True       # is still inside the string - checking only once we land on i again misses it
+                if pos - 1 in (i, i + 1):      # a match on/after an escaped char is still inside the string
+                    inside_at_pos = True
                 i += 2
                 continue
             if c == quote:
@@ -103,15 +101,14 @@ def member_call(line: str, pos: int) -> bool:
     return line[max(0, pos - 2):pos] in ("->", "::")
 
 
-# Ranking, not dropping: two cheap structural signals lower severity to `low` (the finding stays, with the reason
-# in its message) when absent - the source-gated families need request input in the file/nearby; weak hash/random
-# matters only when the line names a secret (password, token, key, session), not a cache key.
+# Ranking, not dropping: two structural signals lower severity to `low` when absent (source-gated families need
+# request input nearby; weak hash/random matters only when the line names a secret).
 INPUT_SOURCES = re.compile(r"\$_(?:GET|POST|REQUEST|COOKIE|FILES|SERVER)\b|\$request\b|\bRequest::|\brequest\s*\(|\binput\s*\(|php://input|\bgetParameter\b|\bparams\b|\bFormValue\b|\br\.(?:URL|Form|Body|Header)\b|\bHttpContext\b"
                            r"|\bRequest\.(?:Query|Form|Params|QueryString|Headers)\b|\bARGV\b|\bargv\b|\bstdin\b|\bgetenv\b|\bos\.Args\b|\bReadLine\s*\(|\bcgi\b|\bformData\b|\bGET\[|\bPOST\[", re.I)
 SOURCE_GATED = ("cmd-", "path-", "eval-", "sql-", "ssrf")
 CREDENTIAL_WORDS = re.compile(r"pass(?:word|wd)?|pwd|secret|token|credential|api[_-]?key|private|signature|hmac|otp|nonce|\bsalt\b", re.I)
 CONTEXT_GATED = {"weak-hash": CREDENTIAL_WORDS, "weak-random": CREDENTIAL_WORDS}
-LEAD_SUFFIX = " (pattern lead, not a proved flow)"      # every finding says it: a JSON or SARIF consumer has no report introduction to read it in
+LEAD_SUFFIX = " (pattern lead, not a proved flow)"      # on every finding: a JSON/SARIF consumer has no report intro
 NEAR_LINES = 40
 NOT_NEAR_NOTE = " · request input not read near this call"
 NO_INPUT_NOTE = " · no request input in this file"
@@ -166,7 +163,7 @@ def call_text(line: str, start: int, limit: int = 70) -> str:
     return seg if len(seg) <= limit else seg[:limit - 1].rstrip() + "…"
 
 
-# What to do about it, by family (an exact rule id wins over a prefix). Written for secai; shown in the report's "Issue details" under Fix.
+# Fix text by family (exact rule id wins over a prefix); shown in the report under Fix.
 FIXES = {
     "cmd-": "Do not build a shell command from a variable. Call the process API with an argument list and no shell, check each argument against an allowlist, and never let request data choose the program.",
     "path-": "Resolve the path against one fixed base directory, reject absolute paths and '..' after normalising (realpath, then check the prefix), or map a user-supplied id to a stored file name instead of using the name itself. If the value is a URL, also see SSRF.",
@@ -235,7 +232,7 @@ rule("eval-script", "CWE-95", "medium", "Dynamic evaluation of a non-literal (ev
 # --- SQL built from strings (CWE-89)
 rule("sql-go", "CWE-89", "high", "SQL built with fmt.Sprintf or `+` and passed to a query call - SQL injection if any part is request data.", {"Go"},
      r"\.(?:Query|QueryRow|Exec|QueryContext|ExecContext|Raw|Where)\([^)]*(?:fmt\.Sprintf|\"\s*\+|\+\s*\")|\bfmt\.Sprintf\(\s*\"\s*(?i:select|insert|update|delete)\b")
-_SQL_STMT = r"(?:select\b[^\"']*?\bfrom\b|insert\s+into\b|update\s+\S+\s+set\b|delete\s+from\b)"      # a statement, not a sentence that holds the word "update"
+_SQL_STMT = r"(?:select\b[^\"']*?\bfrom\b|insert\s+into\b|update\s+\S+\s+set\b|delete\s+from\b)"      # a statement, not prose containing "update"
 rule("sql-php", "CWE-89", "high", "SQL text built with a variable or request data - SQL injection if request data reaches it.", {"PHP"},
      r"(?i:\"\s*" + _SQL_STMT + r"[^\"]*\$)|(?i:[\"']\s*" + _SQL_STMT + r"[^\"']*[\"']\s*\.\s*\$)|->(?:query|exec|multi_query)\s*\(\s*(?:\$_(?:GET|POST|REQUEST|COOKIE)|\"[^\"]*\$_(?:GET|POST|REQUEST|COOKIE))")
 rule("sql-ruby", "CWE-89", "high", "ActiveRecord SQL fragment with interpolation - SQL injection if request data reaches it.", {"Ruby"},
@@ -251,8 +248,8 @@ rule("sql-c", "CWE-89", "high", "SQL text built with sprintf/strcat - SQL inject
 rule("sql-script", "CWE-89", "high", "SQL built from a string with a variable - SQL injection if untrusted data reaches it.", {"Perl", "Lua", "Elixir", "Dart", "Swift", "Shell"},
      r"(?i:\b(?:select|insert|update|delete)\b[^\"']*[\"']\s*(?:\.|\+|\|\|)\s*\$|->do\(\s*\"[^\"]*\$|->prepare\(\s*\"[^\"]*\$|Repo\.query!?\(\s*[A-Za-z_]\w*\s*[,)]|rawQuery\(\s*\"[^\"]*\$)")
 
-# --- PHP constructs: written for secai from the public behaviour of PHP and Laravel/WordPress; no rule text copied.
-# `unserialize` on request data goes before the general `deser` rule (one finding per line, first rule wins).
+# --- PHP constructs: written for secai from public PHP/Laravel/WordPress behaviour, no rule text copied.
+# unserialize on request data goes before the general `deser` rule (first rule per line wins).
 rule("unserialize-request", "CWE-502", "high", "unserialize() on request data - arbitrary object injection, and code execution through any gadget class.", {"PHP"},
      r"\bunserialize\s*\(\s*(?:\$_(?:GET|POST|COOKIE|REQUEST)\b|base64_decode\(\s*\$_|[^;]*->(?:input|get|cookie|query)\s*\()",
      check=lambda m: "allowed_classes" not in m.string)
@@ -319,9 +316,8 @@ rule("tls-off", "CWE-295", "high", "TLS certificate or host-name verification is
      r"|TrustAllCerts|trustAllCerts|NoopHostnameVerifier|ALLOW_ALL_HOSTNAME_VERIFIER|badCertificateCallback|--insecure|curl\s[^\n]*\s-k\s")
 
 # --- HTML output built from input (CWE-79)
-# Output marked as already-safe HTML (HtmlString, Html.Raw, raw/html_safe, bypassSecurityTrust, SafeString):
-# escaping is skipped on purpose and whether it's a flaw depends on the content's origin, which a line can't tell.
-# A medium-severity lead; `raw` counts only as a call (`raw(x)`, `<%= raw x %>`), not as a word in prose.
+# Output marked already-safe (escaping skipped on purpose): a medium lead, since a line can't tell the origin.
+# `raw` counts only as a call, not a word in prose.
 rule("html-marked-safe", "CWE-79", "medium", "Output is marked as already-safe HTML, so escaping is skipped - cross-site scripting if any part of it is attacker data.", None,
      r"\bnew\s+HtmlString\s*\(|\bHtml\.Raw\s*\(|\bMvcHtmlString\.Create\s*\(|\bhtml_safe\b|\bSafeString\b|\bBypassSecurityTrust\w+|(?<![\w$>.:'\"])raw\s*\(|<%=\s*raw\s+[@\w]")
 rule("xss", "CWE-79", "high", "Request data is written to the page raw, or escaping is bypassed - cross-site scripting.", None,
@@ -337,8 +333,8 @@ rule("xxe", "CWE-611", "high", "XML parsing with external entities or DTD proces
 rule("unsafe-c", "CWE-676", "high", "Function that cannot bound its output (gets, strcpy, strcat, sprintf, scanf %s) - buffer overflow if the input is longer than the buffer.", {"C", "C++", "Objective-C"},
      r"(?<![\w.>])(?:gets|strcpy|strcat|sprintf|vsprintf|stpcpy|wcscpy|wcscat|mktemp|tmpnam|getwd)\s*\(|\bscanf\s*\(\s*\"[^\"]*%s|(?<![\w.>])(?:printf|fprintf|syslog|snprintf)\s*\([^\"]*,?\s*[a-z_]\w*\s*\)\s*;")
 
-# --- rules from the gosec rule list (securego/gosec, Apache-2.0, (c) 2016 Hewlett Packard Enterprise): which Go
-# constructs it audits. Patterns written here; gosec's AST/SSA code is not copied.
+# --- which Go constructs to audit, from the gosec rule list (securego/gosec, Apache-2.0, (c) 2016 HPE).
+# Patterns written here; gosec's AST/SSA code is not copied.
 rule("go-dir-perms", "CWE-276", "medium", "Directory created with a mode wider than 0750.", {"Go"},
      r"\b(?:os\.)?(?:Mkdir|MkdirAll)\([^;\n]*,\s*(?:os\.FileMode\()?(?P<mode>0o?[0-7]{3,4})\b", check=_loose_mode(0o750))
 rule("go-file-perms", "CWE-276", "medium", "File created or chmod'ed with a mode wider than 0600.", {"Go"},
@@ -375,10 +371,9 @@ rule("cookie-flags", "CWE-614", "low", "Cookie set without the Secure flag.", {"
      r"\bsetcookie\s*\(|\bhttp\.Cookie\{|\bcookies\[[^\]]+\]\s*=|\bnew\s+HttpCookie\(|\bResponse\.Cookies\.Append\(|\bSecure\s*=\s*false|\bsecure:\s*false|\bHttpOnly\s*=\s*false|\bhttponly:\s*false")
 
 
-# --- Language-independent fallback (names, not syntax): for a language no rule above names, look for the NAME
-# of a well-known risky API as an identifier, whatever the call syntax. Low-severity leads (a name is not a
-# call); never run for a language that has its own rules.
-_ID_BEFORE = r"(?<![A-Za-z0-9_-])"            # a hyphen joins words in CSS and Lisp (`-apple-system`, `system-ui`): not an identifier boundary
+# --- Language-independent fallback: for a language no rule above names, match the NAME of a risky API as an
+# identifier (low-severity leads; never run for a language with its own rules).
+_ID_BEFORE = r"(?<![A-Za-z0-9_-])"            # a hyphen joins words (CSS/Lisp -apple-system): not an identifier boundary
 _ID_AFTER = r"(?![A-Za-z0-9_-])"
 rule("weak-hash-name", "CWE-328", "low", "A weak hash function (MD5, SHA-1) is named - not collision resistant; check what it protects.", None,
      r"(?:(?<![A-Za-z])|(?<=[a-z]))(?:MD5|Md5|md5|MD4|Md4|md4|SHA1|Sha1|sha1|SHA-1|sha-1)(?![A-Za-z0-9])", fallback=True)
@@ -487,7 +482,7 @@ def scan_polyglot(root: Path, include_deep: bool = False) -> tuple[list[Finding]
                         shown_sev, note = "low", NO_SECRET_NOTE
                     findings.append(Finding(id=f"PG{n:04d}", source="pattern", rule_id=f"polyglot.{rid}", file=rel, line=no, severity=shown_sev,
                                             message=msg + LEAD_SUFFIX, detail=f"`{call_text(line, m.start())}`" + note, cwe=cwe, snippet=line.strip()[:240], fix=fix_for(rid)))
-                    break      # one finding per line is enough
+                    break
             if per_file >= MAX_PER_FILE:
                 break
     deep_found = {l for l in files_by_lang if is_deep(Detected(l, frozenset({l.lower()}), True))}

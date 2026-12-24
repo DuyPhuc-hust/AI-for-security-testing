@@ -37,8 +37,7 @@ SINKS: dict[str, tuple[str, ...]] = {
     "redirect": ("location",), "send_file": ("path_or_file",), "open": ("file",), "loads": ("s", "data"),
     "parseString": ("string",), "fromstring": ("text", "xml"), "XML": ("text",), "parse": ("source",), "xpath": ("_path",), "XPath": ("path",),
 }
-# an XML parser is configured on one line (`setFeature(feature_external_ges, True)`) and fed on another: for a CWE-611 finding the calls that matter are the
-# parse calls of the same function, whichever line the scanner flagged
+# an XML parser is configured on one line and fed on another: for CWE-611 the calls that matter are the parse calls of the same function
 XML_PARSE_CALLS = {"parseString", "fromstring", "XML", "parse"}
 _PURE_FUNCS = {"str", "int", "float", "bool", "len", "repr", "abs", "min", "max", "round", "ord", "chr", "list", "tuple", "sorted", "reversed", "sum", "format"}
 _PURE_METHODS = {"upper", "lower", "strip", "lstrip", "rstrip", "replace", "format", "join", "split", "title", "capitalize", "startswith", "endswith", "find",
@@ -338,9 +337,7 @@ class _Flow:
         if isinstance(s, ast.Match):
             return self._match(s, env)
         if isinstance(s, (ast.For, ast.While, ast.AsyncFor)):
-            # a `for`/`async for` target is attacker-dependent the same way (e.g. `async for x in request.stream()`);
-            # only `while` has no target to add - found by review, 2026-11-17: AsyncFor used to fall through to the
-            # `while` branch and keep its target's STALE value from before the loop
+            # a `for`/`async for` target is attacker-dependent the same way; only `while` has no target to add
             is_for = isinstance(s, (ast.For, ast.AsyncFor))
             for name in (self._writes(s.body) | {n.id for n in ast.walk(s.target) if isinstance(n, ast.Name)}) if is_for else self._writes(s.body):
                 env[name] = NOT_FREE
@@ -435,8 +432,7 @@ def argument_is_constant(source: str, line: int, cwe: str = "") -> tuple[bool, s
     return False, "some path reaches the call with a value that may depend on the attacker"
 
 
-# Only weaknesses where the attacker's value reaching the argument is the whole problem: a finding of another kind on a line that happens to hold a call
-# named like a sink (`app.run(debug=True)`) is not this module's to refute.
+# Only weaknesses where attacker input reaching the argument IS the bug; `app.run(debug=True)` is not this module's to refute.
 INJECTION_CWES = {"CWE-78", "CWE-77", "CWE-89", "CWE-94", "CWE-95", "CWE-96", "CWE-22", "CWE-23", "CWE-36", "CWE-601", "CWE-502", "CWE-611", "CWE-643"}
 
 
@@ -463,10 +459,8 @@ def refute_constant_sinks(findings: list, root: Path) -> dict[str, int]:
     return {"checked": checked, "refuted": refuted}
 
 
-# Bandit's B401-B415 report that a dangerous MODULE is imported ("Consider possible security implications associated with pickle module"). The
-# line is an import statement and nothing is called there, so the finding says nothing about how the module is used; the use, if unsafe, is
-# a finding of its own (B301 for pickle.loads). Measured on vuln_shop: the model dismissed `import pickle` and `import subprocess` correctly,
-# and code can prove the same without a model: the flagged line is only an import.
+# Bandit's B401-B415 flag that a dangerous MODULE is imported; the line is just an import, so it says nothing about how
+# the module is used (the unsafe use, if any, is its own finding, e.g. B301 for pickle.loads). Code proves the line is inert.
 _IMPORT_RULE = re.compile(r"^B4(?:0[1-9]|1[0-5])\b")
 _IMPORT_LINE = re.compile(r"^\s*(?:import\s+[\w.]+(?:\s+as\s+\w+)?(?:\s*,\s*[\w.]+(?:\s+as\s+\w+)?)*|from\s+[\w.]+\s+import\s+[\w*,\s()]+)\s*(?:#.*)?$")
 

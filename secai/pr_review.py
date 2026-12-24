@@ -69,17 +69,17 @@ class Change:
     base: str
     head: str
     diff: str
-    files: dict[str, str]                 # path -> new content
+    files: dict[str, str]
     added_lines: dict[str, set[int]] = field(default_factory=dict)
     skipped: list[str] = field(default_factory=list)
-    not_reviewed: list[str] = field(default_factory=list)   # changed files of a type or folder that is not reviewed (listed, never silent)
+    not_reviewed: list[str] = field(default_factory=list)
     tier: str | None = None               # trivial | lite | full, when reviewed with tiering
-    head_sha: str = ""                    # resolved commit of `head`, for cross-run finding state
+    head_sha: str = ""
     large: set[str] = field(default_factory=set)   # files too big to send whole: reviewed from their hunks only
 
 
 def _git(repo: Path, *args: str) -> str:
-    # core.quotepath=off: non-ASCII paths print verbatim (not octal-quoted); replacement decoding keeps a non-UTF-8 file from aborting the review
+    # core.quotepath=off so non-ASCII paths print verbatim; replacement decoding keeps a non-UTF-8 file from aborting the review.
     proc = subprocess.run(["git", "-C", str(repo), "-c", "core.quotepath=off", *args], capture_output=True)
     if proc.returncode != 0:
         raise ValueError(f"git {args[0]} failed: {proc.stderr.decode('utf-8', 'replace').strip()[:300]}")
@@ -189,7 +189,7 @@ def load_change(repo: Path, base: str, head: str) -> Change:
             raise ValueError(f"invalid git ref {ref!r}")
     repo = repo.resolve()
     diff = _git(repo, "diff", "--unified=3", f"{base}...{head}")
-    # A, C, M and R: a file renamed and edited in the same PR is a changed file too
+    # A/C/M/R: a renamed-and-edited file counts as changed too.
     touched = [f for f in _git(repo, "diff", "--name-only", "-z", "--diff-filter=ACMR", f"{base}...{head}").split("\0") if f]
     changed, texts = [], {}
     for f in touched:
@@ -210,7 +210,7 @@ def load_change(repo: Path, base: str, head: str) -> Change:
         text = texts[f]
         change.files[f] = text                     # always kept: comment lines are verified against it locally
         if len(text) > MAX_FILE_CHARS:
-            change.large.add(f)                    # ...but not sent whole; the model reads this file's hunks instead
+            change.large.add(f)
     if diff.strip() and not change.files:
         change.skipped.append("no changed file of a reviewed type (see the list of files not reviewed)")
     return change
@@ -391,7 +391,7 @@ def review_pr(repo: Path, base: str, head: str, llm: StructuredLLM, requirements
     if len(batches) > 1:
         review.summary = f"[reviewed in {len(batches)} batches of files] " + review.summary
 
-    for c in review.comments:  # check the quoted line exists; fix small line errors
+    for c in review.comments:
         c.source, c.rule = "llm", ""      # tool-set only: a model-written "sast" would exempt its comment from the verdict
         text = change.files.get(c.file)
         if text is None:
@@ -410,7 +410,7 @@ def review_pr(repo: Path, base: str, head: str, llm: StructuredLLM, requirements
     return review, change
 
 
-# Risk tiering + specialist reviewers (Cloudflare's shape: several narrow reviewers, then one consolidation, scaled to the change's risk)
+# Risk tiering + specialist reviewers (Cloudflare's shape): narrow reviewers then one consolidation, scaled to risk.
 
 SENSITIVE_PATH = re.compile(r"(auth|login|session|token|secret|passw|crypt|permission|acl|rbac|admin|payment|"
                             r"billing|upload|sql|quer(y|ies)|(^|[/_.\-])db([/_.\-]|$)|database|middleware|oauth|jwt|cors|csrf)", re.IGNORECASE)
@@ -452,7 +452,7 @@ def enforce_verdict(review: PRReview, change: Change) -> None:
     """The verdict is what the code can stand behind, not what the model wrote (a prompt-injected "approve" must not
     pass a critical comment): it is never softer than the worst comment, and never "approve" while a comment is open,
     part of the change was skipped, or a CI/script/deploy file was not read."""
-    # a SAST-only finding (secai/pr_sast.py) needs a human read; alone it does not block a merge
+    # A SAST-only finding (pr_sast.py) needs a human read; alone it doesn't block a merge.
     worst = min((SEVERITY_ORDER[c.severity] for c in review.comments if c.source != "sast"), default=None)
     if worst is not None and worst <= SEVERITY_ORDER["high"]:
         review.verdict = "request_changes"
@@ -475,7 +475,7 @@ def merge_reviews(reviews: list[PRReview], generals: list[PRReview] | None = Non
     comments = sorted(best.values(), key=lambda c: (SEVERITY_ORDER[c.severity], c.file, c.line))
     worst = min((SEVERITY_ORDER[c.severity] for c in comments), default=None)
     verdict = ("approve" if worst is None else "request_changes" if worst <= SEVERITY_ORDER["high"] else "comment")
-    if any(g.verdict == "request_changes" for g in generals):  # a general reviewer judged a known fix incomplete
+    if any(g.verdict == "request_changes" for g in generals):
         verdict = "request_changes"
     first = generals[0]
     return PRReview(summary=first.summary, verdict=verdict, comments=comments,
@@ -488,7 +488,7 @@ def comment_on_diff(change: Change, file: str, line: int) -> bool:
     return line in change.added_lines.get(file, set())
 
 
-# Vote across several independent passes (Cursor Bugbot's idea; see docs/related_work.md §21), a check against one pass's false positives
+# Vote across independent passes (Cursor Bugbot's idea; related_work.md §21): a check on one pass's false positives.
 
 VOTE_LINE_TOLERANCE = 3
 
@@ -525,7 +525,7 @@ def vote_merge(reviews: list[PRReview], quorum: int, near_miss_policy: str = "pr
     comments = sorted(kept, key=lambda c: (SEVERITY_ORDER[c.severity], c.file, c.line))
     worst = min((SEVERITY_ORDER[c.severity] for c in comments), default=None)
     verdict = "approve" if worst is None else "request_changes" if worst <= SEVERITY_ORDER["high"] else "comment"
-    if sum(r.verdict == "request_changes" for r in reviews) * 2 > len(reviews):  # majority: a known fix is incomplete
+    if sum(r.verdict == "request_changes" for r in reviews) * 2 > len(reviews):
         verdict = "request_changes"
     fixed_candidates = list(dict.fromkeys(i for r in reviews for i in r.fixed_finding_ids))
     fixed = [i for i in fixed_candidates if sum(i in r.fixed_finding_ids for r in reviews) >= quorum]

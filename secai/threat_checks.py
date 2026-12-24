@@ -29,9 +29,8 @@ APPLIES = {"process": set(STRIDE_CATEGORIES),
            "external": {"Spoofing", "Repudiation"},
            "flow": {"Tampering", "Information Disclosure", "Denial of Service"}}
 
-# When the model did not say what kind of element a component is (`Component.element_type` unknown), guess from the words of
-# its kind, whole words only: a substring test made "login page" a data store ("log") and "Payment service" an external
-# entity. Order matters: a strong external marker, then a store, then a process word, then an actor word, else process.
+# When element_type is unknown, guess from whole words of the kind (a substring test made "login page" a data store).
+# Order matters: external marker, then store, process word, actor word, else process.
 _EXTERNAL_STRONG = re.compile(r"\b(external|third.?party|partner|vendor|saas|identity provider|idp|sso|provider)\b", re.I)
 _STORE = re.compile(r"\b(database|db|sql|nosql|datastore|data store|data lake|bucket|redis|s3|file ?system|volume|cache|"
                     r"warehouse|queue|storage|repository|blob store)\b", re.I)
@@ -72,9 +71,8 @@ def is_log(c) -> bool:
 
 
 # --------------------------------------------------------------------------- naming
-# A threat names its element in free text. It counts for an element only when the name matches whole, after lower-casing and
-# dropping a parenthetical: "Payment API Gateway" is not "API", "Feedback form" is not "DB", and a threat on the flow
-# "User -> Web" is not a threat on the component User or on the component Web.
+# A threat names its element in free text; it counts only on a whole-name match (lower-cased, parenthetical dropped), so
+# "Payment API Gateway" is not "API" and a threat on the flow "User -> Web" is not one on component User or Web.
 
 _ARROW = re.compile(r"\s*(?:->|→|=>)\s*")
 _LIST = re.compile(r"\s*(?:,|;|/|&|\band\b)\s*", re.I)
@@ -249,10 +247,8 @@ def reference_problems(tm: ThreatModel) -> dict:
 
 
 # --------------------------------------------------------------------------- LLM components
-# A component that calls a language model has threats STRIDE alone does not name (prompt injection, excessive agency, ...).
-# tachi (Apache-2.0, davidmatousek/tachi, schemas/coverage-checklists.yaml) adds a required category to a component its keywords
-# show to be an LLM process, and mycelium (MIT, haabe/mycelium) keeps the OWASP LLM Top 10 tag in a field of its own next to STRIDE;
-# both are rewritten here. The check is a prompt to look, not a finding: it lists which of the ten items no threat names.
+# A component calling a language model has threats STRIDE does not name (prompt injection, excessive agency, ...). Idea from
+# tachi (Apache-2.0) + mycelium (MIT), rewritten here: list which OWASP LLM Top 10 items no threat names. A prompt, not a finding.
 
 LLM_ITEMS = tuple(f"LLM{n:02d}" for n in range(1, 11))
 _LLM_COMPONENT = re.compile(r"\b(llm|llms|language model|gpt|claude|gemini|llama|mistral|chatbot|inference|generative ai|"
@@ -276,9 +272,8 @@ def llm_check(tm: ThreatModel) -> dict:
     return {"components": rows, "invalid": [list(x) for x in invalid]}
 
 
-# OWASP Top 10 for Agentic Applications (ASI01..ASI10). The ids and the pairing of an item with the kind of component it concerns are written
-# here from the published list; the pairing idea (an architecture pattern detected by keyword forces specific items, instead of asking all ten of
-# every component) is mrwadams/stride-gpt's agentic card (MIT, `core/prompts/threat_model/agentic.md`). No text is copied.
+# OWASP Top 10 for Agentic Applications (ASI01..ASI10), written here from the published list. The pairing idea (a keyword-detected
+# pattern forces specific items instead of asking all ten of every component) is from mrwadams/stride-gpt's agentic card (MIT); no text copied.
 ASI_ITEMS = tuple(f"ASI{n:02d}" for n in range(1, 11))
 _AGENT_COMPONENT = re.compile(r"\b(agents?|agentic|orchestrators?|planner|mcp|tool servers?|plugins?|ai (?:assistant|agent)|copilot|autonomous)\b", re.I)
 # every agent: goal hijack, identity and privilege, the human who trusts it; a pattern in the name or kind adds what it brings

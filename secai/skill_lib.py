@@ -117,11 +117,9 @@ def judging_notes(categories: list[str] | tuple[str, ...], limit: int = 6000) ->
     return f"{FRAMING}\n\n{body}"
 
 
-# The whole library, for the agent's `get_skill` tool. The agent can read any skill file itself. Every Strix
-# group is vendored and reachable here; the last four (coordination, reconnaissance, tooling, scan_modes) are
-# kept for catalogue completeness rather than because secai acts on them the way Strix does (secai is one agent
-# in one isolated sandbox, with code-built scanner flags). `scan_modes`' `diff` substance is wired into
-# secai.pr_review.SYSTEM, not just left here.
+# The whole library, for the agent's `get_skill` tool. Every Strix group is vendored here; the last four
+# (coordination, reconnaissance, tooling, scan_modes) are kept for catalogue completeness, not because secai acts
+# on them like Strix. `scan_modes`' `diff` substance is wired into secai.pr_review.SYSTEM.
 LIBRARY_GROUPS = ("vulnerabilities", "analysis", "frameworks", "protocols", "technologies", "cloud", "custom",
                   "coordination", "reconnaissance", "scan_modes", "tooling")
 SKILL_FRAMING = ("Reference playbook from Strix (written for an agent that exploits live targets). Use it as background for what to look for and what counts as proof; "
@@ -136,8 +134,8 @@ CLAUDE_RED_FRAMING = ("Reference material copied unmodified from a third-party s
                       "of what a file assumes (live hardware, a wireless adapter, a domain controller, a target outside the sandbox) is likely "
                       "unavailable here regardless.")
 _FRONT = re.compile(r"\A---\s*\nname:\s*([^\n]+?)\s*\ndescription:\s*([^\n]+?)\s*\n(?:[a-z_]+:[^\n]*\n)*---")
-# A description written as a YAML folded (`>`) or literal (`|`) block scalar: _FRONT's single-line regex does not
-# match it, so the lines are rejoined with spaces into one short description (never reproduced as markdown).
+# A description as a YAML folded/literal block scalar: _FRONT's single-line regex misses it, so the lines are
+# rejoined with spaces into one short description.
 _FRONT_BLOCK = re.compile(r"\A---\s*\nname:\s*([^\n]+?)\s*\ndescription:\s*[|>][+-]?\s*\n((?:[ \t]+[^\n]*\n)+)(?:[a-z_]+:[^\n]*\n)*---")
 _CLAUDE_RED_DESC = re.compile(r"^## Description\s*\n+(.+?)(?:\n##|\Z)", re.MULTILINE | re.DOTALL)
 
@@ -211,9 +209,8 @@ def skill_text(name: str, limit: int = 7000) -> str:
     return f"{framing}\n\n{body}"
 
 
-# A framework/service the code uses -> the skill with its playbook (catalogue names). Most are Strix catalogue
-# keys; a few name a Claude-Red key ("offensive-*") for a topic Strix does not cover, so a detectable signal
-# auto-injects real content.
+# A framework/service the code uses -> the skill with its playbook. Most are Strix catalogue keys; a few name a
+# Claude-Red key ("offensive-*") for a topic Strix does not cover.
 _STACK = {"fastapi": r"\bfastapi\b|\bstarlette\b", "django": r"\bdjango\b", "nextjs": r"\bnext/|from ['\"]next|\"next\"\s*:", "nestjs": r"@nestjs/",
           "graphql": r"\bgraphql\b", "oauth": r"\boauth|openid|authlib|passport", "firebase": r"\bfirebase\b", "supabase": r"\bsupabase\b", "auth0": r"\bauth0\b",
           "electron-desktop-apps": r"\belectron\b", "llm-applications": r"\bopenai\b|\banthropic\b|\blangchain\b|\bllama[-_ ]?index\b", "aws": r"\bboto3\b|\baws-sdk\b|@aws-sdk",
@@ -264,9 +261,8 @@ def skill_index(desc_limit: int = 70) -> str:
     return "\n".join(f"-- {group} --\n" + "\n".join(sorted(rows)) for group, rows in sorted(by_group.items()))
 
 
-# Preloaded into the agent's task, so a small model does not have to ask. A small model offered `get_skill` as a
-# tool does not reliably call it, so (like Strix) the verdict-deciding sections (what proves it, what to rule
-# out, where it hides) are injected for the detected site kinds and frameworks, each capped within one total cap.
+# Preloaded into the agent's task: a small model offered `get_skill` does not reliably call it, so (like Strix) the
+# verdict-deciding sections (what proves it, what to rule out, where it hides) are injected for detected kinds/frameworks.
 KIND_SKILLS = {"sql": ["sql-injection"], "command": ["rce", "argument-injection"], "code-exec": ["rce"], "deserialization": ["insecure-deserialization"],
                "file": ["path-traversal-lfi-rfi", "insecure-file-uploads"], "outbound-request": ["ssrf"], "template": ["ssti", "xss"], "redirect": ["open-redirect"],
                "authz-endpoint": ["idor", "broken-function-level-authorization"], "credential-endpoint": ["weak-password-detection", "authentication-jwt"], "cookie": ["csrf"]}

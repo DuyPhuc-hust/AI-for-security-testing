@@ -336,9 +336,8 @@ def complete_threat_model(tm: ThreatModel, text: str, llm: StructuredLLM, doc_na
         valid = {norm_name(e) for e in todo}
         gaps_norm = {norm_name(e): cats for e, cats in gaps.items()}
         for n in extra.not_applicable:
-            # the model echoes back an element name it was just shown; every other comparison in this codebase
-            # goes through norm_name (case/whitespace), so an exact match here would silently drop a genuine
-            # "not applicable" answer and keep flagging that element as an uncovered gap forever - found by review, 2026-11-17
+            # the model echoes back an element name it was shown; compare via norm_name (case/whitespace) like everywhere
+            # else, or an exact mismatch would drop a genuine "not applicable" and keep flagging the element as a gap
             listed = (n.category in gaps_norm.get(norm_name(n.element), [])) if n.category else (norm_name(n.element) in valid)
             if not listed:
                 continue                                       # only a listed element (and category) can be ruled out
@@ -372,9 +371,8 @@ def merge_threat_models(models: list[ThreatModel]) -> ThreatModel:
                 conflicts.append(f"Component {c.name} is described as '{first.kind}' in '{first.trust_zone}' in one part of the "
                                  f"design and as '{c.kind}' in '{c.trust_zone}' in another; the first is used.")
             elif first is not c:
-                # is_log must OR in regardless of element_type - found by review, 2026-11-17: tying it to the
-                # `element_type == "unknown"` branch meant a later part's real is_log=True was silently dropped
-                # whenever an earlier part had already resolved element_type to anything else
+                # is_log must OR in regardless of element_type: tying it to the "unknown" branch dropped a later
+                # part's real is_log=True once an earlier part had resolved element_type to anything else
                 first.is_log = first.is_log or c.is_log
                 if first.element_type == "unknown":
                     first.element_type = c.element_type

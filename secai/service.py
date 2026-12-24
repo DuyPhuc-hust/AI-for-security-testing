@@ -27,15 +27,14 @@ from . import agents
 from .agent import AgentRun, trace_data, trace_markdown
 
 MODULES = ("recommend", "design", "threats", "review", "pr", "test", "scan")
-LLM_FREE = {"review"}  # review can run as a SAST-only baseline when options.no_llm is set
+LLM_FREE = {"review"}
 
 
 class RunError(RuntimeError):
     """A problem the user can fix (missing input, missing prerequisite)."""
 
 
-# Per-module numeric options and valid ranges, mirroring the CLI argparse bounds. Checked eagerly at POST /runs
-# (web.py's start_run) so a bad value is rejected immediately instead of surfacing as a run that errors on poll.
+# Per-module numeric options and ranges (mirroring the CLI bounds), checked at POST /runs so a bad value is rejected immediately.
 _AGENT_OPTIONS = {"max_steps": (1, 200), "max_agent_tokens": (10_000, 5_000_000), "agent_timeout": (60, 7_200)}
 _NUMERIC_OPTIONS: dict[str, dict[str, tuple[int, int]]] = {
     **{m: dict(_AGENT_OPTIONS) for m in ("recommend", "design", "threats", "review", "pr")},
@@ -196,10 +195,7 @@ def _hunt_option(options: dict) -> list[str] | None:
     return None if not spec else parse_classes("all" if spec is True else spec)
 
 
-# The web runs the planner (agent_scan_planned) by default so a many-route target is covered breadth-first instead
-# of the single loop drifting into the first entry point. The planner shares one budget across intents, so its
-# steps/timeout AND token pool are raised (a big token pool matters because steps/timeout up but tokens at 600k
-# starves a planner). 1.5M is a breadth floor, not a target - the run still stops early, and the user can lower it.
+# The web runs the planner by default (breadth-first over many routes); it shares one budget, so steps/timeout AND the token pool are raised (1.5M floor; still stops early).
 PLANNER_WEB_DEFAULTS = {"max_steps": 200, "max_agent_tokens": 1_500_000, "agent_timeout": 3600}
 
 
@@ -232,8 +228,7 @@ def _with_trace(result: "Result", *runs: AgentRun) -> "Result":
     return result
 
 
-# What a web run enables on its own. Every step below is cheap or scoped to the design/code, and none multiplies
-# calls by project size (no hunters, no per-class planning). `economy` turns them all off for a small quota.
+# What a web run enables on its own: each step is cheap and scoped, none multiplies calls by project size; `economy` turns them off.
 AUTO_ADVANCED = {
     "design": {"guides": True},
     "threats": {"catalog": True, "complete": True},
@@ -323,7 +318,7 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
     if module == "review":
         source = _require(files.source, "source code (zip)")
         threats = ThreatModel.model_validate(latest["threats"]["data"]) if latest.get("threats") else None
-        checkpoint = workdir.parent.parent / "checkpoints" / "review"     # only the single-shot path writes it; the agent path has none
+        checkpoint = workdir.parent.parent / "checkpoints" / "review"
         if agent and not options.get("no_llm"):
             scan, run = agents.agent_review(source, llm, threats=threats, use_semgrep=not options.get("no_semgrep"),
                                             use_bandit=not options.get("no_bandit"),
@@ -342,7 +337,7 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
                              prior_ledger=((latest.get("review") or {}).get("data") or {}).get("ledger")
                              if options.get("incremental") else None,
                              checkpoint=checkpoint)
-        shutil.rmtree(checkpoint, ignore_errors=True)   # reached only when the review finished; a failed one resumes
+        shutil.rmtree(checkpoint, ignore_errors=True)
         if options.get("variants") and llm is not None and not options.get("no_llm"):
             try:
                 _review_variants(scan, source, llm)
@@ -372,7 +367,7 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
         else:
             review, change = review_pr(repo, "main", "pr", llm, policies, known, tiered=bool(options.get("tiered")),
                                        verify=bool(options.get("verify")), exclusions=options.get("exclusions") or None)
-        if options.get("sast", True):          # free and deterministic, so on in every mode, economy included
+        if options.get("sast", True):
             from .pr_sast import add_sast_comments
             add_sast_comments(review, change)
         res = Result(report.pr_markdown(review, change, {f.id: f for f in known}), review.model_dump())
@@ -419,9 +414,7 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
         scan_dir = workdir / "dynamic_scan"
         scan_url = str(options.get("url") or "").strip()
         if scan_url:
-            # Black-box: scan a live URL directly, no source and no sandbox. The agent talks to the target over a
-            # host-pinned transport (http_request + run_oracle only). Agent-only, and gated on an explicit
-            # authorisation tick - a live target is not the isolated container a source build gives, so no request without it.
+            # Black-box: scan a live URL over a host-pinned transport (http_request + run_oracle only), agent-only and gated on an explicit authorisation tick - no request without it.
             if not agent:
                 raise RunError("Black-box URL scan is agent-only - turn on agent mode.")
             if not options.get("authorize"):
@@ -443,16 +436,14 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
                            "(start command, port, health check, seed logins; see samples/vuln_shop/secai_target.yaml).")
         review = latest.get("review")
         entry_points = ((review or {}).get("data") or {}).get("entry_points") or []
-        # The baseline scan plans probes from module 4's attack-surface map, so it needs one; agent mode discovers
-        # the surface itself and runs without a prior review (mirrors cli.py: only the non-agent path needs entry points).
+        # The baseline plans probes from module 4's surface map; agent mode discovers the surface itself and runs without a prior review.
         if not entry_points and not agent:
             raise RunError("Run the code review first: the baseline dynamic scan plans probes from its "
                            "attack-surface map (or use agent mode, which discovers the attack surface itself).")
         if shutil.which("docker") is None:
             raise RunError("Docker is required to run the scan safely in a sandbox.")
         if agent:
-            # The web scan runs the planner with its raised budget, not the single-loop agent_scan. Recompute lim
-            # against PLANNER_WEB_DEFAULTS so an unset box falls back to the planner floor; an explicit value still wins.
+            # The web scan runs the planner with its raised budget; recompute lim against PLANNER_WEB_DEFAULTS so an unset box uses the planner floor.
             scan_lim = _agent_limits(options, PLANNER_WEB_DEFAULTS)
             scan_report, scan_runs = agents.agent_scan_planned(source, llm, entry_points, scan_dir,
                                                                max_requests=int(options.get("max_requests", 400)),
@@ -466,8 +457,7 @@ def run_module(module: str, files: ProjectFiles, policies: list[Policy], options
                                               specialize_by_category=bool(options.get("specialize")),
                                               skills=bool(options.get("skills")))
             scan_runs = []
-        # The external DAST suite (nuclei, nikto, sqlmap, wapiti) runs against the sandboxed target automatically in
-        # both modes, since a model is not reliable about calling run_scanner itself. Its failure is a note, not a crash.
+        # The external DAST suite runs against the sandboxed target in both modes (a model won't reliably call run_scanner); its failure is a note, not a crash.
         if not options.get("no_external_tools"):
             from .external_scanners import run_external_scanners
             try:

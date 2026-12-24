@@ -248,9 +248,8 @@ def scanner_tool(net: str, port: int, work_dir: Path, timeout: int = DEFAULT_TOO
         summary = [{"title": p["title"], "severity": p.get("severity", "info"), "cwe": p.get("cwe", ""),
                     "at": p.get("entry_point", ""), "evidence_id": f"{name}:{p.get('ref','') or i}"}
                    for i, p in enumerate(parsed[:50])]
-        # Same untrusted-content boundary as every other tool's output: a scanner's title/at fields can hold
-        # target-controlled text (nikto msg, sqlmap info). ARTEX idea (agent/bbot_ingest.go: only typed fields
-        # drive anything, and even those get the untrusted boundary; see THIRD_PARTY_NOTICES.md).
+        # Untrusted-content boundary: a scanner's title/at fields can hold target-controlled text (nikto msg,
+        # sqlmap info). ARTEX idea (agent/bbot_ingest.go); see THIRD_PARTY_NOTICES.md.
         from .llm import wrap_artifact
         return wrap_artifact(f"run_scanner: {name}", json.dumps({"tool": name, "error": err, "count": len(parsed), "findings": summary}))
 

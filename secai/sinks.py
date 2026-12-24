@@ -25,8 +25,7 @@ from .evidence import COMMENT_PREFIXES, split_lines
 from .file_rank import rank_files
 
 MAX_SINKS = 80
-# kind -> pattern. Calls whose argument is a plain string literal are not listed (a constant query is not a lead); a call with a variable,
-# an f-string, a concatenation or a format call is.
+# kind -> pattern. A plain string-literal argument is not listed (constant = not a lead); a variable/f-string/concat/format one is.
 _ARG = r"\(\s*(?:f['\"]|[^'\"\s)])"
 _ROUTE = r"""(?:@\w+\.(?:route|get|post|put|patch|delete)|\b(?:app|router)\.(?:get|post|put|patch|delete|all))\(\s*['"]"""
 KINDS: dict[str, re.Pattern] = {
@@ -52,16 +51,14 @@ KINDS: dict[str, re.Pattern] = {
     "authz-endpoint": re.compile(_ROUTE + r"""[^'"]*(?:<[^>]+>|/:\w+|\{\w+\}|admin|delete|remove|destroy|promote|grant|impersonate|/roles?\b)""", re.I),
 }
 
-# the control that makes a site safe, searched in the whole project: anti-automation for a credential endpoint, session termination for a
-# logout, cookie flags on the write itself. A match anywhere refutes "the control is absent" (the claim is the agent's, the search is code).
+# the control that makes a site safe, searched project-wide; a match anywhere refutes the agent's "control is absent" claim.
 CONTROLS: dict[str, re.Pattern] = {
     "credential-endpoint": re.compile(r"\b(?:limiter|ratelimit\w*|rate_limit\w*|throttl\w*|slowapi|express-rate-limit|bucket4j|lockout|"
                                       r"failed_(?:attempts|login\w*)|login_attempts|captcha|recaptcha)\b", re.I),
     "logout": re.compile(r"\bsession\.(?:clear|pop)\(|\.flush\(|\binvalidate\w*\(|\brevoke\w*|\bblacklist\w*|\blogout_user\(|\bdestroy\(|\bjti\b|"
                          r"\btoken_version\b", re.I),
 }
-# an ownership, role or permission check (a mere login check is authentication: it does not stop one user reading another's object), or a
-# check applied to every request (a before_request hook, an auth middleware)
+# an ownership/role/permission check (a login check is only authentication), or a per-request hook/middleware
 _AUTHZ = re.compile(r"\b(?:is_admin|admin_required|require_admin|requires?_(?:role|permission)\w*|roles?_required|permission\w*|has_perm\w*|"
                     r"authoriz\w+|\w*\.can\(|\bcan\(|\bowner\w*|\w*\.role\b|\brole\s*(?:==|!=|in)|\buser_id\s*(?:==|!=)|\w+\.user_id\b|"
                     r"\bAND\s+(?:user_id|owner\w*|customer_id|account_id)\s*=|current_user\w*(?:\(\))?\.\w+\s*(?:==|!=)|(?:==|!=)\s*current_user|"
@@ -71,9 +68,8 @@ CWE_OF = {"credential-endpoint": "CWE-307", "logout": "CWE-613", "cookie": "CWE-
 HANDLER_LINES = 25
 COOKIE_LINES = 8        # a cookie call's options may be written under it
 
-# What to check before calling a site of this kind a flaw, one sentence a kind, given to the agent only for the kinds the inventory found. The idea
-# is vercel-labs/deepsec's per-class "slug notes" (Apache-2.0, `processor/src/prompt/slug-notes.ts`: inject the checks for the classes a batch hit,
-# not a general checklist); the sentences are written here.
+# What to check before calling a site of this kind a flaw, one sentence per kind, given only for the kinds found.
+# Idea: vercel-labs/deepsec per-class "slug notes" (Apache-2.0); the sentences are written here.
 CLASS_NOTES = {
     "authz-endpoint": "A login check is not an ownership check: the handler must compare the object's owner with the authenticated identity (not a "
                       "user id taken from the request), or check a role; a check that lives in a caller, a decorator or a middleware counts, so look "
@@ -132,7 +128,7 @@ def control_present(kind: str, root: Path, site: dict | None = None) -> str:
                     return f"{p.relative_to(root)}:{n}"
         return ""
     if kind == "cookie":
-        # the flags are often on the lines under the call (`res.cookie("a", v, {` then `httpOnly: true,`): read the call's own lines, up to COOKIE_LINES, to the closing parenthesis
+        # flags are often on lines under the call: read its own lines, up to COOKIE_LINES, to the closing parenthesis
         code = (site or {}).get("code", "").lower()
         if site:
             p = (root / site["file"]).resolve()
@@ -213,9 +209,8 @@ def sink_inventory(root: Path, limit: int = MAX_SINKS) -> list[dict]:
     return [{"id": f"S{i:03d}", "kind": k, "file": f, "line": n, "code": c} for i, (_, f, n, k, c) in enumerate(found[:limit], 1)]
 
 
-# The first patterns above grew out of Python, JavaScript and Java. These add the calls and sites of Go, PHP, Ruby, C#, Rust and Kotlin, so the
-# inventory (and the coverage gate built on it) is not empty for a project in any of them. A name that is only a call with a variable argument
-# is a lead, not a verdict, exactly as above; case-sensitive names (`Query`, `Exec`) sit in a (?-i:) group because the base patterns ignore case.
+# Adds Go, PHP, Ruby, C#, Rust and Kotlin calls/sites to the Python/JS/Java patterns above, so the inventory is not empty
+# for those. Case-sensitive names (`Query`, `Exec`) sit in a (?-i:) group because the base patterns ignore case.
 _ARGX = r"(?:" + _ARG + r"|\(\s*[\"'][^\"']*[\"']\s*(?:\+|\.\s*\$))"      # a variable argument, or a literal with something concatenated to it
 _MORE = {
     "sql": r"|\.(?-i:Query|QueryRow|Exec|QueryContext|ExecContext|Raw|ExecuteSqlRaw|FromSqlRaw|ExecuteNonQuery|ExecuteReader|ExecuteScalar|find_by_sql)" + _ARGX

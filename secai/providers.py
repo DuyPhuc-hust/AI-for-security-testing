@@ -43,21 +43,18 @@ class OpenAICompatLLM:
         self.null_content_ok = not base_url or any(h in base_url for h in _NULL_CONTENT_OK)
         self.usage = {"input_tokens": 0, "output_tokens": 0, "calls": 0}
         self._usage_lock = threading.Lock()   # same reason as LLM._usage_lock
-        self.on_wait = None   # callback(str) when a call waits out a provider limit
+        self.on_wait = None
         self.wait_budget = TOTAL_WAIT   # seconds a call may wait; 0 = fail at the first limit (key test)
-        self._no_required_tool_choice = False   # set once the server rejects tool_choice="required"
+        self._no_required_tool_choice = False
 
-    # Weak OpenAI-compatible models (e.g. Gemini flash) sometimes return schema-breaking JSON; re-ask a few
-    # times with the validation error fed back before giving up.
+    # Weak OpenAI-compatible models (e.g. Gemini flash) can return schema-breaking JSON; re-ask a few times.
     _SCHEMA_ATTEMPTS = 3
 
     def structured(self, system: str, user: str, schema: type[T]) -> T:
         return with_retry(lambda: self._structured_once(system, user, schema), self.on_wait, budget=self.wait_budget)
 
     def _structured_once(self, system: str, user: str, schema: type[T]) -> T:
-        # Portable structured output: ask for a JSON object and validate with Pydantic ourselves. The SDK's
-        # strict .parse() crashes on some OpenAI-compatible endpoints (Gemini/gateways return an unparseable
-        # null message); json_object mode works everywhere.
+        # Portable structured output: ask for a JSON object and validate with Pydantic; the SDK's strict .parse() crashes on some endpoints (Gemini/gateways).
         schema_json = json.dumps(schema.model_json_schema(), ensure_ascii=False)
         system_full = (f"{system}\n\n{DEFENSIVE_CONTEXT}\n\n"
                        "Reply with ONE JSON object only - no markdown, no code fences, no prose - that "
@@ -89,16 +86,14 @@ class OpenAICompatLLM:
 
             with self._usage_lock:
                 self.usage["calls"] += 1
-                if response.usage:  # some local servers omit usage
+                if response.usage:
                     self.usage["input_tokens"] += response.usage.prompt_tokens or 0
                     self.usage["output_tokens"] += response.usage.completion_tokens or 0
 
             choice = response.choices[0]
             message = choice.message
             if message is None:
-                # A null message with finish_reason "stop" is not a documented refusal; against Gemini's
-                # endpoint it is often just a flake an immediate retry fixes. Re-ask (schema budget) and only
-                # call it a refusal once every attempt comes back empty.
+                # A null message (finish_reason "stop") is usually a flake, not a refusal: re-ask; only an all-empty run is a refusal.
                 if attempt < self._SCHEMA_ATTEMPTS - 1:
                     continue
                 raise LLMRefusal("empty response")
@@ -114,7 +109,7 @@ class OpenAICompatLLM:
             try:
                 return schema.model_validate_json(content)
             except ValidationError as e:
-                last_error = e  # re-ask, showing the model what was wrong
+                last_error = e
                 messages += [{"role": "assistant", "content": content},
                              {"role": "user", "content": "That JSON did not match the schema: "
                               f"{e.error_count()} errors - {'; '.join(str(x) for x in e.errors()[:5])}. "
@@ -164,7 +159,7 @@ class OpenAICompatLLM:
         message = choice.message
         if message is None or getattr(message, "refusal", None) or choice.finish_reason == "content_filter":
             raise LLMRefusal(None)
-        if choice.finish_reason == "length":  # usually a long submit_result; the model can retry shorter
+        if choice.finish_reason == "length":
             raise LLMBadToolCall("your reply was cut off because it was too long. Be concise: one short sentence "
                                  "per rationale/evidence field, no repetition, and submit again")
         calls = []
@@ -172,7 +167,7 @@ class OpenAICompatLLM:
             try:
                 args = json.loads(c.function.arguments or "{}")
             except json.JSONDecodeError:
-                args = {}  # the tool reports the missing arguments back to the model
+                args = {}
             # Gemini 3 rejects the next request unless this comes back verbatim
             extra = getattr(c, "extra_content", None) or (getattr(c, "model_extra", None) or {}).get("extra_content")
             calls.append(ToolCall(c.id, c.function.name, args if isinstance(args, dict) else {}, extra))
@@ -180,8 +175,7 @@ class OpenAICompatLLM:
                     usage=((response.usage.prompt_tokens or 0, response.usage.completion_tokens or 0) if response.usage else None))
 
 
-# Hosts that accept `content: null` on an assistant tool-call message (OpenAI spec allows it). Others (Ollama,
-# vLLM, LM Studio) may refuse it (Ollama: 400 "invalid message content type: <nil>"), so they get "".
+# Hosts that accept content:null on an assistant tool-call message (OpenAI spec); others (Ollama/vLLM/LM Studio) get "".
 _NULL_CONTENT_OK = ("api.openai.com", "googleapis.com")
 
 

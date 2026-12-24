@@ -21,7 +21,7 @@ from pathlib import Path
 
 from .models import Policy
 
-# feature -> regex over source code, config and design prose. Deliberately plain; a miss falls to the LLM.
+# feature -> regex over code, config and design prose; a miss falls to the LLM.
 FEATURES: dict[str, str] = {
     "login": r"\b(log[- ]?in|sign[- ]?in|authenticate|authenticated|login_required|logon)\b",
     "passwords": r"\b(password|passwd|pwd|bcrypt|argon2|pbkdf2|scrypt)\b",
@@ -57,8 +57,7 @@ FEATURES: dict[str, str] = {
     "llm": r"\b(llm|openai|anthropic|gpt-?\d|langchain|chatbot|embedding|large language model|system prompt|prompt injection|llama-?\d|ollama)\b",
 }
 
-# A system type needs evidence that the project IS that kind of system (it serves requests, it is run from a shell), not
-# that it mentions one: an HTTP client such as httpie is full of "request", "session" and "cookie" and is not a server.
+# Evidence the project IS that kind of system, not that it mentions one (httpie is full of "request"/"cookie" yet is no server).
 SYSTEM_TYPES: dict[str, str] = {
     "web": r"(\bflask\(|\bimport flask|\bfrom flask\b|\bdjango\b|\bfastapi\b|require\(['\"]express['\"]\)|\bexpress\(\)|"
            r"\bspringframework\b|@(request|get|post)mapping|\blaravel\b|\bcreateserver\b|@app\.route|\bweb (app|application|site|server)\b|"
@@ -70,9 +69,7 @@ SYSTEM_TYPES: dict[str, str] = {
 }
 
 
-# A framework import or a route declaration is direct evidence that this kind of system is here, so ONE file is enough
-# (a Flask backend can be a single app.py next to an Android client). Looser words ("web server", "android.") are
-# only counted when they occur in MIN_FILES files, which keeps a stray mention from deciding what the system is.
+# A framework import or route is strong evidence (ONE file is enough); looser words count only across MIN_FILES files.
 STRONG_TYPES: dict[str, str] = {
     "web": r"(\bfrom flask\b|\bimport flask\b|\bfrom django\b|\bimport django\b|\bfrom fastapi\b|require\(['\"]express['\"]\)|"
            r"\bfrom ['\"]express['\"]|\borg\.springframework\b|@app\.route\(|@(Request|Get|Post)Mapping\b|Illuminate\\|"
@@ -89,8 +86,7 @@ def _plural(rx: str) -> str:
     return rx[:-3] + r")s?\b" if rx.endswith(r")\b") else rx
 
 
-# A design document is prose: "Sessions expire after 30 minutes" names the feature in plain words. Source code is read
-# with the stricter patterns above (a bare "session" is Streamlit state, "secret" a sample record name, "crypto" a lab title).
+# Design docs are prose, so match plain words; source code uses the stricter patterns above.
 _PROSE_WORDS: dict[str, str] = {
     "login": r"\b(log(s|ged|ging)?[- ]?in|sign(s|ed|ing)?[- ]?in|single sign[- ]on|sso|oauth2?|openid|oidc|saml|okta|"
              r"authenticate|authentication|bearer|api[- ]?keys?|user accounts?)\b",
@@ -137,7 +133,7 @@ class Profile:
 _NEGATOR = re.compile(r"\b(no(?!\s+longer)|not|without|never|neither|nor|none|cannot|can't|isn't|aren't|doesn't|don't|does not|do not|"
                       r"is not|are not|nothing)\b", re.I)
 _NEGATION_REACH = 45          # characters before the match that may hold the negator, never across a sentence break
-# A word that turns to something else ends the reach of a negator: "no login at the moment, BUT users sign in", "no login EXCEPT for admins".
+# A contrast word ends a negator's reach ("no login, BUT users sign in"; "no login EXCEPT admins").
 _CONTRAST = re.compile(r"\b(but|however|except|yet|although|though|whereas|while|instead|apart from|other than|besides)\b", re.I)
 
 
@@ -159,7 +155,7 @@ def _first_present(rx: str, text: str):
 
 
 def _scan(text: str, label: str, profile: Profile, prose: bool = False) -> None:
-    # identifiers carry meaning (run_backup, refund_payment): also look at the text with underscores read as spaces
+    # also scan with underscores as spaces, so run_backup/refund_payment match
     lexicon = PROSE_FEATURES if prose else FEATURES
     for variant in (text, text.replace("_", " ")):
         for name, rx in lexicon.items():
@@ -224,8 +220,7 @@ def detect_profile(design: Path | None = None, source: Path | None = None, max_f
     from .code_scan import iter_source_files
     profile = Profile()
     if design and design.is_file():
-        # the visible text only: an HTML comment or zero-width text is not part of what the design says, and must not
-        # decide what kind of system this is (the same text the design reviewer reads)
+        # visible text only (hidden/zero-width text must not decide the system type)
         from .design_input import DesignInputError, read_design_file_checked
         try:
             text = read_design_file_checked(design)[0]
@@ -263,8 +258,7 @@ def effective_level(p: Policy) -> int:
     return {"critical": 1, "high": 1, "medium": 2, "low": 3}.get(p.severity, 2)
 
 
-# A single mention in one file is weak evidence (a comment, a sample string, a constant). A feature must show up in at
-# least this many of the project's own files to count; below that the policy is "uncertain" and goes to the LLM.
+# A feature must appear in at least this many files to count; fewer -> "uncertain" -> LLM.
 MIN_FILES = 2
 
 

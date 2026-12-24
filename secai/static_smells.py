@@ -33,32 +33,27 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-# What each smell maps to: one primary CWE per kind, the head CWE of the matching ground_truth.yaml entry
-# (V01 CWE-798, V02 CWE-327, V09 CWE-489, V10 CWE-307) so the scorer can credit it unambiguously.
-
+# Each smell's primary CWE (head CWE of the matching ground_truth.yaml entry) so the scorer can credit it.
 SMELL_CWE = {
-    "hardcoded_secret": "CWE-798",      # Use of hard-coded credentials
-    "weak_password_hash": "CWE-327",    # Use of a broken or risky cryptographic algorithm
-    "debug_mode": "CWE-489",            # Active debug code
-    "no_auth_throttle": "CWE-307",      # Improper restriction of excessive authentication attempts
-    "weak_random": "CWE-330",           # Use of insufficiently random values for a security token
+    "hardcoded_secret": "CWE-798",
+    "weak_password_hash": "CWE-327",
+    "debug_mode": "CWE-489",
+    "no_auth_throttle": "CWE-307",
+    "weak_random": "CWE-330",
 }
 
 WEAK_HASHES = {"md5", "sha1"}
 
-# Non-cryptographic PRNG functions of stdlib `random` (and numpy.random). Secure sources (os.urandom, secrets,
-# random.SystemRandom) are deliberately excluded so they never trip.
+# Non-cryptographic PRNG functions of stdlib `random`/numpy; secure sources (secrets, os.urandom) are excluded.
 WEAK_RANDOM_FNS = {"random", "choice", "choices", "randint", "randrange", "getrandbits", "sample",
                    "uniform", "shuffle", "randbytes"}
 
-# A security-sensitive sink: a weak PRNG landing in one of these (a name, format string, enclosing function) is a
-# real weakness. A plain `random.random()` for jitter/sampling/test data matches none of these and is left alone.
+# A weak PRNG landing in one of these names is a real weakness; a plain random.random() for jitter is left alone.
 _SECURITY_SINK = re.compile(
     r"(?:\b|_)(?:session|sessionid|token|cookie|secret|csrf|nonce|otp|salt|passw|password|apikey|api_key|"
     r"reset|auth|credential|jwt|seed_?key|private_?key|verification)(?:\b|_|$)", re.I)
 
-# An identifier naming a password/secret (so a weak hash over it, or a literal assigned to it, is a real weakness,
-# not a cache key): matches `password`/`pw_hash`/`user_pwd`/`passwd`, but not `product_id` or `compass`.
+# An identifier naming a password/secret (matches pw_hash/passwd, not product_id or compass).
 _SECRET_WORD = re.compile(r"(?:\b|_)(?:password|passwd|pwd|pw|secret|credential|passphrase)(?:\b|_|$)", re.I)
 
 # A function that, by name alone, is an auth entry point - a fallback when the route path is not literally ".../login".
@@ -76,10 +71,10 @@ _SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", "dist", "b
 
 @dataclass
 class SmellFinding:
-    kind: str       # a key of SMELL_CWE
-    cwe: str        # SMELL_CWE[kind]
-    file: str       # path as given to the scan (relative is fine)
-    line: int       # 1-based line of the offending statement
+    kind: str
+    cwe: str
+    file: str
+    line: int
     title: str
     detail: str
 
@@ -87,8 +82,6 @@ class SmellFinding:
         return {"kind": self.kind, "cwe": self.cwe, "file": self.file, "line": self.line,
                 "title": self.title, "detail": self.detail}
 
-
-# AST helpers
 
 def _names_in(node: ast.AST) -> set[str]:
     """Every identifier (Name.id and Attribute.attr) appearing under `node`."""
@@ -140,8 +133,6 @@ def _has_throttle_decorator(func: ast.FunctionDef) -> bool:
     return False
 
 
-# The four detectors
-
 def _hardcoded_secret(tree: ast.Module, filename: str) -> list[SmellFinding]:
     out: list[SmellFinding] = []
     for node in ast.walk(tree):
@@ -154,12 +145,12 @@ def _hardcoded_secret(tree: ast.Module, filename: str) -> list[SmellFinding]:
         for tgt in node.targets:
             name = ""
             if isinstance(tgt, ast.Attribute):
-                name = tgt.attr                               # app.secret_key = "..."
+                name = tgt.attr
             elif isinstance(tgt, ast.Name):
-                name = tgt.id                                 # SECRET_KEY = "..."
+                name = tgt.id
             elif isinstance(tgt, ast.Subscript) and isinstance(tgt.slice, ast.Constant) \
                     and isinstance(tgt.slice.value, str):
-                name = tgt.slice.value                        # app.config["SECRET_KEY"] = "..."
+                name = tgt.slice.value
             if re.search(r"(?:\b|_)secret_?key\b", name, re.I) or re.fullmatch(r"SECRET_KEY", name or ""):
                 out.append(SmellFinding(
                     "hardcoded_secret", SMELL_CWE["hardcoded_secret"], filename, node.lineno,
@@ -172,14 +163,14 @@ def _hardcoded_secret(tree: ast.Module, filename: str) -> list[SmellFinding]:
 
 def _weak_password_hash(tree: ast.Module, filename: str) -> list[SmellFinding]:
     out: list[SmellFinding] = []
-    # Map each call to its enclosing function, so an md5 inside a login() route counts as password-context.
+    # Map each call to its enclosing function (md5 inside login() counts as password-context).
     enclosing: dict[int, ast.FunctionDef] = {}
     for func in ast.walk(tree):
         if isinstance(func, ast.FunctionDef):
             for n in ast.walk(func):
                 if isinstance(n, ast.Call):
                     enclosing.setdefault(id(n), func)
-    # Also map an assignment so `pw_hash = md5(...)` is caught via its target name.
+    # Map assignment targets so `pw_hash = md5(...)` is caught by name.
     assign_target_names: dict[int, set[str]] = {}
     for a in ast.walk(tree):
         if isinstance(a, ast.Assign) and isinstance(a.value, ast.Call):
@@ -188,11 +179,11 @@ def _weak_password_hash(tree: ast.Module, filename: str) -> list[SmellFinding]:
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
-        callee = _attr_chain(node.func)              # 'hashlib.md5' or 'md5'
+        callee = _attr_chain(node.func)
         algo = callee.split(".")[-1].lower()
         if algo == "new" and node.args and isinstance(node.args[0], ast.Constant) \
                 and isinstance(node.args[0].value, str):
-            algo = node.args[0].value.lower()        # hashlib.new("md5", ...)
+            algo = node.args[0].value.lower()
         if algo not in WEAK_HASHES:
             continue
         func = enclosing.get(id(node))
@@ -212,7 +203,6 @@ def _weak_password_hash(tree: ast.Module, filename: str) -> list[SmellFinding]:
 def _debug_mode(tree: ast.Module, filename: str) -> list[SmellFinding]:
     out: list[SmellFinding] = []
     for node in ast.walk(tree):
-        # app.run(..., debug=True) / app.run(..., host="0.0.0.0", debug=True)
         if isinstance(node, ast.Call) and _attr_chain(node.func).endswith(".run"):
             for kw in node.keywords:
                 if kw.arg == "debug" and isinstance(kw.value, ast.Constant) and kw.value.value is True:
@@ -224,7 +214,6 @@ def _debug_mode(tree: ast.Module, filename: str) -> list[SmellFinding]:
                         "run(debug=True)" + (" with host=0.0.0.0" if bind_all else "") +
                         " exposes the interactive debugger / code-execution console on a reachable interface."))
                     break
-        # app.debug = True  /  DEBUG = True (Django settings)  /  app.config["DEBUG"] = True
         elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and node.value.value is True:
             for tgt in node.targets:
                 name = (tgt.attr if isinstance(tgt, ast.Attribute)
@@ -267,8 +256,6 @@ def _no_auth_throttle(tree: ast.Module, filename: str) -> list[SmellFinding]:
     return out
 
 
-# Public entry points
-
 def _enclosing(tree: ast.Module):
     """A parent map (child node -> parent) and a node -> enclosing FunctionDef map, in one walk."""
     parent: dict[int, ast.AST] = {}
@@ -299,7 +286,7 @@ def _weak_random(tree: ast.Module, filename: str) -> list[SmellFinding]:
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
-        callee = _attr_chain(node.func)                   # 'random.choices' / 'np.random.randint'
+        callee = _attr_chain(node.func)
         parts = callee.split(".")
         if len(parts) < 2 or parts[-2] != "random" or parts[-1] not in WEAK_RANDOM_FNS:
             continue                                      # require the `random.` module prefix (skips secrets/os.urandom)

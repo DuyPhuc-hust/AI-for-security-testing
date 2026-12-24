@@ -28,8 +28,7 @@ from .llm import NOISE_RULES, UNTRUSTED_NOTE, LLMRefusal, LLMTruncated, Structur
 from .languages import classify_files
 from .models import Finding, FilterBatch, NewIssue, PolicyResult, ThreatCheck, ThreatModel, TriageBatch
 
-# Whether a file is source (and its language) is read from content by secai/languages.py, not a suffix list.
-# Skip third-party code (dependencies, installed packages): not the project's own.
+# Language is read from content (secai/languages.py), not a suffix. Skip third-party code, not the project's own.
 SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", "dist", "build", "vendor", "third_party",
              "bower_components", "site-packages"}
 MAX_FILE_CHARS = 60_000  # larger files are reported as skipped, never truncated
@@ -58,12 +57,10 @@ class ScanResult:
     ledger: list[dict] = field(default_factory=list)           # coverage units (secai/ledger.py)
     threat_coverage: list[dict] = field(default_factory=list)  # design threat -> what the code review found
     verification: dict[str, int] = field(default_factory=dict)  # verdict counts when --verify was used
-    const_flow: dict = field(default_factory=dict)             # findings checked and refuted by secai/const_flow.py (a constant argument on every path)
-    retriage: dict = field(default_factory=dict)               # agent review: tool findings the per-file triage call demoted (agents.retriage_tool_findings)
-    sink_coverage: dict = field(default_factory=dict)          # agent review: sinks listed by code vs accounted for (secai/sinks.py)
+    const_flow: dict = field(default_factory=dict)             # findings refuted by secai/const_flow.py
+    retriage: dict = field(default_factory=dict)               # agent review: tool findings the triage call demoted
+    sink_coverage: dict = field(default_factory=dict)          # agent review: sinks listed vs accounted for (secai/sinks.py)
 
-
-# SAST runners
 
 MINIFIED_LINE = 2000          # a source line this long is machine output, not hand-written
 MINIFIED_MEAN_LINE = 300      # ...or a file of several KB whose lines average this many characters
@@ -136,13 +133,12 @@ def parse_semgrep(data: dict, root: Path) -> list[Finding]:
     return out
 
 
-# Bandit mislabels eval/exec as CWE-78 (OS command injection); they run code, not a shell command, and CWE keys
-# the hints/policy mapping. B102 exec_used and B307 eval -> CWE-94.
+# Bandit mislabels eval/exec as CWE-78; they run code, not a shell, and CWE keys the hints/policy mapping -> CWE-94.
 _BANDIT_CWE_OVERRIDE = {"B102": "CWE-94", "B307": "CWE-94"}
 
 
-# B401-B415 are Bandit's "blacklist import" checks: the finding is the import line itself (informational), not a
-# weakness, and it flags every file that imports the module. The dangerous CALLS are still caught by B602/B603, B301, B307 and the local rules.
+# B401-B415 are Bandit's "blacklist import" checks: informational import lines, not weaknesses (the dangerous
+# calls are still caught by B602/B603, B301, B307 and the local rules).
 _BANDIT_IMPORT_CHECKS = {f"B4{n:02d}" for n in range(1, 16)}
 
 
@@ -172,8 +168,7 @@ def parse_bandit(data: dict, root: Path) -> list[Finding]:
 def run_semgrep(root: Path, config: str | None, candidates: bool = False,
                 obey_suppressions: bool = True) -> tuple[list[Finding], str | None]:
     cfgs = [config] if config else [str(LOCAL_RULES)] + ([str(CANDIDATE_RULES)] if candidates else [])
-    # --no-git-ignore: without it semgrep respects the surrounding repo's .gitignore, so a web-uploaded project
-    # under secai's own git-ignored data/ would scan zero files and silently fall back to bandit-only.
+    # --no-git-ignore: else semgrep honours the repo's .gitignore and a project under secai's git-ignored data/ scans zero files.
     cmd = ["semgrep", "scan", *[a for c in cfgs for a in ("--config", c)], "--no-git-ignore", "--json", "--quiet",
            "--metrics=off", *([] if obey_suppressions else ["--disable-nosem"]), str(root)]
     try:
@@ -249,8 +244,6 @@ def add_variant_findings(findings: list[Finding], candidates: list[Finding]) -> 
         out.append(c)
     return out
 
-
-# LLM triage
 
 TRIAGE_SYSTEM = f"""You are an expert application security engineer reviewing source
 code. You receive one source file (with line numbers) and the findings that static
@@ -395,9 +388,8 @@ def triage_checkpointed(rel: str, source: str, findings: list[Finding], llm: Str
     its own cache entry."""
     if checkpoint is None:
         return triage_file(rel, source, findings, llm, threats, numbered, note)
-    # every field that actually reaches the prompt (tool_findings includes f.source; threats_block includes
-    # stride/component/title/description, not just the id) has to be in the key, or a changed threat/finding
-    # with the same id and line replays a stale answer instead of asking the model again
+    # every field that reaches the prompt must be in the cache key, or a changed threat/finding with the same id
+    # and line replays a stale answer.
     material = json.dumps([rel, numbered if numbered is not None else source, note,
                            [(f.id, f.line, f.cwe, f.rule_id, f.message, f.source) for f in findings],
                            [(t.id, t.stride, t.component, t.title, t.description[:300]) for t in threats.threats] if threats else [],

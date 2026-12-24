@@ -22,9 +22,7 @@ from pathlib import Path
 from . import agents, pr_state, report
 from .agent import DEFAULT_MAX_STEPS, DEFAULT_MAX_TOKENS, DEFAULT_TIMEOUT, AgentRun, trace_data, trace_markdown
 
-# `scan --agent --planner` shares ONE step/time budget across the planner AND every worker (agents.py's
-# agent_scan_planned, Budget), so the planner path needs a larger default than the one-loop case. Used only
-# when the user passes neither --max-steps nor --agent-timeout; an explicit value is never overridden.
+# scan --agent --planner shares ONE step/time budget across the planner and all workers, so its default is larger; an explicit --max-steps/--agent-timeout still wins.
 PLANNER_DEFAULT_MAX_STEPS = 200
 PLANNER_DEFAULT_TIMEOUT = 3600
 from .code_scan import scan_code
@@ -93,7 +91,7 @@ def _requirements(args, llm):
         args.out.mkdir(parents=True, exist_ok=True)
         save(drafted, target)
         print(f"[requirements] drafted {len(drafted)} requirements -> {target} (review, then merge into your policy file)")
-        for problem in validate([*existing, *drafted]):          # said here: a draft with problems is not ready to merge
+        for problem in validate([*existing, *drafted]):
             print(f"[requirements] problem: {problem}", file=sys.stderr)
         return
     if args.flaw_coverage:
@@ -128,7 +126,7 @@ def _requirements(args, llm):
         everything = load_policies(args.requirements)
         standard = load_policies(args.standard) if args.standard and args.standard.exists() else None
         if standard and args.requirements.resolve() == args.standard.resolve():
-            standard = None                      # auditing the standard itself: nothing to trace it to
+            standard = None
         result = audit(everything, standard, level=args.level)
         paths = report.write(args.out, "policy_audit", audit_markdown(result, str(args.requirements)), result)
         worst = sorted(result["checks"].items(), key=lambda kv: kv[1]["pass_rate"] if kv[1]["pass_rate"] is not None else 1)[:3]
@@ -198,7 +196,7 @@ def _variant_search(scan, llm) -> None:
         for v in variant_search.find_variants(root, f, llm):
             loc = (v.file, v.line)
             if loc in seen:
-                continue  # exact-location duplicate of a finding already in the report: not worth triaging
+                continue
             seen.add(loc)
             candidates.append(v)
     if not candidates:
@@ -250,9 +248,7 @@ def _pr(args, llm):
     known = []
     if args.known and args.known.exists():
         known = [Finding.model_validate(f) for f in json.loads(args.known.read_text())["findings"]]
-    # --verify-rounds/--verify-quorum vote the REFUTATION step instead of the detection passes --vote votes: the
-    # single internal verify pass is suppressed and replaced by refine_review_voted() running `rounds` refutation
-    # passes per comment. Idea: arXiv:2604.19049 ("Refute-or-Promote"), reimplemented by shape only.
+    # --verify-rounds/--verify-quorum vote the refutation step instead of the detection passes (idea: arXiv:2604.19049, reimplemented by shape).
     verify_rounds = getattr(args, "verify_rounds", None)
     voted_verify = bool(args.verify and verify_rounds)
     inner_verify = args.verify and not voted_verify
@@ -378,8 +374,7 @@ def _scan(args, llm):
             raise SystemExit("error: give a source directory to scan, or --url BASE_URL to scan a live target black-box")
         if args.review.exists():
             entry_points = json.loads(args.review.read_text()).get("entry_points", [])
-        # The deterministic probe planner needs module 4's attack-surface map; the agent can discover the surface
-        # itself (crawl with run_scanner, read the source, probe paths), so it may run with none.
+        # The deterministic probe planner needs module 4's surface map; the agent can discover the surface itself, so it may run with none.
         if not entry_points and not args.agent:
             raise SystemExit(f"error: {args.review} has no entry points - run 'secai review' on this target first "
                              "(or use --agent, which discovers the attack surface itself)")
@@ -411,8 +406,7 @@ def _scan(args, llm):
         if not args.agent:
             raise SystemExit("error: --mcp-servers needs --agent")
     if url_mode:
-        # Black-box: no source tree, no sandbox. The agent talks to the live target over url_transport (host-pinned
-        # to args.url), using only http_request + run_oracle. --seed carries the login spec / known users.
+        # Black-box: no source/sandbox - the agent talks to the live target over url_transport (host-pinned to args.url), http_request + run_oracle only; --seed carries login.
         seed, description = _load_seed(args.seed)
         scan_report, run = agents.agent_scan(None, llm, [], work_dir, base_url=args.url, seed=seed,
                                              description=description, max_requests=args.max_requests,
@@ -452,9 +446,7 @@ def _scan(args, llm):
                                           max_requests=args.max_requests, max_probes=args.max_probes,
                                           max_per_entry=args.max_probes_per_entry, rounds=args.rounds,
                                           specialize_by_category=args.specialize, skills=args.skills)
-    # Run the full external DAST suite (nuclei, nikto, sqlmap, wapiti) against the same sandboxed target unless
-    # turned off; findings are appended, a tool failure is a note, never a crash. Runs in --agent mode too (the
-    # agent also has run_scanner), but a model does not reliably call it, so this runs unconditionally.
+    # Run the full external DAST suite against the sandboxed target unless turned off; findings appended, a tool failure is a note. Runs in --agent too (a model won't reliably call it).
     if not url_mode and not args.no_external_tools and args.sandbox == "docker":
         from .external_scanners import run_external_scanners
         try:
@@ -468,9 +460,7 @@ def _scan(args, llm):
             scan_report.not_probed.append(f"external tools skipped: {type(e).__name__}: {e}")
             print(f"[scan] warning: external tools skipped: {e}", file=sys.stderr)
 
-    # Static layer: the four config/crypto/auth-policy classes no HTTP oracle can confirm (CWE-798/327/489/307).
-    # Runs secai/static_smells.py over the target's own source into a SEPARATE report section. On by default for
-    # a source tree; --no-static-layer turns it off.
+    # Static layer: config/crypto/auth-policy classes no HTTP oracle can confirm (CWE-798/327/489/307); static_smells.py into a separate section, on for a source tree.
     if not url_mode and not getattr(args, "no_static_layer", False):
         from .dynamic_scan import append_static_layer
         n_static = append_static_layer(scan_report, args.target)

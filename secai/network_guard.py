@@ -25,12 +25,8 @@ import socket
 
 import httpx
 
-# Singleton cloud-metadata addresses that `ipaddress`'s own is_link_local/is_multicast/is_unspecified
-# checks do not catch: Alibaba Cloud's metadata service sits in the CGNAT range (not link-local);
-# Azure's wire server and AWS's IMDSv2 IPv6 alias are ordinary-looking addresses with no stdlib flag.
-# (ARTEX's egress-guard denies the same addresses by name, among a wider CIDR list for its own
-# always-isolated target network - secai has no equivalent concept here since this guards an LLM
-# provider endpoint, not a scanned target, so only the metadata singletons are relevant.)
+# Cloud-metadata addresses that stdlib is_link_local/is_multicast/is_unspecified miss (Alibaba's CGNAT-range
+# metadata IP, Azure's wire server, AWS's IMDSv2 IPv6 alias). ARTEX's egress-guard denies the same by name.
 METADATA_IPS = frozenset({"100.100.100.200", "168.63.129.16", "fd00:ec2::254"})
 
 
@@ -75,15 +71,9 @@ class PinnedTransport(httpx.HTTPTransport):
         try:
             pinned = resolve_checked(host)
         except DialBlocked as e:
-            # Re-raised as httpx's own connection-error type (never DialBlocked itself) so this
-            # folds into the retry/translation path every caller already has for a dead connection
-            # (openai.OpenAI(max_retries=...) retries httpx.ConnectError, then surfaces it as
-            # openai.APIConnectionError, which secai/providers.py already turns into a plain message).
-            # A transient DNS hiccup - as opposed to a genuinely unsafe resolved address, which simply
-            # fails the same way again on retry - must not crash harder than an ordinary connection
-            # failure would have before this guard existed (found running the real quorum-vote
-            # experiment on 2026-12-07: an uncaught DialBlocked skipped straight past every existing
-            # exception handler and was reported as a raw crash instead of a retried connection error).
+            # Re-raise as httpx's own ConnectError (not DialBlocked) so it folds into the retry/translation
+            # path every caller already has: openai retries ConnectError, then surfaces APIConnectionError.
+            # A transient DNS hiccup must not crash harder than an ordinary connection failure.
             raise httpx.ConnectError(str(e), request=request) from e
         if pinned != host:
             request.url = request.url.copy_with(host=pinned)

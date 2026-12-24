@@ -52,16 +52,14 @@ DEFAULT_MAX_REQUESTS = 200
 
 ALLOWED_IMPORTS = {"os", "json", "pickle", "base64", "pathlib", "re", "hashlib", "time",
                    "sqlite3", "io", "urllib.parse", "pytest", "html", "string"}
-# HTTP mode: no filesystem/process access to the target is possible (it is a separate container), and all
-# traffic MUST go through the injected `client` fixture, so requests/socket/urllib.request/http.client stay
-# forbidden - a generated test cannot open any connection the budgeted, logged client did not make.
+# HTTP mode: the target is a separate container, so all traffic MUST go through the injected `client` fixture;
+# requests/socket/urllib.request/http.client stay forbidden so a test cannot open a connection the logged client did not.
 ALLOWED_IMPORTS_HTTP = {"json", "re", "time", "urllib.parse", "html", "string", "base64"}
 FORBIDDEN_CALLS = {"rmtree", "remove", "unlink", "rmdir", "kill", "system", "popen", "exec", "eval",
                    "__import__", "socket", "urlopen"}
-# The AST check is a screen for mistakes and obvious abuse, NOT a security boundary: Python cannot be sandboxed from inside Python
-# (an audit of 2026-11-03 got past the first version with string-built names, `getattr` and already-loaded modules). The boundary is the
-# container: no docker.sock, an internal network with only the target on it, dropped capabilities, resource limits. These
-# lists close the tricks that audit found.
+# The AST check is a screen for mistakes and obvious abuse, NOT a security boundary (Python cannot be sandboxed from inside
+# Python: string-built names, `getattr`, already-loaded modules get past it). The boundary is the container: no docker.sock,
+# an internal network with only the target, dropped capabilities, resource limits.
 FORBIDDEN_NAMES = {"__builtins__", "__import__", "getattr", "setattr", "delattr", "vars", "globals", "locals", "compile", "breakpoint",
                    "type", "super", "memoryview", "input", "exec", "eval"}
 FORBIDDEN_NAMES_HTTP = FORBIDDEN_NAMES | {"open"}      # an HTTP test has no files to read, and `open` could rewrite the request log
@@ -423,8 +421,8 @@ def parse_junit(junit: Path, results: list[SecurityTestResult], output: str, mod
                 r.detail = "test run produced no results: " + output[-500:]
         return results
     raw = junit.read_bytes()
-    # The report is written inside the sandbox by code an AI wrote, so it is not trusted: bound its size and refuse any
-    # DTD (entity declarations are how XML "bombs" are built); pytest's own reports never contain one.
+    # The report comes from AI-written code in the sandbox, so it is untrusted: bound its size and refuse any DTD
+    # (XML-bomb vector); pytest's own reports never contain one.
     if len(raw) > MAX_JUNIT_BYTES or b"<!DOCTYPE" in raw or b"<!ENTITY" in raw:
         for r in results:
             if r.status != "rejected":

@@ -30,8 +30,7 @@ STRUCTURED_MAX_TOKENS = int(os.environ.get("SECAI_STRUCTURED_MAX_TOKENS", "16000
 # Above this cap the SDK refuses a non-streaming request, so the call streams and reassembles instead.
 _NONSTREAM_MAX_TOKENS = 21000
 
-# Opt-in pacing (default off): SECAI_LLM_MIN_INTERVAL spaces the start of successive requests so a long run
-# never bursts past a shared gateway's per-minute cap. Global and lock-held across the sleep, so threads space too.
+# SECAI_LLM_MIN_INTERVAL (opt-in): space request starts so a run never bursts past a shared gateway's per-minute cap; lock-held so threads space too.
 _MIN_INTERVAL = float(os.environ.get("SECAI_LLM_MIN_INTERVAL", "0") or "0")
 _pace_lock = threading.Lock()
 _last_call_t = 0.0
@@ -98,8 +97,7 @@ AUTHZ_CHECK = (
 )
 
 
-# Truthful context sent with every request: it must describe what the tool actually does on every path, or it
-# misrepresents to the safety system. The constant across paths is containment to a disposable, isolated sandbox.
+# Truthful context on every request: it must describe what the tool really does; the constant is containment to a disposable isolated sandbox.
 DEFENSIVE_CONTEXT = (
     "Context: this is a defensive application-security tool. The user analyses their own organisation's "
     "software and documents to find and fix weaknesses. Any dynamic testing runs ONLY against the user's own "
@@ -136,15 +134,15 @@ def quota_exhausted(message: str) -> bool:
     """A 429 that retrying cannot fix: the daily / billing quota is gone, not just a per-minute limit."""
     m = message.lower()
     if any(k in m for k in ("per minute", "(tpm)", "(rpm)", "tokens per minute", "requests per minute")):
-        return False  # a short-window limit clears by itself, whatever upsell text follows it
+        return False
     return any(k in m for k in ("per day", "perday", "daily", "billing", "insufficient_quota", "exceeded your current quota",
                                 "(tpd)", "(rpd)", "enforced_spend_limit", "spend limit", "credit balance", "out of credits"))
 
 
 _RETRY_HINT = re.compile(r"(?:try again|retry)[^0-9]{0,20}(\d+(?:\.\d+)?)\s*(ms|s|m)\b|retryDelay\W+(\d+(?:\.\d+)?)s", re.I)
-BACKOFF = (5, 15, 30, 60, 120)     # waits when the provider names none
-MAX_WAIT = 180.0                   # longest single wait
-TOTAL_WAIT = 1800.0                # give up on one call after this much waiting (a free tier's per-minute window clears sooner)
+BACKOFF = (5, 15, 30, 60, 120)
+MAX_WAIT = 180.0
+TOTAL_WAIT = 1800.0                # give up on one call after this much waiting
 
 
 def retry_after(exc: Exception) -> float | None:
@@ -230,18 +228,13 @@ class LLM:
         self.effort = effort
         self.client = client or anthropic.Anthropic()
         self.usage = {"input_tokens": 0, "output_tokens": 0, "calls": 0}
-        # Guards self.usage's += increments: concurrent workers (--worker-concurrency N>1) call this same LLM
-        # object from several threads, and the dict's read-modify-write is not safe under the GIL.
+        # Guards self.usage += against concurrent workers (--worker-concurrency): the dict read-modify-write is not GIL-safe.
         self._usage_lock = threading.Lock()
-        self.on_wait = None   # callback(str) when a call waits out a provider limit
+        self.on_wait = None
         self.wait_budget = TOTAL_WAIT   # seconds a call may wait; 0 = fail at first limit (key test)
-        # Opt-in: on a final schema failure, dump the raw output + validation errors here before raising.
-        # Purely additive and best-effort (a logging failure is swallowed).
         self.schema_failure_log_dir = Path(schema_failure_log_dir) if schema_failure_log_dir else None
 
-    # json_schema mode is Claude's server-enforced structured output, but a gateway that only speaks the
-    # Anthropic wire format may ignore it and return prose. Re-ask with the validation error (as providers.py
-    # does); costs nothing against real Claude.
+    # json_schema is Claude's server-enforced structured output; a gateway may ignore it and return prose, so re-ask with the error (as providers.py).
     _SCHEMA_ATTEMPTS = 3
 
     def structured(self, system: str, user: str, schema: type[T]) -> T:
@@ -249,8 +242,7 @@ class LLM:
 
     def _structured_once(self, system: str, user: str, schema: type[T]) -> T:
         messages = [{"role": "user", "content": user}]
-        # A gateway forwarding to another model ignores output_config, so the schema is ALSO stated in the
-        # prompt (same portable move as providers.py).
+        # A forwarding gateway ignores output_config, so the schema is also stated in the prompt (as providers.py).
         schema_json = json.dumps(schema.model_json_schema(), ensure_ascii=False)
         system_full = (f"{system}\n\n{DEFENSIVE_CONTEXT}\n\n"
                        "Reply with ONE JSON object only - no markdown, no code fences, no prose - that "
@@ -259,8 +251,7 @@ class LLM:
         last_error: ValidationError | None = None
         last_text: str | None = None
         for attempt in range(self._SCHEMA_ATTEMPTS):
-            # create(), not parse(): parse() validates before we can see stop_reason, but a refusal has no valid
-            # body and must surface as LLMRefusal. A cap past the non-streaming ceiling streams and reassembles.
+            # create(), not parse(): parse() validates before we see stop_reason, but a refusal has no valid body and must surface as LLMRefusal.
             call_args = dict(
                 model=self.model,
                 max_tokens=STRUCTURED_MAX_TOKENS,
@@ -341,7 +332,7 @@ class LLM:
 
 
     def agent_turn(self, system: str, history: list[dict], tools: list, require_tool: bool = False) -> "Turn":
-        # require_tool is ignored: a forced tool_choice cannot combine with Claude's thinking; AgentLoop's text nudge still applies.
+        # require_tool ignored: a forced tool_choice can't combine with Claude thinking; the text nudge still applies.
         from .agent import ToolCall, Turn
         try:
             _pace()
@@ -372,7 +363,7 @@ class LLM:
         if response.stop_reason == "refusal":
             raise LLMRefusal(getattr(getattr(response, "stop_details", None), "category", None))
         if response.stop_reason == "max_tokens":
-            # same recoverable error as providers.py's finish_reason == "length": feed the message back, don't abort the run
+            # recoverable like providers.py's length case: feed the message back, don't abort the run.
             raise LLMBadToolCall("your reply was cut off because it was too long. Be concise: one short sentence "
                                  "per rationale/evidence field, no repetition, and submit again")
         return Turn("".join(b.text for b in response.content if b.type == "text"),
@@ -407,6 +398,6 @@ _DELIMITER_RUN = re.compile(r"(?:={10,}|-{10,}|#{10,}|\*{10,}|_{10,})")
 
 def wrap_artifact(name: str, content: str) -> str:
     safe_name = re.sub(r'["<>\r\n]', "'", show_hidden(name))
-    content = show_hidden(content)               # invisible characters become visible code points
+    content = show_hidden(content)
     content = _DELIMITER_RUN.sub(lambda m: m.group(0)[:3], content)   # a long run of = or - can fake a section end (as CAI's sanitize_external_content does)
     return f'<artifact name="{safe_name}">\n{_ARTIFACT_TAG.sub("<" + chr(0x200b), content)}\n</artifact>'

@@ -14,7 +14,6 @@ Severity = Literal["critical", "high", "medium", "low", "info"]
 SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 
 
-# Module 1 - Design review (STRIDE threat modeling)
 
 class Component(BaseModel):
     name: str
@@ -112,7 +111,6 @@ class ThreatCompletion(BaseModel):
     not_applicable: list[NotApplicable] = Field(default_factory=list)
 
 
-# Module 3 - Source code security testing (SAST + LLM triage)
 
 class Finding(BaseModel):
     """A normalised finding, whatever produced it."""
@@ -126,7 +124,6 @@ class Finding(BaseModel):
     message: str
     cwe: Optional[str] = None
     snippet: str = ""
-    # Filled in by LLM triage
     verdict: Optional[Literal["true_positive", "false_positive", "uncertain"]] = None
     confidence: Optional[float] = None
     rationale: Optional[str] = None
@@ -134,7 +131,6 @@ class Finding(BaseModel):
     # Deterministic evidence check: did the quoted code really appear where the model said?
     evidence: str = ""
     evidence_verified: Optional[bool] = None
-    # Optional sceptical second pass over findings the first pass judged real
     filter_keep: Optional[bool] = None
     filter_confidence: Optional[float] = None
     filter_reason: Optional[str] = None
@@ -143,12 +139,10 @@ class Finding(BaseModel):
     verification_reason: str = ""
     exploit_path: str = ""
     missing_fact: str = ""
-    # Set by secai/exclusions.py: the noise rule that dropped this finding.
     excluded_by: str = ""
-    # Set by secai/ownership.py: nearest enclosing package dir ('' for the project's own files). A label, never a filter.
+    # Set by ownership.py; a label, never a filter.
     package: str = ""
-    # What is specific to THIS place; `message` stays the description of the kind, so the report can
-    # describe a kind once and list its places.
+    # What is specific to THIS place; `message` stays the kind's description.
     detail: str = ""
 
     @property
@@ -222,7 +216,6 @@ class TriageBatch(BaseModel):
         default_factory=list, description="one entry per threat given in the task; empty when none were given")
 
 
-# Module 3 - Security testing (generated, executed tests)
 
 class SecurityTest(BaseModel):
     name: str = Field(description="pytest function name, test_<target id lowercased>_<slug>")
@@ -260,8 +253,7 @@ class SecurityTestResult(BaseModel):
         return self.status == "vulnerable" and self.fixed_status == "secure"
 
 
-# Module 5b - dynamic security scan: data-only probes executed deterministically (never AI-authored code),
-# then an LLM judges the real responses into a report.
+# Module 5b dynamic scan: data-only probes run deterministically (never AI-authored), then an LLM judges the responses.
 
 class Probe(BaseModel):
     id: str = Field(description="P01, P02, ...")
@@ -450,9 +442,7 @@ class ScanReport(BaseModel):
                                      "earned them, never on the planner's or worker's say-so alone. Empty outside planner mode")
 
 
-# Multi-step scenarios: a bounded, data-only DSL for probes needing more than one request (extract a value
-# from one response for a later one, or assert a relationship). `op` picks one of four engine-implemented
-# operations; a fixed interpreter (secai/dynamic_scan.py) walks the steps - no AI-authored code.
+# Multi-step probe DSL: four engine ops walked by a fixed interpreter (dynamic_scan.py) - no AI-authored code.
 
 ExtractType = Literal["status", "header", "json_path", "regex", "text_contains"]
 AssertOp = Literal["status_in", "status_not_in", "contains", "not_contains", "equals_value",
@@ -479,18 +469,14 @@ class Assert(BaseModel):
 class Step(BaseModel):
     id: str
     op: Literal["send", "extract", "assert", "repeat"]
-    # op == "send"
     method: Optional[Literal["GET", "POST", "PUT", "PATCH", "DELETE"]] = None
     path: str = Field(default="", description="may reference {var} from an earlier extract")
     identity: str = "none"
     headers: dict[str, str] = Field(default_factory=dict)
     query: dict[str, str] = Field(default_factory=dict)
     body: dict | None = None
-    # op == "extract"
     extract: Optional[Extract] = None
-    # op == "assert"
     assert_: Optional[Assert] = Field(default=None, alias="assert")
-    # op == "repeat"
     repeat_steps: list[str] = Field(default_factory=list, description="ids of steps to repeat, declared earlier")
     repeat_count: int = Field(default=1, description="<= the engine's MAX_REPEAT")
     repeat_var: str = Field(default="", description="counter name, usable as {var} in the repeated steps' path/body")
@@ -514,7 +500,7 @@ class ScenarioStepResult(BaseModel):
     step_id: str
     op: str
     method: str = ""
-    path: str = ""  # the real, substituted path a "send" step hit - for tracing a chain across routes
+    path: str = ""
     status: int | None = None
     headers: dict[str, str] = Field(default_factory=dict)
     body_snippet: str = ""
@@ -529,9 +515,7 @@ class ScenarioRun(BaseModel):
     aborted_reason: str = ""
 
 
-# Module 5c - exploit development: the AI writes REAL exploit code (not just probe data), run against the
-# user's own app in the same isolated, internet-less sandbox through the same budgeted, logged HTTP client.
-# The code declares its outcome via finish(ok, evidence) - real exploitation, but grounded and bounded.
+# Module 5c: the AI writes real exploit code, run against the user's own app in the same isolated budgeted sandbox; finish(ok, evidence).
 
 class ExploitTask(BaseModel):
     id: str = Field(description="X01, X02, ...")
@@ -557,7 +541,6 @@ class ExploitOutcome(BaseModel):
     requests_sent: int = 0
 
 
-# Security checklist (policies applied inside design and code review)
 
 class Policy(BaseModel):
     id: str
@@ -604,13 +587,11 @@ class PolicyBatch(BaseModel):
     results: list[PolicyResult]
 
 
-# Module 1 - Security requirements (drafting policies from prose)
 
 class PolicyDraft(BaseModel):
     policies: list[Policy]
 
 
-# Module 2 - Design review (flaws measured against the requirements)
 
 class DesignFlaw(BaseModel):
     id: str = Field(description="D01, D02, ...")
@@ -631,7 +612,6 @@ class DesignReview(BaseModel):
                                      "external interfaces, network zones, a security assessment), each with the first sentence that answers it (secai.design_completeness)")
 
 
-# Module 4 - Code review of a pull request / diff
 
 class PRComment(BaseModel):
     file: str

@@ -39,7 +39,7 @@ from .security_test import RUNNER_IMAGE, RUN_TIMEOUT, HTTP_CLIENT_MODULE, _ensur
 
 DEFAULT_MAX_PROBES_PER_ENTRY = 5
 DEFAULT_MAX_TOTAL_PROBES = 120
-DEFAULT_MAX_REQUESTS = 800  # each probe may cost 2 requests (login + probe)
+DEFAULT_MAX_REQUESTS = 800
 DEFAULT_MAX_SCENARIOS = 8
 
 SCENARIO_RUNNER_MODULE = Path(__file__).resolve().parent / "_scenario_runner.py"
@@ -215,8 +215,7 @@ def _cap_probes(probes: list[Probe], max_per_entry: int, max_total: int) -> list
             continue
         per_entry[p.entry_point] = per_entry.get(p.entry_point, 0) + 1
         kept.append(p)
-    # Probe ids are the model's and every specialised call restarts at P01..., so two probes could share an id and a
-    # quote be checked against the wrong request. Re-id a repeat; a unique id stays as the model wrote it.
+    # Re-id a repeat: probe ids are the model's and restart per pass, so two could share an id and a quote be checked against the wrong request.
     seen: set[str] = set()
     for i, p in enumerate(kept):
         if p.id in seen:
@@ -254,9 +253,7 @@ def plan_probes(entry_points: list[dict], manifest: TargetManifest, llm: Structu
     return ProbePlan(probes=_cap_probes(raw, max_per_entry, max_total))
 
 
-# Specialised planning passes, inspired by per-vulnerability-class expertise in Strix's skills/vulnerabilities/*.md
-# (read, not copied) and its focused-worker pattern. Each pass is still just a PLAN_SYSTEM call proposing DATA
-# (Probe objects) - no tool execution, no agent deciding its own next step; prompt specialisation, not execution.
+# Specialised per-class planning passes (inspired by Strix skills, read not copied): each is just a PLAN_SYSTEM call proposing DATA, no execution.
 SCAN_CATEGORIES_FILE = DATA_ROOT / "policies" / "scan_categories.yaml"
 
 
@@ -377,16 +374,14 @@ def _merge_round_log(main_dir: Path, extra_dir: Path) -> None:
     if not extra:
         return
     main_log = Path(main_dir) / "requests.log"
-    main_log.parent.mkdir(parents=True, exist_ok=True)  # round 1 may have had zero probes and never created this
+    main_log.parent.mkdir(parents=True, exist_ok=True)
     start = len(_read_request_log(main_log))
     with open(main_log, "a", encoding="utf-8") as fh:
         for i, entry in enumerate(extra, start=start + 1):
             fh.write(json.dumps(entry | {"n": i}) + "\n")
 
 
-# Multi-step scenarios for cases a single-shot Probe cannot express: chaining a value from one response into a later
-# request (a created id, a CSRF token), or a bounded repeat (brute-force). No AI-authored code - `send`/`extract`/
-# `assert`/`repeat` are the only operations, interpreted deterministically by secai/_scenario_runner.py.
+# Multi-step scenarios for what a single Probe can't (chain a value, bounded repeat); send/extract/assert/repeat only, run by _scenario_runner.py - no AI code.
 
 SCENARIO_PLAN_SYSTEM = """You are a security tester planning a FEW multi-step test scenarios where a
 single request cannot show the weakness - because a later request needs a value from an earlier
@@ -492,7 +487,7 @@ def plan_scenarios(entry_points: list[dict], manifest: TargetManifest, llm: Stru
     except LLMRefusal:
         return ScenarioPlan(scenarios=[]), []
     accepted, skipped = [], []
-    for sc in plan.scenarios[: max_scenarios * 2]:  # tolerate some rejects without starving the cap
+    for sc in plan.scenarios[: max_scenarios * 2]:
         if len(accepted) >= max_scenarios:
             break
         reason = validate_scenario(sc.model_dump(by_alias=True))
@@ -576,8 +571,7 @@ def keep_traceable(report: ScanReport, runs: list[ProbeRun], scenario_runs: list
     reset_tool_fields(report)
     keep_cited(report, texts)
     keep_coverage_cited(report, texts)
-    # The baseline (unlike the agent path) did not run this, so a finding quoting boilerplate (`<!DOCTYPE html>`)
-    # present in every response could still come out `exploited`.
+    # The baseline did not run this, so a finding quoting boilerplate present in every response could still come out exploited.
     report.specificity = specificity_check(report, texts)
     keep_discovery_coverage_honest(report)
     keep_coverage_consistent(report)
@@ -593,8 +587,7 @@ def keep_cited(report: ScanReport, texts: dict[str, str]) -> None:
         f.chained_from = [i for i in f.chained_from if i in texts]       # same discipline: an invented chain link is no link at all
         quote = _squash(f.evidence_quote)
         f.quote_verified = (any(quote in _squash(texts[i]) for i in f.evidence_probe_ids) if quote else None)
-        # Keep claim apart from proof: the proof is mechanical - the finding quoted a passage and that passage is in a
-        # response the target really gave. The model cannot set it.
+        # Keep claim apart from proof: the proof is mechanical (the quoted passage really appears in a target response); the model cannot set it.
         f.status = "exploited" if f.quote_verified else "hypothesis"
     report.findings = [f for f in report.findings if f.evidence_probe_ids]
 
@@ -616,8 +609,7 @@ def keep_coverage_cited(report: ScanReport, texts: dict[str, str]) -> None:
 
 MIN_DISCOVERY_WORDLIST_ENTRIES = 50
 
-# Ported from ARTEX's isRouteDiscoveryRiskArea (agent/discovery_gate.go): a risk_area about the route/endpoint
-# SPACE itself, not one known route's vulnerability risk.
+# Ported from ARTEX isRouteDiscoveryRiskArea (agent/discovery_gate.go): a risk_area about the route SPACE, not one route's risk.
 _ROUTE_DISCOVERY_RISK_AREAS = frozenset({"route_discovery", "api_routes", "routes", "endpoints", "surface_discovery",
                                         "route_enumeration", "endpoint_enumeration"})
 _ROUTE_DISCOVERY_SUBSTRINGS = ("route_discovery", "endpoint_discovery", "surface_discovery")
@@ -747,8 +739,8 @@ def enforce_entry_point_coverage(report: ScanReport, entry_points: list[dict]) -
 REPLAYS = 2
 
 
-SPECIFICITY_MIN_OTHERS = 2       # fewer uncited responses than this carrying the quote: too little to say it is boilerplate
-SPECIFICITY_MAX_SHARE = 0.5      # a quote in at least this share of the uncited responses does not tell the cited ones apart
+SPECIFICITY_MIN_OTHERS = 2
+SPECIFICITY_MAX_SHARE = 0.5
 
 
 def _path_only(entry_point: str) -> str:
@@ -824,7 +816,7 @@ def scan_responses_for_exposed_secrets(report: ScanReport, http) -> int:
     existing_ids = {f.id for f in report.findings}
     added = 0
     for rid, text in texts.items():
-        body = text.split("\n", 1)[1] if "\n" in text else text    # texts = headers-json + "\n" + body: scan the body only
+        body = text.split("\n", 1)[1] if "\n" in text else text
         pan = _find_card(body)
         if not pan:
             continue
@@ -909,7 +901,7 @@ def replay_check(report: ScanReport, replay: Callable[[str], str | None], times:
     counts = {"reproduced": 0, "not_reproduced": 0, "not_replayable": 0}
     for f in report.findings:
         quote = _squash(f.evidence_quote)
-        if f.status != "exploited" or not quote or f.oracle:      # an oracle already repeated its own requests
+        if f.status != "exploited" or not quote or f.oracle:
             continue
         seen = []
         for rid in f.evidence_probe_ids:

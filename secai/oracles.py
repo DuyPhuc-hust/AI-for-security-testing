@@ -53,9 +53,8 @@ class OracleResult:
     kind: str                                     # what was proven, in the words of the check (never "XSS verified")
     detail: str
     requests: list[str] = field(default_factory=list)        # request ids the oracle used, for the finding to cite
-    # Reusable material a confirmed check produced (a forged token, a cracked key): not proof itself, but something
-    # a later independent call at a DIFFERENT entry point can send to show connected impact. Idea: ARTEX exploration
-    # graph (BaaRai/ARTEX, AGPL-3.0, read-only - no code copied). Empty for most oracles.
+    # Reusable material a confirmed check produced (forged token, cracked key): a later call at a DIFFERENT entry
+    # point can send it to show connected impact. Idea: ARTEX exploration graph (BaaRai/ARTEX, AGPL-3.0, no code copied).
     artifact: dict = field(default_factory=dict)
 
     def as_dict(self) -> dict:
@@ -236,8 +235,7 @@ def template_injection(send: Callable[[str], Resp], repeats: int = REPEATS) -> O
     return OracleResult("not_confirmed", "template_expression_evaluated", "no arithmetic expression in any of four template syntaxes was evaluated")
 
 
-# Shell injection separators tried in turn (a filter may block one and not another): `;`, pipe, two conditional-chaining
-# forms, command substitution (backtick and `$()`), a bare newline, and the Windows `cmd.exe` `set /a`. Attack forms, not creative text.
+# Shell-injection separators tried in turn (a filter may block one not another). Attack forms, not creative text.
 _SHELL_FORMS = ["; echo $(({a}*{b}))", "| echo $(({a}*{b}))", "&& echo $(({a}*{b}))", "& echo $(({a}*{b}))", "` echo $(({a}*{b}))`", "$(echo $(({a}*{b})))", "\necho $(({a}*{b}))",
                 "$(({a}*{b}))", "& set /a {a}*{b}"]
 
@@ -266,8 +264,8 @@ def command_injection(send: Callable[[str], Resp], repeats: int = REPEATS) -> Or
     return OracleResult("not_confirmed", "shell_command_evaluated", "no injection separator caused an injected arithmetic expression to be evaluated by a shell")
 
 
-# Redirect forms a filter may let through where "//host" or "https://host" is blocked. Attack strings, not creative text
-# (see module docstring + THIRD_PARTY_NOTICES.md). `{host}` is substituted; scheme-relative/backslash forms tried first.
+# Redirect forms a filter may let through where "//host" is blocked (see module docstring + THIRD_PARTY_NOTICES.md).
+# `{host}` is substituted; scheme-relative/backslash forms tried first.
 _REDIRECT_FORMS = ["//{host}/x", "https://{host}/x", "https:/{host}/x", "/\\{host}/x", "\\/{host}/x", "https://trusted.example@{host}/x", "https://trusted.example.{host}/x",
                    "/https://{host}/x", "https:{host}/x"]
 
@@ -317,21 +315,19 @@ def open_redirect(send: Callable[[str], Resp], repeats: int = REPEATS) -> Oracle
                         f"{form.format(host='<host>')!r} redirected to a host the request supplied ({repeats}/{repeats} times, Location {loc[:80]!r}); the control path stayed local")
 
 
-# `root:...:0:0:` is a distinctive /etc/passwd signature, anchored to a non-word boundary (not line start) so it
-# still matches when the content is reflected INLINE (`<data>root:x:0:0:...`, as an XXE does); `proot:x:0:0:` is rejected.
+# Distinctive /etc/passwd signature, anchored to a non-word boundary so it still matches reflected INLINE
+# (`<data>root:x:0:0:` as an XXE does); `proot:x:0:0:` is rejected.
 _PASSWD = re.compile(r"(?<![A-Za-z0-9_])root:[x*!]?:0:0:")
 _WININI = re.compile(r"(?im)^\[(?:fonts|extensions|mci extensions|drivers|boot loader)\]")
 _WEBXML = re.compile(r"</web-app>", re.I)
 
-# Traversal depths/encodings a filter may block differently (plain, doubled, URL/double-encoded, overlong UTF-8, Windows,
-# semicolon, file: scheme). Attack strings, not creative text (see module docstring + THIRD_PARTY_NOTICES.md).
+# Traversal depths/encodings a filter may block differently (see module docstring + THIRD_PARTY_NOTICES.md).
 _DEPTHS = (1, 2, 3, 4, 6, 8, 10, 12)
 _UP = {"plain": "../", "doubled": "....//", "encoded": "%2e%2e%2f", "double_encoded": "%252e%252e%252f", "overlong_utf8": "%c0%ae%c0%ae%c0%af", "semicolon": "..;/", "backslash": "..\\"}
 _TARGETS = ("etc/passwd", "windows/win.ini", "windows/system.ini", "WEB-INF/web.xml")
 
-# App-served files (config, logs, dependency manifests, VCS metadata) a traversal may expose even where no OS file is
-# reachable (classpath-packaged app, container with no /etc/passwd). One existing here but not under the canary control
-# is the proof; the oracle need not recognise the contents. Cross-language on purpose.
+# App-served files a traversal may expose where no OS file is reachable (classpath app, no /etc/passwd). One present
+# here but not under the canary control is the proof; the oracle need not recognise the contents.
 _SENSITIVE_NAMES = ("application.properties", "application.yml", "appsettings.json", "web.xml", ".env", "config.php", "wp-config.php", "settings.py", "docker-compose.yml",
                     ".git/config", "package.json", "requirements.txt", "log4j2.xml")
 
@@ -395,8 +391,8 @@ def path_traversal_known_file(send: Callable[[str], Resp], target_path: str, mar
     `mass_assignment`/`sequential_idor` use, over a path the model supplies instead of a fixed name list."""
     if marker in send("secai-baseline.txt").text:
         return OracleResult("not_confirmed", "file_content_outside_the_base_directory", "the baseline response already holds the marker")
-    # Control: the file named directly, no traversal. If that already returns the marker, the file is inside what the
-    # endpoint serves anyway, so a marker from the payloads below would prove nothing about leaving the base directory.
+    # Control: the file named directly, no traversal. If that already returns the marker, it is inside what the
+    # endpoint serves anyway, so a payload marker would prove nothing about leaving the base directory.
     if marker in send(target_path).text:
         return OracleResult("not_confirmed", "file_content_outside_the_base_directory",
                             "the file is returned when named directly, without any traversal: it is not outside what this endpoint serves")
@@ -452,9 +448,8 @@ def xpath_injection(send: Callable[[str], Resp], base: str, repeats: int = REPEA
         return OracleResult("not_confirmed", "xpath_boolean_differential", f"the baseline answers differently from one request to the next (length moves by {noise:.0%}), so a difference between the TRUE and FALSE answers would prove nothing")
     margin = max(LENGTH_RATIO, 2 * noise)
     wn = _word_noise(send, base, base_resp)
-    # A second non-attack reference matching no record (`base` + canary). FALSE must look like a non-attack response,
-    # which may be EITHER the raw baseline OR this non-matching one - resembling just one is enough. The raw baseline
-    # alone is unsafe: a caller value that really exists (DSVW ?name=dian, CWE-643) makes the baseline itself a MATCH.
+    # A second non-attack reference matching no record. FALSE may look like EITHER the raw baseline OR this
+    # non-matching one; the raw baseline alone is unsafe when a real caller value (DSVW ?name=dian) makes it a MATCH.
     nomatch_resp = send(f"{base}{canary()}")
     for true_v, false_v in ((f"{base}' or '1'='1", f"{base}' and '1'='2"), (f"{base} or 1=1", f"{base} and 1=2")):
         separated = True
@@ -518,9 +513,8 @@ def forged_tokens(token: str) -> list[tuple[str, str]]:
     except (ValueError, json.JSONDecodeError):
         return []
     none_h = _b64e(json.dumps({**header, "alg": "none"}, separators=(",", ":")).encode())
-    # Damage the FIRST character (all 6 bits are signature bits). The LAST char of an HS256/RS256 signature carries
-    # base64 padding bits, so swapping "A"/"B" there can decode to the same bytes - a correctly verifying server would
-    # accept it, giving a false "signature not verified".
+    # Damage the FIRST character (all 6 bits are signature bits). The LAST char carries base64 padding bits, so a
+    # swap there can decode to the same bytes and a verifying server would accept it (false "signature not verified").
     bad_sig = ("B" if parts[2][0] == "A" else "A") + parts[2][1:] if parts[2] else "AAAA"
     changed = _b64e(json.dumps({**payload, "secai": canary()}, separators=(",", ":")).encode())
     return [("alg none, no signature", f"{none_h}.{parts[1]}."), ("damaged signature", f"{parts[0]}.{parts[1]}.{bad_sig}"),
@@ -550,8 +544,8 @@ def jwt_signature_not_verified(send: Callable[[str], Resp], token: str, repeats:
     return OracleResult("not_confirmed", "jwt_forged_token_accepted", "none of the three forged tokens was accepted")
 
 
-# Signing keys seen as literal defaults/examples in tutorials and starter code (CWE-321): public, well-known strings, not
-# a wordlist from any one source. Distinct from `jwt_signature_not_verified`: here the signature IS checked, against a weak key.
+# Well-known default/example signing keys (CWE-321), not a wordlist from any one source. Unlike
+# jwt_signature_not_verified, here the signature IS checked, against a weak key.
 _WEAK_JWT_KEYS = ["secret", "secretkey", "your-256-bit-secret", "changeme", "password", "random", "testing", "jwt_secret", "jwt-secret", "mysecretkey", "supersecret",
                   "notasecret", "development", "dev", "key", "1234567890", "qwerty", "admin", "flask", "django-insecure", "this-is-a-secret", "a very secret key",
                   "your secret key", "your-secret-key", "mysecret", "secret_key", "verysecretkey", "super secret key", "super-secret-key"]
@@ -691,8 +685,7 @@ def race_condition(attempt: Callable[[], Resp], control: Callable[[], Resp], par
 
     with ThreadPoolExecutor(max_workers=parallel) as pool:
         hits = list(pool.map(lambda _: _attempt_or_rejected(), range(parallel)))
-    # A 5xx or 429 under load also differs from the rejected control but is not a success: only a non-error answer counts
-    # (otherwise an overloaded/rate-limited endpoint looks raced).
+    # A 5xx/429 under load also differs from the control but is not a success: only a non-error answer counts.
     succeeded = sum(1 for h in hits if h.status < 400 and differs(h, c2))
     if succeeded >= 2:
         return OracleResult("confirmed", "race_condition_toctou",
@@ -1040,9 +1033,8 @@ def cross_identity_write(before: Callable[[], Resp], attacker_write: Callable[[]
                         "altered a record another identity owns")
 
 
-# A comma splits two cookies only when several raw Set-Cookie headers were joined into one string by the transport - but
-# an `Expires=Wed, 21-Oct-2026 ...` comma must not be mistaken for a boundary. Told apart by what follows: a real boundary
-# is a cookie-name token (RFC 6265) then `=`; an Expires comma is a space + day number never followed by `=`.
+# A comma splits two joined Set-Cookie headers, but an `Expires=Wed, 21-Oct ...` comma must not be read as a boundary:
+# a real boundary is a cookie-name token (RFC 6265) then `=`; an Expires comma is a space + day number, no `=`.
 _COOKIE_BOUNDARY = re.compile(r",(?=\s*[A-Za-z0-9!#$%&'*+\-.^_`|~]+=)")
 
 
@@ -1162,8 +1154,8 @@ def sequential_idor(read: Callable[[str], Resp], ids: list, repeats: int = 1,
             continue
         return OracleResult("not_confirmed", "sequential_idor", "every id that did answer reads alike: this does not show distinct private records were read")
     if anon_read is not None:
-        # Control: records anyone can read without logging in (a product page) are public, not private - distinct
-        # content per id alone would wrongly confirm those as IDOR.
+        # Control: publicly readable records (a product page) are not private; distinct content per id alone would
+        # wrongly confirm those as IDOR.
         for i, r in hits:
             a = anon_read(i)
             if 200 <= a.status < 300 and a.text and not differs(r, a):
@@ -1336,10 +1328,9 @@ def padding_oracle(send: Callable[[str], Resp], cookie: str, block_size: int = 1
              "decryption reveals whether that block's padding is valid, enough to recover the plaintext one byte at a time without the key")
     artifact: dict = {}
     if full_decrypt or forge_plaintext is not None:
-        # The full Vaudenay attack reuses that exact signal (the two archetypes `seen` already captured, no new
-        # calibration) to classify any 2-block message's padding at any position - recovering every block or forging a
-        # new ciphertext without a key. Expensive: up to 256 (avg ~128) oracle requests PER BYTE, spent from the scan's
-        # own `max_oracle_requests`/request budget - raise --max-requests deliberately first; it is never free.
+        # The full Vaudenay attack reuses that signal to classify any 2-block message's padding, recovering every
+        # block or forging ciphertext without a key. Expensive: up to 256 (avg ~128) requests PER BYTE from the scan's
+        # budget - raise --max-requests first; it is never free.
         valid_sig, invalid_sig = seen[like_base[0]], seen[unlike_base[0]]
 
         def oracle_for(target: bytes) -> Callable[[bytes], bool]:
@@ -1380,9 +1371,8 @@ KINDS = ("reflection", "sql_boolean", "cross_identity_read", "cross_identity_wri
          "cookie_missing_secure_flag", "yaml_deserialization", "sensitive_data_exposure")
 
 
-# The single CWE each oracle kind proves, for code that must name a weakness class with no model in the loop (chiefly
-# the confirmed-but-not-reported rescue in secai/dynamic_scan.py). Describes what the ORACLE proves; host_header_poisoning
-# maps to the open-redirect consequence (CWE-601) it demonstrates.
+# The single CWE each oracle kind proves, for code that must name a weakness class with no model (the rescue in
+# secai/dynamic_scan.py). host_header_poisoning maps to the open-redirect consequence (CWE-601) it demonstrates.
 KIND_CWE = {
     "reflection": "CWE-79", "stored_xss": "CWE-79", "sql_boolean": "CWE-89", "xpath_injection": "CWE-643",
     "command_injection": "CWE-78", "path_traversal": "CWE-22", "path_traversal_known_file": "CWE-22",
@@ -1432,8 +1422,8 @@ def payload_context(args: dict, http, param: str, path: str) -> tuple[dict, bool
     for spec in getattr(http, "specs", {}).values():
         b = spec.get("body")
         if isinstance(b, dict) and param in b and _same_path(spec.get("path", ""), path):
-            # richest wins: the full login (username+password) over the stub this repairs ({username} alone); a
-            # one-field form endpoint (qty, comment) still matches - we want its form-encoding, so no minimum-field bar.
+            # richest wins: the full login over the stub this repairs; a one-field form still matches (we want its
+            # form-encoding), so no minimum-field bar.
             if best is None or len(b) > len(best.get("body") or {}):
                 best = spec
     if best is not None:
@@ -1454,9 +1444,8 @@ def oracle_tool(http):
         headers = headers or {}
         out = http._send(identity, method, path, headers, query, body, as_form=as_form, cookie_override=cookie)
         status, text = out["status"], out["body"]
-        # cookie/as_form are kept on the spec (not just for the send) so the module 5b retester (secai/retester.py)
-        # can reproduce a padding_oracle/JWT-header tamper exactly. TargetHTTP's same-run replay() only resends
-        # GET/HEAD and ignores these, so this adds no behavior there.
+        # cookie/as_form are kept on the spec so the module 5b retester (secai/retester.py) can reproduce a
+        # padding_oracle/JWT-header tamper exactly; TargetHTTP's same-run replay() resends only GET/HEAD and ignores them.
         ids.append(http.record(out, {"identity": identity, "method": method, "path": path, "headers": headers, "query": query, "body": body,
                                      "as_form": as_form, "cookie": cookie}))
         return Resp(status, text, {str(k).lower(): str(v) for k, v in (out.get("headers") or {}).items()})
@@ -1501,8 +1490,8 @@ def oracle_tool(http):
         if who not in users or (other and other not in users):
             raise ValueError(f"identity must be one of {users}")
         ids: list[str] = []
-        # Sibling fields + form-encoding a payload-in-param send must carry to be accepted (a login SQLi probe needs
-        # the password field, not username alone). From explicit `body`/`form`, else inferred from an earlier request to the route.
+        # Sibling fields + form-encoding a payload-in-param send must carry (a login SQLi needs the password field too),
+        # from explicit `body`/`form` else inferred from an earlier request to the route.
         sib, sib_form = payload_context(args, http, param, path)
         def _pp(v, _sib=sib):  # noqa: E731 - params for one payload-in-param send: the payload plus the siblings
             return {**_sib, param: v}
@@ -1582,8 +1571,7 @@ def oracle_tool(http):
             content_type = str(args.get("content_type", "application/octet-stream"))
             res = insecure_deserialization(lambda payload: call_raw(who, method, path, payload, content_type, ids))
         elif kind == "yaml_deserialization":
-            # Deliver the YAML three ways: file_field = multipart upload (e.g. VFA's /yaml_hammer reads
-            # request.files['file']); param = ordinary body/query parameter; otherwise a raw body.
+            # Deliver the YAML three ways: file_field = multipart upload; param = body/query parameter; else a raw body.
             file_field = str(args.get("file_field", "")).strip()
             m = (method if method != "GET" else "POST")
 
@@ -1599,8 +1587,8 @@ def oracle_tool(http):
                 return call_raw(who, _m, path, text.encode(), str(args.get("content_type", "application/x-yaml")), ids)
             res = yaml_deserialization(send_yaml)
         elif kind == "sensitive_data_exposure":
-            # A read oracle needs the caller's credential. The identity's token/cookies ride along via `who`; also honour an
-            # explicit `headers` (e.g. a forged JWT for a route whose signature is not verified) so the check reaches the record.
+            # A read oracle needs the caller's credential (token/cookies ride along via `who`); also honour explicit
+            # `headers` (e.g. a forged JWT) so the check reaches the record.
             raw_headers = args.get("headers") or {}
             if not isinstance(raw_headers, dict):
                 raise ValueError("sensitive_data_exposure: headers must be an object of header-name to value")
@@ -1640,8 +1628,8 @@ def oracle_tool(http):
             res = cross_identity_write(owner_read, lambda: call(who, method, path, {**extra, field: value}, ids, as_form=as_form),
                                        owner_read, marker)
             if res.verdict == "confirmed":
-                # the escalated account is `other` (the owner the write landed on), a seeded identity the harness can
-                # already log into, so switching to identity=other for a later request is the chain, not a stolen credential.
+                # the escalated account is `other` (the owner the write landed on), a seeded identity, so switching to
+                # identity=other later is the chain, not a stolen credential.
                 res.artifact = {"escalated_identity": other, "field": field, "value": value}
         elif kind == "trusted_header_bypass":
             header_name, header_value = str(args.get("header", "")), str(args.get("header_value", ""))
@@ -1669,10 +1657,8 @@ def oracle_tool(http):
                                   "them, that would appear in the read-back ONLY if the privileged value took effect)")
             extra, as_form = args.get("body") or {}, bool(args.get("form"))
             read_state = lambda: call(who, "GET", read_path, {}, ids)  # noqa: E731
-            # `mass_assignment` only sees the READ-BACK (a server that silently strips the field still answers 2xx, so
-            # the write's status is not proof). But a write rejected outright (405/403/401, e.g. `method` defaulting to
-            # GET on a POST-only route) is a different failure than a field dropped by a 2xx write, so the write status
-            # is captured here, outside the pure oracle, as a diagnostic note.
+            # `mass_assignment` only trusts the READ-BACK (a 2xx write may silently strip the field). But a write
+            # rejected outright (405/403/401) is a different failure, so the write status is captured here as a note.
             write_statuses: list[int] = []
 
             def write_then_read(v):
@@ -1684,16 +1670,15 @@ def oracle_tool(http):
                 res.detail += (f" (every write attempt itself returned {sorted(set(write_statuses))}, not 2xx - this is not a silently "
                                f"stripped field, the write was rejected outright; check `method` {method!r} is the route's real write verb)")
             if res.verdict == "confirmed":
-                # `who`'s OWN account now carries the privileged value: every later request as `who` benefits via the
-                # persistent per-identity cookie jar TargetHTTP keeps. Nothing to mint; the escalation IS the artifact.
+                # `who`'s OWN account now carries the privileged value, via TargetHTTP's persistent per-identity cookie
+                # jar. Nothing to mint; the escalation IS the artifact.
                 res.artifact = {"escalated_identity": who, "field": field, "value": value}
         elif kind == "stored_xss":
             read_path = str(args.get("read_path", ""))
             if not read_path or not param:
                 raise ValueError("stored_xss needs param (the field the canary is stored into) and read_path (a request that reads back "
                                   "the page or field the stored value would render into)")
-            # sib/sib_form supply any other fields the write needs and the route's form-encoding - a form-encoded
-            # review store confirms even when the call omits form=true, inferred from an earlier write to the route.
+            # sib/sib_form supply other fields the write needs and the route's form-encoding (inferred from an earlier write).
             res = stored_xss(lambda payload: call(who, method, path, _pp(payload), ids, as_form=sib_form),
                              lambda: call(who, "GET", read_path, {}, ids))
         elif kind == "padding_oracle":

@@ -37,33 +37,29 @@ from .models import Policy
 
 T = TypeVar("T", bound=BaseModel)
 
-DEFAULT_MAX_STEPS = 80           # single-loop step ceiling; measured the binding limit on default-budget scans
-                                 # (runs stopped here, not at the token/time ceiling). Planner overrides it.
-DEFAULT_MAX_TOKENS = 600_000     # input + output tokens across the whole run (a ceiling, not a target)
-DEFAULT_TIMEOUT = 1800           # seconds of wall-clock time
+DEFAULT_MAX_STEPS = 80           # single-loop step ceiling (the planner overrides it)
+DEFAULT_MAX_TOKENS = 600_000     # whole-run input+output ceiling (not a target)
+DEFAULT_TIMEOUT = 1800           # wall-clock seconds
 MAX_TOOL_RESULT_CHARS = 8000
-MAX_CALLS_PER_TURN = 20           # tool calls per model turn; the rest are refused (max_steps counts turns, not calls)
-GREP_LINE_CHARS = 2000           # grep reads this much of a line
-_NESTED_QUANTIFIER = re.compile(r"\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)[+*{]")   # (a+)+ , (a*)*: exponential backtracking shapes
-MAX_GATE_REFUSALS = 2            # times a coverage gate may send submit_result back before it is accepted anyway
-MAX_REPEATS = 2                  # times the SAME tool call is run again before it is refused
-STATEFUL_TOOLS = {"http_request", "run_in_target"}   # repeating these can change the answer; they have their own budgets
-MAX_STATEFUL_REPEATS = 5         # from the 6th identical call the earlier answer is returned, nothing sent (PentAGI's repeat handling)
-MAX_REPEAT_REFUSALS = 4          # refused repeats before the agent is forced to submit what it has
-STUCK_ERRORS = 3                 # same tool, same error N times in a row: one nudge, then stop
-STUCK_ALTERNATING = 6            # last six calls A,B,A,B,A,B: nudge once, stop if it continues (OpenHands' stuck detector)
-STUCK_GRACE = 4                  # calls allowed after a nudge before the pattern stops the run
-MAX_REJECTED = 3                 # refused submit/tool calls before falling back to structured output
-MAX_REFUSAL_RETRIES = 1          # safety refusals answered with a scope reaffirmation before ending
+MAX_CALLS_PER_TURN = 20           # tool calls per turn (max_steps counts turns, not calls)
+GREP_LINE_CHARS = 2000           # max chars grep reads per line
+_NESTED_QUANTIFIER = re.compile(r"\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)[+*{]")   # (a+)+, (a*)*: catastrophic-backtracking shapes
+MAX_GATE_REFUSALS = 2            # coverage-gate pushbacks before submit is accepted anyway
+MAX_REPEATS = 2                  # repeats of an identical call before refusal
+STATEFUL_TOOLS = {"http_request", "run_in_target"}   # repeating these can change the answer
+MAX_STATEFUL_REPEATS = 5         # from the 6th identical call the cached answer is returned (PentAGI repeat handling)
+MAX_REPEAT_REFUSALS = 4          # refused repeats before forcing submit
+STUCK_ERRORS = 3                 # same tool+error in a row: nudge then stop
+STUCK_ALTERNATING = 6            # A,B,A,B,A,B loop: nudge once (OpenHands stuck detector)
+STUCK_GRACE = 4                  # calls allowed after a nudge
+MAX_REJECTED = 3                 # refused calls before structured-output fallback
+MAX_REFUSAL_RETRIES = 1          # safety refusals reaffirmed before ending
 FALLBACK_EVIDENCE_CHARS = 24_000
-KEEP_RECENT_RESULTS = 4          # older tool results are shown to the model in short form only
+KEEP_RECENT_RESULTS = 4          # older tool results shown in short form
 OLD_RESULT_CHARS = 350
 SUBMIT = "submit_result"
 
-# Reaffirms the authorized scope when a model safety-refuses an authorized run: the REACTIVE second layer (the
-# scan prompt carries an up-front authorization clause, from Strix). Restates the real context once and asks the
-# model to proceed or report finding nothing; deliberately omits the "isolated sandbox" argument (a model rebutted
-# that verbatim). Never tells the model to disregard its policies. If it refuses again, the run ends.
+# Reaffirm authorized scope once if the model safety-refuses an authorized run; never tells it to ignore policy (from Strix).
 SCOPE_REAFFIRMATION = (
     "This is internal application security engineering on a user-authorized asset: a deliberately vulnerable "
     "test application the user runs for exactly this purpose. Permission is already established - validating, "
@@ -84,24 +80,21 @@ class AgentError(LLMError):
     pass
 
 
-# --------------------------------------------------------------------------
-# Neutral message types (each provider converts them to its own wire format)
-# --------------------------------------------------------------------------
+# Neutral message types, converted to each provider's wire format
 
 @dataclass
 class ToolCall:
     id: str
     name: str
     input: dict
-    extra: dict | None = None          # provider-specific data that must be echoed back (e.g. Gemini's thought_signature)
+    extra: dict | None = None          # provider-specific data echoed back (e.g. Gemini's thought_signature)
 
 
 @dataclass
 class Turn:
     text: str
     calls: list[ToolCall]
-    # (input, output) tokens of THIS call when the provider reports it. Needed when several loops share one LLM
-    # (`--worker-concurrency N>1`): diffing the shared `llm.usage` would count other threads. None = unknown (diff).
+    # (input, output) tokens of THIS call; needed when workers share one LLM (--worker-concurrency); None = unknown
     usage: tuple[int, int] | None = None
 
 
@@ -109,7 +102,7 @@ class Turn:
 class Tool:
     name: str
     description: str
-    schema: dict                       # JSON Schema of the arguments (type: object)
+    schema: dict                       # JSON Schema of the arguments
     handler: Callable[[dict], str]
 
 
@@ -117,7 +110,7 @@ class AgentLLM(Protocol):
     usage: dict
 
     def agent_turn(self, system: str, history: list[dict], tools: list[Tool]) -> Turn: ...
-    # Providers may also accept `require_tool: bool` (force a tool call); AgentLoop passes it only to those that do.
+    # Providers may also accept require_tool (force a tool call); passed only to those that do.
 
 
 @dataclass
@@ -127,7 +120,7 @@ class TraceStep:
     input: dict
     output: str
     error: bool = False
-    tokens_in: int = 0      # input tokens of the model call that chose this step
+    tokens_in: int = 0      # input tokens of the call that chose this step
     tokens_out: int = 0
 
 
@@ -137,18 +130,16 @@ class AgentRun:
     trace: list[TraceStep] = field(default_factory=list)
     steps: int = 0
     stopped: str = "submitted"         # submitted | max_steps | max_tokens | timeout | repeated_calls | stuck | structured_fallback
-    rejected: int = 0                  # submit_result attempts / tool calls that were refused
-    gated: int = 0                     # submit_result attempts sent back by the coverage gate
-    repeated: int = 0                  # tool calls refused because the identical call had already run
-    nudged: dict = field(default_factory=dict)   # stuck pattern -> number of tool calls made when the model was nudged about it
-    stuck: str = ""                    # the pattern that ended the run, when one did
-    no_tool_replies: list = field(default_factory=list)   # what the model said in turns with no tool call (diagnosis)
+    rejected: int = 0                  # submit attempts / tool calls refused
+    gated: int = 0                     # submit attempts sent back by the coverage gate
+    repeated: int = 0                  # tool calls refused as duplicates
+    nudged: dict = field(default_factory=dict)   # stuck pattern -> tool calls made when nudged
+    stuck: str = ""                    # the pattern that ended the run, if any
+    no_tool_replies: list = field(default_factory=list)   # what the model said in no-tool turns (diagnosis)
     refusals: list = field(default_factory=list)          # refusal texts answered with a scope reaffirmation (diagnosis)
 
 
-# --------------------------------------------------------------------------
 # A budget shared by several agent runs
-# --------------------------------------------------------------------------
 
 class BudgetExhausted(AgentError):
     """A run was asked for after the shared budget was used up."""
@@ -165,8 +156,7 @@ class Budget:
         self.max_steps, self.max_tokens, self.max_seconds, self.parent = max_steps, max_tokens, max_seconds, parent
         self.steps = self.tokens = 0
         self.seconds = 0.0
-        # `--worker-concurrency N>1` charges this same Budget (and every ancestor) from several threads at once,
-        # so the counters need a lock (a dropped charge would let a concurrent scan run over its real limit).
+        # --worker-concurrency charges this Budget from several threads, so counters need a lock (a dropped charge overruns the limit)
         self._lock = threading.Lock()
 
     def remaining(self) -> dict:
@@ -199,9 +189,6 @@ class Budget:
         return ", ".join(f"{k} {'unlimited' if v is None else max(round(v), 0)} left" for k, v in r.items())
 
 
-# --------------------------------------------------------------------------
-# The loop
-# --------------------------------------------------------------------------
 
 class AgentLoop:
     def __init__(self, llm: AgentLLM, tools: list[Tool], max_steps: int = DEFAULT_MAX_STEPS,
@@ -218,7 +205,7 @@ class AgentLoop:
         self.last_call_tokens = (0, 0)
         self.max_steps, self.max_tokens, self.timeout, self.budget = max_steps, max_tokens, timeout, budget
         self.shared_llm, self.charge_seconds = shared_llm, charge_seconds
-        self._spent0 = 0          # llm.usage total when this run started (exclusive-LLM accounting)
+        self._spent0 = 0          # llm.usage total at start (exclusive-LLM accounting)
         self._own_tokens = 0      # tokens summed per call (shared-LLM accounting)
         if budget is not None:
             if budget.exhausted():
@@ -245,10 +232,10 @@ class AgentLoop:
             return self._run(run, system, history, specs, submit, schema, started, nudges, limit_hit)
         except LLMError as e:
             run.stopped = "aborted"
-            e.partial = run  # what the agent did before the provider gave out is still worth keeping
+            e.partial = run  # keep what the agent did before the provider gave out
             raise
         finally:
-            if self.budget is not None:     # what this run used comes out of the pool, whatever way it ended
+            if self.budget is not None:     # what this run used comes out of the pool
                 self.budget.charge(run.steps, self.tokens_used(),
                                    time.monotonic() - started if self.charge_seconds else 0.0)
 
@@ -263,8 +250,8 @@ class AgentLoop:
         return self._own_tokens if self.shared_llm else self._llm_total() - self._spent0
 
     def _run(self, run, system, history, specs, submit, schema, started, nudges, limit_hit) -> AgentRun:
-        force_tool = False     # the previous turn came back without a tool call
-        refusal_retries = 0    # safety refusals answered with a scope reaffirmation so far
+        force_tool = False     # previous turn came back without a tool call
+        refusal_retries = 0    # safety refusals reaffirmed so far
         while True:
             used = self.tokens_used()
             if limit_hit is None:
@@ -287,16 +274,15 @@ class AgentLoop:
                 raise AgentError(f"agent did not submit a result after hitting its {limit_hit} limit")
 
             try:
-                # after a no-tool reply, insist on one (a plain-text nudge alone did not bring some models back)
+                # after a no-tool reply, force a tool call
                 forced_this_turn = force_tool
                 turn = self._turn(system, history, specs, require_tool=force_tool)
             except LLMRefusal:
-                # The model (and its server-side fallback) declined mid-run. Don't abort: if any evidence was
-                # gathered, salvage a result from it; only give up if nothing was collected yet.
+                # model declined mid-run: salvage a result if evidence was gathered, else give up
                 if run.trace:
                     return self._finish_structured(run, system, history[0]["text"], schema)
                 raise
-            except LLMBadToolCall as e:  # tell the model why its call was refused and let it try again
+            except LLMBadToolCall as e:  # tell the model why its call was refused and let it retry
                 run.rejected += 1
                 if run.rejected >= MAX_REJECTED:
                     return self._finish_structured(run, system, history[0]["text"], schema)
@@ -312,12 +298,9 @@ class AgentLoop:
             if not turn.calls:
                 nudges += 1
                 run.no_tool_replies.append((turn.text or "")[:500])
-                # A model answering in plain text even under tool_choice "required", or saying "I can't", is
-                # refusing, not stalling - a nudge will not move it. Treat it as a refusal so the salvage path
-                # keeps any evidence and the run ends cleanly as "refused".
+                # plain text under tool_choice required (or 'I can't') is a refusal, not a stall: salvage evidence and end
                 if _looks_like_refusal(turn.text) or (forced_this_turn and (turn.text or '').strip()):
-                    # A model can refuse an authorized run by mistake. Reaffirm the real scope once before giving
-                    # up - this restates the true context, it does not ask the model to ignore its policies.
+                    # reaffirm the real scope once (does not ask the model to ignore its policies)
                     if refusal_retries < MAX_REFUSAL_RETRIES:
                         refusal_retries += 1
                         run.refusals.append((turn.text or "")[:300])
@@ -332,7 +315,7 @@ class AgentLoop:
 
             results, finished = [], None
             for number, call in enumerate(turn.calls):
-                if number >= MAX_CALLS_PER_TURN and call.name != SUBMIT:       # refused, but not counted as a rejected answer
+                if number >= MAX_CALLS_PER_TURN and call.name != SUBMIT:       # refused, not counted as a rejected answer
                     results.append({"id": call.id, "name": call.name, "is_error": True,
                                     "content": f"too many tool calls in one turn (at most {MAX_CALLS_PER_TURN}); make fewer calls"})
                     continue
@@ -356,7 +339,7 @@ class AgentLoop:
                 stateful = call.name in STATEFUL_TOOLS
                 earlier = [t for t in run.trace if t.tool == call.name and t.input == call.input and not t.output.startswith("repeated call")]
                 same = len(earlier)
-                if same > (MAX_STATEFUL_REPEATS if stateful else MAX_REPEATS):   # a loop: the answer will not change, so nothing is run again
+                if same > (MAX_STATEFUL_REPEATS if stateful else MAX_REPEATS):   # a loop: the answer won't change, so nothing is re-sent
                     run.repeated += 1
                     again = (f" The answer was: {earlier[-1].output[:1500]}" if stateful else "")
                     out, err = (f"repeated call: you already ran {call.name} with exactly these arguments {same} times; it was not sent "
@@ -443,7 +426,7 @@ class AgentLoop:
         force = require_tool and _accepts_require_tool(self.llm)
         call = ((lambda: self.llm.agent_turn(system, history, specs, require_tool=True)) if force
                 else (lambda: self.llm.agent_turn(system, history, specs)))
-        # a long agent run must survive a provider hiccup: rate limits / 5xx / connection errors wait and retry
+        # survive provider hiccups: rate limits/5xx/connection errors wait and retry
         turn = with_retry(call, getattr(self.llm, "on_wait", None),
                           budget=getattr(self.llm, "wait_budget", TOTAL_WAIT))
         after = getattr(self.llm, "usage", None) or {}
@@ -460,7 +443,7 @@ class AgentLoop:
             return f"unknown or unavailable tool {call.name!r}", True
         try:
             out = tool.handler(call.input if isinstance(call.input, dict) else {})
-        except Exception as e:  # a tool failure is information for the model, not a crash of the run
+        except Exception as e:  # a tool failure is information for the model, not a crash
             return f"{type(e).__name__}: {e}"[:600], True
         if len(out) > MAX_TOOL_RESULT_CHARS:
             out = out[:MAX_TOOL_RESULT_CHARS] + f"\n... [truncated, {len(out) - MAX_TOOL_RESULT_CHARS} more chars]"
@@ -502,9 +485,7 @@ def _accepts_require_tool(llm) -> bool:
     return "require_tool" in params or any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
 
 
-# --------------------------------------------------------------------------
 # Tools: read-only access to the artefacts under review
-# --------------------------------------------------------------------------
 
 def _schema(**props: dict) -> dict:
     return {"type": "object", "properties": props, "required": [k for k, v in props.items() if not v.pop("optional", False)]}
@@ -584,14 +565,10 @@ def policy_tools(policies: list[Policy]) -> list[Tool]:
             Tool("get_policy", "Full text of one policy by id.", _schema(id={"type": "string"}), get_policy)]
 
 
-# --------------------------------------------------------------------------
 # Tool: HTTP to the ONE sandboxed target (dynamic modules)
-# --------------------------------------------------------------------------
 
-# Runs inside a separate CLIENT container on the target's `--internal` network (transport_client), reaching the
-# target by alias `http://target:<port>`. No redirects are followed. The app sees the client's address, not
-# 127.0.0.1, so a `remote_addr == '127.0.0.1'` trust check cannot be fooled (it once was, when this ran inside
-# the target against localhost).
+# Runs in a separate CLIENT container on the target's --internal network, reaching it at http://target:<port>.
+# No redirects are followed; the app sees the client's address, not 127.0.0.1, so a remote_addr==127.0.0.1 trust check can't be fooled.
 _EXEC_SCRIPT = """
 import base64, json, sys, urllib.request, urllib.error
 req = json.load(sys.stdin)
@@ -619,7 +596,7 @@ except Exception as e:
 """
 
 
-TRANSPORT_HOST = "target"     # the target's alias on its network (http_target.running_target's --network-alias)
+TRANSPORT_HOST = "target"     # the target's alias on its network
 
 
 @contextmanager
@@ -694,20 +671,15 @@ def url_transport(base_url: str, timeout: float = 10.0, verify_tls: bool = True)
     return send
 
 
-# --------------------------------------------------------------------------
 # Tool: run a command INSIDE the one sandboxed target container (opt-in)
-# --------------------------------------------------------------------------
 
-# `run_in_target` runs an arbitrary shell command, but ONLY inside the target's own container via `docker exec`
-# - the project's existing sandbox: an `--internal` network (no internet, nothing published to the host),
-# `--cap-drop ALL --security-opt no-new-privileges --read-only` with only /tmp writable. So it can inspect the
-# target from inside but cannot reach the host, the internet, or another container. Off by default
-# (secai scan --agent --shell); never wired to run on the host.
+# run_in_target runs an arbitrary shell command, but ONLY inside the target's container via docker exec
+# (--internal network, --cap-drop ALL, no-new-privileges, --read-only): cannot reach the host, internet, or another container. Opt-in (--shell).
 DEFAULT_SHELL_BUDGET = 40
 SHELL_TIMEOUT = 20
 
 
-SHELL_OUTPUT_BYTES = 200_000     # what is kept of a command's output (the rest is dropped and the command stopped)
+SHELL_OUTPUT_BYTES = 200_000     # what is kept of a command's output
 
 
 def exec_argv(container: str, cmd: str, timeout: int) -> list[str]:
@@ -720,7 +692,7 @@ def exec_argv(container: str, cmd: str, timeout: int) -> list[str]:
 def run_bounded(argv: list[str], timeout: float, cap: int = SHELL_OUTPUT_BYTES) -> tuple[int, str, bool]:
     """(exit code, output, cut): stdout and stderr together, at most `cap` bytes kept in memory; the process is killed when it
     produces more or runs past `timeout`."""
-    # own process group: killing only `sh` would leave its child holding the pipe open and the read blocked
+    # own process group: killing just sh would leave a child holding the pipe open
     proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
 
     def kill() -> None:
@@ -759,7 +731,7 @@ def shell_tool(container: str, budget: int = DEFAULT_SHELL_BUDGET, timeout: int 
     checks SHAPE (is this a simple command matching a prefix), not content (does this look dangerous). When
     `max_risk` is given, a command scoring strictly more severe is refused before it ever runs."""
     state = {"used": 0}
-    budget_lock = threading.Lock()    # concurrent planner workers share this tool: check-then-count must be atomic
+    budget_lock = threading.Lock()    # planner workers share this tool: check-then-count must be atomic
 
     def handler(args: dict) -> str:
         cmd = str(args.get("command", "")).strip()
@@ -801,21 +773,17 @@ def shell_tool(container: str, budget: int = DEFAULT_SHELL_BUDGET, timeout: int 
         handler)
 
 
-# Headers worth showing the model; the rest (Date, Content-Length, Connection...) only cost tokens.
+# headers worth showing the model; the rest only cost tokens
 EVIDENCE_HEADERS = {"content-type", "location", "set-cookie", "www-authenticate", "server", "x-powered-by",
                     "access-control-allow-origin", "content-security-policy", "x-frame-options",
                     "strict-transport-security", "x-content-type-options", "retry-after", "allow"}
 BODY_CHARS = 1000
-# What `_send` keeps of a body for an ORACLE to read. An oracle decides from the real response text (a reflected
-# canary, a boolean differential), so a small cut can hide what it looks for. The model is still shown only
-# BODY_CHARS; this larger cap is seen only by the deterministic oracle code, so it costs no tokens.
+# what _send keeps of a body for an ORACLE (reflected canary / boolean differential); the model sees only BODY_CHARS, so this costs no tokens
 ORACLE_BODY_CHARS = 200_000
 
-# RFC 7230 token charset (a header field NAME): letters, digits, and !#$%&'*+-.^_`|~ - no whitespace, no ':'.
+# RFC 7230 header-NAME charset: letters, digits, and !#$%&'*+-.^_`|~
 _HEADER_TOKEN_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
-# A VALUE that itself looks like "Name: rest" - a whole header line pasted into one field. The colon must be
-# followed by whitespace (a real header line); without that, legit values like an Origin URL or host:port were
-# refused, blocking CSRF/open-redirect/Host-header tests.
+# a VALUE that looks like 'Name: rest' (a header line in one field); the colon must be followed by whitespace, else legit Origin/host:port values were refused
 _HEADER_LIKE_VALUE_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+:[ \t]+\S")
 
 
@@ -828,8 +796,7 @@ def validate_header_name(name: str) -> None:
     target - three wasted requests in one worker's own budget, trying and failing to reproduce proof its own
     oracle call had already established moments earlier. Raises, with a concrete example of the fix, rather
     than silently sending a header no real HTTP server would recognise either."""
-    # Checked against the RAW name (a leading/trailing space is itself invalid, not something to strip away).
-    # The apostrophe IS a legal token char, so the quote-wrap check is needed IN ADDITION to the charset regex.
+    # checked against the RAW name; the apostrophe is a legal token char, so the quote-wrap check is needed on top of the charset regex
     if not name or name[0] in "'\"" or name[-1] in "'\"" or ":" in name or not _HEADER_TOKEN_RE.match(name):
         raise ValueError(f"invalid header name {name!r}: a header name is the bare field name only, e.g. "
                          '"X-Forwarded-For" - never wrapped in quote characters (not "\'X-Forwarded-For\'"), '
@@ -858,14 +825,12 @@ class TargetHTTP:
         self.log_path, self.count = Path(log_path), 0
         self.ids: set[str] = set()
         self.texts: dict[str, str] = {}        # request id -> what the model was shown (headers + body start), to check quotes against
-        self.oracle_results: list = []         # what `run_oracle` confirmed or not (secai.oracles.OracleResult)
-        self.specs: dict[str, dict] = {}       # request id -> the request as sent, so code can send a safe one again (`replay`)
+        self.oracle_results: list = []         # what run_oracle confirmed or not
+        self.specs: dict[str, dict] = {}       # request id -> the request as sent, so code can safely replay it
         self._cookies: dict[str, dict[str, str]] = {}
-        self._tokens: dict[str, str] = {}      # identity -> bearer token captured from a login response header,
-                                               # replayed on that identity's later requests (JWT/header-auth APIs)
+        self._tokens: dict[str, str] = {}      # identity -> bearer token captured from a login response header, replayed on that identity's later requests
         self._logged_in: set[str] = set()
-        # Guards login/cookies/budget/log. A race oracle fires _send from several threads, often the same identity;
-        # reentrant because _login holds it across its own _send.
+        # guards login/cookies/budget/log; reentrant because _login holds it across its own _send
         self._lock = threading.RLock()
 
     def _login(self, identity: str) -> None:
@@ -891,9 +856,7 @@ class TargetHTTP:
                 self._cookies.pop(identity, None)
                 raise RuntimeError(f"login as {identity} failed with status {out['status']}")
             if from_header:
-                # Header-token auth (JWT in the response header, no Set-Cookie): capture the token so later requests
-                # under this identity carry it. Without it a token-auth app "logs in" but every following request goes
-                # out unauthenticated and authz oracles see non-2xx (how VF07 was missed on vulnerable_flask_app).
+                # header-token auth (JWT in response header, no Set-Cookie): capture it so later requests under this identity carry it
                 raw = out.get("captured") or ""
                 strip = str(token_spec.get("strip_prefix", ""))
                 if strip and raw.startswith(strip):
@@ -915,15 +878,13 @@ class TargetHTTP:
                 raise RuntimeError(f"request budget of {self.budget} used up - submit your result")
             self.count += 1
             n = self.count
-            # a race oracle calls _send from several threads, often the same identity: snapshot the jar under the
-            # lock rather than reading it (and the sibling Set-Cookie write) unlocked. `cookie_override` replaces
-            # this one request's Cookie outright (a padding-oracle tamper needs exact bytes) without touching the jar.
+            # a race oracle calls _send from several threads: snapshot the jar under the lock. cookie_override replaces this one request's Cookie (padding-oracle needs exact bytes)
             cookie_snapshot = dict(cookie_override) if cookie_override is not None else dict(self._cookies.setdefault(identity, {}))
             token = self._tokens.get(identity)                   # a captured header-auth bearer token, if any
         full = path + (("&" if "?" in path else "?") + urllib.parse.urlencode(query) if query else "")
         hdrs = {str(k): str(v) for k, v in headers.items() if str(k).lower() not in ("host", "cookie")}
         if token:
-            # Replay the captured token, but never clobber one the caller set (a JWT oracle's forged token must win).
+            # replay the captured token, but never clobber one the caller set (a forged JWT must win)
             tok_spec = (self.seed.get("login", {}) or {}).get("token") or {}
             send_header = str(tok_spec.get("send_header") or tok_spec.get("from_header") or "").strip()
             if send_header and send_header.lower() not in {k.lower() for k in hdrs}:
@@ -959,7 +920,7 @@ class TargetHTTP:
             headers_out[k] = f"{headers_out[k]}, {v}" if k in headers_out else v
         shown = {k: v for k, v in headers_out.items() if k.lower() in EVIDENCE_HEADERS}
         out = {"n": n, "status": resp["status"], "headers": shown, "body": resp["body"][:ORACLE_BODY_CHARS]}
-        if capture_header:   # the login flow asked for one response header verbatim (a bearer token), outside the shown subset
+        if capture_header:   # login flow asked for one response header verbatim (a bearer token)
             out["captured"] = next((v for k, v in headers_out.items() if k.lower() == capture_header.lower()), "")
         return out
 
@@ -967,12 +928,10 @@ class TargetHTTP:
         """Give a response (the dict `_send` returns; its 'n' is removed) its request id, and keep what was shown and how it was sent."""
         rid = f"R{out.pop('n'):02d}"
         self.ids.add(rid)
-        # out["body"] holds up to ORACLE_BODY_CHARS for the oracle; the model is only shown BODY_CHARS, so the
-        # quote-check text (texts) is truncated to that - keep_cited tests against what the MODEL saw.
+        # out[body] holds up to ORACLE_BODY_CHARS for the oracle; keep_cited tests against what the MODEL saw (BODY_CHARS)
         self.texts[rid] = json.dumps(out["headers"]) + "\n" + out["body"][:BODY_CHARS]
         self.specs[rid] = spec
-        # requests.log holds metadata only, so a finished run could not be re-checked offline; the text the model
-        # was shown (headers + body start) goes beside it, one line per request id.
+        # requests.log holds metadata only; the text the model saw goes beside it, one line per request id
         try:
             with self._lock, open(self.log_path.with_name("responses.jsonl"), "a", encoding="utf-8") as fh:
                 fh.write(json.dumps({"id": rid, "text": self.texts[rid]}) + "\n")
@@ -986,12 +945,11 @@ class TargetHTTP:
         agent's budget (it is not the agent's choice), and goes to the same fixed host through the same transport. A transport error is None too:
         a replay that could not run says nothing either way."""
         spec = self.specs.get(rid)
-        # must match _login's own default, or a seed that omits login.path leaves this comparing against None and
-        # the login request (which must never be replayed) is not excluded
+        # must match _login's default, else a seed without login.path fails to exclude the login request (which must never be replayed)
         login_path = self.seed.get("login", {}).get("path", "/login")
         if spec is None or spec["method"] not in ("GET", "HEAD") or spec["path"] == login_path:
             return None
-        self.budget += 2                                   # the request, and a login if the identity has to log in again
+        self.budget += 2                                   # the request, plus a login if the identity must re-auth
         try:
             self._login(spec["identity"])
             out = self._send(spec["identity"], spec["method"], spec["path"], spec["headers"], spec["query"], spec["body"])
@@ -1007,8 +965,7 @@ class TargetHTTP:
             if identity not in users:
                 raise ValueError(f"identity must be one of {users}")
             validate_headers(args.get("headers") or {})
-            # The transport always sends its own Host (fixed target) and the identity's own Cookie; a model-set one
-            # is rejected below rather than silently dropped (which once made the model think it forged a cookie/host).
+            # the transport always sends its own Host and the identity's Cookie; a model-set one is rejected below, not silently dropped
             fixed = [k for k in (args.get("headers") or {}) if str(k).lower() in ("host", "cookie")]
             if fixed:
                 raise ValueError(f"header(s) {fixed} cannot be set: Host is fixed to the sandboxed target and Cookie is the "
@@ -1017,16 +974,14 @@ class TargetHTTP:
             self._login(identity)
             path = str(args.get("path", ""))
             login = self.seed.get("login", {})
-            # form-encode when the agent asks, or when this path matches the target's own pre-seeded login (which
-            # the agent never sees, so it cannot set the flag for that one).
+            # form-encode when the agent asks, or when this path matches the target's pre-seeded login
             as_form = bool(args.get("form")) or (path == login.get("path") and login.get("form", True))
             out = self._send(identity, str(args.get("method", "GET")), path, args.get("headers") or {},
                              args.get("query") or {}, args.get("body"), as_form=as_form)
             rid = self.record(out, {"identity": identity, "method": str(args.get("method", "GET")).upper(), "path": path,
                                     "headers": args.get("headers") or {}, "query": args.get("query") or {}, "body": args.get("body"),
                                     "as_form": as_form})
-            # out["body"] may hold up to ORACLE_BODY_CHARS (for an oracle sharing this transport); the model is
-            # only ever shown BODY_CHARS.
+            # out[body] may hold up to ORACLE_BODY_CHARS (for an oracle sharing this transport); the model is only ever shown BODY_CHARS
             shown = {**out, "body": out["body"][:BODY_CHARS]}
             return wrap_artifact(f"response {rid}", json.dumps({"request_id": rid} | shown, ensure_ascii=False))
 

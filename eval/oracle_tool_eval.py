@@ -74,9 +74,8 @@ def _transport(port: int):
     return send
 
 
-# What the agent would already have sent before forming each hypothesis: a successful login per identity, one
-# review write, one cart add. This is the history payload_context infers sibling fields / form-encoding from -
-# the agent's own earlier requests, not anything the oracle call itself carries.
+# What the agent would already have sent before each hypothesis (a login per identity, one review write, one cart add):
+# the history payload_context infers sibling fields / form-encoding from, not anything the oracle call carries.
 def _seed_history(http: TargetHTTP) -> None:
     t = http.tool()
     for who in ("alice", "bob", "admin"):
@@ -86,9 +85,8 @@ def _seed_history(http: TargetHTTP) -> None:
     t.handler({"identity": "alice", "method": "POST", "path": "/products/1/reviews", "body": {"comment": "nice"}, "form": True})
 
 
-# Each probe is the MINIMAL run_oracle call a small model realistically sends: the injectable field and the
-# facts it would already hold (identity, read_path, the other identity for an IDOR). No sibling field, no form
-# flag - those must come from the fix (explicit body/form would mask exactly what is being measured).
+# Each probe is the MINIMAL run_oracle call a small model realistically sends: the injectable field plus facts it
+# already holds (identity, read_path, other identity for IDOR). No sibling/form flag - those must come from the fix.
 def _probes() -> list[dict]:
     return [
         {"target": "V03", "args": {"kind": "sql_boolean", "method": "POST", "path": "/login", "param": "username", "base_value": "alice"}},
