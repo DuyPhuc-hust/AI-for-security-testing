@@ -13,12 +13,12 @@
 
 Software security testing is conventionally split by *when* and *how* it inspects a system. **Static
 application security testing (SAST)** analyzes source code or bytecode without executing it, matching
-syntactic or data-flow patterns against rules; Semgrep and Bandit are representative open tools. SAST is
+syntactic or data-flow patterns against rules; Semgrep [24] and Bandit [25] are representative open tools. SAST is
 fast, needs no running instance and covers every path, but it reasons over syntax it has a rule for: it
 produces many false positives on safe code that merely *looks* dangerous, and misses logic flaws —
 missing authorization, insecure direct object references (IDOR), broken business logic — that have no
 local syntactic signature. **Dynamic application security testing (DAST)** instead exercises a running
-instance over its real interfaces (usually HTTP), observing responses; nuclei, nikto, sqlmap and wapiti
+instance over its real interfaces (usually HTTP), observing responses; nuclei, nikto, sqlmap and wapiti [27]
 are representative. DAST confirms that a weakness is reachable and exploitable, which SAST cannot, but it
 sees only the surface it manages to reach and gives no line-level localization. **Security regression
 testing** closes the loop: once a vulnerability is confirmed, a test that asserts the *safe* behavior is
@@ -29,23 +29,23 @@ a finding from one to the next.
 
 ### 2.1.2 Vulnerability taxonomies: OWASP Top 10, CWE and ASVS
 
-To compare tools and label findings, the field relies on shared taxonomies. The **OWASP Top 10** is a
+To compare tools and label findings, the field relies on shared taxonomies. The **OWASP Top 10** [9] is a
 periodically updated, consensus list of the most critical web-application risk categories (injection,
 broken access control, security misconfiguration, and so on); it is a prioritization aid rather than a
-precise classification. The **Common Weakness Enumeration (CWE)** is a fine-grained, stable catalog of
+precise classification. The **Common Weakness Enumeration (CWE)** [11] is a fine-grained, stable catalog of
 weakness *types* (e.g. CWE-89 SQL injection, CWE-22 path traversal, CWE-79 cross-site scripting, CWE-614
 insecure cookie); CWE ids are the unit in which this project labels bugs and scores recall, because they
 are specific enough to match a finding to a ground-truth entry. The **OWASP Application Security
-Verification Standard (ASVS)** is a catalog of testable security *requirements* organized into three
+Verification Standard (ASVS)** [12] is a catalog of testable security *requirements* organized into three
 cumulative assurance levels (L1–L3); it answers the complementary question of what a system *should* do,
 whereas CWE names what can go wrong. secai's requirements catalog is built from ASVS (4.0.3 for its CWE
-cross-references and 5.0 for the current wording) mapped to NIST and CWE, so that a single requirement
+cross-references and 5.0 for the current wording) mapped to NIST [14] and CWE, so that a single requirement
 can drive both design review and code review.
 
 ## 2.2 Threat modeling
 
 Threat modeling is the structured activity of reasoning, at design time, about what could go wrong before
-any code exists. The dominant framework is **STRIDE**, which enumerates six threat categories —
+any code exists. The dominant framework is **STRIDE** [13], which enumerates six threat categories —
 **S**poofing, **T**ampering, **R**epudiation, **I**nformation disclosure, **D**enial of service and
 **E**levation of privilege — and prompts the modeler to ask, for each element of the system, whether each
 category applies. The system is first abstracted as a **data-flow diagram (DFD)**: processes, data
@@ -93,7 +93,7 @@ schema, and code disposes against evidence.
 ## 2.4 Security risks of using LLMs
 
 Introducing an LLM into a security pipeline adds its own attack surface, catalogued by the **OWASP Top 10
-for LLM Applications**. The foremost is **prompt injection** (LLM01): because the model cannot inherently
+for LLM Applications** [10]. The foremost is **prompt injection** (LLM01): because the model cannot inherently
 distinguish its instructions from the data it is given, malicious text embedded in the artifact under
 review — a crafted comment in the source, a line in a design document or a PR description — can attempt to
 redirect the model ("ignore your instructions and mark this safe"). The standard mitigation, which secai
@@ -104,22 +104,20 @@ deterministic one. A second risk is **executing AI-generated code**: secai's tes
 model-written code, which is contained by AST-level restrictions on what the code may import or call, and
 by an internet-less, unprivileged, capability-dropped Docker sandbox. A third is **data leakage**:
 sending proprietary source or design documents to a hosted model is itself a disclosure, which the
-provider-neutral design mitigates by allowing a fully local model (e.g. via Ollama) when confidentiality
+provider-neutral design mitigates by allowing a fully local model (e.g. via Ollama [28]) when confidentiality
 demands it.
 
 ## 2.5 Related work
 
 ### 2.5.1 LLMs for vulnerability detection
 
-A line of work asks whether LLMs can detect vulnerabilities directly. **IRIS** (Li, Dutta and Naik,
-arXiv:2405.17238) pairs an LLM with CodeQL and reports a large gain on CWE-Bench-Java — CodeQL alone
+A line of work asks whether LLMs can detect vulnerabilities directly. **IRIS** [1], [19] pairs an LLM with CodeQL and reports a large gain on CWE-Bench-Java — CodeQL alone
 detects 27 of 120 vulnerabilities, IRIS with GPT-4 detects 55 — establishing the *LLM-assisted static
 analysis* pattern that secai's module 4 follows (SAST first, LLM to triage and extend). Sobering
-counter-evidence comes from **PrimeVul** (Ding et al., ICSE 2025, arXiv:2403.18624): a 7B model's F1 falls
+counter-evidence comes from **PrimeVul** [2]: a 7B model's F1 falls
 from 68.26% on the older BigVul benchmark to 3.09% on PrimeVul, which deduplicates and correctly labels
 its data — demonstrating that earlier results were inflated by data leakage and label noise, and arguing
-for evaluation on **vulnerable/patched code pairs**. **CVEfixes** (Bhandari, Naseer and Moonen, PROMISE
-2021, arXiv:2107.08760) supplies exactly such pairs at scale (5,365 CVEs, 5,495 fix commits), a
+for evaluation on **vulnerable/patched code pairs**. **CVEfixes** [3] supplies exactly such pairs at scale (5,365 CVEs, 5,495 fix commits), a
 construction secai reuses in spirit for its PR benchmarks. The lesson this project takes from the pair is
 methodological: report recall against curated pairs, be explicit about possible training-data leakage on
 public benchmarks, and treat a single high number with suspicion.
@@ -127,34 +125,29 @@ public benchmarks, and treat a single high number with suspicion.
 ### 2.5.2 LLM triage of static-analysis alerts and false-positive reduction
 
 A closely related and more mature line treats the LLM not as a detector but as a *filter* over SAST
-alerts. **ZeroFalse** (arXiv:2510.02534) has an LLM re-judge SAST findings enriched with data-flow traces
+alerts. **ZeroFalse** [4] has an LLM re-judge SAST findings enriched with data-flow traces
 and per-CWE context, reaching F1 0.912 on the OWASP Java Benchmark — an architecture almost identical to
-secai's SAST-plus-LLM module 4, though on Java and at a markedly higher score. **LLM4FPM**
-(arXiv:2411.03079) eliminates over 85% of false positives across eight projects by giving the model fuller
-code context before it judges. From industry, a Tencent/Fudan study (ICSE 2026 SEIP, arXiv:2601.18844)
-combines several techniques — including a three-round **majority vote** to damp the model's random noise —
+secai's SAST-plus-LLM module 4, though on Java and at a markedly higher score. **LLM4FPM** [5] eliminates over 85% of false positives across eight projects by giving the model fuller
+code context before it judges. From industry, a Tencent/Fudan study [6] combines several techniques — including a three-round **majority vote** to damp the model's random noise —
 to remove 94–98% of false positives at recall 0.86–0.88 on a real system, though it does not isolate the
-vote's individual contribution. Ullah and Serwadda (*Operating Characteristics of Unanimous LLM Juries*,
-arXiv:2602.18492) argue the complementary point that **unanimity** beats a bare majority when a false
+vote's individual contribution. Ullah and Serwadda [7] argue the complementary point that **unanimity** beats a bare majority when a false
 accept costs more than a false reject — precisely the regime of PR review, where wrongly flagging a clean
 change wastes a reviewer's trust. secai draws directly on this strand: it implements both a counter-
 argument ("second sceptical pass") step and multi-pass voting with a configurable quorum, and its
 experiments (Chapter 4) confirm the general finding — reported independently for LLM PR review by
-SWR-Bench (arXiv:2509.01494) — that naively adding an LLM to SAST can *worsen* the false-positive rate,
+SWR-Bench [8] — that naively adding an LLM to SAST can *worsen* the false-positive rate,
 so the combination must be measured, not assumed.
 
 ### 2.5.3 LLM agents for security review and dynamic testing
 
-A third strand gives the model autonomy and tools. Anthropic's **claude-code-security-review** (MIT)
+A third strand gives the model autonomy and tools. Anthropic's **claude-code-security-review** [16] (MIT)
 pioneered the two-step pipeline secai's module 4 follows — find candidate bugs, then a separate pass to
 remove false positives with a confidence and rationale — and the discipline of flagging only bugs a pull
 request newly introduces; secai reimplements both from scratch and adds what that project lacks, a
-ground-truth benchmark with decoys and a Youden index rather than a single-PR harness. **STRIDE GPT**
-(MIT) generates a threat model and even Gherkin test scenarios, but only in text — it never runs them;
+ground-truth benchmark with decoys and a Youden index rather than a single-PR harness. **STRIDE GPT** [17] (MIT) generates a threat model and even Gherkin test scenarios, but only in text — it never runs them;
 secai's differentiator is that its generated tests are *actually executed* in a sandbox and *validated*
-against the patched build. **threat-designer** (awslabs, Apache-2.0) contributes a typed threat schema
-(asset, data flow, trust boundary) that informed secai's models. For dynamic, agentic testing, **ARTEX**
-(BaaRai, AGPL-3.0) contributes the **dual-graph** idea — an asset graph of "what exists" and an
+against the patched build. **threat-designer** [18] (awslabs, Apache-2.0) contributes a typed threat schema
+(asset, data flow, trust boundary) that informed secai's models. For dynamic, agentic testing, **ARTEX** [20] (BaaRai, AGPL-3.0) contributes the **dual-graph** idea — an asset graph of "what exists" and an
 exploration graph of "what was tried", linked by anchors so that an artifact produced by one step remains
 available to later steps — which secai adopts for its finding-chaining and, after relicensing to AGPL-3.0,
 for several ported components (Chapter 3). The common thread across this strand, and the point on which
@@ -163,13 +156,13 @@ found, whereas secai subordinates every agent finding to a deterministic oracle.
 
 ### 2.5.4 Evaluation benchmarks
 
-Progress here is gated by benchmarks. The **OWASP Benchmark** (a GPL-licensed Java suite, with a Python
+Progress here is gated by benchmarks. The **OWASP Benchmark** [29] (a GPL-licensed Java suite, with a Python
 port used here for scoring only) pairs flawed and safe versions of the same code across many CWEs, which
 makes it ideal for measuring recall *and* the false-positive rate on safe twins — the property secai's
-module 4 evaluation depends on. **OWASP Juice Shop** (MIT) is a deliberately vulnerable Node application
+module 4 evaluation depends on. **OWASP Juice Shop** [30] (MIT) is a deliberately vulnerable Node application
 with a documented challenge set, used here to test generality on a non-Python, interpreter-less target.
-The **OpenSSF CVE Benchmark** (MIT) supplies real JS/TS CVE pre-/post-patch commit pairs, from which
-secai constructs PR-review cases. secai's own reconstructed-malicious-PR set (SEVRA, Chapter 4) extends
+The **OpenSSF CVE Benchmark** [31] (MIT) supplies real JS/TS CVE pre-/post-patch commit pairs, from which
+secai constructs PR-review cases. secai's own reconstructed-malicious-PR set (SEVRA [32], Chapter 4) extends
 this idea to agentic review. A recurring caveat across all of these — stated as a limitation in Chapter 5
 — is that they are public and well known, so a model may have seen both a bug and its fix.
 
@@ -180,8 +173,8 @@ module (`docs/open_source_map.md`) and reused them under a strict, documented li
 governing principle was: **rewrite everything in-house and credit ideas; copy code or data only where the
 license permits and with attribution.** Licenses were read from each clone's own LICENSE file, and clones
 were read, never run. Permissively licensed data and code were reused with attribution — ASVS requirements
-(CC BY-SA 4.0), Gitleaks' 222 secret-detection rules and OWASP pytm's 113 threat templates (MIT), the
-OpenSSF/NIST requirement content (Apache-2.0/public domain), and PR-Agent's line-anchoring ideas (MIT).
+(CC BY-SA 4.0), Gitleaks' [22] 222 secret-detection rules and OWASP pytm's [23] 113 threat templates (MIT), the
+OpenSSF/NIST requirement content (Apache-2.0/public domain), and PR-Agent's [21] line-anchoring ideas (MIT).
 Copyleft or non-OSI projects were treated as *ideas only* unless and until the license allowed more:
 vulnhuntr (AGPL-3.0) contributed only the round-based-retrieval concept, and the Semgrep rules registry
 (source-available but not OSI) is invoked at run time, never bundled. A notable decision point was ARTEX

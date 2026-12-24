@@ -46,7 +46,7 @@ The five modules call three shared layers:
   external DAST suite (`external_scanners.py` → nuclei, nikto, sqlmap, wapiti). This layer is what
   makes a finding checkable without trusting the model.
 - **Persistence and reporting** (`store.py`, `report.py`): every run is stored and rendered to
-  Markdown, SARIF (for code tools) and Threat Dragon (for threat models).
+  Markdown, SARIF [15] (for code tools) and Threat Dragon [26] (for threat models).
 
 The modules are connected by **artifacts**, not by a strict chain (Figure 3.2). M1 supplies the
 security requirements that M2 and M4 check. M2 and M3 both read the design document; M3 does not
