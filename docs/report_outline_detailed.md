@@ -62,25 +62,25 @@ Source: `chuong3_thiet_ke_he_thong.md` (English draft exists — expand, don't r
 Sources: `chuong4_ket_qua_thuc_nghiem.md` + `report_evidence_map.md` + the 8 web screenshots (`scratchpad/report_shots/`, re-capture durably before submission). **Every number must match the evidence map; never round away a caveat.**
 
 - **4.1 Implementation & the system in action.** Tech stack (Python, FastAPI web UI, Docker), module inventory, the web application. **Place the web screenshots here as qualitative "it works on a capable model" evidence**, all runs on DeepSeek `deepseek-v4.1-flash`:
-  - **Fig 4.1** M4 code review on `vulnerable_flask_app` (43 raw → 29 triaged, 16 FP filtered, attack-surface table).
-  - **Fig 4.2** M5 dynamic pentest on `vulnerable_flask_app` (confirmed findings + evidence + coverage).
-  - **Fig 4.3** M3 STRIDE threat model on `d1_shop_monolith`.
-  - **Fig 4.4** M2 design review on `d1_shop_monolith` (flaws D01–D05, ASVS checklist). (Note: this is a **single-design qualitative** web run, not the scored N=3 benchmark — say so; the scored M2 strong-model number is still pending, §4.9.)
+  - **Fig 4.1** M2 design review on `d1_shop_monolith` (flaws D01–D05, ASVS checklist). (Note: this is a **single-design qualitative** web run, not the scored N=3 benchmark — say so; the scored M2 strong-model number is still pending, §4.10.)
+  - **Fig 4.2** M3 STRIDE threat model on `d1_shop_monolith`.
+  - **Fig 4.3** M4 code review on `vulnerable_flask_app` (43 raw → 29 triaged, 16 FP filtered, attack-surface table).
+  - **Fig 4.4** M5 dynamic pentest on `vulnerable_flask_app` (confirmed findings + evidence + coverage).
   - Extra screenshots (M3 d2/d3/d4, M5 DSVW) → **Appendix**.
-- **4.2 Evaluation methodology.** Datasets & targets (4 author designs; vuln_shop, DSVW, VFA; OWASP Benchmark N=100; SEVRA N≈119; XBOW). Ground truth (AI-drafted, author-accepted — **state the single-rater caveat up front**). Scorers (`eval/*`). Models: small = Gemini flash/flash-lite, **strong = DeepSeek via AgentRouter** (Anthropic SDK path). Metrics (recall, precision, F2, FP rate, TPR/FPR, bootstrap CI, McNemar). The **gateway** as an infrastructure constraint.
-- **4.3 RQ0 — Policy selection.** two separate measurements. Selection: F2 **0.904** with the LLM vs 0.878 deterministic, but 0.919 for selecting every uncertain item (581 cells). Criteria: judging agreement **0.776 vs 0.625** with/without written criteria (McNemar p<0.001, 192 cells). Caveat: raw keyword applicability precision **not measured**. **Tables 4.1a, 4.1b.**
-- **4.4 RQ1 — Design review + threat model.** STRIDE recall pipeline **0.894** / agent 0.848 (flash-lite baseline 0.364/0.439), N=4×3, DeepSeek; agent≈pipeline (CI [−0.091, 0] includes 0) at ~4× cost. Module-2 criteria: **decides 22.4%, defers 77.6%; 84% correct among decided; false-pass 2.8% of violated cells** (Gemini flash-lite; strong model pending). **Table 4.2 + chart: recall by model.**
-- **4.5 RQ2 — Code / PR review.** N=100 synthetic: SAST **0.54** / LLM **0.31** / **union 0.70** (precision 0.42, 1 decoy hit). SEVRA reconstructed PRs: pipeline **0.689** / **agent 0.824** / union **0.882** vs frontier **0.407** (N≈119). Benign-twin FP: pipeline **0.136** / agent **0.259**, **0 adjudicated fabrications** (noise-FP ≈ 0). **Table 4.3 + two charts** (SAST/LLM/union bar; SEVRA recall vs frontier band).
-- **4.6 RQ3 — Security testing.** Oracle layer **14/14** in-sample, **0/28** false confirmations. Three real targets: vuln_shop **18/18** union, DSVW **9/13**, VFA **7/9**, **0 fabricated FP** on all (DeepSeek). XBOW **1/8** flags (flash-lite). **Table 4.4.** Cross-reference Fig 4.2 (the real pentest report).
-- **4.7 RQ4 — Deterministic verification.** Secure-cookie rule TPR **1.0** / FPR **0**; candidate taint rules **0.45→0.7** recall only behind an LLM filter (Youden ~unchanged) → gated. State this is **partially measured** (SAST layer only).
-- **4.8 RQ5 — Agent mode (cross-cutting).** No general winner: tie on M3, agent **leads on SEVRA** without `--verify` (0.824 vs 0.689), pipeline ahead on the OWASP probe with it (0.46 vs 0.04); extra autonomy costs ~4× calls (M3) / ~2× FP (M4 benign twin); the OWASP collapse is largely an artifact: `--verify` ruled test code out of scope (11 of 13 drops). **Table 4.5.**
-- **4.9 Validity & limitations.** Threats to validity + the **"cannot claim" list verbatim** from `report_evidence_map.md` P3: no general "agent beats pipeline"; small N / feasibility not power; **M2 strong-model pending** (gateway); single-rater labels, no kappa; limited generalization; possible training leakage; keyword precision unmeasured. The gateway's two throttle modes as a measurement constraint (no evasion).
+- **4.2 Evaluation methodology + 4.3 Experimental setup.** (The EN draft splits these: **4.2** = principles + metrics/scoring; **4.3** = models, targets/datasets, reproducibility.) Datasets & targets (4 author designs; vuln_shop, DSVW, VFA; OWASP Benchmark N=100; SEVRA N≈119; XBOW). Ground truth (AI-drafted, author-accepted — **state the single-rater caveat up front**). Scorers (`eval/*`). Models: small = Gemini flash/flash-lite, **strong = DeepSeek via AgentRouter** (Anthropic SDK path). Metrics (recall, precision, F2, FP rate, TPR/FPR, bootstrap CI, McNemar). The **gateway** as an infrastructure constraint.
+- **4.4 RQ0 — Policy selection.** two separate measurements. Selection: F2 **0.904** with the LLM vs 0.878 deterministic, but 0.919 for selecting every uncertain item (581 cells). Criteria: judging agreement **0.776 vs 0.625** with/without written criteria (McNemar p<0.001, 192 cells). Caveat: raw keyword applicability precision **not measured**. **Tables 4.1a, 4.1b.**
+- **4.5 RQ1 — Design review + threat model.** STRIDE recall pipeline **0.894** / agent 0.848 (flash-lite baseline 0.364/0.439), N=4×3, DeepSeek; agent≈pipeline (CI [−0.091, 0] includes 0) at ~4× cost. Module-2 criteria: **decides 22.4%, defers 77.6%; 84% correct among decided; false-pass 2.8% of violated cells** (Gemini flash-lite; strong model pending). **Table 4.2 + chart: recall by model.**
+- **4.6 RQ2 — Code / PR review.** N=100 synthetic: SAST **0.54** / LLM **0.31** / **union 0.70** (precision 0.42, 1 decoy hit). SEVRA reconstructed PRs: pipeline **0.689** / **agent 0.824** / union **0.882** vs frontier **0.407** (N≈119). Benign-twin FP: pipeline **0.136** / agent **0.259**, **0 adjudicated fabrications** (noise-FP ≈ 0). **Table 4.3 + two charts** (SAST/LLM/union bar; SEVRA recall vs frontier band).
+- **4.7 RQ3 — Security testing.** Oracle layer **14/14** in-sample, **0/28** false confirmations. Three real targets: vuln_shop **18/18** union, DSVW **9/13**, VFA **7/9**, **0 fabricated FP** on all (DeepSeek). XBOW **1/8** flags (flash-lite). **Table 4.4.** Cross-reference Fig 4.4 (the real pentest report).
+- **4.8 RQ4 — Deterministic verification.** Secure-cookie rule TPR **1.0** / FPR **0**; candidate taint rules **0.45→0.7** recall only behind an LLM filter (Youden ~unchanged) → gated. State this is **partially measured** (SAST layer only).
+- **4.9 RQ5 — Agent mode (cross-cutting).** No general winner: tie on M3, agent **leads on SEVRA** without `--verify` (0.824 vs 0.689), pipeline ahead on the OWASP probe with it (0.46 vs 0.04); extra autonomy costs ~4× calls (M3) / ~2× FP (M4 benign twin); the OWASP collapse is largely an artifact: `--verify` ruled test code out of scope (11 of 13 drops). **Table 4.5.**
+- **4.10 Validity & limitations.** Threats to validity + the **"cannot claim" list verbatim** from `report_evidence_map.md` P3: no general "agent beats pipeline"; small N / feasibility not power; **M2 strong-model pending** (gateway); single-rater labels, no kappa; limited generalization; possible training leakage; keyword precision unmeasured. The gateway's two throttle modes as a measurement constraint (no evasion).
 
 ---
 
 ## 6. Chapter 5 — Conclusion & future work (~3–5 pp, write 5th/last)
 - **5.1 Summary.** Feasibility achieved: the base system runs all five activities end-to-end on a capable model; the deterministic layer makes outputs trustworthy (0 fabricated FP).
-- **5.2 Limitations recap** (one paragraph, pointer to §4.9).
+- **5.2 Limitations recap** (one paragraph, pointer to §4.10).
 - **5.3 Future work → graduation thesis.** Measure at scale on a funded paid endpoint; finish the **M2 strong-model** + Gemini↔DeepSeek comparison; second rater + kappa; leakage-controlled targets; broaden generalization; harden the agent's verify anchor.
 
 ---
@@ -92,11 +92,11 @@ Sources: `chuong4_ket_qua_thuc_nghiem.md` + `report_evidence_map.md` + the 8 web
 ---
 
 ## 8. Figure & table master inventory (build these)
-**Figures:** 3.1 architecture · 3.2 deterministic-verification flow · 4.1 M4 web report · 4.2 M5 web report · 4.3 M3 web report · 4.4 M2 web report · 4.5 recall-by-model chart · 4.6 SAST/LLM/union bar · 4.7 SEVRA recall-vs-frontier.
+**Figures:** 3.1 architecture · 3.2 deterministic-verification flow · 3.3 M5 black-box URL-scan web form · 4.1 M2 web report · 4.2 M3 web report · 4.3 M4 web report · 4.4 M5 web report · 4.5 recall-by-model chart · 4.6 SAST/LLM/union bar · 4.7 SEVRA recall-vs-frontier.
 **Tables:** 4.1 RQ0 · 4.2 RQ1 · 4.3 RQ2 · 4.4 RQ3 · 4.5 RQ5 · (4.6 optional RQ4). Each table = the evidence-map row(s) with N, model, CI, and the limitation column kept.
 
 ## 9. Write order & milestones (recommended)
-1. **Ch. 4 Experiments** (numbers are fresh/verified; the screenshots exist). Draft §4.2 methodology → §4.3–4.8 per RQ → §4.9 limitations → §4.1 walkthrough last.
+1. **Ch. 4 Experiments** (numbers are fresh/verified; the screenshots exist). Draft §4.2–4.3 methodology + setup → §4.4–4.9 per RQ → §4.10 limitations → §4.1 walkthrough last.
 2. **Ch. 3 Design** (follows from the system that produced the results).
 3. **Ch. 2 Background** (largely assembled in `related_work.md`).
 4. **Ch. 1 Introduction** + outline.

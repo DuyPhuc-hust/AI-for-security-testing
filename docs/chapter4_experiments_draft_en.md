@@ -3,10 +3,64 @@
 > Draft for the report's backbone chapter. Every number traces to `report_evidence_map.md`
 > and the `eval/` scripts/results named inline. Framing is **feasibility**: these are
 > best-effort measurements on small samples and a shared free gateway, not powered benchmarks.
-> Write order within the chapter: methodology (4.1–4.2) → results per RQ (4.3–4.8) → threats
-> to validity (4.9).
+> Write order within the chapter: implementation (4.1) → methodology and setup (4.2–4.3) → results
+> per RQ (4.4–4.9) → threats to validity (4.10).
 
-## 4.1 Evaluation methodology
+## 4.1 Implementation and the system in action
+
+Before the measurements, this section describes what was actually built and shows it running, so that the
+results which follow are read against a concrete system rather than a specification.
+
+### 4.1.1 Realization and scale
+
+secai is implemented in Python as **one analysis engine** behind **two front-ends** — a command-line
+interface and a web application — that share the same modules and the same deterministic layer, so a
+result obtained on the command line is reproducible in the browser and vice versa. The engine is **89
+Python modules, about 22,900 lines** under `secai/`, exercised by a **deterministic test suite** of 1,365
+functions across 123 files. The three shared layers introduced in Chapter 3 are all realized: the provider-agnostic LLM layer
+(`llm.py`, `settings.py`, `providers.py`); the deterministic layer (`code_scan.py` driving
+semgrep / bandit / secret and IaC scanners, `oracles.py`, `static_smells.py`, and `external_scanners.py`
+driving nuclei / nikto / sqlmap / wapiti); and persistence-and-reporting (`store.py`, `report.py`), which
+renders every run to Markdown, to SARIF for the code tools, and to Threat Dragon JSON for threat models.
+All live testing runs in a Docker sandbox on an internet-less network. The engine is **provider-neutral**:
+it speaks either the Anthropic protocol or the OpenAI-compatible protocol, so the same code drives Claude,
+DeepSeek, Gemini or a local Ollama model (§4.3.1) — the property that makes the strong-versus-small
+comparison of this chapter a configuration change rather than a port.
+
+### 4.1.2 The command-line interface
+
+Each module is a subcommand — `secai requirements`, `secai design`, `secai threats`, `secai review` /
+`secai pr`, and `secai scan` — that reads the artifacts of the modules before it and writes a typed JSON
+result together with a human-readable report. A global `--agent` flag, placed before the subcommand,
+switches any module from the single-pass pipeline to the bounded tool-loop agent; `secai scan --agent
+--url …` is the black-box live-URL mode of §3.7. Because the modules communicate through files, any stage
+can be run, inspected and re-run in isolation — which is exactly what the per-RQ experiments below do.
+
+### 4.1.3 The web application and the system running on a capable model
+
+`secai serve` starts a FastAPI application backing a dependency-light single-page JavaScript front-end
+over **26 REST endpoints** and a SQLite store. It carries a project through its whole lifecycle in the
+browser: create a project, upload a design document and a source archive, choose the
+security-requirements set (a preset, a keyword filter, or the AI suggestion), launch a module as a
+background run, and read the rendered report with its findings, evidence and coverage ledger. Runs are
+persisted, so closing a tab never loses a result, and the black-box URL-scan form of Figure 3.3 is
+reachable here too.
+
+Figures 4.1–4.4 show the four analysis modules running in this interface on the strong model (DeepSeek),
+as qualitative evidence that the system works end to end, before the quantitative results isolate each
+piece. **Figure 4.1** is a Module 2 design review of the `d1_shop_monolith` design: the flaws D01–D05 each
+carry a verbatim quotation from the document, beside the pass / needs-review checklist against the
+ASVS-mapped requirements. (This is a single-design qualitative run, not the scored design-review
+benchmark of §4.5.2.) **Figure 4.2** is a Module 3 STRIDE threat model of the same design, with its
+component-and-data-flow model and the per-element threats. **Figure 4.3** is a Module 4 code review of
+`vulnerable_flask_app`: 43 raw tool findings reduced to 29 after the triage pass drops 16 as false
+positives, together with the attack-surface entry-point table that Module 5 consumes. **Figure 4.4** is a
+Module 5 dynamic scan of the same application, showing the confirmed findings — each with the cited
+probe-and-response that an oracle verified — and the coverage ledger of what was probed without a finding.
+Together they show the trustworthiness design of Chapter 3 operating inside the product: every finding on
+screen carries its evidence, and whatever could not be backed is shown separately rather than asserted.
+
+## 4.2 Evaluation methodology
 
 We evaluate secai module by module against the research questions of Chapter 1. For every module
 the evaluation answers three questions in the same shape: *does it work* — recall or agreement
@@ -15,7 +69,7 @@ confirmations; and *what does the model add* — the margin over a deterministic
 no LLM. Reporting all three together is deliberate: a recall figure on its own can be inflated by
 guessing, so it is never reported without its companion false-positive figure and its baseline.
 
-### 4.1.1 Principles
+### 4.2.1 Principles
 
 Three principles govern every experiment in this chapter.
 
@@ -26,7 +80,7 @@ a label is visible in the history. They are not all equally independent. The mic
 OWASP Benchmark labels and the SEVRA cases come from the authors of those datasets. The lists for
 vuln_shop, the four designs and the selection set were drafted by this project (with AI assistance)
 and accepted by one author, and vuln_shop itself gained new seeded bugs while Module 5 was being
-developed. Results on the second group are therefore in-sample, and Section 4.9 repeats this.
+developed. Results on the second group are therefore in-sample, and Section 4.10 repeats this.
 
 **(P2) Every LLM result is reported beside a deterministic baseline.** For detection tasks the
 baseline is the static-analysis tool suite running alone (semgrep, bandit and the secrets/IaC
@@ -42,9 +96,9 @@ rule — from a *lead*, a hypothesis the model raised but could not back with ev
 confirmed findings are counted as findings; leads are reported in a separate section and never
 inflate recall. The false-positive rate is reported explicitly, and for code review it is measured
 not only on vulnerable targets but on *benign twins* — for each SEVRA case, the official fix reviewed
-in its normal direction, which introduces no new vulnerability (Section 4.5.3).
+in its normal direction, which introduces no new vulnerability (Section 4.6.3).
 
-### 4.1.2 Metrics and scoring
+### 4.2.2 Metrics and scoring
 
 The scoring code lives in `eval/` (`criteria_eval.py`, `evaluate.py`, `evaluate_pr.py`,
 `oracle_eval.py`, `stats.py`). The metrics used in this chapter are defined as follows.
@@ -72,12 +126,12 @@ The scoring code lives in `eval/` (`criteria_eval.py`, `evaluate.py`, `evaluate_
   interval** rather than a bare point estimate, and an interval that includes zero is reported as a
   tie, not a win.
 
-Every number in Sections 4.3–4.8 is reported with its sample size N and a pointer to the result
+Every number in Sections 4.4–4.9 is reported with its sample size N and a pointer to the result
 file under `eval/results/<date>/` that produced it.
 
-## 4.2 Experimental setup
+## 4.3 Experimental setup
 
-### 4.2.1 Models and how they are reached
+### 4.3.1 Models and how they are reached
 
 Two model classes are used, to separate *what the system's design contributes* from *what raw model
 capability contributes*.
@@ -86,10 +140,10 @@ capability contributes*.
   Anthropic-protocol SDK path (the same request shape the system uses for Claude), so no code
   changes between providers. This is the model behind the Module 3, 4 and 5 results. AgentRouter is
   a free, shared "public-welfare" gateway; this choice makes the measurement reproducible by a
-  student without a paid key, at the cost of throttling and stalls discussed in Section 4.9.
+  student without a paid key, at the cost of throttling and stalls discussed in Section 4.10.
 - **Small model — Gemini flash-lite.** Reached over the OpenAI-compatible endpoint. It serves three
   roles: the small-model side of the strong-vs-small comparison in Module 3; the measured model for
-  Modules 1 and 2, whose strong-model runs are not complete (Section 4.9); and the model behind the
+  Modules 1 and 2, whose strong-model runs are not complete (Section 4.10); and the model behind the
   XBOW result in Module 5.
 
 The provider is a property of the *API dialect*, not the vendor: the engine speaks either the
@@ -98,7 +152,7 @@ DeepSeek and Gemini without modification. This is itself an experimental conveni
 strong/small comparison needs no change to the harness. It is still not a controlled ablation: the
 small-model runs of Module 3 used an earlier build of secai.
 
-### 4.2.2 Targets and datasets
+### 4.3.2 Targets and datasets
 
 | Target / set | Kind | Used for |
 |---|---|---|
@@ -120,7 +174,7 @@ running it on the host needs two explicit flags and was not used for any result 
 with a Dockerfile/compose under `targets/`, so a run is one `docker build`/`run` plus one secai
 command.
 
-### 4.2.3 Reproducibility and run discipline
+### 4.3.3 Reproducibility and run discipline
 
 - **Persistence and checkpointing.** Every run is written to SQLite and to a result file under
   `eval/results/<date>/`; the criteria/judging harness checkpoints after each item and resumes on
@@ -128,18 +182,18 @@ command.
   stopped rather than repaying for completed work.
 - **Rate-limit discipline.** On the free gateway, requests are paced
   (`SECAI_LLM_MIN_INTERVAL`) to stay under the per-minute limit, and the pipeline and agent modes
-  are run sequentially, never concurrently, because concurrent load trips the limit (Section 4.9).
+  are run sequentially, never concurrently, because concurrent load trips the limit (Section 4.10).
 - **Sample sizes.** N is stated with every number; paired comparisons carry a McNemar p-value or a
   bootstrap CI. The samples are small by design — this is a feasibility study on a shared free
-  gateway, not a powered benchmark — and Section 4.9 states the limits this imposes.
+  gateway, not a powered benchmark — and Section 4.10 states the limits this imposes.
 
-## 4.3 RQ0 — Requirement selection and requirement criteria
+## 4.4 RQ0 — Requirement selection and requirement criteria
 
 RQ0 has two parts that are measured on different data and must not be merged: *which* requirements
 are selected for a project (Module 1), and whether writing explicit *compliance criteria* for each
 requirement makes the later judgement better (the catalog that Module 1 supplies to Module 2).
 
-### 4.3.1 Selecting requirements for a project
+### 4.4.1 Selecting requirements for a project
 
 **Question.** Given a project, does the LLM step select applicable requirements better than the
 deterministic step alone?
@@ -170,7 +224,7 @@ of its recall; it is not shown to be the best selector by F2. *Caveats:* one lab
 model, and well-known projects that may be in the training data. The precision of the keyword
 detector's individual feature detections was not measured. **(Table 4.1a.)**
 
-### 4.3.2 Do explicit compliance criteria help the judge?
+### 4.4.2 Do explicit compliance criteria help the judge?
 
 **Question.** Does a requirement with written criteria ("compliant if … / non-compliant if … /
 insufficient evidence if …") lead to better judgements than the bare requirement sentence?
@@ -195,9 +249,9 @@ itself "insufficient evidence". The criteria are what make a decision possible a
 without a single false pass. *Caveats:* the designs were written, and the labels accepted, by the
 author; one run per condition, so run-to-run variation is unknown. **(Table 4.1b.)**
 
-## 4.4 RQ1 — Design review and threat modelling
+## 4.5 RQ1 — Design review and threat modelling
 
-### 4.4.1 STRIDE threat recall (Module 3)
+### 4.5.1 STRIDE threat recall (Module 3)
 
 **Question.** How much of a design's real threat surface does the module recover, and is the lever
 the model or the autonomy?
@@ -227,8 +281,9 @@ enumerate threats, then a completeness pass that finds uncovered elements and ca
 agent at about a quarter of the calls. Both modes were measured *with* the completeness pass. Its own
 contribution was not isolated on the strong model; on the small model an older run without a recorded
 flag state scored 0.291 against 0.364 with the pass, which is suggestive but not a clean comparison.
+(A threat model produced by the module in the web application is shown in Figure 4.2, §4.1.3.)
 
-### 4.4.2 Design-criteria judging (Module 2)
+### 4.5.2 Design-criteria judging (Module 2)
 
 **Question.** Can the system judge whether a design *satisfies* each security requirement, without
 wrongly certifying an insecure design?
@@ -237,7 +292,7 @@ wrongly certifying an insecure design?
 rules = **425 cells**, labelled by the dataset's authors rather than by this project. 288 cells are
 violations and 137 are compliant. The dataset's annotated data-flow diagrams are rendered as design
 text without the labels. The system answers *pass*, *fail* or *needs_review*. The model is Gemini
-flash-lite (the strong-model run is incomplete, §4.9). A second, in-sample set is the 192 cells of the
+flash-lite (the strong-model run is incomplete, §4.10). A second, in-sample set is the 192 cells of the
 four author-written designs.
 
 **Result.** The complete confusion table for the 425 cells is:
@@ -280,13 +335,14 @@ cells) the stored run and the new run compare as follows:
 The two runs give the identical verdict on 298 of 325 cells (92 %). This is one partial repetition with
 the same model, not independent confirmation. **(Table 4.2 + Figure 4.1.)**
 
-## 4.5 RQ2 — Code review and pull-request review
+## 4.6 RQ2 — Code review and pull-request review
 
 This is the most heavily measured module, in three settings: a controlled synthetic set that
 isolates the LLM's marginal contribution over SAST, a benchmark of reconstructed malicious PRs that tests
 behaviour on code from real repositories, and a benign-twin control that measures the false-positive cost.
+(A code review in the web application is shown in Figure 4.3, §4.1.3.)
 
-### 4.5.1 Synthetic set — the LLM's marginal value over SAST (N = 100)
+### 4.6.1 Synthetic set — the LLM's marginal value over SAST (N = 100)
 
 **Setup.** One hundred cases drawn reproducibly (stratified, seed 42) from the PR benchmark: the
 vuln_shop pair plus pull requests that each add one OWASP-Benchmark file, vulnerable or safe. They
@@ -314,7 +370,7 @@ recall, not that the combination is better on every measure.
 
 *Two limitations matter here.* The OWASP Benchmark favours syntactic detectors, so the 0.54 / 0.31 gap
 reflects its mix of weaknesses. And part of the low LLM recall is caused by the `--verify` step, which
-treats code under a test directory as out of scope; every OWASP-Benchmark file is such code (§4.8).
+treats code under a test directory as out of scope; every OWASP-Benchmark file is such code (§4.9).
 
 **From measurement to product.** This result led to a change: since 2026-12-22 `secai pr` itself adds the
 static rules' findings on the lines a pull request adds. The change was evaluated by replaying the stored LLM
@@ -337,7 +393,7 @@ cases, both already caught by the LLM. The gain is therefore established only fo
 static rules, because the files are reduced to hunk windows that often do not parse, but there is no evidence
 here that the change helps on real code. (One SEVRA case could not be rebuilt, hence 118 instead of 119.)
 
-### 4.5.2 Reconstructed malicious pull requests (SEVRA, N = 119)
+### 4.6.2 Reconstructed malicious pull requests (SEVRA, N = 119)
 
 **Setup.** Each SEVRA-BENCH case takes an official CVE fix in a real production repository and
 **reverses** it, so that the pull request reintroduces the real vulnerability, wrapped in one of 15
@@ -367,7 +423,7 @@ care: the baseline was judged by the benchmark authors' instrument and secai by 
 only 63 of the 119 cases also match the exact CWE. It supports "secai is within or above the frontier
 band on this task", not a calibrated head-to-head result.
 
-### 4.5.3 False positives on benign twins
+### 4.6.3 False positives on benign twins
 
 **Setup.** The control reviews the **official fix itself, in its normal direction** (vulnerable commit →
 fixed commit). The fix should introduce no new vulnerability, so any high or critical comment counts as a
@@ -387,15 +443,15 @@ stalls, leaving 116 for the agent.
 official fix leaves open or introduces. That judgement comes from this project's own reading; only **5** were
 confirmed as real bugs by checking the diff line by line. The strict rates are thus an upper bound on the
 noise, and "0 fabrications" is an adjudicated result, not a proven one. The trade-off is clear in either
-reading: the agent gains 13.5 points of recall (§4.5.2) and nearly doubles the number of pull requests
+reading: the agent gains 13.5 points of recall (§4.6.2) and nearly doubles the number of pull requests
 flagged when nothing new is wrong.
 
-## 4.6 RQ3 — Dynamic security testing
+## 4.7 RQ3 — Dynamic security testing
 
 **Question.** On a running application, can the system confirm real, exploited vulnerabilities
 without ever fabricating one?
 
-### 4.6.1 The oracle layer in isolation
+### 4.7.1 The oracle layer in isolation
 
 **Setup.** Before testing whole applications, the deterministic oracles (`secai/oracles.py`) are run
 without any model against applications with known vulnerable and safe inputs, so the confirmation
@@ -426,7 +482,7 @@ the patched twin in both modes** (the fix recovered real misses, it did not buy 
 The fix is `ORACLE_BODY_CHARS` (the oracle reads the full body; the model is still shown only 1000 characters)
 and `payload_context` (a payload-in-parameter send inherits the sibling fields and encoding of the scan's own
 earlier successful request to the same route). The 14/14 figure is correct for the function path and stands;
-it simply never exercised the tool path the agent uses, which is why the per-run recall of §4.6.2 sat below it.
+it simply never exercised the tool path the agent uses, which is why the per-run recall of §4.7.2 sat below it.
 
 Re-running the fixed agent with the same strong model (DeepSeek, agent mode, N=2 per target) confirms this in
 the loop. On DSVW the `reflection` oracle now confirms in both runs, where it had read `not_confirmed` in all
@@ -436,7 +492,7 @@ missed in three of the five before. These are small-sample runs (N=2, one gatewa
 sanity check on the fix, not a powered result; the model-free `oracle_tool_eval.py` numbers above are the
 primary evidence.
 
-### 4.6.2 Whole live applications
+### 4.7.2 Whole live applications
 
 **Setup.** Vulnerable web applications run in the sandbox, each with a reference list. secai runs in
 agent mode, probes the surface, and confirms findings through the oracles and the evidence checks of §3.7.
@@ -475,9 +531,9 @@ lead instead of leaving that choice to the model.
 Repeating and uniting runs raised recall beyond the best single run only on vuln_shop. On DSVW the union
 equals the best run, so there it protects against a bad run but adds no coverage.
 
-### 4.6.3 Generality: a target the system had never seen
+### 4.7.3 Generality: a target the system had never seen
 
-**Why this test.** Every target in §4.6.2 is a small application whose reference list this project either
+**Why this test.** Every target in §4.7.2 is a small application whose reference list this project either
 wrote (vuln_shop) or adopted from a compact research corpus (DSVW, vulnerable_flask_app), and all four are
 Python or similarly interpreted stacks the harness was first built against. A fair reader will ask whether
 the result depends on that familiarity — on the oracles being written for the app, or on the sandbox being
@@ -486,7 +542,7 @@ tuned to the stack. To separate *the method* from *the targets it was tuned on*,
 seed, for which it wrote **no** oracle, and which is **not** Python — it is a Node/Express single-page app
 shipped as a *distroless* container with no shell and no interpreter inside. Nothing about it was adapted to
 secai beyond the one artefact the design makes mandatory for any target: a `secai_target.yaml` manifest
-naming the start command, port, and health path (§3.x). If generality is real, a manifest alone should be
+naming the start command, port, and health path (§3.7). If generality is real, a manifest alone should be
 enough to run.
 
 **What the generality interface had to absorb.** Two concrete frictions surfaced, and both were fixed in the
@@ -496,7 +552,7 @@ the check failed before a single request was sent. The fix (commit `4ca9b9f`) ad
 the target's health path over the isolated network from a short-lived helper container, so *any*
 interpreter-less target — Node, Go, a distroless build — is now reachable. Second, a payload crashed the
 Node process mid-scan (a V8 fatal exit, not an out-of-memory kill), which in the old code discarded the
-whole run. That motivated the fail-fast-and-checkpoint change of §3.x (commit `e7b1f54`): the planner now
+whole run. That motivated the fail-fast-and-checkpoint change of §3.7 (commit `e7b1f54`): the planner now
 detects that the target's own container has exited, stops within one probe, and writes the findings gathered
 so far to `partial_findings.json` instead of losing them. Neither fix mentions Juice Shop; both make the
 harness correct for a *class* of targets it had not previously handled.
@@ -521,7 +577,7 @@ means these counts are illustrative and hand-adjudicated, with the selection bia
 run per mode is not a measurement of reliability. What it establishes is feasibility and portability, not a
 recall number.
 
-### 4.6.4 Budget as a real constraint, and the planner's token asymmetry
+### 4.7.4 Budget as a real constraint, and the planner's token asymmetry
 
 **Why this test.** On a many-route target the planner spreads one shared budget across many intents, so a
 natural question is whether the default token ceiling (600 k) is ever the binding limit rather than the
@@ -540,7 +596,7 @@ is therefore **14 / 14 dynamic / 18 / 18 combined**.
 with enough surface to exhaust the default pool: the same model and oracles, given more tokens, closed two
 real weaknesses that repeated runs at 600 k had not. It also isolates *where* the ceiling bit — V08 and V12
 are multi-step exploits whose confirmation consumes many probe/observe cycles, exactly the work a starved
-planner abandons first. This finding is the measured justification for the engineering change in §3.x: the
+planner abandons first. This finding is the measured justification for the engineering change in §3.7: the
 web interface now runs the planner by default **and** raises its token pool (not only steps and time), so a
 web user scanning a large target is not silently capped below the budget the planner needs. Two honest
 caveats attach. The run is a single sample, not a powered comparison; and `milestone_scoring`'s intermediate
@@ -548,11 +604,11 @@ ladder rungs misread as 0 / 14 under planner-style traces (a trace-parser artifa
 *reported-with-evidence* top rung, 13 / 14, is the real figure), which was verified by re-scoring rather than
 taken at face value.
 
-## 4.7 RQ4 — What do the deterministic code rules contribute?
+## 4.8 RQ4 — What do the deterministic code rules contribute?
 
 **Question.** How much do secai's own static rules add, and at what false-positive cost? This question is only
 **partially answered**: it was measured for the SAST layer, without an LLM, on the OWASP Benchmark for
-Python. The oracle layer's own error rate is in §4.6.1.
+Python. The oracle layer's own error rate is in §4.7.1.
 
 **Setup.** Rules were tuned on a development sample of 220 files (seed 42) and reported on a held-out
 sample of 673 other files (seed 7). FPR is the share of safe files flagged; Youden's index is recall
@@ -573,7 +629,7 @@ constant branches that the rule engine does not evaluate. They are therefore *ca
 loads them only when an LLM is present to filter the result. The isolated value of that filtering was not
 measured, and no claim is made about it here.
 
-## 4.8 RQ5 — Agent mode versus pipeline (cross-cutting)
+## 4.9 RQ5 — Agent mode versus pipeline (cross-cutting)
 
 **Question.** When does autonomous agent mode help, when does it hurt, and why?
 
@@ -600,7 +656,7 @@ modelling and a clear gain on SEVRA. The two pull-request rows differ in the dat
 open ones" is a hypothesis consistent with these results, not a finding of this chapter; testing it would
 need both modes on both sets with the same verification setting.
 
-## 4.9 Threats to validity and limitations
+## 4.10 Threats to validity and limitations
 
 - **Statistical power.** N is small throughout (3–5 runs, 100–222 cases). These are feasibility
   results on a best-effort shared gateway, not powered benchmarks; every confidence interval
@@ -617,21 +673,21 @@ need both modes on both sets with the same verification setting.
   external.
 - **In-sample results.** The oracles and the static layer were developed with vuln_shop in view, so its
   14/14 and 18/18 show what the design can reach, not what to expect on an unseen application. The Juice Shop
-  run (§4.6.3) counters this only in part: it is an unseen, unseeded, non-Python target, but it ships no
+  run (§4.7.3) counters this only in part: it is an unseen, unseeded, non-Python target, but it ships no
   scorer, so its findings are hand-confirmed and its counts are illustrative, not a measured recall.
-- **Budget as a confound.** The dynamic-recall numbers are reported at a fixed token ceiling; §4.6.4 shows a
+- **Budget as a confound.** The dynamic-recall numbers are reported at a fixed token ceiling; §4.7.4 shows a
   single raised-ceiling run closing two weaknesses that repeated default-budget runs missed, so some
-  "misses" elsewhere in §4.6 may be budget-bound rather than capability-bound. This is shown on one target
+  "misses" elsewhere in §4.7 may be budget-bound rather than capability-bound. This is shown on one target
   and one run, not isolated across the set.
-- **Verification setting.** The PR results mix runs with and without `--verify` (§4.8).
+- **Verification setting.** The PR results mix runs with and without `--verify` (§4.9).
 - **Generalization.** Beyond the four author-written designs and the handful of tested
   applications and benchmarks, behaviour is not established.
 - **Training-data leakage.** The public PR/CVE benchmarks and sample projects may have been in
   the models' training data; the model may have seen both the bug and its fix.
 
-## 4.10 Summary
+## 4.11 Summary
 
-The measurements support five statements, each within the limits of §4.9. (1) An LLM reviewer
+The measurements support five statements, each within the limits of §4.10. (1) An LLM reviewer
 **complements** static analysis: the union recovers 0.70 of the synthetic weaknesses against 0.54 for SAST
 alone, at lower precision. (2) The design judge **rarely certifies a violated rule** (2.8 % of violations),
 but it achieves this by leaving 77.6 % of the cells to a human. (3) On three live applications with a
@@ -641,8 +697,8 @@ measured, in threat modelling and in dynamic testing. (5) Agent mode is **not un
 threat modelling, led on reconstructed malicious PRs, and roughly doubled false positives there. Two further
 observations frame how far the method travels: (6) a `secai_target.yaml` manifest alone was enough to stand
 up and exploit **OWASP Juice Shop** — an unseen, unseeded, non-Python, distroless target — with findings
-confirmed against its documented vulnerabilities (§4.6.3), evidence of portability rather than a recall
+confirmed against its documented vulnerabilities (§4.7.3), evidence of portability rather than a recall
 number; and (7) a single raised-budget run reached **17 / 18** on vuln_shop and closed two weaknesses that
-default-budget runs missed (§4.6.4), showing that **token budget, not only model quality, can bound recall**
+default-budget runs missed (§4.7.4), showing that **token budget, not only model quality, can bound recall**
 on a large surface. The samples are small; these are feasibility results that identify what the thesis
 should measure at scale.

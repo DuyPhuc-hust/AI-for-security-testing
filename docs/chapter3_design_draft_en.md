@@ -200,7 +200,17 @@ was judged fabricated. Two extra layers run unconditionally: the **external DAST
 **static layer** (`append_static_layer()`) for the four weakness classes no HTTP oracle can confirm
 (CWE-798/327/489/307). The `security_test` sibling reproduces M4 findings as concrete tests.
 
-An oracle is reached two ways, and the distinction matters for how its reliability is read (§4.5). The
+**The target manifest and sandbox lifecycle.** The one artifact every grey-box target must supply is a
+`secai_target.yaml` manifest naming the start command, the port and a health path; nothing
+target-specific is compiled into the engine, which is what lets a target the system has never seen run
+from a manifest alone (Chapter 4). secai builds the target's image, starts it on the isolated network and
+waits on the health path before probing — the readiness probe is made over the network from a short-lived
+helper container, so an interpreter-less image (a distroless Node or Go build with no shell) is reachable
+just the same. If the target's own container exits mid-scan because a payload crashed the process, the
+planner fails fast within one probe and checkpoints the findings gathered so far rather than discarding
+the run.
+
+An oracle is reached two ways, and the distinction matters for how its reliability is read (§4.7.1). The
 *function* (`oracles.sql_boolean`, `cross_identity_read`, …) takes a `send(value)` callable and decides
 from the responses; this is what the in-sample evaluation calls directly, and it is exact by construction.
 The *tool* `run_oracle` (`oracle_tool`) is what the agent actually calls: it turns the model's hypothesis
